@@ -148,6 +148,13 @@ final class VideoFeatureUITests: XCTestCase {
             XCTAssertEqual(related.frame.width, neighbor.frame.width, accuracy: 0.5)
         }
         capture("播放详情滚动后的推荐卡片")
+        let readingFrame = related.frame
+        let sections = app.segmentedControls["video.sections"].firstMatch
+        sections.buttons.element(boundBy: 1).tap()
+        sections.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(related.isHittable)
+        XCTAssertEqual(related.frame.minY, readingFrame.minY, accuracy: 1)
+        capture("切回视频后保留推荐卡片位置")
         device.orientation = .landscapeLeft
         // 系统方向已更新时，旧窗口的截图仍可能处在旋转动画里。等操作栏几何稳定后取证。
         var previous = CGRect.null

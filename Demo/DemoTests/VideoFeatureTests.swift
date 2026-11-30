@@ -87,7 +87,10 @@ struct VideoFeatureTests {
     @Test func detailHeaderExpandsAndLongCommentsWrapAtTheProposedWidth() async throws {
         let model = VideoPlayerViewModel(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         let panel = VideoDetailView(viewModel: model)
-        panel.frame = CGRect(x: 0, y: 0, width: 350, height: 650)
+        let controller = UIViewController()
+        controller.view = panel
+        let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 350, height: 650))
+        defer { window.isHidden = true }
         panel.render()
         panel.layoutIfNeeded()
         let list = try #require(panel.allSubviews(of: VideoCollectionView.self).first)
@@ -112,6 +115,99 @@ struct VideoFeatureTests {
         let wide = comment.preferredLayoutAttributesFitting(attributes).size
         #expect(narrow.width == 180 && wide.width == 340)
         #expect(narrow.height > wide.height)
+    }
+
+    /// 栏目往返复用同一列表，长视频列表和长讨论各自保留位置，短资料页从顶部开始。
+    @Test func detailSectionsKeepIndependentListsAndScrollPositions() async throws {
+        let library = VideoLibraryStore(defaults: nil)
+        let video = VideoItem.titles[0]
+        for index in 0..<40 { library.comment("Comment \(index): " + String(repeating: "A longer comment. ", count: 4), on: video) }
+        let model = VideoPlayerViewModel(video: video, library: library)
+        let panel = VideoDetailView(viewModel: model)
+        model.didChange = { [weak panel] in panel?.render() }
+        let controller = UIViewController()
+        controller.view = panel
+        let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 350, height: 600))
+        defer { window.isHidden = true; model.pause() }
+
+        func show(_ section: VideoPlayerViewModel.Section) async throws -> VideoCollectionView {
+            model.select(section)
+            panel.layoutIfNeeded()
+            let pager = try #require(controller.children.first as? VideoDetailPageViewController)
+            #expect(pager.parent === controller)
+            let page = try #require(pager.selectedViewController as? VideoDetailSectionViewController)
+            let list = page.content.collection
+            try #require(await waitForCondition {
+                panel.layoutIfNeeded()
+                list.layoutIfNeeded()
+                return !list.visibleCells.isEmpty
+            })
+            return list
+        }
+
+        let overview = try await show(.overview)
+        let pager = try #require(controller.children.first as? VideoDetailPageViewController)
+        let overviewController = pager.selectedViewController
+        overview.setContentOffset(CGPoint(x: 0, y: 180), animated: false)
+        overview.layoutIfNeeded()
+        let overviewOffset = overview.contentOffset
+        #expect(overviewOffset.y > 100)
+        let anchor = try #require(overview.captureReadingAnchor())
+        let anchorFrame = try #require(overview.layoutAttributesForItem(at: anchor.indexPath)?.frame)
+        let anchorY = overview.convert(anchorFrame, to: panel).minY
+        let shareButton = panel.shareButton
+
+        let discussion = try await show(.discussion)
+        #expect(discussion !== overview)
+        #expect(abs(discussion.contentOffset.y) < 1)
+        discussion.setContentOffset(CGPoint(x: 0, y: 350), animated: false)
+        discussion.layoutIfNeeded()
+        let discussionOffset = discussion.contentOffset
+        let info = try await show(.info)
+        #expect(info !== overview && info !== discussion)
+        #expect(abs(info.contentOffset.y) < 1)
+
+        for _ in 0..<3 {
+            let restoredOverview = try await show(.overview)
+            #expect(restoredOverview === overview)
+            #expect(pager.selectedViewController === overviewController)
+            #expect(overview.contentOffset.approximatelyEquals(overviewOffset))
+            let frame = try #require(overview.layoutAttributesForItem(at: anchor.indexPath)?.frame)
+            #expect(abs(overview.convert(frame, to: panel).minY - anchorY) < 1)
+            #expect(panel.shareButton === shareButton)
+            #expect(try await show(.discussion) === discussion)
+            #expect(discussion.contentOffset.approximatelyEquals(discussionOffset))
+            #expect(try await show(.info) === info)
+            #expect(abs(info.contentOffset.y) < 1)
+        }
+
+        // 同一轮主线程快速往返也不会将别的栏目位置带回视频列表。
+        model.select(.discussion)
+        model.select(.overview)
+        panel.layoutIfNeeded()
+        #expect(overview.contentOffset.approximatelyEquals(overviewOffset))
+
+        // 分页器提交的切页（包括横滑结束）会同步模型和外部分段控件。
+        pager.setSelectedIndex(1, animated: false)
+        panel.layoutIfNeeded()
+        #expect(model.section == .discussion)
+        let segments = try #require(panel.allSubviews(of: UISegmentedControl.self).first)
+        #expect(segments.selectedSegmentIndex == 1)
+        #expect(discussion.contentOffset.approximatelyEquals(discussionOffset))
+        pager.setSelectedIndex(0, animated: false)
+        panel.layoutIfNeeded()
+        #expect(model.section == .overview)
+        #expect(segments.selectedSegmentIndex == 0)
+        #expect(overview.contentOffset.approximatelyEquals(overviewOffset))
+
+        model.play(VideoItem.titles[1])
+        model.pause()
+        let nextOverview = try await show(.overview)
+        #expect(nextOverview !== overview)
+        #expect(abs(nextOverview.contentOffset.y) < 1)
+        let nextDiscussion = try await show(.discussion)
+        #expect(nextDiscussion !== discussion)
+        #expect(abs(nextDiscussion.contentOffset.y) < 1)
     }
 
     @Test func catalogContainsDecodableOfflineMediaAndMatchingCovers() async throws {
@@ -179,6 +275,10 @@ struct VideoFeatureTests {
     @Test func floatingToolbarOverlapsListAndLetsLastCardClearIt() async throws {
         let model = VideoPlayerViewModel(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         let panel = VideoDetailView(viewModel: model)
+        let controller = UIViewController()
+        controller.view = panel
+        let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 350, height: 380))
+        defer { window.isHidden = true }
         panel.render()
         for width: CGFloat in [350, 640] {
             panel.frame = CGRect(x: 0, y: 0, width: width, height: 380)
@@ -255,9 +355,10 @@ struct VideoFeatureTests {
     /// 使用局部窗口尺寸模拟 iPad 窄窗和 Duo 分隔带；同一设备可以往返经过多个分支。
     @Test func adaptiveWindowAndHingeGeometry() {
         let phone = CGSize(width: 375, height: 690)
+        let compact = CGSize(width: 420, height: 500)
         let large = CGSize(width: 850, height: 630)
         #expect(VideoPlayerLayoutMode.resolve(size: phone, divisions: []) == .vertical(playerHeight: phone.width * 9 / 16, spacing: 0))
-        #expect(VideoPlayerLayoutMode.resolve(size: CGSize(width: 420, height: 500), divisions: []) == .vertical(playerHeight: 420 * 9.0 / 16, spacing: 0))
+        #expect(VideoPlayerLayoutMode.resolve(size: compact, divisions: []) == .vertical(playerHeight: compact.width * 9 / 16, spacing: 0))
         #expect(VideoPlayerLayoutMode.resolve(size: CGSize(width: 760, height: 320), divisions: []) == .horizontal(playerWidth: 760 * 0.56, spacing: 0))
         #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: []) == .horizontal(playerWidth: large.width * 0.56, spacing: 0))
         #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: [CGRect(x: 418, y: -50, width: 12, height: 750)]) == .horizontal(playerWidth: 418, spacing: 12))
