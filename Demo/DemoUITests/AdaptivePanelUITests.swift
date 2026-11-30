@@ -193,6 +193,66 @@ final class AdaptivePanelUITests: XCTestCase {
         app.buttons["panel.close"].tap()
     }
 
+    @MainActor func testPortraitSmallPanelExpandsForKeyboardAndRestoresSmall() throws {
+        continueAfterFailure = false
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("普通 iPhone 竖屏对照") }
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { device.orientation = original }
+        device.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-panel-geometry-measurements", "-panel-literal-keyboard-input",
+                               "-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
+        app.launch()
+        openPanelExample(in: app)
+        let diagnostics = app.staticTexts["panel.diagnostics"]
+        let input = app.textFields["panel.input"]
+        let keyboard = app.keyboards.firstMatch
+        var nativeEditingFrame: CGRect?
+        for engine in ["UIKit", "QuickLayoutKit"] {
+            app.segmentedControls["panel.engine"].buttons[engine].tap()
+            app.segmentedControls["panel.detent"].buttons["1/3"].tap()
+            app.buttons["panel.open"].tap()
+            XCTAssertTrue(diagnostics.waitForExistence(timeout: 5))
+            guard diagnostics.label.contains(" · unavailable · ") else { throw XCTSkip("折叠手机另有姿态对照") }
+            func sample(_ stage: String) throws -> CGRect {
+                XCTAssertTrue(waitForStableGeometry(diagnostics))
+                XCTAssertTrue(diagnostics.label.contains("\(engine) · small · 纵屏"))
+                let values = try XCTUnwrap(diagnostics.value as? String).split(separator: ",").compactMap { Double($0) }
+                XCTAssertEqual(values.count, 5)
+                let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                shot.name = "\(engine)-\(stage)"
+                shot.lifetime = .keepAlways
+                add(shot)
+                print("PANEL_SMALL_KEYBOARD", engine, stage, values)
+                return CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+            }
+            func assertFrame(_ actual: CGRect, matches expected: CGRect) {
+                XCTAssertEqual(actual.minX, expected.minX, accuracy: 1)
+                XCTAssertEqual(actual.minY, expected.minY, accuracy: 1)
+                XCTAssertEqual(actual.width, expected.width, accuracy: 1)
+                XCTAssertEqual(actual.height, expected.height, accuracy: 1)
+            }
+            let initial = try sample("初始")
+            XCTAssertFalse(keyboard.exists)
+            input.tap()
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(waitUntil { keyboard.exists && keyboard.frame.intersection(window).height > 100 })
+            let editing = try sample("键盘展开")
+            XCTAssertGreaterThan(editing.height, initial.height + 100)
+            XCTAssertEqual(editing.maxY, window.maxY, accuracy: 1)
+            XCTAssertTrue(input.isHittable && input.frame.maxY <= keyboard.frame.minY + 1)
+            if let nativeEditingFrame { assertFrame(editing, matches: nativeEditingFrame) }
+            else { nativeEditingFrame = editing }
+
+            input.typeText("\n")
+            XCTAssertTrue(waitUntil { !keyboard.exists })
+            assertFrame(try sample("键盘收起"), matches: initial)
+            app.buttons["panel.close"].tap()
+            XCTAssertTrue(waitUntil { !diagnostics.exists })
+        }
+    }
+
     @MainActor func testScrollingKeyboardAndRotationPreserveContent() throws {
         continueAfterFailure = false
         let device = XCUIDevice.shared
@@ -211,6 +271,9 @@ final class AdaptivePanelUITests: XCTestCase {
         let diagnostics = app.staticTexts["panel.diagnostics"]
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         XCTAssertTrue(waitForStableGeometry(diagnostics))
+        let firstRow = list.cells["panel.row.0"]
+        firstRow.tap()
+        XCTAssertTrue(firstRow.isSelected)
         let initialHeight = list.frame.height
         let start = list.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -list.frame.height * 0.9)))

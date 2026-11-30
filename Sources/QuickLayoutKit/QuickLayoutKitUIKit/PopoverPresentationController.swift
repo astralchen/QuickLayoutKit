@@ -616,13 +616,28 @@ private final class PopoverKeyboardFrame: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(change(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
     @objc private func change(_ note: Notification) {
-        if let screen = note.object as? UIScreen, screen !== owner?.containerView?.window?.screen { return }
-        frame = note.name == UIResponder.keyboardWillHideNotification ? nil : note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
-        owner?.containerView?.setNeedsLayout()
+        guard let owner, let container = owner.containerView else { return }
+        if let screen = note.object as? UIScreen, screen !== container.window?.screen { return }
+        let next = note.name == UIResponder.keyboardWillHideNotification ? nil : note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect
+        guard frame != next else { return }
+        container.layoutIfNeeded()
+        frame = next
+        container.setNeedsLayout()
+        guard !owner.showsSheet,
+              let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double,
+              duration > 0 else { return }
+        let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 0
+        UIView.animate(withDuration: duration, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .init(rawValue: curve << 16)]) {
+            container.layoutIfNeeded()
+        }
     }
     func rect(in container: UIView) -> CGRect? {
         guard let frame, let screen = container.window?.screen else { return nil }
         return container.convert(frame, from: screen.coordinateSpace)
     }
-    func stop() { NotificationCenter.default.removeObserver(self) }
+    func stop() {
+        NotificationCenter.default.removeObserver(self)
+        frame = nil
+    }
 }

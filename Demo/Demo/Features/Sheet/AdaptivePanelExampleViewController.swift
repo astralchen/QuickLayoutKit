@@ -97,7 +97,7 @@ final class AdaptivePanelExampleViewController: LocalizedQuickLayoutHostingContr
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
         openButton.setTitle(Localization.text("panel.open"), for: .normal)
-        backgroundButton.setTitle(Localization.text("panel.background") + " · \(taps)", for: .normal)
+        updateBackgroundButton()
         expandLabel.text = Localization.text("panel.scrollExpansion")
         dimLabel.text = Localization.text("panel.dimming")
         expandSwitch.accessibilityLabel = expandLabel.text
@@ -200,7 +200,12 @@ final class AdaptivePanelExampleViewController: LocalizedQuickLayoutHostingContr
 
     @objc private func backgroundTapped() {
         taps += 1
-        backgroundButton.setTitle(Localization.text("panel.background") + " · \(taps)", for: .normal)
+        updateBackgroundButton()
+    }
+
+    private func updateBackgroundButton() {
+        backgroundButton.configuration?.title = "\(Localization.text("panel.background")) · \(taps)"
+        scroll.setNeedsQuickLayout()
     }
 
     @objc private func detentChanged() {
@@ -310,8 +315,8 @@ final class AdaptivePanelExampleViewController: LocalizedQuickLayoutHostingContr
 }
 
 /// 两个宿主共用这份内容，包含输入、滚动、选择和关闭操作。
-final class AdaptivePanelExampleContent: QuickLayoutHostingController, UITableViewDataSource, UITableViewDelegate {
-    let tableView = UITableView()
+final class AdaptivePanelExampleContent: QuickLayoutHostingController {
+    let tableView = PresentationExampleList(example: "panel")
     private let field = LocalizedTextField()
     private let closeButton = LocalizedButton(type: .system)
     private let diagnostics = LocalizedLabel()
@@ -336,16 +341,14 @@ final class AdaptivePanelExampleContent: QuickLayoutHostingController, UITableVi
         }
         field.placeholder = Localization.text("panel.input")
         field.accessibilityIdentifier = "panel.input"
+        field.addAction(UIAction { [weak field] _ in field?.resignFirstResponder() }, for: .editingDidEndOnExit)
         closeButton.setTitle(Localization.text("panel.close"), for: .normal)
         closeButton.accessibilityIdentifier = "panel.close"
         closeButton.addAction(UIAction { [weak self] _ in self?.onClose?() }, for: .touchUpInside)
         closeButton.setContentHuggingPriority(.required, for: .horizontal)
-        tableView.dataSource = self
-        tableView.delegate = self
         tableView.keyboardDismissMode = .interactive
         tableView.backgroundColor = .clear
-        tableView.accessibilityIdentifier = "panel.list"
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "row")
+        tableView.reloadRows()
     }
 
     override var body: Layout {
@@ -377,15 +380,5 @@ final class AdaptivePanelExampleContent: QuickLayoutHostingController, UITableVi
         super.viewWillTransition(to: size, with: coordinator)
         // windowScene 的方向在转换完成时才稳定，刷新最终尺寸与方向读数。
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in self?.onLayout?() }
-    }
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 60 }
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
-        var configuration = cell.defaultContentConfiguration()
-        configuration.text = "\(Localization.text("panel.row")) \(indexPath.row + 1)"
-        cell.contentConfiguration = configuration
-        cell.backgroundColor = .clear
-        cell.accessibilityIdentifier = "panel.row.\(indexPath.row)"
-        return cell
     }
 }

@@ -8,6 +8,79 @@ import QuickLayoutKit
 @Suite(.serialized)
 @MainActor
 struct SheetPresentationTests {
+    @Test func portraitPhoneKeyboardAnimatesMediumSheet() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        guard window.traitCollection.userInterfaceIdiom == .phone,
+              window.traitCollection.horizontalSizeClass == .compact,
+              window.traitCollection.verticalSizeClass == .regular else { return }
+        let previous = scene.keyWindow
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+
+        let native = UIViewController()
+        native.modalPresentationStyle = .pageSheet
+        native.sheetPresentationController?.detents = [.medium(), .large()]
+        native.sheetPresentationController?.selectedDetentIdentifier = .medium
+        let nativeField = UITextField(frame: CGRect(x: 16, y: 40, width: 180, height: 34))
+        native.view.addSubview(nativeField)
+        await withCheckedContinuation { end in host.present(native, animated: false) { end.resume() } }
+        let nativeMedium = native.view.convert(native.view.bounds, to: window)
+        #expect(nativeField.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(650))
+        let nativeEditing = native.view.convert(native.view.bounds, to: window)
+        #expect(nativeEditing.height > nativeMedium.height + 80)
+        #expect(nativeField.resignFirstResponder())
+        try await Task.sleep(for: .milliseconds(650))
+        #expect(native.view.convert(native.view.bounds, to: window) == nativeMedium)
+        await withCheckedContinuation { end in native.dismiss(animated: false) { end.resume() } }
+
+        let content = UIViewController()
+        let field = UITextField(frame: CGRect(x: 16, y: 40, width: 180, height: 34))
+        content.view.addSubview(field)
+        await withCheckedContinuation { end in
+            host.presentSheet(content, animated: false) {
+                $0.detents = [.medium(), .large()]
+                $0.selectedDetentIdentifier = .medium
+            } completion: { end.resume() }
+        }
+        let sheet = try #require(content.customSheetPresentationController)
+        let surface = try #require(sheet.presentedView)
+        let medium = surface.frame
+        sheet.selectedDetentIdentifier = .large
+        sheet.containerView?.layoutIfNeeded()
+        let large = surface.frame
+        sheet.selectedDetentIdentifier = .medium
+        sheet.containerView?.layoutIfNeeded()
+
+        func verifyAnimation(to target: CGRect, changeFocus: () -> Bool) async throws {
+            let start = surface.frame.minY
+            var animated = false
+            #expect(changeFocus())
+            for _ in 0..<60 {
+                try await Task.sleep(for: .milliseconds(16))
+                if let y = surface.layer.presentation()?.frame.minY,
+                   y > min(start, target.minY) + 1, y < max(start, target.minY) - 1 {
+                    animated = true
+                }
+                if animated, surface.frame == target,
+                   abs((surface.layer.presentation()?.frame.minY ?? target.minY) - target.minY) < 0.5 { break }
+            }
+            #expect(animated)
+            #expect(surface.frame == target)
+            #expect(sheet.selectedDetentIdentifier == .medium)
+        }
+        try await verifyAnimation(to: large) { field.becomeFirstResponder() }
+        let editing = content.view.convert(content.view.bounds, to: window)
+        #expect(abs(editing.minY - nativeEditing.minY) <= 1)
+        #expect(abs(editing.width - nativeEditing.width) <= 1)
+        #expect(abs(editing.height - nativeEditing.height) <= 1)
+        try await verifyAnimation(to: medium) { field.resignFirstResponder() }
+        await withCheckedContinuation { end in content.dismiss(animated: false) { end.resume() } }
+    }
+
     /// 在当前模拟器的真实窗口呈现，Device Hub 可在每轮开始前切换姿态。
     @Test func comparesDetentsInCurrentDevicePose() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

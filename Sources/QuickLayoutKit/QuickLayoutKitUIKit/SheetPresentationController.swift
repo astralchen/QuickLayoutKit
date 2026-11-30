@@ -42,6 +42,7 @@ open class SheetPresentationController: UIPresentationController {
     private let grabber = UIView()
     private let backdrop = SheetBackdrop()
     private var suppliedBottomInset: CGFloat = 0
+    private var keyboardFrameInScreen: CGRect?
     private var transitioning = false
     private var dragLayout: SheetLayout?
     private var detentAnimator: UIViewPropertyAnimator?
@@ -125,6 +126,9 @@ open class SheetPresentationController: UIPresentationController {
         material.isUserInteractionEnabled = false
         surface.addSubview(material)
         NotificationCenter.default.addObserver(self, selector: #selector(effectChanged(_:)), name: Detent.effectChanged, object: nil)
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
+        }
         let content = presentedViewController.view!
         surface.content = content
         grabber.backgroundColor = .tertiaryLabel
@@ -207,6 +211,36 @@ open class SheetPresentationController: UIPresentationController {
         presentedViewController.additionalSafeAreaInsets.bottom += adjustment
     }
 
+    func keyboardOverlaps(_ region: CGRect, in container: UIView) -> Bool {
+        guard let keyboardFrameInScreen, let screen = container.window?.screen else { return false }
+        let keyboard = container.convert(keyboardFrameInScreen, from: screen.coordinateSpace)
+        let overlap = region.intersection(keyboard)
+        return overlap.height > 0 && overlap.width >= region.width * 0.5 && keyboard.maxY >= region.maxY - 1
+    }
+
+    @objc private func keyboardChanged(_ note: Notification) {
+        guard let container = containerView, let screen = container.window?.screen else { return }
+        if let origin = note.object as? UIScreen, origin !== screen { return }
+        func hasFocus(_ view: UIView) -> Bool {
+            view.isFirstResponder || view.subviews.contains(where: hasFocus)
+        }
+        let info = note.userInfo
+        let editing = note.name != UIResponder.keyboardWillHideNotification && hasFocus(surface)
+        let next = editing ? info?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect : nil
+        guard next != keyboardFrameInScreen else { return }
+        container.layoutIfNeeded()
+        keyboardFrameInScreen = next
+        invalidateDetents()
+        guard !transitioning, dragLayout == nil else { return }
+        stopSettling()
+        let duration = info?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0
+        let curve = info?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 0
+        UIView.animate(withDuration: duration, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction, .init(rawValue: curve << 16)]) {
+            container.layoutIfNeeded()
+        }
+    }
+
     @objc private func effectChanged(_ notification: Notification) {
         if let changed = notification.object as? Detent, detents.contains(where: { $0 === changed }) { invalidateDetents() }
     }
@@ -236,7 +270,10 @@ open class SheetPresentationController: UIPresentationController {
     }
 
     func tearDown() {
-        NotificationCenter.default.removeObserver(self, name: Detent.effectChanged, object: nil)
+        for name in [Detent.effectChanged, UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.removeObserver(self, name: name, object: nil)
+        }
+        keyboardFrameInScreen = nil
         backdrop.removeTarget(self, action: #selector(tapBackground), for: .touchUpInside)
         if #available(iOS 27.1, *) {
             #if compiler(>=6.4)
@@ -374,7 +411,7 @@ extension SheetPresentationController: UIGestureRecognizerDelegate {
         touchedScroll = nil
         while let view = hit, view !== surface {
             if let scroll = view as? UIScrollView, scroll.isScrollEnabled {
-                if velocity.y < 0 && (!prefersScrollingExpandsWhenScrolledToEdge || layout.selected.id == layout.stops.last?.id) {
+                if velocity.y < 0 && (!prefersScrollingExpandsWhenScrolledToEdge || layout.selected.height >= layout.largest.height) {
                     return false
                 }
                 guard scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }

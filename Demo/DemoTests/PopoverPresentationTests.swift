@@ -1409,12 +1409,31 @@ extension PopoverPresentationTests {
         let container = try #require(pc.containerView)
         let keyboard = CGRect(x: 0, y: before.midY, width: container.bounds.width, height: container.bounds.maxY - before.midY)
         let screen = f.window.screen
-        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: screen,
-                                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: container.convert(keyboard, to: screen.coordinateSpace)])
-        container.layoutIfNeeded()
-        #expect(pc.frameOfPresentedViewInContainerView.maxY <= keyboard.minY + 1)
-        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: screen)
-        container.layoutIfNeeded()
+        let layer = try #require(pc.presentedView?.layer)
+        func checkMotion(_ name: Notification.Name, from startY: CGFloat) async throws {
+            NotificationCenter.default.post(name: name, object: screen, userInfo: [
+                UIResponder.keyboardFrameEndUserInfoKey: container.convert(keyboard, to: screen.coordinateSpace),
+                UIResponder.keyboardAnimationDurationUserInfoKey: 0.4,
+                UIResponder.keyboardAnimationCurveUserInfoKey: UIView.AnimationCurve.easeInOut.rawValue
+            ])
+            container.layoutIfNeeded()
+            let endY = layer.frame.midY
+            let range = min(startY, endY)...max(startY, endY)
+            var movedBetweenEndpoints = false
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(20))
+                if let y = layer.presentation()?.frame.midY, range.contains(y),
+                   abs(y - startY) > 1, abs(y - endY) > 1 {
+                    movedBetweenEndpoints = true
+                }
+                if movedBetweenEndpoints, abs((layer.presentation()?.frame.midY ?? endY) - endY) < 0.1 { break }
+            }
+            #expect(movedBetweenEndpoints)
+        }
+        try await checkMotion(UIResponder.keyboardWillChangeFrameNotification, from: before.midY)
+        let editing = pc.frameOfPresentedViewInContainerView
+        #expect(editing.maxY <= keyboard.minY + 1)
+        try await checkMotion(UIResponder.keyboardWillHideNotification, from: editing.midY)
         #expect(pc.frameOfPresentedViewInContainerView == before)
         await f.dismiss(content)
     }

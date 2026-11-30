@@ -159,7 +159,7 @@ final class SheetPresentationExampleViewController: LocalizedQuickLayoutHostingC
     }
 }
 
-final class SheetExampleContent: LocalizedViewController, UITableViewDataSource, SheetPresentationControllerDelegate, UISheetPresentationControllerDelegate {
+final class SheetExampleContent: LocalizedQuickLayoutHostingController, SheetPresentationControllerDelegate, UISheetPresentationControllerDelegate {
     var resolvedGeometry: [CGFloat] = []
     var showsMaterial = false
     var choose: ((Int) -> Void)?
@@ -167,15 +167,13 @@ final class SheetExampleContent: LocalizedViewController, UITableViewDataSource,
     private let medium = LocalizedButton(type: .system)
     private let large = LocalizedButton(type: .system)
     private let close = LocalizedButton(type: .system)
-    private let list = UITableView()
+    private let input = LocalizedTextField()
+    private let list = PresentationExampleList(example: "sheet")
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = showsMaterial ? .clear : .systemBackground
         if showsMaterial { list.backgroundColor = .clear }
-        list.accessibilityIdentifier = "sheet.list"
-        list.dataSource = self
-        list.register(UITableViewCell.self, forCellReuseIdentifier: "row")
         custom.setTitle("1/3", for: .normal)
         custom.accessibilityIdentifier = "sheet.third"
         custom.addAction(UIAction { [weak self] _ in self?.select(0) }, for: .touchUpInside)
@@ -185,24 +183,24 @@ final class SheetExampleContent: LocalizedViewController, UITableViewDataSource,
         medium.addAction(UIAction { [weak self] _ in self?.select(1) }, for: .touchUpInside)
         large.addAction(UIAction { [weak self] _ in self?.select(2) }, for: .touchUpInside)
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        input.borderStyle = .roundedRect
+        input.accessibilityIdentifier = "sheet.input"
+        input.returnKeyType = .done
+        input.addAction(UIAction { [weak input] _ in input?.resignFirstResponder() }, for: .editingDidEndOnExit)
+    }
 
-        let actions = UIStackView(arrangedSubviews: [custom, medium, large, close])
-        actions.distribution = .fillEqually
-        for child in [actions, list] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(child)
+    override var body: Layout {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                for button in [custom, medium, large, close] where !button.isHidden {
+                    button.resizable(axis: .horizontal)
+                }
+            }.frame(minHeight: 44)
+            input.resizable(axis: .horizontal).padding(.horizontal, 16).padding(.top, 4)
+            list.resizable().padding(.top, 8)
         }
-        let safe = view.safeAreaLayoutGuide
-        NSLayoutConstraint.activate([
-            actions.topAnchor.constraint(equalTo: safe.topAnchor, constant: 18),
-            actions.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
-            actions.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            actions.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
-            list.topAnchor.constraint(equalTo: actions.bottomAnchor),
-            list.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
-            list.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
-            list.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ])
+        .safeAreaPadding(.top, 18)
+        .safeAreaPadding(.horizontal, 0)
     }
 
     override func reloadLocalizedContent() {
@@ -210,7 +208,8 @@ final class SheetExampleContent: LocalizedViewController, UITableViewDataSource,
         medium.setTitle(Localization.text("sheet.medium"), for: .normal)
         large.setTitle(Localization.text("sheet.large"), for: .normal)
         close.setTitle(Localization.text("panel.close"), for: .normal)
-        list.reloadData()
+        input.placeholder = Localization.text("keyboard.placeholder")
+        list.reloadRows()
     }
 
     override func viewDidLayoutSubviews() {
@@ -238,16 +237,6 @@ final class SheetExampleContent: LocalizedViewController, UITableViewDataSource,
         highlight(sheet.selectedDetentIdentifier == .large ? 2 : sheet.selectedDetentIdentifier == .medium ? 1 : 0)
     }
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 60 }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath)
-        var configuration = cell.defaultContentConfiguration()
-        configuration.text = "\(Localization.text("panel.row")) \(indexPath.row + 1)"
-        cell.contentConfiguration = configuration
-        cell.accessibilityIdentifier = "sheet.row.\(indexPath.row)"
-        return cell
-    }
 }
 
 private final class SheetPoseLabel: UILabel {

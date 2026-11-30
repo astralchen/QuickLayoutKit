@@ -377,15 +377,17 @@ public final class AdaptivePanelController: UIViewController {
         let regions = AdaptivePanelContext.regions(in: safe, divisions: layoutDivisions)
         var region = selectedRegion(regions, usesSource: !sizedWindowForm || preferredPlacement == .automatic) ?? safe
         let originalBottom = region.maxY
-        // Duo 内屏页面在编辑时沿用无键盘的档位上下文，仅将显示外框临时展开。
-        let innerPhonePage = usesPageSizing && floating && innerFoldablePhone
+        // iPhone 竖屏窗口页面与 Duo 内屏在面板内编辑时保留档位，只临时展开外框。
+        let portraitPhonePage = coversWindow && traits.userInterfaceIdiom == .phone && hingeState == .unavailable
+            && traits.horizontalSizeClass == .compact && traits.verticalSizeClass == .regular
+        let expandsPageForKeyboard = usesPageSizing && (portraitPhonePage || floating && innerFoldablePhone)
         var expandsForEditing = false
         if avoidsKeyboard, let keyboardFrameInScreen, let window = view.window {
             let keyboard = view.convert(window.convert(keyboardFrameInScreen, from: window.screen.coordinateSpace), from: window)
             let intersection = region.intersection(keyboard)
             if !intersection.isNull, intersection.width >= region.width * 0.5,
                keyboard.maxY >= region.maxY - 1 {
-                if innerPhonePage, containsFirstResponder(contentViewController.view) {
+                if expandsPageForKeyboard, containsFirstResponder(contentViewController.view) {
                     expandsForEditing = true
                 } else {
                     region.size.height = max(1, keyboard.minY - region.minY)
@@ -532,7 +534,6 @@ public final class AdaptivePanelController: UIViewController {
         let grabberHeight: CGFloat = prefersGrabberVisible ? min(24, height) : 0
         grabberArea.isHidden = !prefersGrabberVisible
         surface.grabberHeight = grabberHeight
-        // 内屏的原生 Sheet 允许列表延伸至键盘背后，底部输入附件可使用内容视图的 keyboardLayoutGuide。
         surface.expandsForEditing = expandsForEditing
         grabberArea.accessibilityValue = selected.identifier.rawValue
         surface.setNeedsLayout()

@@ -168,15 +168,8 @@ final class PopoverPresentationExampleViewController: LocalizedQuickLayoutHostin
     }
 
     private func open(rect: CGRect = .null, item: UIBarButtonItem? = nil) {
-        let content = UIViewController()
+        let content = PopoverExampleContent()
         content.preferredContentSize = CGSize(width: 220, height: 140)
-        let close = UIButton(type: .close)
-        close.accessibilityIdentifier = "popover.close"
-        close.addAction(UIAction { [weak content] _ in content?.dismiss(animated: true) }, for: .touchUpInside)
-        content.view.addSubview(close)
-        close.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([close.centerXAnchor.constraint(equalTo: content.view.centerXAnchor),
-                                     close.centerYAnchor.constraint(equalTo: content.view.centerYAnchor)])
         let settings = PopoverComparisonOption.allCases.filter { appearance.contains($0) && $0 != .offset }
         let setsOffset = appearance.contains(.offset)
         if engine.selectedSegmentIndex == 0 {
@@ -225,6 +218,35 @@ final class PopoverPresentationExampleViewController: LocalizedQuickLayoutHostin
 
     func adaptivePresentationStyle(for controller: UIPresentationController, traitCollection: UITraitCollection) -> UIModalPresentationStyle {
         adapts && traitCollection.horizontalSizeClass == .compact ? .pageSheet : .none
+    }
+}
+
+private final class PopoverExampleContent: LocalizedQuickLayoutHostingController {
+    private let input = LocalizedTextField()
+    private let close = UIButton(type: .close)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        input.borderStyle = .roundedRect
+        input.accessibilityIdentifier = "popover.input"
+        input.returnKeyType = .done
+        input.addAction(UIAction { [weak input] _ in input?.resignFirstResponder() }, for: .editingDidEndOnExit)
+        close.accessibilityIdentifier = "popover.close"
+        close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+    }
+
+    override var body: Layout {
+        VStack(spacing: 8) {
+            input.resizable(axis: .horizontal)
+            close
+        }
+        .safeAreaPadding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    override func reloadLocalizedContent() {
+        super.reloadLocalizedContent()
+        input.placeholder = Localization.text("keyboard.placeholder")
     }
 }
 

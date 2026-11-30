@@ -1,5 +1,19 @@
 # 自适应面板设备验证记录
 
+## 2026-11-29 · iPhone 14 真机 · iOS 27.2.1
+
+在 Device Hub 的真机镜像中分别打开 QuickLayoutKit 和 UIKit 的 `1/3` 面板，竖屏直接点输入框，再点屏幕键盘的返回键，面板在整个过程中保持打开。两套实现的诊断读数如下，单位为 pt，位置和尺寸取自 Demo 的整数显示。
+
+| 状态 | QuickLayoutKit 外框（x, y, 宽, 高） | UIKit 外框（x, y, 宽, 高） | 两边的所选档位 |
+| --- | --- | --- | --- |
+| 点击输入框前 | 8, 559, 374, 276 | 8, 559, 374, 276 | small |
+| 软件键盘弹出 | 0, 47, 390, 797 | 0, 47, 390, 797 | small |
+| 软件键盘收起 | 8, 559, 374, 276 | 8, 559, 374, 276 | small |
+
+同一流程的自动化用例 `testPortraitSmallPanelExpandsForKeyboardAndRestoresSmall` 在 iPhone 17 模拟器（iOS 27.2）通过。iPhone 14 真机上的 XCTest runner 在建立连接前退出（code 74），上表记录的是通过真机镜像点击并读取的结果。
+
+## 2026-11-13 · 模拟器验证
+
 日期：2026-11-13。工具优先使用官方 Xcode MCP；设备姿态通过 Device Hub 操作；截图从 XCTest 的 `XCUIScreen.screens` 获取，Duo 必须核对实际亮屏。
 
 通过功能测试不代表已经逐像素复刻系统 Sheet。记录同时保留尺寸差异、系统呈现路径、失败项和未覆盖项。
