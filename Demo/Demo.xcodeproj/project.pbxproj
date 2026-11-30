@@ -659,7 +659,7 @@
 			repositoryURL = "https://github.com/astralchen/StickyPagerKit.git";
 			requirement = {
 				kind = revision;
-				revision = 68b552cf59b1c03e95c5f784cb5225e71a9ce39f;
+				revision = 4dc39b82aeceb340f79f5b34501ad428c7b8f5de;
 			};
 		};
 		77BB26A430402839001C1ED9 /* XCRemoteSwiftPackageReference "AppLocalization" */ = {
