@@ -17,6 +17,15 @@ final class VideoDetailView: QuickLayoutView {
         self.viewModel = viewModel
         super.init(frame: .zero)
         backgroundColor = .systemBackground
+        if #available(iOS 26.0, *) {
+            let interaction = UIScrollEdgeElementContainerInteraction()
+            interaction.edge = .bottom
+            dock.addInteraction(interaction)
+            pages.visibleScrollViewDidChange = { scrollView in
+                interaction.scrollView = scrollView
+                scrollView?.bottomEdgeEffect.style = .soft
+            }
+        }
         segments.accessibilityIdentifier = "video.sections"
         segments.addAction(UIAction { [weak self] _ in
             guard let self else { return }

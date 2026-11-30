@@ -8,6 +8,7 @@ final class VideoDetailPageViewController: TabPageViewController,
     private let viewModel: VideoPlayerViewModel
     private let sections = VideoPlayerViewModel.Section.allCases
     private var lastVideo: String?
+    var visibleScrollViewDidChange: ((UIScrollView?) -> Void)?
 
     var bottomContentInset: CGFloat = 0 {
         didSet {
@@ -61,8 +62,15 @@ final class VideoDetailPageViewController: TabPageViewController,
 
     func pageViewController(_ controller: TabPageViewController, didScrollToPageAt index: Int,
                             direction: TabPageViewController.NavigationDirection, animated: Bool) {
+        visibleScrollViewDidChange?((controller.selectedViewController as? VideoDetailSectionViewController)?.content.collection)
         let section = sections[index]
         if viewModel.section != section { viewModel.select(section) }
+    }
+
+    func pageViewController(_ controller: TabPageViewController, didReloadWith currentViewController: UIViewController?,
+                            currentPageIndex: Int?) {
+        // 首次加载和换片都会替换列表；横向切页由提交选择的回调更新。
+        visibleScrollViewDidChange?((currentViewController as? VideoDetailSectionViewController)?.content.collection)
     }
 }
 

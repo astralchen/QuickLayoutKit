@@ -130,6 +130,24 @@ struct VideoFeatureTests {
         let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 350, height: 600))
         defer { window.isHidden = true; model.pause() }
 
+        var originalEdgeInteraction: (any UIInteraction)?
+        func checkBottomEdgeTracks(_ list: VideoCollectionView) throws {
+            if #available(iOS 26.0, *) {
+                let dock = try #require(panel.allSubviews(of: VideoActionBarView.self).first)
+                let interactions = dock.interactions.compactMap { $0 as? UIScrollEdgeElementContainerInteraction }
+                #expect(interactions.count == 1)
+                let interaction = try #require(interactions.first)
+                #expect(interaction.scrollView === list)
+                #expect(interaction.edge == .bottom)
+                #expect(list.bottomEdgeEffect.style == .soft)
+                if let originalEdgeInteraction {
+                    #expect(interaction === originalEdgeInteraction)
+                } else {
+                    originalEdgeInteraction = interaction
+                }
+            }
+        }
+
         func show(_ section: VideoPlayerViewModel.Section) async throws -> VideoCollectionView {
             model.select(section)
             panel.layoutIfNeeded()
@@ -142,6 +160,7 @@ struct VideoFeatureTests {
                 list.layoutIfNeeded()
                 return !list.visibleCells.isEmpty
             })
+            try checkBottomEdgeTracks(list)
             return list
         }
 
@@ -194,11 +213,13 @@ struct VideoFeatureTests {
         let segments = try #require(panel.allSubviews(of: UISegmentedControl.self).first)
         #expect(segments.selectedSegmentIndex == 1)
         #expect(discussion.contentOffset.approximatelyEquals(discussionOffset))
+        try checkBottomEdgeTracks(discussion)
         pager.setSelectedIndex(0, animated: false)
         panel.layoutIfNeeded()
         #expect(model.section == .overview)
         #expect(segments.selectedSegmentIndex == 0)
         #expect(overview.contentOffset.approximatelyEquals(overviewOffset))
+        try checkBottomEdgeTracks(overview)
 
         model.play(VideoItem.titles[1])
         model.pause()
