@@ -45,11 +45,11 @@ final class TabLocalizationUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)",
                                 "-quicklayoutkit.demo.locale.identifier", "en-US"]
         app.launch()
-        let identifiers = ["examples", "chat", "voiceRoom"]
+        let identifiers = ["examples", "chat", "voiceRoom", "video"]
         for (language, titles) in [
-            ("简体中文", ["示例", "聊天", "语音房"]),
-            ("English", ["Examples", "Chat", "Voice room"]),
-            ("简体中文", ["示例", "聊天", "语音房"])
+            ("简体中文", ["示例", "聊天", "语音房", "视频"]),
+            ("English", ["Examples", "Chat", "Voice room", "Video"]),
+            ("简体中文", ["示例", "聊天", "语音房", "视频"])
         ] {
             let menu = app.buttons.matching(identifier: "demo.language.menu").firstMatch
             XCTAssertTrue(menu.waitForExistence(timeout: 10))

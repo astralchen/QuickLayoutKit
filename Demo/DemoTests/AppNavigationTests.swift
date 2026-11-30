@@ -45,7 +45,7 @@ struct AppNavigationTests {
         let model = AppNavigationViewModel(chatAvailable: false)
         var changes = 0
         model.bind { _ in changes += 1 }
-        #expect(model.state.items.map(\.id) == [.examples, .voiceRoom])
+        #expect(model.state.items.map(\.id) == [.examples, .voiceRoom, .video])
         model.select(.chat)
         model.select(.examples)
         #expect(changes == 1)

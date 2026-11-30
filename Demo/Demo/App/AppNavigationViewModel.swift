@@ -2,7 +2,7 @@ import Foundation
 
 /// 与 UIKit 无关的根功能身份；系统版本变化不会改变其他 Tab 的身份。
 enum AppTab: String, CaseIterable, Sendable {
-    case examples, chat, voiceRoom
+    case examples, chat, voiceRoom, video
 
     init?(route: MainRoute) {
         switch route {
@@ -18,6 +18,7 @@ enum AppTab: String, CaseIterable, Sendable {
         case .examples: "square.grid.2x2"
         case .chat: "message"
         case .voiceRoom: "music.mic"
+        case .video: "play.rectangle"
         }
     }
 }

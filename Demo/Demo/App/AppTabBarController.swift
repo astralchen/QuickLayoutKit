@@ -29,6 +29,7 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
             featureControllers[.chat] = FeatureNavigationController { ChatViewController() }
         }
         featureControllers[.voiceRoom] = FeatureNavigationController { VoiceRoomViewController() }
+        featureControllers[.video] = FeatureNavigationController { VideoLibraryViewController() }
         // 在 UIKit 首次创建 Tab 布局前提供完整内容，避免空项目的布局缓存。
         tabPages {
             for item in viewModel.state.items {
