@@ -8,9 +8,7 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     private let screen = AVPlayerViewController()
     private lazy var playerHost = QuickLayoutViewControllerRepresentable(screen)
     private lazy var details = VideoDetailView(viewModel: viewModel)
-    private lazy var remote = VideoPlaybackControlsView(viewModel: viewModel)
     private var initialPlay = true
-    private var tabletopDetails = false
 
     init(video: VideoItem, library: VideoLibraryStore) {
         viewModel = VideoPlayerViewModel(video: video, library: library)
@@ -26,13 +24,7 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
         screen.allowsPictureInPicturePlayback = false
         playerHost.accessibilityIdentifier = "video.player"
         details.action = { [weak self] in self?.perform($0) }
-        remote.showDetails = { [weak self] in self?.setTabletopDetails(true) }
-        details.showRemote = { [weak self] in self?.setTabletopDetails(false) }
         viewModel.didChange = { [weak self] in self?.render() }
-        viewModel.timeDidChange = { [weak self] in
-            guard let self, remote.window != nil else { return }
-            remote.updateTime()
-        }
         NotificationCenter.default.addObserver(self, selector: #selector(background(_:)), name: UIScene.didEnterBackgroundNotification, object: nil)
         render()
     }
@@ -55,41 +47,28 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     @objc private func background(_ note: Notification) {
         if (note.object as? UIWindowScene) === view.window?.windowScene { resignActiveTab() }
     }
-    private func setTabletopDetails(_ show: Bool) { tabletopDetails = show; setNeedsQuickLayout() }
     override func reloadLocalizedContent() { super.reloadLocalizedContent(); render() }
 
     private func render() {
         title = viewModel.video.title
         details.render()
-        remote.render()
     }
 
     override var body: Layout {
         GeometryReader { [self] proxy in
-            let division = VideoPlayerLayoutMode.division(in: proxy)
-            let wide = VideoPlayerLayoutMode.resolve(size: proxy.size, divisions: []) == .wide
-            if let division {
-                ArrangementView {
-                    playerHost.resizable()
-                } secondary: {
-                    if division == .tabletop && !tabletopDetails { remote.resizable() }
-                    else { details.resizable() }
-                }.arrangementViewStyle(.overlay)
-            } else if wide {
-                HStack(spacing: 0) {
-                    playerHost.resizable().frame(width: proxy.size.width * 0.56)
+            // 姿态变化只修改栈的尺寸与间距，播放器和详情始终挂在同一宿主上。
+            switch VideoPlayerLayoutMode.resolve(in: proxy) {
+            case let .vertical(height, spacing):
+                VStack(spacing: spacing) {
+                    playerHost.resizable().frame(height: height)
                     details.resizable()
                 }
-            } else {
-                VStack(spacing: 0) {
-                    playerHost.resizable().frame(height: min(proxy.size.width * 9 / 16, proxy.size.height * 0.48))
+            case let .horizontal(width, spacing):
+                HStack(spacing: spacing) {
+                    playerHost.resizable().frame(width: width)
                     details.resizable()
                 }
             }
-        }
-        .onGeometryChange(for: Bool.self, of: { VideoPlayerLayoutMode.division(in: $0) == .tabletop }) { [weak self] tabletop in
-            self?.details.setTabletop(tabletop)
-            self?.screen.showsPlaybackControls = !tabletop
         }
         .safeAreaPadding([.top, .horizontal], 0)
     }

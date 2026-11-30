@@ -1,6 +1,6 @@
 import AVFoundation
 
-/// 持有唯一的播放器。界面内容与时间轴分开通知，周期性回调无需刷新推荐网格。
+/// 持有唯一的播放器。周期性记录续播位置，播放进度变化无需刷新详情列表。
 @MainActor
 final class VideoPlayerViewModel {
     enum Section: String, CaseIterable { case overview, discussion, info }
@@ -10,7 +10,6 @@ final class VideoPlayerViewModel {
     private(set) var video: VideoItem
     private(set) var section = Section.overview
     var didChange: (() -> Void)?
-    var timeDidChange: (() -> Void)?
     private var observer: Any?
     private var lastCheckpoint: Double = 0
     private var pendingResume: Double?
@@ -31,7 +30,6 @@ final class VideoPlayerViewModel {
         let actual = player.currentItem?.duration.seconds ?? .nan
         return actual.isFinite && actual > 0 ? actual : Double(video.seconds)
     }
-    var muted: Bool { player.isMuted }
     var playing: Bool { player.timeControlStatus != .paused }
 
     func play(_ next: VideoItem) {
@@ -62,21 +60,12 @@ final class VideoPlayerViewModel {
     func toggleSaved() { library.toggle(video); didChange?() }
     func post(_ text: String) { library.comment(text, on: video); select(.discussion) }
     func pause() { player.pause(); checkpoint() }
-    func togglePlayback() {
-        if playing { pause() } else {
-            if time >= duration - 0.2 { seek(0) }
-            player.play()
-        }
-        timeDidChange?()
-    }
-    func toggleMute() { player.isMuted.toggle(); timeDidChange?() }
     func seek(_ seconds: Double) {
         player.seek(to: CMTime(seconds: min(duration, max(0, seconds)), preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: .zero)
     }
 
     private func tick() {
-        timeDidChange?()
         if abs(time - lastCheckpoint) >= 5 || (time > 0 && time >= duration - 0.2 && lastCheckpoint != time) { checkpoint() }
     }
 

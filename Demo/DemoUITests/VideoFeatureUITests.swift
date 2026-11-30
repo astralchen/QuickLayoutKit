@@ -15,6 +15,25 @@ final class VideoFeatureUITests: XCTestCase {
         capture("当前姿态的完整片库")
     }
 
+    /// 保留当前折叠姿态，验证进入内嵌播放后可以直接访问详情与讨论。
+    func testInlinePlaybackShowsDetailsInCurrentPosture() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        let card = app.cells["video.card.sintel"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        card.tap()
+        let sections = app.segmentedControls["video.sections"].firstMatch
+        XCTAssertTrue(sections.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.collectionViews["video.details.scroll"].firstMatch.isHittable)
+        XCTAssertFalse(app.buttons["video.remote.play"].exists)
+        capture("内嵌播放与影片详情")
+        sections.buttons.element(boundBy: 1).tap()
+        XCTAssertTrue(sections.buttons.element(boundBy: 1).isSelected)
+    }
+
     func testScrollLibraryBehindFixedNavigation() {
         let device = XCUIDevice.shared
         let orientation = device.orientation

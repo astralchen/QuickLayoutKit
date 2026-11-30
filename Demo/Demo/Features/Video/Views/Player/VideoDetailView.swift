@@ -6,7 +6,6 @@ import UIKit
 final class VideoDetailView: QuickLayoutView {
     enum Action { case comment, export, share }
     var action: ((Action) -> Void)?
-    var showRemote: (() -> Void)?
     var shareButton: UIButton { dock.share }
 
     private let viewModel: VideoPlayerViewModel
@@ -20,10 +19,8 @@ final class VideoDetailView: QuickLayoutView {
     private let metadata = JournalLabel(.subheadline, color: VideoTheme.accent)
     private let summary = JournalLabel(.body, color: .secondaryLabel)
     private let heading = JournalLabel(.headline)
-    private let remoteButton = UIButton(type: .system)
     private let disclosure = UIButton(type: .system)
     private var expanded = false
-    private var tabletop = false
     private var lastVideo: String?
     private var lastSection: VideoPlayerViewModel.Section?
 
@@ -42,8 +39,6 @@ final class VideoDetailView: QuickLayoutView {
             expanded.toggle()
             render()
         }, for: .touchUpInside)
-        remoteButton.addAction(UIAction { [weak self] _ in self?.showRemote?() }, for: .touchUpInside)
-        remoteButton.accessibilityIdentifier = "video.remote.return"
         dock.comment.addAction(UIAction { [weak self] _ in self?.action?(.comment) }, for: .touchUpInside)
         dock.save.addAction(UIAction { [weak self] _ in self?.viewModel.toggleSaved() }, for: .touchUpInside)
         dock.export.addAction(UIAction { [weak self] _ in self?.action?(.export) }, for: .touchUpInside)
@@ -53,12 +48,6 @@ final class VideoDetailView: QuickLayoutView {
         name.accessibilityTraits.insert(.header)
     }
     required init?(coder: NSCoder) { fatalError() }
-
-    func setTabletop(_ value: Bool) {
-        guard tabletop != value else { return }
-        tabletop = value
-        setNeedsQuickLayout()
-    }
 
     func render() {
         let video = viewModel.video
@@ -76,7 +65,6 @@ final class VideoDetailView: QuickLayoutView {
         metadata.text = [video.category, video.year, video.duration].compactMap { $0 }.joined(separator: "   ·   ")
         summary.text = video.url == nil ? Localization.text("video.unavailable") : video.summary
         disclosure.setTitle(Localization.text(expanded ? "video.less" : "video.details"), for: .normal)
-        remoteButton.setTitle(Localization.text("video.controls"), for: .normal)
         dock.configure(saved: viewModel.saved)
         let section = viewModel.section
         let comments = section == .discussion ? viewModel.comments : []
@@ -118,10 +106,8 @@ final class VideoDetailView: QuickLayoutView {
 
     override var body: Layout {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                segments.resizable(axis: .horizontal).frame(maxWidth: 460)
-                if tabletop { remoteButton }
-            }.padding(.horizontal, 14).padding(.vertical, 8)
+            segments.resizable(axis: .horizontal).frame(maxWidth: 460)
+                .padding(.horizontal, 14).padding(.vertical, 8)
             collection.resizable().overlay(alignment: .bottom) {
                 dock.resizable(axis: .horizontal).frame(maxWidth: 440)
                     .padding(.horizontal, 12).safeAreaPadding(.bottom, 6)
