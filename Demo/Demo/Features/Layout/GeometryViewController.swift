@@ -37,7 +37,7 @@ final class GeometryViewController: LocalizedQuickLayoutHostingController {
         code.textColor = .systemIndigo
         code.semanticContentAttribute = .forceLeftToRight
         code.textAlignment = .left
-        // 几何坐标可能包含较长的小数，允许在数字内部换行，避免窄窗口被单个词撑宽。
+        // 窄窗口下允许长字段换行。
         metrics.lineBreakMode = .byCharWrapping
         metrics.accessibilityIdentifier = "geometry.metrics"
         page.accessibilityIdentifier = "geometry.page"
@@ -167,37 +167,74 @@ final class GeometryViewController: LocalizedQuickLayoutHostingController {
     private func display(_ proxy: GeometryProxy, counting: Bool = true) {
         if counting { callbacks += 1 }
         var rows = ["\(Localization.text("geometry.callbacks")): \(callbacks)",
-                    "size: \(proxy.size)", "safeArea: \(proxy.safeAreaInsets)"]
+                    "size: \(GeometryMetricsFormat.string(proxy.size))", "safeArea: \(GeometryMetricsFormat.string(proxy.safeAreaInsets))"]
         switch selection {
         case 0:
-            rows += ["local: \(proxy.frame(in: .local))", "global: \(proxy.frame(in: .global))",
-                     "named: \(proxy.frame(in: .named("stage")))",
-                     "bounds: \(String(describing: proxy.bounds(of: .named("stage"))))",
-                     "scroll: \(proxy.frame(in: .scrollView))"]
+            rows += ["local: \(GeometryMetricsFormat.string(proxy.frame(in: .local)))", "global: \(GeometryMetricsFormat.string(proxy.frame(in: .global)))",
+                     "named: \(GeometryMetricsFormat.string(proxy.frame(in: .named("stage"))))",
+                     "bounds: \(proxy.bounds(of: .named("stage")).map(GeometryMetricsFormat.string) ?? "nil")",
+                     "scroll: \(GeometryMetricsFormat.string(proxy.frame(in: .scrollView)))"]
         case 1:
-            rows += ["Anchor: \(String(describing: proxy.resolve(canvas.anchor)))",
-                     "UIView: \(String(describing: proxy.resolve(canvas.viewAnchor)))"]
+            rows += ["Anchor: \(proxy.resolve(canvas.anchor).map(GeometryMetricsFormat.string) ?? "nil")",
+                     "UIView: \(proxy.resolve(canvas.viewAnchor).map(GeometryMetricsFormat.string) ?? "nil")"]
         case 2:
-            if #available(iOS 26.0, *) { rows.append("corners: \(proxy.containerCornerInsets)") }
-            if #available(iOS 27.0, *) { rows.append("radii: \(String(describing: proxy.concentricCornerRadii(in: CGRect(x: 8, y: 8, width: 80, height: 60))))") }
-            if #available(iOS 27.1, *) { rows.append("margins: \(proxy.contentMargins(for: .container))") }
+            if #available(iOS 26.0, *) { rows.append("corners: \(GeometryMetricsFormat.string(proxy.containerCornerInsets))") }
+            if #available(iOS 27.0, *) { rows.append("radii: \(proxy.concentricCornerRadii(in: CGRect(x: 8, y: 8, width: 80, height: 60)).map(GeometryMetricsFormat.string) ?? "nil")") }
+            if #available(iOS 27.1, *) { rows.append("margins: \(GeometryMetricsFormat.string(proxy.contentMargins(for: .container)))") }
             else { rows.append(Localization.text("geometry.requires271")) }
         case 5:
             if let grid = canvas.gridMetrics {
-                rows += ["Grid: \(grid.columns) × \(grid.rows)", "Cell: \(grid.cellSize)"]
+                rows += ["Grid: \(grid.columns) × \(grid.rows)", "Cell: \(GeometryMetricsFormat.string(grid.cellSize))"]
             }
         case 4:
-            rows += ["Reader: \(canvas.readerSize)", "Child: \(canvas.readerChildSize)"]
+            rows += ["Reader: \(GeometryMetricsFormat.string(canvas.readerSize))", "Child: \(GeometryMetricsFormat.string(canvas.readerChildSize))"]
         default:
             if #available(iOS 27.1, *) {
                 let regions = proxy.reservedRegions(kind: .occlusion, options: includeInactive ? .includeInactive : [], layoutDirectionBehavior: mirrors ? .mirrors : .fixed)
                     + proxy.reservedRegions(kind: .division, options: includeInactive ? .includeInactive : [], layoutDirectionBehavior: mirrors ? .mirrors : .fixed)
-                rows += regions.map { "\($0.kind): \($0.frame) · active=\($0.isActive)" }
+                rows += regions.map { "\($0.kind): \(GeometryMetricsFormat.string($0.frame)) · active=\($0.isActive)" }
                 if regions.isEmpty { rows.append(Localization.text("geometry.noRegions")) }
             } else { rows.append(Localization.text("geometry.requires271")) }
         }
         let text = rows.joined(separator: "\n")
         if metrics.text != text { metrics.text = text; setNeedsQuickLayout() }
+    }
+}
+
+/// 仅格式化展示文本，几何计算仍使用原始精度。
+private enum GeometryMetricsFormat {
+    private static let numberStyle = FloatingPointFormatStyle<Double>.number
+        .precision(.fractionLength(0...2))
+        .grouping(.never)
+        .locale(Locale(identifier: "en_US_POSIX"))
+
+    static func string(_ value: CGFloat) -> String {
+        // 避免接近零的负数显示成 “-0”。
+        Double(abs(value) < 0.005 ? 0 : value).formatted(numberStyle)
+    }
+
+    static func string(_ size: CGSize) -> String {
+        "(\(string(size.width)), \(string(size.height)))"
+    }
+
+    static func string(_ point: CGPoint) -> String {
+        "(\(string(point.x)), \(string(point.y)))"
+    }
+
+    static func string(_ rect: CGRect) -> String {
+        "(\(string(rect.origin.x)), \(string(rect.origin.y)), \(string(rect.width)), \(string(rect.height)))"
+    }
+
+    static func string(_ insets: EdgeInsets) -> String {
+        "(top: \(string(insets.top)), bottom: \(string(insets.bottom)), leading: \(string(insets.leading)), trailing: \(string(insets.trailing)))"
+    }
+
+    static func string(_ corners: RectangleCornerInsets) -> String {
+        "(topLeading: \(string(corners.topLeading)), topTrailing: \(string(corners.topTrailing)), bottomLeading: \(string(corners.bottomLeading)), bottomTrailing: \(string(corners.bottomTrailing)))"
+    }
+
+    static func string(_ radii: RectangleCornerRadii) -> String {
+        "(topLeading: \(string(radii.topLeading)), topTrailing: \(string(radii.topTrailing)), bottomLeading: \(string(radii.bottomLeading)), bottomTrailing: \(string(radii.bottomTrailing)))"
     }
 }
 
