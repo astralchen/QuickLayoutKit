@@ -290,6 +290,20 @@ struct VideoFeatureTests {
         list.setContentOffset(CGPoint(x: 0, y: list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom), animated: false)
         let last = try #require(list.layoutAttributesForItem(at: path))
         #expect(list.convert(last.frame, to: library.view).maxY <= library.view.safeAreaLayoutGuide.layoutFrame.maxY + 1)
+
+        // 同一窗口增加、移除顶部附加安全区后，材质头栏须重新测高并继续紧贴频道栏。
+        for top: CGFloat in [0, 54, 30] {
+            library.additionalSafeAreaInsets.top = top
+            window.layoutIfNeeded()
+            library.view.layoutIfNeeded()
+            let updatedSafeFrame = library.view.safeAreaLayoutGuide.layoutFrame
+            let updatedSearchFrame = search.convert(search.bounds, to: library.view)
+            let updatedHeaderFrame = header.convert(header.bounds, to: library.view)
+            let updatedChannelsFrame = channels.convert(channels.bounds, to: library.view)
+            #expect(updatedSafeFrame.contains(updatedSearchFrame))
+            #expect(abs(updatedHeaderFrame.maxY - updatedChannelsFrame.minY) < 1)
+            #expect(list.convert(list.bounds, to: library.view) == library.view.bounds)
+        }
     }
 
     /// 浮层下保留列表视口，胶囊边缘透传，四个实际按钮仍可命中。

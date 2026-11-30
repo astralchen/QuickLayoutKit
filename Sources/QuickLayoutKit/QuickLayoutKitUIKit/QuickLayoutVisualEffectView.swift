@@ -120,6 +120,9 @@ open class QuickLayoutVisualEffectView:
     open override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         quickLayoutEnvironmentState.update(self, explicitReason: .safeArea)
+        // safeAreaPadding 会改变材质宿主的自然尺寸，父级也需要重新测量。
+        invalidateIntrinsicContentSize()
+        superview?.setNeedsLayout()
     }
 
     /// 将布局边距变化发布给宿主环境。
