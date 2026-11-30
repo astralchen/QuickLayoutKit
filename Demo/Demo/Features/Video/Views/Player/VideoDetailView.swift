@@ -44,6 +44,8 @@ final class VideoDetailView: QuickLayoutView {
         dock.export.addAction(UIAction { [weak self] _ in self?.action?(.export) }, for: .touchUpInside)
         dock.share.addAction(UIAction { [weak self] _ in self?.action?(.share) }, for: .touchUpInside)
         collection.accessibilityIdentifier = "video.details.scroll"
+        // 指示器边距由操作栏的实测位置统一计算，避免系统再次叠加底部安全区。
+        collection.automaticallyAdjustsScrollIndicatorInsets = false
         collection.openVideo = { [weak viewModel] in viewModel?.play($0) }
         name.accessibilityTraits.insert(.header)
     }
