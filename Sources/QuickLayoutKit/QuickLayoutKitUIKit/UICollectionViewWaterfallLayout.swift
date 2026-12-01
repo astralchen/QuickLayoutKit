@@ -129,10 +129,10 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
         /// - Parameters:
         ///   - scrollDirection: 滚动方向，默认垂直。
         ///   - interSectionSpacing: 分区间距，默认零；赋给布局后需为有限非负值。
-        ///   - contentInsetsReference: 边距参考，默认 `.none`。
+        ///   - contentInsetsReference: 边距参考，默认 `.safeArea`，与 UIKit 组合布局一致。
         public init(scrollDirection: UICollectionView.ScrollDirection = .vertical,
                     interSectionSpacing: CGFloat = 0,
-                    contentInsetsReference: UIContentInsetsReference = .none) {
+                    contentInsetsReference: UIContentInsetsReference = .safeArea) {
             self.scrollDirection = scrollDirection
             self.interSectionSpacing = interSectionSpacing
             self.contentInsetsReference = contentInsetsReference
@@ -141,8 +141,8 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
         public var scrollDirection: UICollectionView.ScrollDirection = .vertical
         /// 相邻分区的主轴间距。默认值为 0，不属于背景或固定范围。
         public var interSectionSpacing: CGFloat = 0
-        /// 分区边距参考边界。默认值为 .none，仍始终尊重 adjustedContentInset。
-        public var contentInsetsReference: UIContentInsetsReference = .none
+        /// 分区边距参考边界。默认值为 `.safeArea`，与 UIKit 组合布局一致，同时避免与 adjustedContentInset 重复叠加。
+        public var contentInsetsReference: UIContentInsetsReference = .safeArea
     }
 
     /// 与 UICollectionViewCompositionalLayout 的 provider 参数保持一致。
@@ -352,6 +352,10 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
         let crossStart: CGFloat
         /// 扣除参考边距及分区边距后的可用交叉轴长度。
         let crossLength: CGFloat
+        /// 仅扣除参考边距（不含分区 contentInsets）的交叉轴起点，供分区背景装饰视图使用。
+        let referenceCrossStart: CGFloat
+        /// 仅扣除参考边距（不含分区 contentInsets）的可用交叉轴长度，供分区背景装饰视图使用。
+        let referenceCrossLength: CGFloat
         /// 同一列或行内相邻条目的主轴间距。
         let line: CGFloat
         /// 已验证并去重的主轴起止补充视图描述。
@@ -878,15 +882,16 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
         let inset = item.contentInsets
         guard [inset.top, inset.leading, inset.bottom, inset.trailing].allSatisfy(\.isFinite) else { return nil }
         let section = geometry.sections[index]
-        guard section.length > 0, geometry.crossLength > 0 else { return nil }
+        let metrics = section.metrics
+        guard section.length > 0, metrics.referenceCrossLength > 0 else { return nil }
         let start = geometry.horizontal ? inset.leading : inset.top
         let end = geometry.horizontal ? inset.trailing : inset.bottom
         let crossStart = geometry.horizontal ? inset.top : (geometry.rtl ? inset.trailing : inset.leading)
         let crossEnd = geometry.horizontal ? inset.bottom : (geometry.rtl ? inset.leading : inset.trailing)
         let length = max(0, section.length - start - end)
-        let crossLength = max(0, geometry.crossLength - crossStart - crossEnd)
+        let crossLength = max(0, metrics.referenceCrossLength - crossStart - crossEnd)
         guard length > 0, crossLength > 0 else { return nil }
-        return physicalRect(origin: geometry.starts[index] + start, cross: crossStart, length: length, crossLength: crossLength)
+        return physicalRect(origin: geometry.starts[index] + start, cross: metrics.referenceCrossStart + crossStart, length: length, crossLength: crossLength)
     }
     /// 返回指定分区背景的属性；无对应类型、位置无效或矩形为空时返回 `nil`。
     open override func layoutAttributesForDecorationView(ofKind elementKind: String, at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
@@ -1288,7 +1293,8 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
     private func sectionMetrics(_ section: Int, bounds: CGRect) -> SectionMetrics {
         let configuration = resolvedSection(section, bounds: bounds)
         let inset = configuration.contentInsets
-        let sectionInsetReference = configuration.contentInsetsReference == .automatic ? self.configuration.contentInsetsReference : configuration.contentInsetsReference
+        let inheritedReference = configuration.contentInsetsReference == .automatic ? self.configuration.contentInsetsReference : configuration.contentInsetsReference
+        let sectionInsetReference: UIContentInsetsReference = inheritedReference == .automatic ? .safeArea : inheritedReference
         // 边距参考值与 adjustedContentInset 使用物理方向；分区边距在此按布局方向解析一次。
         let leftInset = rtl ? inset.trailing : inset.leading
         let rightInset = rtl ? inset.leading : inset.trailing
@@ -1308,10 +1314,13 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
         }
         // 坐标范围已经扣除 adjustedContentInset；这里只补足参考边距与分区边距之和的差值。
         let crossAvailable = max(0, cross(bounds.size) - (horizontal ? adjusted.top + adjusted.bottom : adjusted.left + adjusted.right))
+        let referenceCrossStart = sectionInsetReference == .none ? 0 : (horizontal ? max(0, reference.top - adjusted.top) : max(0, reference.left - adjusted.left))
+        let referenceCrossEnd = sectionInsetReference == .none ? 0 : (horizontal ? max(0, reference.bottom - adjusted.bottom) : max(0, reference.right - adjusted.right))
+        let referenceCrossLength = max(0, crossAvailable - referenceCrossStart - referenceCrossEnd)
         let start = horizontal ? max(0, reference.top + inset.top - adjusted.top) : max(0, reference.left + leftInset - adjusted.left)
         let end = horizontal ? max(0, reference.bottom + inset.bottom - adjusted.bottom) : max(0, reference.right + rightInset - adjusted.right)
-        let crossStart = (sectionInsetReference == .none || sectionInsetReference == .automatic) ? (horizontal ? inset.top : leftInset) : start
-        let crossEnd = (sectionInsetReference == .none || sectionInsetReference == .automatic) ? (horizontal ? inset.bottom : rightInset) : end
+        let crossStart = sectionInsetReference == .none ? (horizontal ? inset.top : leftInset) : start
+        let crossEnd = sectionInsetReference == .none ? (horizontal ? inset.bottom : rightInset) : end
         let available = max(0, crossAvailable - crossStart - crossEnd)
         let boundary = boundaries(configuration)
         let lanes: [ResolvedLane]
@@ -1325,6 +1334,7 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
             configuration: configuration, lanes: lanes,
             uniformLaneLength: lanes.allSatisfy { $0.crossLength == lanes.first?.crossLength } ? lanes.first?.crossLength : nil,
             crossStart: crossStart, crossLength: available,
+            referenceCrossStart: referenceCrossStart, referenceCrossLength: referenceCrossLength,
             line: line, boundary: boundary,
             startInset: horizontal ? inset.leading : inset.top,
             endInset: horizontal ? inset.trailing : inset.bottom,
