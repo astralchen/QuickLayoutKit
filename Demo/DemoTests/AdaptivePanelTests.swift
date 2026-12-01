@@ -61,7 +61,9 @@ struct AdaptivePanelTests {
             maximum = context.maximumDetentValue
             nativeMedium = UISheetPresentationController.Detent.medium().resolvedValue(in: context)
             var divisions: [CGRect] = []
+            #if compiler(>=6.4)
             if #available(iOS 27.1, *) { divisions = host.view.reservedRegions(kind: .division, options: .includeInactive).map(\.frame) }
+            #endif
             let comparison = AdaptivePanelContext(containerBounds: window.bounds, availableRegion: window.safeAreaLayoutGuide.layoutFrame,
                 divisionRegions: divisions, containerTraitCollection: context.containerTraitCollection,
                 maximumDetentValue: maximum, hingeAngle: nil, hingeState: .unavailable)

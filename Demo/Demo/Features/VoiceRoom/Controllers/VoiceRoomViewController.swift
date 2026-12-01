@@ -486,8 +486,8 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
     /// 根据在线人数和房间资料刷新页头文案。
     private func reloadRoomHeader(using state: VoiceRoomViewModel.State) {
         roomHeaderView.configure(
-            roomTitle: Localization.text("liveRoom.room.title"),
-            roomSubtitle: Localization.text("liveRoom.room.subtitle"),
+            roomTitle: Localization.text(viewModel.roomInformation.titleKey),
+            roomSubtitle: Localization.text(viewModel.roomInformation.subtitleKey),
             audience: Localization.text(
                 "liveRoom.room.audience",
                 state.audienceCount

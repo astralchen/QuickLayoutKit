@@ -368,7 +368,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
         }
         capture(app, "navigation-portrait")
         app.buttons.matching(identifier: "app.tab.voiceRoom").firstMatch.tap()
-        XCTAssertTrue(app.buttons["liveRoom.gift.button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["liveRoom.lobby.join.9527"].waitForExistence(timeout: 5))
         app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
         XCTAssertTrue(increment.waitForExistence(timeout: 5))
         XCTAssertTrue(increment.isHittable)

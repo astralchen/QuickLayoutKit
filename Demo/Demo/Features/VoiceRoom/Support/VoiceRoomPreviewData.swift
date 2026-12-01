@@ -11,6 +11,10 @@
 @MainActor
 enum VoiceRoomPreviewData {
 
+    static func makeLobby() -> RoomLobbyViewModel {
+        RoomLobbyViewModel(catalog: RoomListing.catalog)
+    }
+
     /// 预览使用的固定房间号和主播名称。
     static let roomInformation = RoomInformation(
         roomID: "PREVIEW-9527",

@@ -56,9 +56,9 @@ final class RoomInformationViewController:
         informationView.configure(
             content: RoomInformationView.Content(
                 profile: .init(
-                    roomTitle: Localization.text("liveRoom.room.title"),
+                    roomTitle: Localization.text(state.information.titleKey),
                     roomSubtitle: Localization.text(
-                        "liveRoom.room.subtitle"
+                        state.information.subtitleKey
                     ),
                     avatarAccessibilityLabel: Localization.text(
                         "liveRoom.info.avatar.accessibility"

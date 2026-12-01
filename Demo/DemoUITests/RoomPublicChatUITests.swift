@@ -177,6 +177,7 @@ final class RoomPublicChatUITests: XCTestCase {
         XCTAssertTrue(route.waitForExistence(timeout: 10))
         XCTAssertTrue(route.isHittable)
         route.tap()
+        app.buttons["liveRoom.lobby.join.9527"].tap()
         XCTAssertTrue(app.buttons["liveRoom.more.button"].waitForExistence(timeout: 10))
         return app
     }

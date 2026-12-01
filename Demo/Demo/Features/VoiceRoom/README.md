@@ -30,6 +30,14 @@
 15. 业务命令的等待状态由请求自身持有，普通快照不能清除。成功响应经过版本与结构校验后，即使已被推送提交或被更新的推送覆盖，也视为已确认，且不回退舞台。
 16. 送礼提交边界必须校验收礼人 `userID` 唯一；重复收礼人请求整体拒绝，不扣款。
 
+## 一级大厅
+
+语音房 Tab 由 `RoomLobbyViewController` 承接。「发现」与「已关注」使用 StickyPagerKit 分页，各页由 ListKit 的 CollectionListAdapter 驱动 UICollectionView，按房间号复用系统单元格。推荐卡使用通用 UICollectionViewCell 和由 @QuickLayout 布局的 UIContentConfiguration，房间行使用 UICollectionViewListCell 的系统内容配置。大厅使用 UIKit、QuickLayoutKit 和随包封面图，iOS 26 起进房按钮使用系统玻璃配置，iOS 15–25 使用填充配置。房间舞台仍使用 `VoiceRoomViewController`。
+
+房间列表随容器有效宽度排成一至三列，辅助功能字号使用单列。Duo 存在贯穿容器的活动折叠分隔区时，菜单和列表一起放在较大的一侧。关注为空时，iOS 17 起使用系统空状态，早期版本使用同文案与操作的 UIKit 布局。
+
+`RoomListing` 描述目录条目，`RoomLobbyViewModel` 按房间号延迟创建并复用会话。「已关注」从会话已确认的关注状态派生。返回列表或再次进房会保留本次使用期间的公屏、余额和玩法。房间标题与简介统一来自 `RoomInformation`，大厅、舞台和资料页随应用语言刷新。
+
 ## 舞台解析
 
 - `party` 解析为 `party.nine`，容量为 9，合法位置为 `0...8`。

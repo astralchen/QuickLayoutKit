@@ -141,6 +141,7 @@ final class RoomPKUITests: XCTestCase {
         XCTAssertTrue(route.waitForExistence(timeout: 10))
         XCTAssertTrue(route.isHittable)
         route.tap()
+        app.buttons["liveRoom.lobby.join.9527"].tap()
         let more = app.buttons["liveRoom.more.button"]
         XCTAssertTrue(more.waitForExistence(timeout: 10))
         more.tap()

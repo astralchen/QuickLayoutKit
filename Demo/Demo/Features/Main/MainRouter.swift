@@ -99,7 +99,7 @@ final class MainRouter: MainRouting {
         case .dashboard:
             DashboardViewController()
         case .voiceRoom:
-            VoiceRoomViewController()
+            RoomLobbyViewController()
         case .chat:
             if #available(iOS 26.0, *) {
                 ChatViewController()

@@ -16,6 +16,7 @@ final class VoiceRoomGiftEffectsUITests: XCTestCase {
         }
         XCTAssertTrue(route.isHittable)
         route.tap()
+        app.buttons["liveRoom.lobby.join.9527"].tap()
         let audienceButton = app.buttons["liveRoom.audience.button"]
         XCTAssertTrue(audienceButton.waitForExistence(timeout: 10))
         audienceButton.tap()
@@ -40,6 +41,7 @@ final class VoiceRoomGiftEffectsUITests: XCTestCase {
         }
         XCTAssertTrue(route.isHittable)
         route.tap()
+        app.buttons["liveRoom.lobby.join.9527"].tap()
         let giftButton = app.buttons["liveRoom.gift.button"]
         XCTAssertTrue(giftButton.waitForExistence(timeout: 10))
         giftButton.tap()
@@ -64,6 +66,7 @@ final class VoiceRoomGiftEffectsUITests: XCTestCase {
         for _ in 0..<10 where !route.isHittable { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.isHittable)
         route.tap()
+        app.buttons["liveRoom.lobby.join.9527"].tap()
         let giftButton = app.buttons["liveRoom.gift.button"]
         XCTAssertTrue(giftButton.waitForExistence(timeout: 10))
         giftButton.tap()
