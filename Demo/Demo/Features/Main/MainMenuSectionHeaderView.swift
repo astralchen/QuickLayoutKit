@@ -118,7 +118,7 @@ extension MainRoute {
         case .voiceRoom:
             .systemPink
         case .chat, .collectionContentConfiguration, .waterfallContentConfiguration, .tableContentConfiguration,
-             .macroTableContentConfiguration, .macroCollectionContentConfiguration:
+             .macroTableContentConfiguration, .macroCollectionContentConfiguration, .macroWaterfallContentConfiguration:
             .systemGreen
         case .representable, .swiftUIBridge:
             .systemOrange

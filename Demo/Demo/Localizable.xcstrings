@@ -12187,6 +12187,29 @@
         }
       }
     },
+    "demo.contentConfiguration.macroWaterfall.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout · ListKit Waterfall (#59)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout · ListKit Waterfall (#59)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout 内容配置 · ListKit 瀑布流 (#59)"
+          }
+        }
+      }
+    },
     "demo.contentConfiguration.table.footer" : {
       "extractionState" : "manual",
       "localizations" : {

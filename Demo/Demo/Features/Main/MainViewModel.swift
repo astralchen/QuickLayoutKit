@@ -48,6 +48,7 @@ final class MainViewModel {
             .tableContentConfiguration,
             .macroTableContentConfiguration,
             .macroCollectionContentConfiguration,
+            .macroWaterfallContentConfiguration,
         ]),
         .init(titleKey: "main.section.screens", routes: [.profile, .dashboard, .counter, .dailyRecord, .navigationLab, .trailGuide]),
         .init(titleKey: "main.section.hosting", routes: [.representable]),
