@@ -12141,6 +12141,52 @@
         }
       }
     },
+    "demo.contentConfiguration.macroCollection.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout · Collection (#59)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout · Collection (#59)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout 内容配置 · Collection (#59)"
+          }
+        }
+      }
+    },
+    "demo.contentConfiguration.macroTable.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout · Table (#59)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout · Table (#59)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "@QuickLayout 内容配置 · Table (#59)"
+          }
+        }
+      }
+    },
     "demo.contentConfiguration.table.footer" : {
       "extractionState" : "manual",
       "localizations" : {

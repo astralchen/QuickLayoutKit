@@ -112,6 +112,10 @@ final class MainRouter: MainRouting {
             ContentConfigurationWaterfallViewController()
         case .tableContentConfiguration:
             ContentConfigurationTableViewController()
+        case .macroTableContentConfiguration:
+            MacroContentConfigurationTableViewController()
+        case .macroCollectionContentConfiguration:
+            MacroContentConfigurationCollectionViewController()
         case .keyboard:
             KeyboardHandlingViewController()
         case .form:

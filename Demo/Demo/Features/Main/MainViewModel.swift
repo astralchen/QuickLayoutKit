@@ -43,7 +43,11 @@ final class MainViewModel {
             .horizontalScroll, .dynamicScroll, .keyboard, .form,
         ]),
         .init(titleKey: "main.section.lists", routes: [
-            .collectionContentConfiguration, .waterfallContentConfiguration, .tableContentConfiguration,
+            .collectionContentConfiguration,
+            .waterfallContentConfiguration,
+            .tableContentConfiguration,
+            .macroTableContentConfiguration,
+            .macroCollectionContentConfiguration,
         ]),
         .init(titleKey: "main.section.screens", routes: [.profile, .dashboard, .counter, .dailyRecord, .navigationLab, .trailGuide]),
         .init(titleKey: "main.section.hosting", routes: [.representable]),
