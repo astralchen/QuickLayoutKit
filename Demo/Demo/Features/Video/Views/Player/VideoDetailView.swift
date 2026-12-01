@@ -57,6 +57,8 @@ final class VideoDetailView: QuickLayoutView {
                     .padding(.horizontal, 12).safeAreaPadding(.bottom, 6)
             }
         }
+        // 详情区按自身安全区避让窗口边缘，播放器仍可铺满上方或侧边的区域。
+        .safeAreaPadding([.top, .horizontal], 0)
     }
 
     override func layoutSubviews() {

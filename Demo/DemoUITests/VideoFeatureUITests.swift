@@ -29,9 +29,43 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertTrue(sections.waitForExistence(timeout: 8))
         XCTAssertTrue(app.collectionViews["video.details.scroll"].firstMatch.isHittable)
         XCTAssertFalse(app.buttons["video.remote.play"].exists)
+        let language = app.buttons["demo.language.menu"].firstMatch
+        let back = app.buttons["video.action.back"].firstMatch
+        let player = app.otherElements["video.player"].firstMatch
+        XCTAssertTrue(back.isHittable)
+        XCTAssertTrue(language.isHittable)
+        XCTAssertLessThan(back.frame.midX, language.frame.midX)
+        XCTAssertTrue(player.frame.contains(back.frame) && player.frame.contains(language.frame))
+        XCTAssertFalse(app.navigationBars.firstMatch.exists)
+        capture("画面顶部的返回与语言菜单")
+        // 调出 AVKit 自带的控件，确认返回与全屏具有独立的点击区域。
+        let fullscreen = app.buttons["Fullscreen Button"].firstMatch
+        if !(fullscreen.exists && fullscreen.isHittable) {
+            player.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.65)).tap()
+        }
+        let controlsVisible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: fullscreen)
+        let visibility = XCTWaiter.wait(for: [controlsVisible], timeout: 3)
+        if visibility != .completed {
+            capture("播放控件点击区域")
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        XCTAssertEqual(visibility, .completed)
+        XCTAssertGreaterThanOrEqual(fullscreen.frame.minY - back.frame.maxY, 7.5)
+        language.tap()
+        let english = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "English")).firstMatch
+        XCTAssertTrue(english.waitForExistence(timeout: 5))
+        english.tap()
+        XCTAssertTrue(sections.buttons["Discussion"].firstMatch.waitForExistence(timeout: 5))
         capture("内嵌播放与影片详情")
         sections.buttons.element(boundBy: 1).tap()
         XCTAssertTrue(sections.buttons.element(boundBy: 1).isSelected)
+        language.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "简体中文")).firstMatch.tap()
+        XCTAssertTrue(sections.buttons["讨论"].firstMatch.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 6))
     }
 
     func testScrollLibraryBehindFixedNavigation() {

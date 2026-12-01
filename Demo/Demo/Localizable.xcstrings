@@ -24,6 +24,29 @@
         }
       }
     },
+    "video.backToLibrary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to video library"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回视频片库"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "العودة إلى مكتبة الفيديو"
+          }
+        }
+      }
+    },
     "video.brand": {
       "extractionState": "manual",
       "localizations": {

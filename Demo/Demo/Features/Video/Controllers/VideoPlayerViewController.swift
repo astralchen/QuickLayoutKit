@@ -8,6 +8,7 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     private let screen = AVPlayerViewController()
     private lazy var playerHost = QuickLayoutViewControllerRepresentable(screen)
     private lazy var details = VideoDetailView(viewModel: viewModel)
+    private let playerNavigation = VideoPlayerNavigationView()
     private var initialPlay = true
 
     init(video: VideoItem, library: VideoLibraryStore) {
@@ -19,19 +20,22 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.largeTitleDisplayMode = .never
-        view.backgroundColor = .systemBackground
+        playerNavigation.goBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
+        // 仅为 AVKit 控件预留按钮高度，视频画面仍使用播放器的完整边界。
+        screen.additionalSafeAreaInsets.top = VideoPlayerNavigationView.controlsInset
+        view.backgroundColor = .black
         screen.player = viewModel.player
         screen.allowsPictureInPicturePlayback = false
         playerHost.accessibilityIdentifier = "video.player"
         details.action = { [weak self] in self?.perform($0) }
-        viewModel.didChange = { [weak self] in self?.render() }
+        viewModel.didChange = { [weak self] in self?.details.render() }
         NotificationCenter.default.addObserver(self, selector: #selector(background(_:)), name: UIScene.didEnterBackgroundNotification, object: nil)
-        render()
+        details.render()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        navigationController?.setNavigationBarHidden(false, animated: animated)
+        navigationController?.setNavigationBarHidden(true, animated: animated)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -47,11 +51,14 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     @objc private func background(_ note: Notification) {
         if (note.object as? UIWindowScene) === view.window?.windowScene { resignActiveTab() }
     }
-    override func reloadLocalizedContent() { super.reloadLocalizedContent(); render() }
-
-    private func render() {
-        title = viewModel.video.title
+    override func reloadLocalizedContent() {
+        super.reloadLocalizedContent()
+        playerNavigation.reloadLocalizedContent()
         details.render()
+    }
+
+    private var playback: Layout {
+        playerHost.resizable().overlay { playerNavigation.resizable() }
     }
 
     override var body: Layout {
@@ -60,17 +67,22 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
             switch VideoPlayerLayoutMode.resolve(in: proxy) {
             case let .vertical(height, spacing):
                 VStack(spacing: spacing) {
-                    playerHost.resizable().frame(height: height)
+                    playback.frame(height: height)
                     details.resizable()
                 }
             case let .horizontal(width, spacing):
                 HStack(spacing: spacing) {
-                    playerHost.resizable().frame(width: width)
+                    playback.frame(width: width)
                     details.resizable()
                 }
             }
         }
-        .safeAreaPadding([.top, .horizontal], 0)
+    }
+
+    override var prefersStatusBarHidden: Bool { true }
+
+    override func accessibilityPerformEscape() -> Bool {
+        navigationController?.popViewController(animated: true) != nil
     }
 
     private func perform(_ action: VideoDetailView.Action) {
