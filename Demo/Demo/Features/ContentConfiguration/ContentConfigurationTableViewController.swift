@@ -41,6 +41,7 @@ final class ContentConfigurationTableViewController: LocalizedViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        contentView.onSelectCard = { [viewModel] id in viewModel.toggleExpansion(for: id) }
         bindViewModel()
     }
 
@@ -67,6 +68,7 @@ final class ContentConfigurationTableViewController: LocalizedViewController {
 
         contentView.render(
             items: state.items,
+            expandedIDs: state.expandedIDs,
             headerTitle: headerTitle,
             headerDetail: headerDetail,
             footerTitle: footerTitle

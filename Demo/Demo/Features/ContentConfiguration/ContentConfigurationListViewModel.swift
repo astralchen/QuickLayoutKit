@@ -29,7 +29,7 @@ final class ContentConfigurationListViewModel {
         }
 
         static let collection = Configuration(
-            repetitionCount: 1,
+            repetitionCount: 3,
             headerTitleKey: "demo.contentConfiguration.collection.header",
             headerDetailKey: "demo.contentConfiguration.collection.header.detail",
             footerTitleKey: "demo.contentConfiguration.collection.footer"
@@ -44,6 +44,7 @@ final class ContentConfigurationListViewModel {
     }
 
     struct State {
+        var expandedIDs: Set<ContentConfigurationListItemID> = []
         let items: [ContentConfigurationListItem]
         let headerTitle: String?
         let headerDetail: String?
@@ -85,11 +86,20 @@ final class ContentConfigurationListViewModel {
         render(state)
     }
 
+    func toggleExpansion(for id: ContentConfigurationListItemID) {
+        if !state.expandedIDs.insert(id).inserted {
+            state.expandedIDs.remove(id)
+        }
+        render?(state)
+    }
+
     func refreshLocalizedContent() {
+        let expandedIDs = state.expandedIDs
         state = Self.makeState(
             configuration: configuration,
             localizer: localizer
         )
+        state.expandedIDs = expandedIDs
         render?(state)
     }
 

@@ -46,7 +46,7 @@ extension ApplicationTests {
             )
         )
         let contentView = try #require(
-            cell.allSubviews(of: ContentConfigurationView.self).first
+            cell.allSubviews(of: CardContentView.self).first
         )
         contentView.layoutIfNeeded()
         let iconView = contentView.iconView
@@ -205,7 +205,7 @@ extension ApplicationTests {
             )
         )
         let rtlContentView = try #require(
-            rtlCell.allSubviews(of: ContentConfigurationView.self).first
+            rtlCell.allSubviews(of: CardContentView.self).first
         )
         rtlContentView.layoutIfNeeded()
         let rtlIconFrame = rtlContentView.iconView.convert(
@@ -333,7 +333,7 @@ extension ApplicationTests {
             )
         )
         let returnedContent = try #require(
-            returnedCell.allSubviews(of: ContentConfigurationView.self).first
+            returnedCell.allSubviews(of: CardContentView.self).first
         )
         returnedContent.layoutIfNeeded()
         let returnedHeader = try #require(
@@ -426,7 +426,7 @@ extension ApplicationTests {
             }
             return header.sectionContentView.titleLabel.text
                     == "rtl.demo.contentConfiguration.table.header"
-                && cell.allSubviews(of: ContentConfigurationView.self).first?.titleLabel.text
+                && cell.allSubviews(of: CardContentView.self).first?.titleLabel.text
                     == "rtl.contentConfiguration.sample.title.1"
         }
         #expect(localizedContentDidApply)
@@ -438,7 +438,7 @@ extension ApplicationTests {
             )
         )
         let localizedContent = try #require(
-            localizedCell.allSubviews(of: ContentConfigurationView.self).first
+            localizedCell.allSubviews(of: CardContentView.self).first
         )
         localizedContent.layoutIfNeeded()
         let localizedHeader = try #require(
@@ -526,7 +526,7 @@ extension ApplicationTests {
             )
         )
         let newlyVisibleContent = try #require(
-            newlyVisibleCell.allSubviews(of: ContentConfigurationView.self).first
+            newlyVisibleCell.allSubviews(of: CardContentView.self).first
         )
         newlyVisibleCell.layoutIfNeeded()
         newlyVisibleContent.layoutIfNeeded()

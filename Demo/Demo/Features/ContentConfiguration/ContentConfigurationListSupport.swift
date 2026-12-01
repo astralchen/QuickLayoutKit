@@ -17,6 +17,16 @@ nonisolated struct ContentConfigurationListItemID: Hashable, Sendable {
 struct ContentConfigurationListItem {
     let id: ContentConfigurationListItemID
     let model: ContentConfigurationModel
+
+    func cardConfiguration(expandedIDs: Set<ContentConfigurationListItemID>) -> CardConfiguration {
+        CardConfiguration(
+            title: model.title,
+            detail: model.detail,
+            isExpanded: expandedIDs.contains(id),
+            imageName: model.imageName,
+            imageTint: model.themeColor
+        )
+    }
 }
 
 /// 在主 Actor 读取当前语言并生成列表展示数据。

@@ -24,7 +24,12 @@ struct ContentConfigurationCollectionTests {
         }
         let controller = ContentConfigurationCollectionViewController(
             viewModel: ContentConfigurationListViewModel(
-                configuration: .collection,
+                configuration: .init(
+                    repetitionCount: 1,
+                    headerTitleKey: headerKey,
+                    headerDetailKey: detailKey,
+                    footerTitleKey: footerKey
+                ),
                 localizer: localizer
             )
         )

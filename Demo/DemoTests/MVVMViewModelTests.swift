@@ -238,8 +238,8 @@ struct MVVMViewModelTests {
             localizer: strings.localizer
         )
 
-        #expect(collectionViewModel.state.items.count == 4)
-        #expect(Set(collectionViewModel.state.items.map(\.id)).count == 4)
+        #expect(collectionViewModel.state.items.count == 12)
+        #expect(Set(collectionViewModel.state.items.map(\.id)).count == 12)
         #expect(collectionViewModel.state.headerTitle == "first.demo.contentConfiguration.collection.header")
         #expect(collectionViewModel.state.headerDetail == "first.demo.contentConfiguration.collection.header.detail")
         #expect(collectionViewModel.state.footerTitle == "first.demo.contentConfiguration.collection.footer")
@@ -248,9 +248,17 @@ struct MVVMViewModelTests {
         #expect(tableViewModel.state.headerTitle == "first.demo.contentConfiguration.table.header")
         #expect(tableViewModel.state.footerTitle == "first.demo.contentConfiguration.table.footer")
 
+        let firstCard = tableViewModel.state.items[0].id
+        let repeatedCard = tableViewModel.state.items[4].id
+        tableViewModel.toggleExpansion(for: firstCard)
+        tableViewModel.toggleExpansion(for: repeatedCard)
+        tableViewModel.toggleExpansion(for: firstCard)
+
         strings.prefix = "second."
         tableViewModel.refreshLocalizedContent()
         collectionViewModel.refreshLocalizedContent()
+        #expect(tableViewModel.state.expandedIDs == [repeatedCard])
+        #expect(collectionViewModel.state.expandedIDs.isEmpty)
         #expect(collectionViewModel.state.headerTitle == "second.demo.contentConfiguration.collection.header")
         #expect(collectionViewModel.state.headerDetail == "second.demo.contentConfiguration.collection.header.detail")
         #expect(collectionViewModel.state.footerTitle == "second.demo.contentConfiguration.collection.footer")

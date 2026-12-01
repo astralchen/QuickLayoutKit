@@ -79,27 +79,20 @@ final class ContentConfigurationCollectionViewController: LocalizedViewControlle
         adapter.apply(transaction: .disabled) {
             ListSection(.content) {
                 ForEach(state.items, id: \.id) { item in
-                    Row(model: item.model, cell: UICollectionViewListCell.self) {
-                        cell, model, _ in
+                    let card = item.cardConfiguration(expandedIDs: state.expandedIDs)
+                    Row(model: card, cell: QuickLayoutContentCollectionViewCell.self) { cell, card, _ in
                         cell.backgroundConfiguration = .clear()
-                        cell.contentConfiguration = ContentConfigurationView.Configuration(
-                            model: model,
-                            cornerRadius: 8
-                        )
+                        cell.contentConfiguration = card
                     }
-                    .onSelect { context in
+                    .onSelect { [weak self] context in
                         context.collectionView.deselectItem(
                             at: context.indexPath,
                             animated: true
                         )
+                        self?.viewModel.toggleExpansion(for: item.id)
                     }
-                    // Item identity 在切换语言时保持稳定；把影响内容和
-                    // self-sizing 高度的值放进 refreshID，驱动可见 cell 重配。
-                    .refreshID([
-                        item.model.title,
-                        item.model.detail,
-                        item.model.imageName,
-                    ])
+                    .refreshID(card)
+                    .refresh(when: .refreshIDChanges, action: .reconfigure(layout: .invalidate))
                 }
             } supplementaries: {
                 if let title = state.headerTitle {

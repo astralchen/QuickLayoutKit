@@ -9,6 +9,72 @@ import QuickLayoutKit
 
 extension ApplicationTests {
 
+    @Test(arguments: [true, false])
+    func cardExpansionSurvivesScrolling(inTable: Bool) async throws {
+        let viewModel = ContentConfigurationListViewModel(
+            configuration: inTable ? .table : .collection,
+            localizer: Localizer { key, _ in
+                key.contains("sample.detail") ? String(repeating: "Wrapped detail ", count: 8) : "Title"
+            }
+        )
+        let controller: UIViewController = inTable
+            ? ContentConfigurationTableViewController(viewModel: viewModel)
+            : ContentConfigurationCollectionViewController(viewModel: viewModel)
+        let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 320, height: 320))
+        defer { window.isHidden = true }
+
+        let first = IndexPath(item: 0, section: 0)
+        let last = IndexPath(item: viewModel.state.items.count - 1, section: 0)
+        let cardAt: (IndexPath) -> (configuration: CardConfiguration, height: CGFloat)?
+        let isFirstVisible: () -> Bool
+        let selectFirst: () -> Void
+        let scrollTo: (IndexPath) -> Void
+        if let table = (controller as? ContentConfigurationTableViewController)?.tableView {
+            cardAt = { path in
+                guard let cell = table.cellForRow(at: path),
+                      let card = cell.contentConfiguration as? CardConfiguration else { return nil }
+                return (card, cell.bounds.height)
+            }
+            selectFirst = { table.delegate?.tableView?(table, didSelectRowAt: first) }
+            isFirstVisible = { table.indexPathsForVisibleRows?.contains(first) == true }
+            scrollTo = { table.scrollToRow(at: $0, at: .top, animated: false) }
+        } else {
+            let collection = try #require(controller.view.allSubviews(of: UICollectionView.self).first)
+            cardAt = { path in
+                guard let cell = collection.cellForItem(at: path),
+                      let card = cell.contentConfiguration as? CardConfiguration else { return nil }
+                return (card, cell.bounds.height)
+            }
+            selectFirst = { collection.delegate?.collectionView?(collection, didSelectItemAt: first) }
+            isFirstVisible = { collection.indexPathsForVisibleItems.contains(first) }
+            scrollTo = { collection.scrollToItem(at: $0, at: .top, animated: false) }
+        }
+
+        let collapsed = try #require(cardAt(first))
+        #expect(!collapsed.configuration.isExpanded)
+        selectFirst()
+        let didExpand = await waitForCondition {
+            window.layoutIfNeeded()
+            guard let card = cardAt(first) else { return false }
+            return card.configuration.isExpanded && card.height > collapsed.height + 1
+        }
+        #expect(didExpand)
+        scrollTo(last)
+        window.layoutIfNeeded()
+        #expect(!isFirstVisible())
+        #expect(cardAt(last)?.configuration.isExpanded == false)
+        scrollTo(first)
+        window.layoutIfNeeded()
+        #expect(cardAt(first)?.configuration.isExpanded == true)
+        selectFirst()
+        let didCollapse = await waitForCondition {
+            window.layoutIfNeeded()
+            guard let card = cardAt(first) else { return false }
+            return !card.configuration.isExpanded && abs(card.height - collapsed.height) <= 1
+        }
+        #expect(didCollapse)
+    }
+
     @Test func contentConfigurationViewUpdatesAndSelfSizes() throws {
         let firstModel = ContentConfigurationModel(
             title: "First",
@@ -65,7 +131,7 @@ extension ApplicationTests {
         collectionView.layoutIfNeeded()
         let cell = try #require(
             collectionView.cellForItem(at: IndexPath(item: 0, section: 0))
-                as? UICollectionViewListCell
+                as? QuickLayoutContentCollectionViewCell
         )
         cell.contentConfiguration = ContentConfigurationView.Configuration(
             model: firstModel
@@ -178,7 +244,7 @@ extension ApplicationTests {
             tableView.cellForRow(at: IndexPath(row: 0, section: 0))
         )
         let cellContentView = try #require(
-            cell.allSubviews(of: ContentConfigurationView.self).first
+            cell.allSubviews(of: CardContentView.self).first
         )
         #expect(cellContentView.titleLabel.text?.isEmpty == false)
         let cellFittingSize = cell.systemLayoutSizeFitting(
@@ -616,11 +682,11 @@ extension ApplicationTests {
         collectionView.reloadData()
         collectionView.layoutIfNeeded()
 
-        #expect(collectionView.numberOfItems(inSection: 0) == 4)
+        #expect(collectionView.numberOfItems(inSection: 0) == 12)
         #expect(
             collectionView.cellForItem(
                 at: IndexPath(item: 0, section: 0)
-            ) is UICollectionViewListCell
+            ) is QuickLayoutContentCollectionViewCell
         )
     }
 }

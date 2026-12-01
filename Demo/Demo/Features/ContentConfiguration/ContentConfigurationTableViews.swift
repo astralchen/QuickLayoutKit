@@ -12,6 +12,7 @@ import QuickLayoutKit
 
 final class ContentConfigurationTableListView: UIView {
 
+    var onSelectCard: ((ContentConfigurationListItemID) -> Void)?
     let tableView = UITableView(frame: .zero, style: .insetGrouped)
 
     private lazy var adapter = TableListAdapter<ContentConfigurationListSection>(
@@ -31,6 +32,7 @@ final class ContentConfigurationTableListView: UIView {
 
     func render(
         items: [ContentConfigurationListItem],
+        expandedIDs: Set<ContentConfigurationListItemID> = [],
         headerTitle: String,
         headerDetail: String,
         footerTitle: String,
@@ -63,29 +65,21 @@ final class ContentConfigurationTableListView: UIView {
         ) {
             TableSection(.content) {
                 TableForEach(items, id: \.id) { item in
-                    TableRow(
-                        model: item.model,
-                        cell: UITableViewCell.self
-                    ) { cell, model, _ in
+                    let card = item.cardConfiguration(expandedIDs: expandedIDs)
+                    TableRow(model: card, cell: QuickLayoutContentTableViewCell.self) { cell, card, _ in
                         cell.selectionStyle = .none
                         cell.backgroundConfiguration = .clear()
-                        cell.contentConfiguration = ContentConfigurationView.Configuration(
-                            model: model
-                        )
+                        cell.contentConfiguration = card
                     }
-                    .onSelect { context in
+                    .onSelect { [weak self] context in
                         context.tableView.deselectRow(
                             at: context.indexPath,
                             animated: true
                         )
+                        self?.onSelectCard?(item.id)
                     }
-                    // 行 identity 不随语言变化，文案参与 refreshID 才能让
-                    // 已显示的 self-sizing cell 重新配置并测量高度。
-                    .refreshID([
-                        item.model.title,
-                        item.model.detail,
-                        item.model.imageName,
-                    ])
+                    .refreshID(card)
+                    .refresh(when: .refreshIDChanges, action: .reconfigure(layout: .invalidate))
                 }
             } header: {
                 TableHeader(

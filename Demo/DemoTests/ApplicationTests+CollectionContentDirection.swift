@@ -42,10 +42,10 @@ extension ApplicationTests {
         let cell = try #require(
             collectionView.cellForItem(
                 at: IndexPath(item: 0, section: 0)
-            ) as? UICollectionViewListCell
+            ) as? QuickLayoutContentCollectionViewCell
         )
         let contentView = try #require(
-            cell.allSubviews(of: ContentConfigurationView.self).first
+            cell.allSubviews(of: CardContentView.self).first
         )
         contentView.layoutIfNeeded()
         let iconView = contentView.iconView
@@ -95,10 +95,10 @@ extension ApplicationTests {
         let rtlCell = try #require(
             collectionView.cellForItem(
                 at: IndexPath(item: 0, section: 0)
-            ) as? UICollectionViewListCell
+            ) as? QuickLayoutContentCollectionViewCell
         )
         let rtlContentView = try #require(
-            rtlCell.allSubviews(of: ContentConfigurationView.self).first
+            rtlCell.allSubviews(of: CardContentView.self).first
         )
         rtlContentView.layoutIfNeeded()
         let rtlIconFrame = rtlContentView.iconView.convert(
@@ -165,10 +165,10 @@ extension ApplicationTests {
         let returnedCell = try #require(
             collectionView.cellForItem(
                 at: IndexPath(item: 0, section: 0)
-            ) as? UICollectionViewListCell
+            ) as? QuickLayoutContentCollectionViewCell
         )
         let returnedContent = try #require(
-            returnedCell.allSubviews(of: ContentConfigurationView.self).first
+            returnedCell.allSubviews(of: CardContentView.self).first
         )
         returnedContent.layoutIfNeeded()
 
@@ -235,11 +235,11 @@ extension ApplicationTests {
             guard
                 let cell = collectionView.cellForItem(
                     at: IndexPath(item: 0, section: 0)
-                ) as? UICollectionViewListCell
+                ) as? QuickLayoutContentCollectionViewCell
             else {
                 return false
             }
-            return cell.allSubviews(of: ContentConfigurationView.self).first?.titleLabel.text
+            return cell.allSubviews(of: CardContentView.self).first?.titleLabel.text
                 == "rtl.contentConfiguration.sample.title.1"
         }
         #expect(localizedContentDidApply)
@@ -248,10 +248,10 @@ extension ApplicationTests {
         let localizedCell = try #require(
             collectionView.cellForItem(
                 at: IndexPath(item: 0, section: 0)
-            ) as? UICollectionViewListCell
+            ) as? QuickLayoutContentCollectionViewCell
         )
         let localizedContent = try #require(
-            localizedCell.allSubviews(of: ContentConfigurationView.self).first
+            localizedCell.allSubviews(of: CardContentView.self).first
         )
         localizedContent.layoutIfNeeded()
         #expect(localizedContent.titleLabel.text == "rtl.contentConfiguration.sample.title.1")
@@ -288,10 +288,10 @@ extension ApplicationTests {
         let newlyVisibleCell = try #require(
             collectionView.cellForItem(
                 at: IndexPath(item: 3, section: 0)
-            ) as? UICollectionViewListCell
+            ) as? QuickLayoutContentCollectionViewCell
         )
         let newlyVisibleContent = try #require(
-            newlyVisibleCell.allSubviews(of: ContentConfigurationView.self).first
+            newlyVisibleCell.allSubviews(of: CardContentView.self).first
         )
         newlyVisibleCell.layoutIfNeeded()
         newlyVisibleContent.layoutIfNeeded()
@@ -345,11 +345,11 @@ extension ApplicationTests {
             guard
                 let cell = collectionView.cellForItem(
                     at: IndexPath(item: 0, section: 0)
-                ) as? UICollectionViewListCell
+                ) as? QuickLayoutContentCollectionViewCell
             else {
                 return false
             }
-            return cell.allSubviews(of: ContentConfigurationView.self).first?.titleLabel.text
+            return cell.allSubviews(of: CardContentView.self).first?.titleLabel.text
                 == "returned.contentConfiguration.sample.title.1"
         }
         #expect(returnedLocalizedContentDidApply)
@@ -359,10 +359,10 @@ extension ApplicationTests {
         let returnedLocalizedCell = try #require(
             collectionView.cellForItem(
                 at: IndexPath(item: 0, section: 0)
-            ) as? UICollectionViewListCell
+            ) as? QuickLayoutContentCollectionViewCell
         )
         let returnedLocalizedContent = try #require(
-            returnedLocalizedCell.allSubviews(of: ContentConfigurationView.self).first
+            returnedLocalizedCell.allSubviews(of: CardContentView.self).first
         )
         returnedLocalizedContent.layoutIfNeeded()
         let returnedLocalizedIconWindowFrame =
