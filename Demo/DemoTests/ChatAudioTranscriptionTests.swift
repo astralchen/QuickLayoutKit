@@ -417,10 +417,12 @@ struct ChatAudioTranscriptionTests {
             }, isTyping: false)
         }
         conversation.render(state(), reason: .initial)
-        #expect(await eventually { conversation.collectionView.cellForItem(at: IndexPath(item: 23, section: 0)) != nil })
+        // 首次展示会在列表仍透明时准备气泡并定位到底部；显示后再模拟用户翻看历史。
+        try #require(await eventually { conversation.initialPresentation.isPresented })
         let collection = conversation.collectionView
         collection.scrollToItem(at: IndexPath(item: 8, section: 0), at: .top, animated: false)
         collection.layoutIfNeeded()
+        try #require(!conversation.isNearBottom)
         let cell = try #require(collection.cellForItem(at: IndexPath(item: 8, section: 0)))
         let before = cell.convert(cell.bounds, to: window).minY
         let oldHeight = cell.bounds.height
