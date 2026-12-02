@@ -3,7 +3,18 @@ import UIKit
 /// 随文本内容自动伸缩的多行文本框。
 /// 容器提供宽度，Auto Layout 或 QuickLayout 根据换行后的内容测量高度。
 @MainActor
-public final class GrowingTextView: UITextView {
+open class GrowingTextView: UITextView {
+    /// 编辑器为空时显示的提示文字。设置普通文本会替换原有的富文本样式。
+    open var placeholder: String? {
+        get { attributedPlaceholder?.string }
+        set { attributedPlaceholder = newValue.map { NSAttributedString(string: $0) } }
+    }
+
+    /// 带样式的占位文本。赋值时复制，设为 nil 会清除提示。
+    @NSCopying open var attributedPlaceholder: NSAttributedString? {
+        didSet { updatePlaceholderAppearance() }
+    }
+
     /// 以当前字体的行数或文本框的总高度限定伸缩范围。
     public enum HeightLimits: Equatable {
         /// 按当前字体的可见行数计算高度，再加上文本容器的上下内边距。
@@ -28,6 +39,7 @@ public final class GrowingTextView: UITextView {
     private var isRefreshing = false
     private var heightAnimator: UIViewPropertyAnimator?
     private var lineMetrics: (font: UIFont, first: CGFloat, advance: CGFloat)?
+    private let placeholderLabel = UILabel()
 
     public override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -43,7 +55,12 @@ public final class GrowingTextView: UITextView {
         if font == nil { font = .preferredFont(forTextStyle: .body) }
         adjustsFontForContentSizeCategory = true
         isScrollEnabled = false
+        placeholderLabel.numberOfLines = 0
+        placeholderLabel.isUserInteractionEnabled = false
+        placeholderLabel.isAccessibilityElement = false
+        addSubview(placeholderLabel)
         isConfigured = true
+        updatePlaceholderAppearance()
         NotificationCenter.default.addObserver(self, selector: #selector(editingChanged),
                                                name: UITextView.textDidChangeNotification, object: self)
         refreshHeight()
@@ -56,7 +73,13 @@ public final class GrowingTextView: UITextView {
         didSet { refreshHeight(animated: isFirstResponder) }
     }
     public override var font: UIFont? {
-        didSet { refreshHeight() }
+        didSet {
+            updatePlaceholderAppearance()
+            refreshHeight()
+        }
+    }
+    public override var textAlignment: NSTextAlignment {
+        didSet { updatePlaceholderAppearance() }
     }
     public override var textContainerInset: UIEdgeInsets {
         didSet { refreshHeight() }
@@ -65,6 +88,28 @@ public final class GrowingTextView: UITextView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         if bounds.width != measuredWidth { refreshHeight() }
+        updatePlaceholderVisibility()
+        guard !placeholderLabel.isHidden else { return }
+        // 与正文共用文本容器的内边距和行片段留白，提示文字不参与编辑器高度测量。
+        let padding = textContainer.lineFragmentPadding
+        let width = max(0, bounds.width - textContainerInset.left - textContainerInset.right - 2 * padding)
+        let size = placeholderLabel.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+        placeholderLabel.frame = CGRect(x: textContainerInset.left + padding, y: textContainerInset.top,
+                                        width: width, height: size.height)
+    }
+
+    private func updatePlaceholderAppearance() {
+        guard isConfigured else { return }
+        placeholderLabel.font = font ?? .preferredFont(forTextStyle: .body)
+        placeholderLabel.textColor = .placeholderText
+        placeholderLabel.textAlignment = textAlignment
+        placeholderLabel.attributedText = attributedPlaceholder
+        updatePlaceholderVisibility()
+        setNeedsLayout()
+    }
+
+    private func updatePlaceholderVisibility() {
+        placeholderLabel.isHidden = textStorage.length > 0 || (placeholderLabel.attributedText?.length ?? 0) == 0
     }
 
     @objc private func editingChanged() {
@@ -120,7 +165,9 @@ public final class GrowingTextView: UITextView {
     }
 
     private func refreshHeight(animated: Bool = false) {
-        guard isConfigured, !isRefreshing, bounds.width > 0 else { return }
+        guard isConfigured else { return }
+        updatePlaceholderVisibility()
+        guard !isRefreshing, bounds.width > 0 else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         let widthChanged = measuredWidth != bounds.width

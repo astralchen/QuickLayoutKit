@@ -7,7 +7,6 @@ final class GrowingTextExampleController: LocalizedQuickLayoutHostingController,
     override var localizedTitleKey: String? { "demo.growingText.title" }
 
     private let editor = GrowingTextView()
-    private let placeholder = UILabel()
     private let sendButton = UIButton(type: .system)
     private let durationControl = UISegmentedControl(items: ["", "", ""])
     private let sentMessage = UITextView()
@@ -38,11 +37,6 @@ final class GrowingTextExampleController: LocalizedQuickLayoutHostingController,
         editor.textContainerInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
         editor.textContainer.lineFragmentPadding = 0
         editor.accessibilityIdentifier = "growing.editor"
-        placeholder.font = editor.font
-        placeholder.adjustsFontForContentSizeCategory = true
-        placeholder.textColor = .placeholderText
-        placeholder.isAccessibilityElement = false
-        placeholder.isUserInteractionEnabled = false
         sendButton.setImage(UIImage(systemName: "arrow.up.circle.fill", withConfiguration:
             UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)), for: .normal)
         sendButton.accessibilityIdentifier = "growing.send"
@@ -64,11 +58,7 @@ final class GrowingTextExampleController: LocalizedQuickLayoutHostingController,
                 .resizable()
                 .padding(.bottom, 8)
             HStack(alignment: .bottom, spacing: 0) {
-                editor
-                    .resizable(axis: .horizontal)
-                    .overlay(alignment: .topLeading) {
-                        placeholder.padding(.top, editor.textContainerInset.top)
-                    }
+                editor.resizable(axis: .horizontal)
                 sendButton.resizable().frame(width: 44, height: 44)
             }
             .padding(.leading, 14)
@@ -84,8 +74,8 @@ final class GrowingTextExampleController: LocalizedQuickLayoutHostingController,
 
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
-        placeholder.text = Localization.text("imessage.composer.placeholder")
-        editor.accessibilityLabel = placeholder.text
+        editor.placeholder = Localization.text("imessage.composer.placeholder")
+        editor.accessibilityLabel = editor.placeholder
         sendButton.accessibilityLabel = Localization.text("imessage.composer.send")
         durationControl.accessibilityLabel = Localization.text("growing.animation")
         durationControl.setTitle(Localization.text("growing.noAnimation"), forSegmentAt: 0)
@@ -104,7 +94,6 @@ final class GrowingTextExampleController: LocalizedQuickLayoutHostingController,
     }
 
     func textViewDidChange(_ textView: UITextView) {
-        placeholder.isHidden = !textView.text.isEmpty
         sendButton.isHidden = textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
