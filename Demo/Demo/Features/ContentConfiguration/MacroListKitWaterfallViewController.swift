@@ -345,20 +345,14 @@ final class MacroListKitWaterfallViewController: LocalizedQuickLayoutHostingCont
         }
         collectionView.layoutIfNeeded()
         resetScrollOffsetToStart()
-        render(resetOffset: true)
+        render()
+        resetScrollOffsetToStart()
     }
 
     func toggleItem(id: Int) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         items[index].isExpanded.toggle()
-        UIView.performWithoutAnimation {
-            render()
-            collectionView.collectionViewLayout.invalidateLayout()
-            collectionView.layoutIfNeeded()
-            for cell in collectionView.visibleCells {
-                cell.layoutIfNeeded()
-            }
-        }
+        render()
     }
 
     // MARK: - Private
@@ -388,21 +382,10 @@ final class MacroListKitWaterfallViewController: LocalizedQuickLayoutHostingCont
         collectionView.alwaysBounceVertical = !isHorizontal
     }
 
-    private func render(resetOffset: Bool = false) {
+    private func render() {
         let axis = currentAxis
         let currentItems = items
-        adapter.apply(transaction: .disabled, completion: { [weak self] _ in
-            guard let self else { return }
-            UIView.performWithoutAnimation {
-                self.collectionView.layoutIfNeeded()
-                for cell in self.collectionView.visibleCells {
-                    cell.layoutIfNeeded()
-                }
-                if resetOffset {
-                    self.resetScrollOffsetToStart()
-                }
-            }
-        }) {
+        adapter.apply(transaction: .disabled) {
             ListSection(0) {
                 ForEach(currentItems, id: \.id) { item in
                     Row(item.id, model: item, cell: UICollectionViewCell.self) { cell, item, _ in
@@ -413,11 +396,10 @@ final class MacroListKitWaterfallViewController: LocalizedQuickLayoutHostingCont
                         cell.backgroundConfiguration = background
                     }
                     .onSelect { [weak self] context in
-                        context.collectionView.deselectItem(at: context.indexPath, animated: false)
+                        context.collectionView.deselectItem(at: context.indexPath, animated: true)
                         self?.toggleItem(id: item.id)
                     }
                     .refreshID(item.refreshToken(for: axis))
-                    .refresh(when: .refreshIDChanges, scope: .allMatching, action: .reconfigure(layout: .invalidate))
                 }
             } layout: {
                 WaterfallLayout(tracks: [ListGridTrack(.adaptive(minimum: 160))])

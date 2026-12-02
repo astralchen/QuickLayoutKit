@@ -1,5 +1,5 @@
 {
-  "originHash" : "156e616ba5e49e6115b6ff7fc608caf7abbcfa70544f9feca1a1c11f79847bf6",
+  "originHash" : "ba3a9e70680fbb837c50732d25d7b962c7bd205cf9fed8ec562d0ddcb25dbe3f",
   "pins" : [
     {
       "identity" : "applocalization",
@@ -16,7 +16,7 @@
       "location" : "https://github.com/astralchen/ListKit.git",
       "state" : {
         "branch" : "main",
-        "revision" : "b5982777d3c3ecef0e6625493a0db8ac8def9a01"
+        "revision" : "22caa7a211ff6e8e0cbdb371a8e6e17770b13f6a"
       }
     },
     {
@@ -31,8 +31,9 @@
     {
       "identity" : "stickypagerkit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/astralchen/StickyPagerKit.git",
+      "location" : "https://github.com/astralchen/StickyPagerKit",
       "state" : {
+        "branch" : "main",
         "revision" : "d30657be86390175cb814c38b24df2650af08ebf"
       }
     },

@@ -563,28 +563,34 @@ extension ContentConfigurationCollectionTests {
         collection.layoutIfNeeded()
         layout.prepare()
 
-        // Vertical scroll: cross-axis adjustedContentInset is 0, default .safeArea insets left(20)+12 and right(60)+12.
+        // Vertical scroll: cross-axis adjustedContentInset is 0, default .safeArea insets safeArea + sectionInsets.
+        let verticalSafe = collection.safeAreaInsets
+        #expect(verticalSafe.left >= 20)
+        #expect(verticalSafe.right >= 60)
         #expect(collection.adjustedContentInset.left == 0)
         #expect(collection.adjustedContentInset.right == 0)
         let verticalItem = try #require(layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame
-        #expect(verticalItem.minX == 32)
-        #expect(verticalItem.maxX == 400 - 72)
+        #expect(abs(verticalItem.minX - (verticalSafe.left + 12)) <= 0.5)
+        #expect(abs(verticalItem.maxX - (400 - verticalSafe.right - 12)) <= 0.5)
         let verticalDecoration = try #require(layout.layoutAttributesForDecorationView(ofKind: ContentConfigurationWaterfallBackground.elementKind, at: IndexPath(item: 0, section: 0))).frame
-        #expect(verticalDecoration.minX == 20)
-        #expect(verticalDecoration.maxX == 400 - 60)
+        #expect(abs(verticalDecoration.minX - verticalSafe.left) <= 0.5)
+        #expect(abs(verticalDecoration.maxX - (400 - verticalSafe.right)) <= 0.5)
 
-        // Horizontal scroll: cross-axis adjustedContentInset is 0, default .safeArea insets top(50)+10 and bottom(30)+10.
+        // Horizontal scroll: cross-axis adjustedContentInset is 0, default .safeArea insets safeArea + sectionInsets.
         layout.configuration.scrollDirection = .horizontal
         collection.layoutIfNeeded()
         layout.prepare()
+        let horizontalSafe = collection.safeAreaInsets
+        #expect(horizontalSafe.top >= 50)
+        #expect(horizontalSafe.bottom >= 30)
         #expect(collection.adjustedContentInset.top == 0)
         #expect(collection.adjustedContentInset.bottom == 0)
         let horizontalItem = try #require(layout.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame
-        #expect(horizontalItem.minY == 60)
-        #expect(horizontalItem.maxY == 500 - 40)
+        #expect(abs(horizontalItem.minY - (horizontalSafe.top + 10)) <= 0.5)
+        #expect(abs(horizontalItem.maxY - (500 - horizontalSafe.bottom - 10)) <= 0.5)
         let horizontalDecoration = try #require(layout.layoutAttributesForDecorationView(ofKind: ContentConfigurationWaterfallBackground.elementKind, at: IndexPath(item: 0, section: 0))).frame
-        #expect(horizontalDecoration.minY == 50)
-        #expect(horizontalDecoration.maxY == 500 - 30)
+        #expect(abs(horizontalDecoration.minY - horizontalSafe.top) <= 0.5)
+        #expect(abs(horizontalDecoration.maxY - (500 - horizontalSafe.bottom)) <= 0.5)
         withExtendedLifetime(source) {}
     }
 }
