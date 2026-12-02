@@ -109,6 +109,14 @@ extension PhotoPickerController {
             sheet.invalidateDetents()
         }
 
+        /// iPad 分栏上的 Sheet 可在入场最后一帧改变缩放。以已落稳的模型层再校准一次，
+        /// 避免入场期间记录的比例在短键盘档位留下数点缝隙。
+        func finishPresentationCalibration() {
+            calibratedSafeFrame = nil
+            view.setNeedsLayout()
+            view.layoutIfNeeded()
+        }
+
         /// 系统会为 Sheet 留出悬浮边缘，也可能缩放整个面板。用模型层的最终位置
         /// 将聊天页的键盘顶边换算到面板坐标，在入场布局时校准小档。
         override func viewDidLayoutSubviews() {

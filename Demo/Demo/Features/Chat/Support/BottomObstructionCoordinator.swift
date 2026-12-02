@@ -76,6 +76,8 @@ final class BottomObstructionCoordinator {
     var pickerDidSettle: (() -> Void)?
 
     /// 有效遮挡高度变化时调用的闭包，附带可选的键盘动画上下文。
+    /// 输入栏在没有键盘避让时的区域，使用静止位置可以避免浮动键盘触发来回跳动。
+    var restingInputFrame: (() -> CGRect)?
     var heightDidChange: ((CGFloat, QuickLayoutKeyboardContext?) -> Void)?
 
     /// 创建以指定宿主视图为坐标参照的遮挡协调器。
@@ -186,6 +188,9 @@ final class BottomObstructionCoordinator {
     func finishPickerPresentation(_ picker: UIViewController) {
         // 旧面板的异步完成回调不得影响已经关闭或重新打开的面板。
         guard pickerViewController === picker else { return }
+        if #available(iOS 17.0, *), let sheet = picker as? PhotoPickerController.SheetHostController {
+            sheet.finishPresentationCalibration()
+        }
         if let height = pickerPresentationHeight,
            let hostView,
            let geometry = pickerGeometry(in: hostView), geometry.height > 0 {
@@ -322,7 +327,9 @@ final class BottomObstructionCoordinator {
     private func visibleKeyboardHeight(in view: UIView) -> CGFloat {
         guard keyboardContext?.isVisible == true else { return 0 }
         let frame = view.keyboardLayoutGuide.layoutFrame
-        guard !frame.isNull, frame.minY < view.bounds.maxY else { return 0 }
+        guard !frame.isEmpty, frame.minY < view.bounds.maxY else { return 0 }
+        if !Self.isBottomAttached(frame, to: view.safeAreaLayoutGuide.layoutFrame),
+           let restingInputFrame, !restingInputFrame().intersects(frame) { return 0 }
         return Self.contentObstruction(
             containerMaxY: view.bounds.maxY,
             obstructionMinY: frame.minY,

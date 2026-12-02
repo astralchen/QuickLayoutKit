@@ -26,7 +26,7 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
         if #available(iOS 18.0, *) { mode = .tabBar }
         featureControllers[.examples] = ExampleSplitViewController()
         if #available(iOS 26.0, *), viewModel.state.items.contains(where: { $0.id == .chat }) {
-            featureControllers[.chat] = FeatureNavigationController { ChatViewController() }
+            featureControllers[.chat] = ChatSplitViewController()
         }
         featureControllers[.voiceRoom] = FeatureNavigationController { RoomLobbyViewController() }
         featureControllers[.video] = FeatureNavigationController { VideoLibraryViewController() }

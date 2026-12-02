@@ -67,6 +67,53 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 
     /// 当前聊天的稳定草稿标识；Demo 默认使用 `demo.chat`，可通过初始化参数隔离其他会话。
     var conversationID = "demo.chat"
+    private(set) var contact: ChatContact = .alex
+    var sessionChanged: ((ChatViewModel.UpdateReason) -> Void)?
+    var draftChanged: ((ChatDraftSnapshot) -> Void)?
+    var readLatest: (() -> Void)?
+    var didShow: (() -> Void)?
+    /// 用户从列表逐次进入详情时，UIKit 可能恢复该导航栈上次的第一响应者。
+    /// 只在显式打开会话时结束这次自动恢复；连续缩放或取消返回手势仍延续当前编辑焦点。
+    var opensWithoutKeyboard = false
+    private let newMessagesButton = UIButton(type: .system)
+    var hasNewMessages = false {
+        didSet { if oldValue != hasNewMessages { setNeedsQuickLayout() } }
+    }
+
+    /// 正常演示和显式指定命名空间的草稿测试允许访问磁盘，普通测试从隔离的空草稿开始。
+    static var usesPersistentDrafts: Bool {
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("-chat-draft-session") || (SampleChatHistory.isEnabled(arguments: args) &&
+            NSClassFromString("XCTestCase") == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil)
+    }
+
+    /// 多会话入口沿用已有的媒体与草稿服务，再注入联系人和该会话独有的初始消息。
+    convenience init(contact: ChatContact, entry: ConversationEntry) {
+        self.init()
+        self.contact = contact
+        conversationID = contact.draftID
+        loadsInitialHistory = entry.loadsAlexHistory
+        viewModel.contact = contact
+        viewModel.messages = entry.seed
+        viewModel.nextMessageID = (entry.seed.last?.id ?? -1) + 1
+        viewModel.publish(reason: .initial)
+    }
+
+    var isActiveChatTab: Bool {
+        guard let tabs = tabBarController else { return true }
+        return tabs.selectedViewController === splitViewController || tabs.selectedViewController === navigationController
+    }
+
+    /// 只有活动 Tab 中实际露出最新收到的消息时推进已读；仅选中列表行不会消除未读。
+    func checkVisibleMessages() {
+        guard readLatest != nil, isActiveChatTab, viewIfLoaded?.window != nil,
+              presentedViewController == nil, !isBeingDismissed,
+              UIApplication.shared.applicationState == .active,
+              let latest = viewModel.messages.last(where: { $0.direction == .incoming }),
+              conversationView.isMessageVisible(latest.id) else { return }
+        readLatest?()
+        hasNewMessages = false
+    }
     /// 可注入的草稿存储；`nil` 表示本页面不读取或保存持久化草稿。
     var draftStore: (any ChatDraftStoring)?
     /// 负责快照去重、防抖提交及文件租约的协调器；启用持久化后创建。
@@ -117,14 +164,8 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         )
         loadsInitialHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
         // 注入入口和 XCTest 宿主默认不访问用户草稿；草稿 UI 测试显式选择独立会话。
-        let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "-chat-draft-session"), arguments.indices.contains(index + 1) {
-            conversationID = arguments[index + 1]
-            draftStore = ChatDraftStore.shared
-        } else if loadsInitialHistory, NSClassFromString("XCTestCase") == nil,
-                  ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-            draftStore = ChatDraftStore.shared
-        }
+        conversationID = ChatContact.alex.draftID
+        draftStore = Self.usesPersistentDrafts ? ChatDraftStore.shared : nil
     }
 
     /// 使用指定的视图模型和真实媒体控制器创建聊天视图控制器。
@@ -242,9 +283,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
             conversationView
                 .resizable()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            composerSlot
-                .resizable(axis: .horizontal)
-                .fixedSize(axis: .vertical)
+            VStack(spacing: 0) {
+                if hasNewMessages { newMessagesButton.fixedSize().padding(.bottom, 4) }
+                composerSlot.resizable(axis: .horizontal).fixedSize(axis: .vertical)
+            }
+                .frame(maxWidth: 620)
                 .padding(.bottom, bottomObstruction)
                 .safeAreaPadding([.horizontal, .bottom], 0)
         }
@@ -257,8 +300,15 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         super.viewDidLoad()
 
         view.accessibilityIdentifier = "imessage.page"
+        newMessagesButton.configuration = .glass()
+        newMessagesButton.accessibilityIdentifier = "chats.newMessages"
+        newMessagesButton.addAction(UIAction { [weak self] _ in
+            self?.conversationView.scrollToBottom(animated: !UIAccessibility.isReduceMotionEnabled)
+        }, for: .touchUpInside)
+        conversationView.readingDidChange = { [weak self] in self?.checkVisibleMessages() }
         contactTitleView.sizeToFit()
-        navigationItem.titleView = contactTitleView
+        navigationItem.navigationBarTitleDisplayMode(.inline)
+        toolbar(placement: .principal) { contactTitleView }
         let timeline = conversationView.collectionView
         setContentScrollView(timeline, for: .top)
         timeline.bottomEdgeEffect.style = .soft
@@ -267,6 +317,13 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         composerEdge.scrollView = timeline
         composerEdge.edge = .bottom
         composerView.addInteraction(composerEdge)
+        view.keyboardLayoutGuide.followsUndockedKeyboard = true
+        bottomObstructionCoordinator.restingInputFrame = { [weak self] in
+            guard let self, composerView.bounds.height > 0 else { return .null }
+            let frame = composerView.convert(composerView.bounds, to: view)
+            return CGRect(x: frame.minX, y: view.safeAreaLayoutGuide.layoutFrame.maxY - frame.height,
+                          width: frame.width, height: frame.height)
+        }
         conversationView.viewportDidLayout = { [weak self] in self?.updateConversationViewport() }
         composerView.geometryDidLayout = { [weak self] in self?.updateConversationViewport() }
         view.backgroundColor = .systemBackground
@@ -433,9 +490,10 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         guard let sheet = resizingSheet, let accessory = sheetAccessory,
               let surface = accessory.superview else { return }
         let area = view.convert(view.safeAreaLayoutGuide.layoutFrame, to: surface)
-        let height = composerView.sizeThatFits(area.size).height
+        let width = min(620, area.width)
+        let height = composerView.sizeThatFits(CGSize(width: width, height: area.height)).height
         let top = sheet.view.convert(sheet.view.bounds, to: surface).minY
-        accessory.frame = CGRect(x: area.minX, y: top - height, width: area.width, height: height)
+        accessory.frame = CGRect(x: area.midX - width / 2, y: top - height, width: width, height: height)
         if composerView.superview === accessory { composerView.frame = accessory.bounds }
     }
 
@@ -481,11 +539,13 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
             return
         }
         let safeFrame = view.safeAreaLayoutGuide.layoutFrame
+        // 列表仍覆盖整列，额外边距只收窄阅读区，与输入栏共享 620 pt 上限。
+        let readingInset = max(0, (safeFrame.width - 620) / 2)
         conversationView.updateViewportInsets(UIEdgeInsets(
             top: max(0, safeFrame.minY - listFrame.minY),
-            left: max(0, safeFrame.minX - listFrame.minX),
+            left: max(0, safeFrame.minX - listFrame.minX) + readingInset,
             bottom: max(0, listFrame.maxY - composerFrame.minY),
-            right: max(0, listFrame.maxX - safeFrame.maxX)
+            right: max(0, listFrame.maxX - safeFrame.maxX) + readingInset
         ))
     }
 
@@ -523,6 +583,13 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 页面完成显示后尝试展示恢复错误或此前保存失败的提示。
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if opensWithoutKeyboard {
+            opensWithoutKeyboard = false
+            composerView.textView.resignFirstResponder()
+        }
+        conversationView.restoreReadingPosition()
+        didShow?()
+        checkVisibleMessages()
         presentPendingDraftNotice()
     }
 
@@ -550,6 +617,16 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         // 临时覆盖只停播放；交互式返回取消后仍需要这些附件和页面任务。
         guard isLeavingChat, transitionCoordinator?.isCancelled != true,
               !hasCleanedUpChat else { return }
+        if sessionChanged != nil {
+            if viewIfLoaded?.window == nil { resignActiveTab() }
+            return
+        }
+        endConversation()
+    }
+
+    /// 会话被删除或独立详情真正退出后，释放本页拥有的异步任务、媒体和临时目录。
+    func endConversation() {
+        guard !hasCleanedUpChat else { return }
         // 先冻结快照并取得文件租约，再关闭回调和清理页面，防止复制源被提前删除。
         flushDraftBeforeLeaving()
         hasCleanedUpChat = true
@@ -588,8 +665,9 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 刷新联系人、输入栏、媒体动作和时间线使用的本地化内容。
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
+        newMessagesButton.configuration?.title = Localization.text("chats.newMessages")
         contactTitleView.configure(
-            subtitle: Localization.text("imessage.contact.subtitle")
+            name: contact.name, tint: contact.tint, subtitle: Localization.text("imessage.contact.subtitle")
         )
         contactTitleView.sizeToFit()
         let mediaStrings = makeMediaStrings()

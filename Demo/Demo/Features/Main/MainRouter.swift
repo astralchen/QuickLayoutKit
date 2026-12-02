@@ -102,7 +102,7 @@ final class MainRouter: MainRouting {
             RoomLobbyViewController()
         case .chat:
             if #available(iOS 26.0, *) {
-                ChatViewController()
+                ChatSplitViewController()
             } else {
                 nil
             }

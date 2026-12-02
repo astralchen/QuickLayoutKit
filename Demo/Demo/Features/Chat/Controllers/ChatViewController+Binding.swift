@@ -18,6 +18,8 @@ extension ChatViewController {
     func bindViewModel() {
         viewModel.bind { [weak self] state, reason in
             guard let self else { return }
+            if reason == .receivedMessage && !conversationView.isNearBottom { hasNewMessages = true }
+            sessionChanged?(reason)
             conversationView.render(state, reason: reason)
             audioTranscription.enqueue(state, locale: SpeechConfiguration.recognitionLocale(
                 for: Localization.localizationController.currentLocale.locale
@@ -31,7 +33,7 @@ extension ChatViewController {
             .dropFirst()
             .sink { [weak self] context in
                 guard let self, viewIfLoaded?.window != nil,
-                      tabBarController == nil || tabBarController?.selectedViewController === navigationController else { return }
+                      isActiveChatTab else { return }
                 bottomObstructionCoordinator.updateKeyboard(context)
             }
             .store(in: &cancellables)

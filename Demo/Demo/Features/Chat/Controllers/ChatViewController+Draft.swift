@@ -31,6 +31,7 @@ extension ChatViewController {
     /// 在页面交互回调配置完成后调用一次；未注入存储时不启用持久化。
     /// 恢复期间暂停输入和自动保存，待全部控制器安装完成后统一更新布局。
     func configureDraftPersistence() {
+        composerView.draftDidChange = { [weak self] in self?.draftContentDidChange() }
         guard let draftStore else { return }
         let coordinator = ChatDraftCoordinator(conversationID: conversationID, store: draftStore)
         draftCoordinator = coordinator
@@ -43,7 +44,6 @@ extension ChatViewController {
             self?.pendingDraftNotice = "imessage.draft.saveFailed"
             self?.presentPendingDraftNotice()
         }
-        composerView.draftDidChange = { [weak self] in self?.draftContentDidChange() }
         isRestoringDraft = true
         composerView.isUserInteractionEnabled = false
         // 读取也持有租约，避免恢复期间退出页面时目录先被清理、随后又被复制任务重建。
@@ -74,7 +74,9 @@ extension ChatViewController {
                         composerView.applyState(audioController.state)
                     }
                 }
-                coordinator.restored(makeDraftSnapshot())
+                let snapshot = makeDraftSnapshot()
+                coordinator.restored(snapshot)
+                draftChanged?(snapshot)
                 if result.hasMissingAttachments { pendingDraftNotice = "imessage.draft.partialRestore" }
             case .failure:
                 coordinator.restored(nil)
@@ -96,7 +98,10 @@ extension ChatViewController {
     /// - Parameter immediately: 是否绕过普通编辑的防抖窗口；附件就绪和生命周期提交时为 `true`。
     func draftContentDidChange(immediately: Bool = false) {
         guard !hasCleanedUpChat, !isRestoringDraft, !isHandlingDraftAction else { return }
-        draftCoordinator?.changed(makeDraftSnapshot(), immediately: immediately)
+        guard draftChanged != nil || draftCoordinator != nil else { return }
+        let snapshot = makeDraftSnapshot()
+        draftChanged?(snapshot)
+        draftCoordinator?.changed(snapshot, immediately: immediately)
     }
 
     /// 文件租约先于页面清理取得；UIKit 后台窗口只保护这次有界落盘工作。
@@ -122,7 +127,7 @@ extension ChatViewController {
     /// 展示条件不满足时保留提示；跨页面保存失败按会话延迟到下次可展示时消费。
     func presentPendingDraftNotice() {
         guard !hasCleanedUpChat, viewIfLoaded?.window != nil, !isRestoringDraft,
-              tabBarController == nil || tabBarController?.selectedViewController === navigationController,
+              isActiveChatTab,
               UIApplication.shared.applicationState == .active, presentedViewController == nil else { return }
         if pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(conversationID) {
             pendingDraftNotice = "imessage.draft.saveFailed"

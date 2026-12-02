@@ -128,12 +128,43 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     /// 按消息和附件组合身份查询权威保存状态的回调。
     var attachmentSaveState: ((AttachmentSaveKey) -> AttachmentSaveState)?
     /// 最近一次渲染的完整状态，用于附件保存状态变化时重新配置列表。
+    var readingDidChange: (() -> Void)?
+
+    func isMessageVisible(_ id: Int) -> Bool {
+        guard let index = lastState?.timeline.firstIndex(where: { $0.id == .message(id) }),
+              let frame = collectionView.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return false }
+        return collectionView.bounds.inset(by: collectionView.adjustedContentInset).intersects(frame)
+    }
+
     private var lastState: ChatViewModel.State?
     private struct ViewportPosition {
         let followsBottom: Bool
         let itemID: TimelineItemID?
         let anchor: CollectionReadingAnchor?
     }
+    private var inactivePosition: ViewportPosition?
+
+    /// 离开时记录首条可见消息身份及相对偏移。处于底部时则记录跟随底部，允许后台到达新回复。
+    func rememberReadingPosition() {
+        guard inactivePosition == nil, initialPresentation.isPresented, window != nil else { return }
+        let first = captureMessageAnchor(in: lastState)
+        inactivePosition = ViewportPosition(followsBottom: isNearBottom, itemID: first?.id, anchor: first?.anchor)
+    }
+
+    /// 重进时用当前时间线重新定位旧消息，后台分页或删除导致的索引改变不会指向另一条消息。
+    func restoreReadingPosition() {
+        guard let position = inactivePosition, window != nil else { return }
+        inactivePosition = nil
+        collectionView.layoutIfNeeded()
+        if position.followsBottom {
+            scrollToBottom(animated: false)
+        } else if let id = position.itemID, let anchor = position.anchor,
+                  let index = lastState?.timeline.firstIndex(where: { $0.id == id }) {
+            collectionView.restoreReadingAnchor(.init(indexPath: IndexPath(item: index, section: 0),
+                offsetFromViewportTop: anchor.offsetFromViewportTop, offsetFromViewportLeading: anchor.offsetFromViewportLeading))
+        }
+    }
+
     private var pendingViewportPosition: ViewportPosition?
     private var viewportSize: CGSize = .zero
     /// 实际可见区域的物理边距；左右边距交给 Section 布局，不扩大滚动内容范围。
@@ -390,6 +421,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         if let timeline = lastState?.timeline, timeline.indices.contains(indexPath.item),
            case .message(let message) = timeline[indexPath.item].content {
             configureMessageMenu(cell, message: message)
+            readingDidChange?()
         }
     }
 
@@ -418,6 +450,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     /// 首次展示、布局更新和程序化定位不会触发请求；失败与结束状态也不会自动重试。
     /// - Parameter scrollView: 列表适配器转发滚动事件的消息集合视图。
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        readingDidChange?()
         debugLogScroll("scroll", detail: "deltaY=\(scrollView.contentOffset.y - previousScrollOffset)")
         defer { previousScrollOffset = scrollView.contentOffset.y }
         if !isApplyingTimeline, !isUpdatingViewport {

@@ -5,6 +5,8 @@ import QuickLayoutKit
 extension ChatViewController: AppTabActivity {
     /// 录音结束为有效预览，保留所有已完成附件；此处不执行永久退出清理。
     func resignActiveTab() {
+        guard isViewLoaded, !hasCleanedUpChat else { return }
+        conversationView.rememberReadingPosition()
         attachmentPreviewTask?.cancel()
         attachmentPreviewGeneration += 1
         (attachmentPreviewController as? AttachmentPreviewController)?.completeDismissal()
