@@ -44,8 +44,6 @@ final class RoomMessageTextField: UITextField {
 /// 包裹公屏文本框并提供圆角背景的输入容器。
 final class RoomMessageInputView: QuickLayoutView {
 
-    /// 组件背景的圆角半径，单位为点。
-    private static let cornerRadius: CGFloat = 8
     /// 组件布局允许的最小高度，单位为点。
     private static let minimumHeight: CGFloat = 35
 
@@ -76,11 +74,15 @@ final class RoomMessageInputView: QuickLayoutView {
             .frame(minHeight: Self.minimumHeight)
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = min(bounds.width, bounds.height) / 2
+    }
+
     /// 配置组件的基础样式和交互行为。
     private func configureView() {
         accessibilityIdentifier = "liveRoom.message.input.container"
         backgroundColor = UIColor.white.withAlphaComponent(0.12)
-        layer.cornerRadius = Self.cornerRadius
         layer.cornerCurve = .continuous
         layer.borderWidth = 1
         layer.borderColor = UIColor.white.withAlphaComponent(0.16).cgColor
@@ -89,7 +91,17 @@ final class RoomMessageInputView: QuickLayoutView {
 }
 
 /// 在常规操作按钮与公屏消息编辑区域之间切换的底部工具栏。
-final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
+final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
+
+    private let glassBackground: UIVisualEffectView? = {
+        guard #available(iOS 26.0, *) else { return nil }
+        let glass = UIGlassEffect(style: .regular)
+        glass.tintColor = UIColor.black.withAlphaComponent(0.35)
+        let view = UIVisualEffectView(effect: glass)
+        view.cornerConfiguration = .capsule()
+        view.isUserInteractionEnabled = false
+        return view
+    }()
 
     /// 进入消息编辑状态的按钮。
     private let messageButton = IconTitleButton(frame: .zero)
@@ -102,9 +114,8 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
     private let moreButton = LocalizedButton(type: .system)
     /// 公屏消息编辑区域的输入容器。
     private let messageInputView = RoomMessageInputView()
-    /// 维护文本输入本地化及布局方向的绑定。
-    /// 提交当前选择或输入内容的按钮。
-    private let sendButton = CapsuleTextButton(frame: .zero)
+    /// 提交公屏消息的上箭头按钮。
+    private let sendButton = SymbolButton(frame: .zero)
     /// 取消当前消息编辑的按钮。
     private let cancelButton = SymbolButton(frame: .zero)
 
@@ -148,8 +159,14 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
     }
 
     /// 描述此组件当前内容和布局关系的 QuickLayout 布局。
-    @LayoutBuilder
     override var body: Layout {
+        controls.padding(10).background {
+            if let glassBackground { glassBackground.resizable() }
+        }
+    }
+
+    @LayoutBuilder
+    private var controls: Layout {
         if isShowingMessageComposer {
             HStack(spacing: 8) {
                 messageInputView
@@ -157,14 +174,12 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
                     .frame(height: controlHeight)
                     .frame(minWidth: 96)
                 sendButton
-                    .resizable(axis: .vertical)
-                    .fixedSize(axis: .horizontal)
-                    .frame(height: controlHeight)
+                    .resizable()
+                    .frame(width: controlHeight, height: controlHeight)
                 cancelButton
                     .resizable()
                     .frame(width: controlHeight, height: controlHeight)
             }
-            .padding(10)
         } else {
             // 操作条在紧凑宽度下仍保持单行。消息入口负责横向压缩，三个
             // 35pt 操作按钮保持固定尺寸，避免两行布局吞掉公屏剩余高度。
@@ -172,7 +187,6 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
                 messageLayout
                 roundButtonsLayout
             }
-            .padding(10)
         }
     }
 
@@ -219,25 +233,8 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
         messageTextField.attributedPlaceholder = NSAttributedString(
             string: inputPlaceholder,
             attributes: [
-                .foregroundColor: UIColor.white.withAlphaComponent(0.52),
+                .foregroundColor: UIColor.white.withAlphaComponent(0.68),
             ]
-        )
-        sendButton.configure(
-            title: send,
-            font: .systemFont(ofSize: 16, weight: .semibold),
-            foregroundColor: .white,
-            backgroundColor: .systemPink,
-            borderColor: .clear,
-            borderWidth: 1,
-            contentInsets: EdgeInsets(
-                top: 6,
-                leading: 14,
-                bottom: 6,
-                trailing: 14
-            ),
-            disabledForegroundColor: UIColor.white.withAlphaComponent(0.68),
-            disabledBackgroundColor: UIColor.white.withAlphaComponent(0.12),
-            disabledBorderColor: UIColor.white.withAlphaComponent(0.20)
         )
         sendButton.accessibilityLabel = send
         cancelButton.accessibilityLabel = cancel
@@ -259,7 +256,9 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
 
     /// 配置子视图的样式、交互和辅助功能属性。
     private func configureViews() {
+        overrideUserInterfaceStyle = .dark
         accessibilityIdentifier = "liveRoom.actionBar"
+        updateComposerAppearance()
         messageButton.accessibilityIdentifier = "liveRoom.message.button"
         messageButton.action = { [weak self] in self?.showMessageComposer() }
 
@@ -275,6 +274,7 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
         moreButton.accessibilityIdentifier = "liveRoom.more.button"
 
         messageTextField.backgroundColor = .clear
+        messageTextField.tintColor = .label
         messageTextField.textColor = .white
         messageTextField.borderStyle = .none
         messageTextField.font = .preferredFont(forTextStyle: .body)
@@ -297,6 +297,26 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
             for: .horizontal
         )
 
+        if #available(iOS 26.0, *) {
+            sendButton.configure(
+                symbolName: "arrow.up",
+                symbolSize: 22,
+                weight: .bold,
+                tintColor: .tintColor,
+                disabledTintColor: UIColor.white.withAlphaComponent(0.35),
+                disabledBackgroundColor: SymbolButton.defaultBackgroundColor
+            )
+        } else {
+            sendButton.configure(
+                symbolName: "arrow.up",
+                symbolSize: 19,
+                weight: .bold,
+                tintColor: .black,
+                backgroundColor: .tintColor,
+                disabledTintColor: UIColor.white.withAlphaComponent(0.48),
+                disabledBackgroundColor: UIColor.white.withAlphaComponent(0.10)
+            )
+        }
         sendButton.accessibilityIdentifier = "liveRoom.message.send"
         sendButton.isEnabled = false
         sendButton.setContentCompressionResistancePriority(
@@ -395,6 +415,10 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
 
     /// 同步编辑状态对应的控件可见性、布局和辅助功能状态。
     private func updateComposerAppearance() {
+        guard glassBackground == nil else { return }
+        layer.cornerRadius = 20
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1
         if isShowingMessageComposer {
             // 输入条会悬浮到键盘上方，使用近不透明背景保证与麦位内容清晰分层。
             backgroundColor = UIColor(
@@ -422,11 +446,9 @@ final class RoomActionBarView: TranslucentCardView, UITextFieldDelegate {
 /// 创建展示公屏消息文本框的预览控制器。
 @MainActor
 private func makeRoomMessageTextFieldPreview() -> UIViewController {
-    let view = RoomMessageTextField()
-    view.text = "Preview 公屏消息"
-    view.textColor = .white
-    view.backgroundColor = UIColor.white.withAlphaComponent(0.12)
-    view.layer.cornerRadius = 8
+    let view = RoomMessageInputView()
+    view.textField.text = "Preview 公屏消息"
+    view.textField.textColor = .white
     return QuickLayoutHostingController {
         ZStack {
             StarfieldBackgroundView().resizable()

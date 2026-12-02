@@ -99,7 +99,9 @@ final class RoomPublicChatUITests: XCTestCase {
         let input = app.textFields["liveRoom.message.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 3))
         input.tap()
+        capture(app, "公屏-深色输入栏与占位文字")
         input.typeText("Hello public chat")
+        capture(app, "公屏-键盘上方的输入栏")
         app.buttons["liveRoom.message.send"].tap()
         let latest = app.staticTexts["liveRoom.publicChat.latest"]
         XCTAssertTrue(latest.waitForExistence(timeout: 5))

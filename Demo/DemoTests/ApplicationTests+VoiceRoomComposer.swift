@@ -25,7 +25,7 @@ extension ApplicationTests {
             size: CGSize(width: 402, height: 874)
         )
         defer { window.isHidden = true }
-        viewController.overrideUserInterfaceStyle = .dark
+        viewController.overrideUserInterfaceStyle = .light
 
         layout(viewController, in: navigationController)
         let initialLatestMessage = viewController.latestPublicChatMessage
@@ -78,6 +78,13 @@ extension ApplicationTests {
                 $0.accessibilityIdentifier == "liveRoom.message.button"
             }
         )
+        #expect(abs(messageButton.layer.cornerRadius - messageButton.bounds.height / 2) < 0.5)
+        if #available(iOS 26.0, *) {
+            let glass = try #require(actionBarView.allSubviews(of: UIVisualEffectView.self).first {
+                $0.effect is UIGlassEffect
+            })
+            #expect(glass.bounds.size == actionBarView.bounds.size)
+        }
         activate(messageButton)
         layout(viewController, in: navigationController)
 
@@ -109,7 +116,7 @@ extension ApplicationTests {
         )
         let sendButton = try #require(
             viewController.view
-                .allSubviews(of: CapsuleTextButton.self).first {
+                .allSubviews(of: SymbolButton.self).first {
                 $0.accessibilityIdentifier == "liveRoom.message.send"
             }
         )
@@ -177,11 +184,10 @@ extension ApplicationTests {
         #expect(textField.backgroundColor == .clear)
         #expect(textField.textColor == .white)
         #expect(textField.keyboardAppearance == .dark)
-        #expect(abs(inputContainer.layer.cornerRadius - 8) < 0.5)
-        #expect(
-            inputContainer.layer.cornerRadius
-                < inputContainerFrame.height / 2
-        )
+        #expect(actionBarView.traitCollection.userInterfaceStyle == .dark)
+        #expect(textField.tintColor.resolvedColor(with: textField.traitCollection)
+            == UIColor.label.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))
+        #expect(abs(inputContainer.layer.cornerRadius - inputContainerFrame.height / 2) < 0.5)
         #expect(inputContainer.clipsToBounds)
         #expect(inputContainerFrame.height >= 35)
         #expect(
@@ -214,8 +220,17 @@ extension ApplicationTests {
             ) < 1
         )
         #expect(!sendButton.isEnabled)
-        #expect(sendButton.layer.borderWidth == 1)
-        #expect((sendButton.backgroundColor?.cgColor.alpha ?? 0) >= 0.1)
+        let disabledFill = try #require(sendButton.backgroundColor)
+        let arrow = try #require(sendButton.allSubviews(of: UIImageView.self).first)
+        let disabledArrow = try #require(arrow.tintColor)
+        #expect(disabledFill.cgColor.alpha < 0.2)
+        if #available(iOS 26.0, *) {
+            #expect(disabledFill.cgColor.alpha > 0)
+            #expect(disabledFill == cancelButton.backgroundColor)
+            #expect(sendButtonFrame.size == cancelButtonFrame.size)
+            #expect(disabledArrow.cgColor.alpha < 0.5)
+        }
+        #expect(sendButtonFrame.width == sendButtonFrame.height)
 
         textField.text = "   "
         textField.sendActions(for: .editingChanged)
@@ -228,7 +243,22 @@ extension ApplicationTests {
         textField.text = "  新消息已发送  "
         textField.sendActions(for: .editingChanged)
         #expect(sendButton.isEnabled)
-        #expect((sendButton.backgroundColor?.cgColor.alpha ?? 0) == 1)
+        actionBarView.tintColor = .systemTeal
+        let buttonTraits = sendButton.traitCollection
+        let expectedTint = UIColor.systemTeal.resolvedColor(with: buttonTraits)
+        if #available(iOS 26.0, *) {
+            #expect(sendButton.backgroundColor == cancelButton.backgroundColor)
+            #expect(arrow.tintColor.resolvedColor(with: arrow.traitCollection) == expectedTint)
+        } else {
+            #expect(sendButton.backgroundColor?.resolvedColor(with: buttonTraits) == expectedTint)
+        }
+        textField.text = ""
+        textField.sendActions(for: .editingChanged)
+        #expect(!sendButton.isEnabled)
+        #expect(sendButton.backgroundColor == disabledFill)
+        #expect(arrow.tintColor == disabledArrow)
+        textField.text = "  新消息已发送  "
+        textField.sendActions(for: .editingChanged)
         activate(sendButton)
         layout(viewController, in: navigationController)
 

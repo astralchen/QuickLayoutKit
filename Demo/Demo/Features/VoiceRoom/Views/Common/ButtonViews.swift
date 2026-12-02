@@ -166,6 +166,8 @@ final class CapsuleTextButton: MinimumHitTargetButton {
 /// 直播间通用的 SF Symbol 圆形按钮。
 final class SymbolButton: MinimumHitTargetButton {
 
+    static let defaultBackgroundColor = UIColor.white.withAlphaComponent(0.14)
+
     /// 显示组件符号图像的视图。
     private let imageView = UIImageView()
     /// 符号图像的目标尺寸，单位为点。
@@ -175,7 +177,7 @@ final class SymbolButton: MinimumHitTargetButton {
     /// 按钮不可用时的图标颜色。
     private var disabledTintColor = UIColor.white.withAlphaComponent(0.58)
     /// 按钮可用时的背景颜色。
-    private var enabledBackgroundColor = UIColor.white.withAlphaComponent(0.14)
+    private var enabledBackgroundColor = SymbolButton.defaultBackgroundColor
     /// 按钮不可用时的背景颜色。
     private var disabledBackgroundColor = UIColor.white.withAlphaComponent(0.08)
 
@@ -218,13 +220,15 @@ final class SymbolButton: MinimumHitTargetButton {
         symbolSize: CGFloat = 18,
         weight: UIImage.SymbolWeight = .medium,
         tintColor: UIColor = .white,
-        backgroundColor: UIColor = UIColor.white.withAlphaComponent(0.14)
+        backgroundColor: UIColor = SymbolButton.defaultBackgroundColor,
+        disabledTintColor: UIColor? = nil,
+        disabledBackgroundColor: UIColor? = nil
     ) {
         self.symbolSize = symbolSize
         enabledTintColor = tintColor
         enabledBackgroundColor = backgroundColor
-        disabledTintColor = tintColor.withAlphaComponent(0.58)
-        disabledBackgroundColor = backgroundColor.withAlphaComponent(0.58)
+        self.disabledTintColor = disabledTintColor ?? tintColor.withAlphaComponent(0.58)
+        self.disabledBackgroundColor = disabledBackgroundColor ?? backgroundColor.withAlphaComponent(0.58)
         imageView.image = UIImage(
             systemName: symbolName,
             withConfiguration: UIImage.SymbolConfiguration(
@@ -304,6 +308,11 @@ final class IconTitleButton: QuickLayoutButton {
         .padding(.vertical, 8)
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = min(bounds.width, bounds.height) / 2
+    }
+
     /// 设置图标文字按钮的标题与 SF Symbols 图像。
     func configure(title: String, symbolName: String) {
         titleLabel.text = title
@@ -326,7 +335,6 @@ final class IconTitleButton: QuickLayoutButton {
     /// 配置组件的基础样式和交互行为。
     private func configureView() {
         backgroundColor = UIColor.white.withAlphaComponent(0.14)
-        layer.cornerRadius = 17.5
         layer.cornerCurve = .continuous
         imageView.tintColor = .white
         imageView.contentMode = .scaleAspectFit
