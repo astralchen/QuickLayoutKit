@@ -37,7 +37,7 @@ extension ChatViewModel {
     }
 
     /// 页面离开时取消整个模拟会话，令迟到送达、已读和回复全部失效。
-    func cancelPendingReply() {
+    func cancelPendingReply(publishing reason: UpdateReason = .messageStatus) {
         replyGeneration = UUID()
         pendingReplyTask?.cancel()
         pendingReplyTask = nil
@@ -50,7 +50,7 @@ extension ChatViewModel {
             messages[index].deliveryState = .failed
         }
         isTyping = false
-        publish(reason: .messageStatus)
+        publish(reason: reason)
     }
 
     /// 在队首消息已送达时启动单个回复任务，按顺序模拟阅读和同类型回复。

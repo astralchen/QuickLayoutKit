@@ -43,7 +43,12 @@ struct ConversationEntry: Equatable {
     let contact: ChatContact
     var lastMessage: Message?
     var draft: ChatDraftSnapshot?
-    var pinned = false
+    var preferences = ChatPreferences()
+    var pinned: Bool {
+        get { preferences.pinned }
+        set { preferences.pinned = newValue }
+    }
+    @MainActor var displayName: String { preferences.alias.isEmpty ? contact.name : preferences.alias }
     var unread = 0
     var seed: [Message] = []
     var loadsAlexHistory = false
@@ -84,7 +89,10 @@ final class ConversationDirectory {
     var changed: (() -> Void)?
 
     /// 列表摘要与详情共用同一批示例消息及时间戳，首次打开不会改变列表排序。
-    init(now: Date = Date()) {
+    let preferencesStore: ChatPreferencesStore
+
+    init(now: Date = Date(), preferencesStore: ChatPreferencesStore = .init(defaults: nil)) {
+        self.preferencesStore = preferencesStore
         var alex = ConversationEntry(contact: .alex)
         alex.loadsAlexHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
         if alex.loadsAlexHistory {
@@ -101,11 +109,29 @@ final class ConversationDirectory {
             entries[contact] = ConversationEntry(contact: contact, lastMessage: messages.last,
                                                   unread: contact == .chen ? messages.count : 0, seed: messages)
         }
+        for contact in ChatContact.allCases {
+            let preferences = preferencesStore.read(contact)
+            guard preferences != ChatPreferences() else { continue }
+            var entry = entries[contact] ?? ConversationEntry(contact: contact)
+            entry.preferences = preferences
+            if preferences.historyCleared {
+                entry.seed = []
+                entry.unread = 0
+                entry.lastMessage = nil
+                entry.loadsAlexHistory = false
+            }
+            entries[contact] = entry
+        }
+    }
+
+    func matches(_ contact: ChatContact, query: String) -> Bool {
+        query.isEmpty || contact.name.localizedStandardContains(query)
+            || entries[contact]?.displayName.localizedStandardContains(query) == true
     }
 
     /// 先按名称筛选，再按置顶和最近消息时间排序。同一时间使用稳定身份确定顺序。
     func contacts(matching query: String) -> [ChatContact] {
-        entries.values.filter { query.isEmpty || $0.contact.name.localizedStandardContains(query) }
+        entries.values.filter { matches($0.contact, query: query) }
             .sorted { lhs, rhs in
                 if lhs.pinned != rhs.pinned { return lhs.pinned }
                 let left = lhs.lastMessage?.sentAt ?? .distantPast
@@ -127,6 +153,13 @@ final class ConversationDirectory {
         edit(&entry)
         guard entry != previous else { return }
         entries[contact] = entry
+        if previous.preferences != entry.preferences {
+            preferencesStore.save(entry.preferences, for: contact)
+            if previous.preferences.wallpaper != entry.preferences.wallpaper,
+               let oldPhoto = preferencesStore.photoURL(previous.preferences.wallpaper) {
+                try? FileManager.default.removeItem(at: oldPhoto)
+            }
+        }
         changed?()
     }
 
@@ -137,7 +170,10 @@ final class ConversationDirectory {
     }
 
     func remove(_ contact: ChatContact) {
-        entries.removeValue(forKey: contact)
+        if let entry = entries.removeValue(forKey: contact) {
+            preferencesStore.save(.init(), for: contact)
+            if let photo = preferencesStore.photoURL(entry.preferences.wallpaper) { try? FileManager.default.removeItem(at: photo) }
+        }
         if selected == contact { selected = nil }
         changed?()
     }

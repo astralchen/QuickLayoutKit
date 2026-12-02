@@ -36,6 +36,7 @@ final class ConversationRowContent: QuickLayoutContentView {
         let preview: String?
         let time: String
         let unread: Bool
+        var muted = false
         let pinnedTile: Bool
         let showsChevron: Bool
 
@@ -48,6 +49,7 @@ final class ConversationRowContent: QuickLayoutContentView {
     private let preview = UILabel()
     private let time = UILabel()
     private let dot = UIView()
+    private let bell = UIImageView(image: UIImage(systemName: "bell.slash.fill"))
     private let chevron = UIImageView(image: UIImage(systemName: "chevron.forward",
         withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
     private var tile = false
@@ -61,7 +63,10 @@ final class ConversationRowContent: QuickLayoutContentView {
                     avatar.resizable().frame(width: avatarSize, height: avatarSize)
                     dot.frame(width: 9, height: 9)
                 }
-                name.fixedSize(axis: .vertical)
+                HStack(spacing: 3) {
+                    name.fixedSize(axis: .vertical)
+                    if !bell.isHidden { bell.frame(width: 13, height: 13) }
+                }
             }.padding(6).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             HStack(spacing: 0) {
@@ -70,6 +75,7 @@ final class ConversationRowContent: QuickLayoutContentView {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 4) {
                         name.frame(maxWidth: .infinity, alignment: .leading)
+                        if !bell.isHidden { bell.frame(width: 14, height: 14) }
                         if !time.isHidden { time.fixedSize(axis: .horizontal) }
                         if !chevron.isHidden { chevron.frame(width: 8, height: 12) }
                     }
@@ -88,6 +94,8 @@ final class ConversationRowContent: QuickLayoutContentView {
         preview.textColor = .secondaryLabel
         time.font = .preferredFont(forTextStyle: .caption1)
         time.textColor = .secondaryLabel
+        bell.tintColor = .secondaryLabel
+        bell.contentMode = .scaleAspectFit
         chevron.tintColor = .tertiaryLabel
         chevron.contentMode = .scaleAspectFit
         for label in [name, preview, time] { label.adjustsFontForContentSizeCategory = true }
@@ -105,9 +113,11 @@ final class ConversationRowContent: QuickLayoutContentView {
         preview.numberOfLines = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 2
         time.text = item.time
         time.isHidden = item.time.isEmpty
+        bell.isHidden = !item.muted
+        dot.backgroundColor = item.muted ? .tertiaryLabel : .systemBlue
         dot.alpha = item.unread ? 1 : 0
         chevron.isHidden = !item.showsChevron
-        avatar.image = ConversationAvatar.image(name: item.contact.name, tint: item.contact.tint, diameter: avatarSize)
+        avatar.image = ConversationAvatar.image(name: item.name.string, tint: item.contact.tint, diameter: avatarSize)
         setNeedsQuickLayout()
     }
 }

@@ -77,6 +77,8 @@ final class ChatViewModel {
 
     /// 将消息资源键解析为当前语言文字的本地化服务。
     var contact: ChatContact = .alex
+    var alias = ""
+    var displayName: String { alias.isEmpty ? contact.name : alias }
     let localizer: Localizer
     /// 生成消息时间的可注入时钟。
     let clock: Clock
@@ -207,6 +209,17 @@ final class ChatViewModel {
         historyTask?.cancel()
         pendingReplyTask?.cancel()
         sendTasks.values.forEach { $0.cancel() }
+    }
+
+    func clearHistory() {
+        cancelHistory()
+        historySource = nil
+        historyCursor = nil
+        historySourceIDs.removeAll()
+        historyState = .disabled
+        hasInsertedInitialHistory = true
+        messages.removeAll()
+        cancelPendingReply(publishing: .messageDeleted)
     }
 
     /// 在会话开头批量插入首次加载的历史，保留期间新增的消息和发送任务。

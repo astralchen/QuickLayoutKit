@@ -89,13 +89,18 @@ final class AudioTranscriptionCoordinator {
                     // 识别是可选增强；失败不改变已发送消息，也不重复请求。
                 }
             }
-            self?.worker = nil
+            if !Task.isCancelled { self?.worker = nil }
         }
     }
 
     /// 永久停止队列，取消当前任务并忽略之后到达的识别结果。
     func cancelAll() {
         invalidated = true
+        cancelPending()
+    }
+
+    func cancelPending() {
+        attempted.removeAll()
         queue.removeAll()
         worker?.cancel()
         worker = nil

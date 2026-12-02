@@ -205,6 +205,20 @@ final class PageAttachmentStore: AttachmentStoring {
         else { try? fileManager.removeItem(at: url) }
     }
 
+    /// Release files belonging to cleared messages, including earlier individually deleted
+    /// messages. Drafts and files supplied by another owner must remain usable.
+    func clearMessageFiles(_ messages: [Message]) {
+        var files = Set(committed.values.flatMap { $0.localFileURLs })
+        for message in messages {
+            if case .attachment(let attachment) = message.content { files.formUnion(attachment.localFileURLs) }
+        }
+        committed.removeAll()
+        files.subtract(drafts.values.flatMap { $0.localFileURLs })
+        for url in files where url.deletingLastPathComponent().standardizedFileURL.path == directoryURL.standardizedFileURL.path {
+            removeFile(at: url)
+        }
+    }
+
     /// 清空附件登记并尝试删除页面目录；重复调用不再执行清理。
     ///
     /// 有未释放租约时先清空登记及缓存，待所有异步文件任务结束后再删除目录。

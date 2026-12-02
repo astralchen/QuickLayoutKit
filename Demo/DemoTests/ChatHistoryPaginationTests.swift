@@ -181,6 +181,44 @@ extension ChatHistoryTests {
         #expect(source.requests.count == 4)
     }
 
+    @Test func clearingHistoryDiscardsLatePageAndReplyButAllowsNewMessages() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let model = ChatViewModel()
+        let source = ControlledHistorySource()
+        model.configureHistory(source: source)
+        model.loadHistory()
+        #expect(model.send("before"))
+        try #require(await historyEventually { source.requests.count == 1 && model.pendingReplyTask != nil })
+        model.clearHistory()
+        #expect(model.state.timeline.isEmpty)
+        source.finish(.success(.init(messages: [source.item(10)], nextCursor: nil)))
+        #expect(await historyEventually { source.discarded == 1 })
+        #expect(model.send("after"))
+        #expect(await historyEventually { model.messages.count == 2 && !model.state.isProcessingMessages })
+        #expect(model.messages.first?.content == .userText("after"))
+        #expect(model.historyState == .disabled)
+    }
+
+    @Test func clearingWhileFirstPageLoadsRevealsAnEmptyTimeline() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let source = ControlledHistorySource()
+        let model = ChatViewModel()
+        let chat = ChatViewController(viewModel: model)
+        chat.loadViewIfNeeded()
+        let timeline = chat.conversationView
+        timeline.initialPresentation.waitForHistory(in: timeline)
+        let window = try makeVisibleTestWindow(rootViewController: chat)
+        defer { window.isHidden = true }
+        model.configureHistory(source: source)
+        model.loadHistory()
+        try #require(await historyEventually { source.requests.count == 1 })
+        chat.clearChatHistory()
+        source.finish(.success(.init(messages: [source.item(0)], nextCursor: nil)))
+        #expect(await historyEventually { timeline.initialPresentation.isPresented && source.discarded == 1 })
+        #expect(model.messages.isEmpty)
+        #expect(!chat.canClearHistory)
+    }
+
     /// 最多等待约五秒，让主 Actor 的加载任务和列表布局有机会完成。
     ///
     /// - Parameter predicate: 需轮询的状态判断；布局测试可在其中推进布局以读取几何。

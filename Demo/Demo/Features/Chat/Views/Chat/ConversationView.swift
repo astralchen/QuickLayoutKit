@@ -75,8 +75,16 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     }
 
     /// 让消息列表随会话容器填满可用空间。
+    private let wallpaperView = ChatWallpaperView()
+    func setWallpaper(_ wallpaper: ChatWallpaper, photo: UIImage?) {
+        wallpaperView.apply(wallpaper, photo: photo)
+    }
+
     override var body: Layout {
-        collectionView.resizable()
+        ZStack {
+            wallpaperView.resizable()
+            collectionView.resizable()
+        }
     }
 
     /// 将时间线模型映射到单元格并执行差异更新的 ListKit 适配器。
@@ -1056,7 +1064,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     /// 配置集合视图的滚动、键盘、辅助功能及组合布局行为。
     private func configureCollectionView() {
         backgroundColor = .systemBackground
-        collectionView.backgroundColor = .systemBackground
+        collectionView.backgroundColor = .clear
         collectionView.alwaysBounceVertical = true
         collectionView.keyboardDismissMode = .interactive
         collectionView.contentInsetAdjustmentBehavior = .never

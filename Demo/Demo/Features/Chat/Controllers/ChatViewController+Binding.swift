@@ -20,6 +20,7 @@ extension ChatViewController {
             guard let self else { return }
             if reason == .receivedMessage && !conversationView.isNearBottom { hasNewMessages = true }
             sessionChanged?(reason)
+            if reason == .historyLoaded || reason == .olderHistoryLoaded { settingsPage?.refresh() }
             conversationView.render(state, reason: reason)
             audioTranscription.enqueue(state, locale: SpeechConfiguration.recognitionLocale(
                 for: Localization.localizationController.currentLocale.locale

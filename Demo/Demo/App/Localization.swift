@@ -138,11 +138,8 @@ enum Localization {
 
     static func reloadLanguageMenu(on viewController: UIViewController) {
         let navigationItem = viewController.navigationItem
-        guard let item = [
-            navigationItem.leftBarButtonItem,
-            navigationItem.rightBarButtonItem,
-        ]
-            .compactMap({ $0 })
+        let items = (navigationItem.leftBarButtonItems ?? []) + (navigationItem.rightBarButtonItems ?? [])
+        guard let item = items
             .first(where: {
                 $0.accessibilityIdentifier
                     == languageMenuItemAccessibilityIdentifier

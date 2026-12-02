@@ -38,11 +38,155 @@ struct ConversationDirectoryTests {
                 let detail = try #require(split.selectedChat)
                 detail.loadViewIfNeeded()
                 detail.composerView.textView.insertText("Resize with draft")
+                try #require(await waitForCondition { detail.navigationController?.topViewController === detail })
+                detail.showSettings()
+                try #require(await waitForCondition { detail.navigationController?.topViewController is ChatSettingsController })
+                let settings = try #require(detail.settingsPage)
+                settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row: 0, section: 2))
+                let gallery = try #require(detail.navigationController?.topViewController as? ChatBackgroundController)
+                gallery.tableView(gallery.tableView, didSelectRowAt: IndexPath(row: 3, section: 2))
             } else {
+                let gallery = try #require(split.selectedChat?.navigationController?.topViewController as? ChatBackgroundController)
+                #expect(gallery.navigationItem.rightBarButtonItem?.isEnabled == true)
+                #expect(split.directory.entries[.lin]?.preferences.wallpaper == .system)
                 #expect(split.selectedChat?.composerView.plainDraftText == "Resize with draft")
                 #expect(split.selectedChat?.hasCleanedUpChat == false)
             }
         }
+    }
+
+    @Test func clearingMessageFilesRespectsDraftsAndActiveFileLeases() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let store = PageAttachmentStore()
+        defer { store.removeAll() }
+        let owned = store.makeFileURL(prefix: "sent", pathExtension: "caf")
+        let draftURL = store.makeFileURL(prefix: "draft", pathExtension: "caf")
+        try Data([1]).write(to: owned)
+        try Data([2]).write(to: draftURL)
+        let sent = Demo.Attachment.audio(.init(fileURL: owned, duration: 1, waveform: []))
+        let draft = Demo.Attachment.audio(.init(fileURL: draftURL, duration: 1, waveform: []))
+        store.registerCommitted(sent)
+        store.registerDraft(draft)
+        let release = store.acquireFileLease()
+        store.clearMessageFiles([Message(id: 1, direction: .incoming, content: .attachment(draft), sentAt: .now, deliveryState: nil)])
+        #expect(FileManager.default.fileExists(atPath: owned.path))
+        release()
+        #expect(!FileManager.default.fileExists(atPath: owned.path))
+        #expect(FileManager.default.fileExists(atPath: draftURL.path))
+        #expect(store.commitDraft(id: draft.id))
+    }
+
+    @Test func importedPhotoIsPreviewedBeforeApplyAndFailureCanRetry() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let directory = ConversationDirectory(preferencesStore: .init(defaults: nil, photoDirectory: folder))
+        let entry = try #require(directory.entries[.chen])
+        let root = UIViewController()
+        let nav = UINavigationController(rootViewController: root)
+        let window = try makeVisibleTestWindow(rootViewController: nav)
+        defer { window.isHidden = true }
+        let page = ChatBackgroundController(entry: entry, directory: directory)
+        nav.pushViewController(page, animated: false)
+        let png = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
+            .appending(path: "preview-image-03.jpg")
+        page.importPhoto(from: NSItemProvider())
+        try #require(await waitForCondition { page.presentedViewController is UIAlertController })
+        page.dismiss(animated: false)
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.jpeg.identifier, fileOptions: [], visibility: .all) { finish in
+            finish(png, false, nil)
+            return nil
+        }
+        page.importPhoto(from: provider)
+        let item = try #require(page.navigationItem.rightBarButtonItem)
+        try #require(await waitForCondition { item.isEnabled })
+        #expect(directory.entries[.chen]?.preferences.wallpaper == .system)
+        let action = try #require(item.action)
+        UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
+        let applied = try #require(directory.entries[.chen]?.preferences.wallpaper)
+        let photo = try #require(directory.preferencesStore.photoURL(applied))
+        #expect(UIImage(contentsOfFile: photo.path) != nil)
+        #expect(directory.entries[.lin]?.preferences.wallpaper == .system)
+    }
+
+    @Test func photoBackgroundRemainsLegibleInDarkAndLightContainers() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let directory = ConversationDirectory()
+        var entry = try #require(directory.entries[.lin])
+        entry.preferences.wallpaper = .artwork(.botanical)
+        let page = ChatBackgroundController(entry: entry, directory: directory)
+        let window = try makeVisibleTestWindow(rootViewController: UINavigationController(rootViewController: page))
+        defer { window.isHidden = true }
+        for style in [UIUserInterfaceStyle.dark, .light] {
+            window.overrideUserInterfaceStyle = style
+            window.layoutIfNeeded()
+            page.tableView.layoutIfNeeded()
+            let cell = try #require(page.tableView.cellForRow(at: IndexPath(row: 0, section: 0)))
+            let background = try #require(cell.backgroundView as? ChatWallpaperView)
+            #expect(background.traitCollection.userInterfaceStyle == style)
+            let expected = UIColor.systemBackground.resolvedColor(with: background.traitCollection)
+            #expect(background.backgroundColor?.resolvedColor(with: background.traitCollection) == expected)
+            let image = try #require(background.subviews.compactMap { $0 as? UIImageView }.first)
+            #expect(image.image != nil && image.alpha < 0.5)
+            let capture = UIGraphicsImageRenderer(bounds: cell.bounds).image { _ in
+                cell.drawHierarchy(in: cell.bounds, afterScreenUpdates: true)
+            }
+            Testing.Attachment.record(capture, named: style == .dark ? "wallpaper-dark.png" : "wallpaper-light.png")
+        }
+    }
+
+    @Test func everyBundledWallpaperRendersAndRestoresByIdentity() throws {
+        guard #available(iOS 26.0, *) else { return }
+        #expect(ChatArtwork.allCases.count == 9)
+        for art in ChatArtwork.allCases {
+            let image = try #require(art.image())
+            #expect(art.image(thumbnail: true)?.size.height == 420)
+            #expect(image.size.height >= 1024)
+            let wallpaper = ChatWallpaper.artwork(art)
+            #expect(try JSONDecoder().decode(ChatWallpaper.self, from: JSONEncoder().encode(wallpaper)) == wallpaper)
+        }
+    }
+
+    @Test func settingsRestoreForEachContactAndReplacePhotoSafely() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let folder = URL.temporaryDirectory.appending(path: name)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let store = ChatPreferencesStore(defaults: defaults, photoDirectory: folder)
+        let directory = ConversationDirectory(preferencesStore: store)
+        directory.open(.maya)
+        let original = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 100)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 3000, height: 100))
+        }
+        let file = URL.temporaryDirectory.appending(path: name + ".png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try original.pngData()?.write(to: file)
+        let data = try #require(ChatBackgroundController.photoData(at: file))
+        #expect(UIImage(data: data)?.cgImage?.width == 2048)
+        let wallpaper = try store.storePhoto(data)
+        let photo = try #require(store.photoURL(wallpaper))
+        directory.update(.maya) { $0.preferences = .init(alias: "Sky", muted: true, pinned: true, wallpaper: wallpaper) }
+        directory.update(.chen) { $0.preferences.historyCleared = true }
+        let restored = ConversationDirectory(preferencesStore: store)
+        #expect(restored.contacts(matching: "").first == .maya)
+        #expect(restored.contacts(matching: "sky") == [.maya])
+        #expect(restored.contacts(matching: "Maya") == [.maya])
+        #expect(restored.entries[.maya]?.preferences.muted == true)
+        #expect(restored.entries[.maya]?.preferences.wallpaper == wallpaper)
+        #expect(restored.entries[.chen]?.seed.isEmpty == true)
+        #expect(restored.entries[.chen]?.unread == 0)
+        #expect(restored.entries[.chen]?.lastMessage == nil)
+        #expect(restored.entries[.lin]?.seed.isEmpty == false)
+        #expect(ChatBackgroundController.photoData(at: folder) == nil)
+        #expect(FileManager.default.fileExists(atPath: photo.path))
+        restored.update(.maya) { $0.preferences.wallpaper = .system }
+        #expect(!FileManager.default.fileExists(atPath: photo.path))
     }
 
     /// A 的离屏回调只能更新 A；删除后重建同一联系人必须得到新的空会话。

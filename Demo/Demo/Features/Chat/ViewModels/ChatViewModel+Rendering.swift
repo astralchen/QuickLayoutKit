@@ -107,8 +107,8 @@ extension ChatViewModel {
                 TimelineItem(
                     id: .typing,
                     content: .typing(
-                        accessibilityLabel: contact == .alex ? localizer.text("imessage.typing.accessibility")
-                            : Localization.text("chats.typing", contact.name)
+                        accessibilityLabel: contact == .alex && alias.isEmpty ? localizer.text("imessage.typing.accessibility")
+                            : Localization.text("chats.typing", displayName)
                     )
                 )
             )

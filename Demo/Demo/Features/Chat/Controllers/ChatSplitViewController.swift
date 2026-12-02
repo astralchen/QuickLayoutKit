@@ -5,7 +5,7 @@ import UIKit
 /// 聊天 Tab 的原生双列容器。目录保存业务身份，控制器管理列、导航转场和活动页面。
 @available(iOS 26.0, *)
 final class ChatSplitViewController: UISplitViewController, UISplitViewControllerDelegate, AppTabActivity, UIKitLocalizationApplying {
-    let directory = ConversationDirectory()
+    let directory = ConversationDirectory(preferencesStore: .init(defaults: ChatViewController.usesPersistentDrafts ? .standard : nil))
     private lazy var inbox = ConversationListController(directory: directory)
     private let detail = UINavigationController()
     /// 本地目录规模有限，按需保留已打开的详情。切换联系人时沿用原模型、编辑器及附件租约。
@@ -45,7 +45,11 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
             }
             updatePresentation()
         }
-        directory.changed = { [weak self] in self?.inbox.render() }
+        directory.changed = { [weak self] in
+            guard let self else { return }
+            inbox.render()
+            if let chat = selectedChat { chat.refreshSettings() }
+        }
         restoreDraftSummaries()
     }
 
@@ -114,6 +118,7 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
         } else {
             guard let entry = directory.entries[contact] else { return }
             chat = ChatViewController(contact: contact, entry: entry)
+            chat.directory = directory
             sessions[contact] = chat
             chat.sessionChanged = { [weak self, weak chat] reason in
                 // 删除后重新创建的会话可复用联系人 ID，实例身份用于拒绝旧页面迟到的回复。
@@ -138,6 +143,7 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
                 updatePresentation()
             }
         }
+        chat.refreshSettings()
         chat.opensWithoutKeyboard = chat.viewIfLoaded?.window == nil
         chat.viewIfLoaded?.endEditing(true)
         compactDetail = true
@@ -158,7 +164,7 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
     }
 
     private func confirmDelete(_ contact: ChatContact) {
-        let alert = UIAlertController(title: Localization.text("chats.deleteTitle", contact.name),
+        let alert = UIAlertController(title: Localization.text("chats.deleteTitle", directory.entries[contact]?.displayName ?? contact.name),
                                       message: Localization.text("chats.deleteBody"), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: Localization.text("imessage.menu.delete"), style: .destructive) { [weak self] _ in
@@ -236,7 +242,9 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
     }
 
     func splitViewControllerDidExpand(_ svc: UISplitViewController) {
-        if let chat = selectedChat, detail.topViewController !== chat { detail.setViewControllers([chat], animated: false) }
+        if let chat = selectedChat, !detail.viewControllers.contains(chat) {
+            detail.setViewControllers([chat], animated: false)
+        }
         if focusDetail { hide(.primary) }
         updatePresentation()
     }

@@ -68,6 +68,12 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 当前聊天的稳定草稿标识；Demo 默认使用 `demo.chat`，可通过初始化参数隔离其他会话。
     var conversationID = "demo.chat"
     private(set) var contact: ChatContact = .alex
+    weak var directory: ConversationDirectory?
+    weak var settingsPage: ChatSettingsController?
+    var appliedWallpaper: ChatWallpaper?
+    lazy var settingsItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), primaryAction: UIAction { [weak self] _ in
+        self?.showSettings()
+    })
     var sessionChanged: ((ChatViewModel.UpdateReason) -> Void)?
     var draftChanged: ((ChatDraftSnapshot) -> Void)?
     var readLatest: (() -> Void)?
@@ -309,6 +315,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         contactTitleView.sizeToFit()
         navigationItem.navigationBarTitleDisplayMode(.inline)
         toolbar(placement: .principal) { contactTitleView }
+        if directory != nil {
+            settingsItem.accessibilityIdentifier = "chats.settings"
+            navigationItem.rightBarButtonItems = [settingsItem] + (navigationItem.rightBarButtonItems ?? [])
+            refreshSettings()
+        }
         let timeline = conversationView.collectionView
         setContentScrollView(timeline, for: .top)
         timeline.bottomEdgeEffect.style = .soft
@@ -666,8 +677,10 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
         newMessagesButton.configuration?.title = Localization.text("chats.newMessages")
+        settingsItem.title = Localization.text("chats.settings.title")
+        settingsItem.accessibilityLabel = settingsItem.title
         contactTitleView.configure(
-            name: contact.name, tint: contact.tint, subtitle: Localization.text("imessage.contact.subtitle")
+            name: viewModel.displayName, tint: contact.tint, subtitle: Localization.text("imessage.contact.subtitle")
         )
         contactTitleView.sizeToFit()
         let mediaStrings = makeMediaStrings()

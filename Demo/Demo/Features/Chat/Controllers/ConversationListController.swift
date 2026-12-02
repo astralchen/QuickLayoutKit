@@ -179,7 +179,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
     func render(completion: (() -> Void)? = nil) {
         guard isViewLoaded else { return }
         let query = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let contacts = picker ? ChatContact.allCases.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
+        let contacts = picker ? ChatContact.allCases.filter { directory.matches($0, query: query) }
                            : directory.contacts(matching: query).filter { !unreadOnly || (directory.entries[$0]?.unread ?? 0) > 0 }
         var empty = UIContentUnavailableConfiguration.empty()
         empty.image = UIImage(systemName: query.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
@@ -220,7 +220,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
 
     private func rowVersion(_ contact: ChatContact, query: String) -> String {
         let entry = directory.entries[contact]
-        return [contact.name, query, entry?.summary ?? "", entry?.lastMessage?.sentAt.description ?? "",
+        return [entry?.displayName ?? contact.name, String(entry?.preferences.muted == true), query, entry?.summary ?? "", entry?.lastMessage?.sentAt.description ?? "",
                 String(entry?.unread ?? 0), String(entry?.pinned == true), String(highlighted == contact), String(wide),
                 traitCollection.preferredContentSizeCategory.rawValue].joined(separator: "|")
     }
@@ -229,9 +229,10 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
     private func configure(_ cell: UICollectionViewListCell, contact: ChatContact, query: String, tile: Bool) {
         let entry = directory.entries[contact]
         let selected = !picker && highlighted == contact
-        let title = NSMutableAttributedString(string: contact.name)
-        if !query.isEmpty, let range = contact.name.localizedStandardRange(of: query) {
-            title.addAttribute(.foregroundColor, value: UIColor.tintColor, range: NSRange(range, in: contact.name))
+        let displayName = entry?.displayName ?? contact.name
+        let title = NSMutableAttributedString(string: displayName)
+        if !query.isEmpty, let range = displayName.localizedStandardRange(of: query) {
+            title.addAttribute(.foregroundColor, value: UIColor.tintColor, range: NSRange(range, in: displayName))
         }
         let time = picker ? "" : entry?.lastMessage.map { message in
             let locale = Localization.localizationController.currentLocale.locale
@@ -241,7 +242,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         } ?? ""
         cell.contentConfiguration = ConversationRowContent.Configuration(contact: contact, name: title,
             preview: picker ? nil : entry?.summary, time: time, unread: !picker && (entry?.unread ?? 0) > 0,
-            pinnedTile: tile, showsChevron: !picker && !wide)
+            muted: !picker && entry?.preferences.muted == true, pinnedTile: tile, showsChevron: !picker && !wide)
         var background = UIBackgroundConfiguration.listPlainCell()
         background.backgroundColor = selected ? view.tintColor.withAlphaComponent(0.14) : .systemBackground
         cell.backgroundConfiguration = background
@@ -249,10 +250,11 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         cell.accessibilityTraits = selected ? [.button, .selected] : .button
         cell.accessories = []
         cell.accessibilityCustomActions = []
-        cell.accessibilityLabel = contact.name
+        cell.accessibilityLabel = displayName
         guard !picker, let entry else { return }
         let unread = entry.unread > 0 ? Localization.text("chats.unreadCount", entry.unread) : ""
-        cell.accessibilityLabel = [contact.name, entry.summary, time, unread].filter { !$0.isEmpty }.joined(separator: ", ")
+        let muted = entry.preferences.muted ? Localization.text("chats.settings.mute") : ""
+        cell.accessibilityLabel = [displayName, entry.summary, time, unread, muted].filter { !$0.isEmpty }.joined(separator: ", ")
         cell.accessibilityCustomActions = actions(for: contact).map { action in
             UIAccessibilityCustomAction(name: action.title) { _ in action.run(); return true }
         }
