@@ -89,9 +89,11 @@ final class ContactTitleView: QuickLayoutView {
     }
 
     /// 更新联系人副标题、辅助功能描述及标题尺寸。
-    func configure(subtitle: String) {
+    func configure(name: String = "Alex", tint: UIColor = .systemGray, subtitle: String) {
+        nameLabel.text = name
+        avatarView.image = ConversationAvatar.image(name: name, tint: tint, diameter: 30)
         subtitleLabel.text = subtitle
-        accessibilityLabel = "Alex, \(subtitle)"
+        accessibilityLabel = "\(name), \(subtitle)"
         invalidateIntrinsicContentSize()
         setNeedsQuickLayout()
         superview?.setNeedsLayout()
