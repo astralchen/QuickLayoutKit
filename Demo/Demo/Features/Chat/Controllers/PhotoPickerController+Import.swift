@@ -18,6 +18,7 @@ extension PhotoPickerController {
 
     /// 回调返回前复制临时原件；回调和处理完成后均检查条目是否仍然有效。
     func beginImport(provider: NSItemProvider, entry: DraftEntry, generation: Int) {
+        entry.provider = provider
         let canRecoverOriginal = entry.assetIdentifier != nil
             && provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
             && provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
@@ -71,6 +72,7 @@ extension PhotoPickerController {
                         entry.content = .ready(MediaItem(id: id, assetIdentifier: entry.assetIdentifier,
                             originalFileURL: original, thumbnailFileURL: thumbnail, pixelSize: metadata.pixelSize,
                             kind: metadata.kind, isAnimatedImage: metadata.isAnimatedImage))
+                        entry.provider = nil
                         entry.task = nil
                         self.registerReadyDraftIfPossible()
                         self.publishDraft()
@@ -139,6 +141,7 @@ extension PhotoPickerController {
                     livePhotoVideoURL: resources.video))
                 entry.task = nil
                 entry.livePhotoRequest = nil
+                entry.provider = nil
                 self.registerReadyDraftIfPossible()
                 self.publishDraft()
                 self.finishImport(id)
@@ -188,12 +191,20 @@ extension PhotoPickerController {
 
     /// 失败只影响仍然有效的项目，系统选择与草稿同步更新。
     private func fail(entry: DraftEntry) {
-        guard let index = entries.firstIndex(where: { $0 === entry }) else { return }
-        entries.remove(at: index)
-        if let identifier = entry.assetIdentifier { picker?.deselectAssets(withIdentifiers: [identifier]) }
-        registerReadyDraftIfPossible()
+        guard entries.contains(where: { $0 === entry }) else { return }
+        entry.content = .failed
         publishDraft()
-        failureDidOccur?()
+    }
+
+    /// 复用原 provider 和槽位 ID，重试仍遵守两项并发限制。移除或删除后旧回调由代次与对象身份拦截。
+    func retryImport(id: UUID) -> Bool {
+        guard let entry = entries.first(where: { $0.id == id }), entry.content == .failed,
+              let provider = entry.provider else { return false }
+        entry.content = .importing
+        pendingImports.append(PendingImport(provider: provider, entry: entry, generation: generation))
+        publishDraft()
+        drainImports()
+        return true
     }
 
     /// 整组就绪后登记草稿；未就绪的文件仍由各导入操作拥有。

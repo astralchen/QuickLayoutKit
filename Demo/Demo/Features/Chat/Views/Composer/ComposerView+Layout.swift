@@ -292,7 +292,7 @@ extension ComposerView {
     private var mediaDraftAdditionalHeight: CGFloat {
         !hasVisibleMediaDraft
             ? 0
-            : Metrics.mediaDraftHeight + Metrics.mediaDraftSpacing + 4
+            : (compactMediaStrip ? 44 : Metrics.mediaDraftHeight) + Metrics.mediaDraftSpacing + 4
     }
 
     /// 当前显示环境的单个物理像素，避免 iOS 26 已弃用的全局屏幕查询。

@@ -129,9 +129,33 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
     func updateAvailableViewportHeight(_ height: CGFloat) {
         let height = max(0, height)
         guard availableViewportHeight.map({ abs($0 - height) > 0.5 }) ?? true else { return }
+        let previous = compactMediaStrip
         availableViewportHeight = height
+        if previous != compactMediaStrip, hasVisibleMediaDraft { updateAttachmentStripHeight() }
         updateTextHeight()
     }
+    /// 低高度先把缩略图压缩为数量入口；用户展开后仍可直接操作每个项目。
+    var compactMediaStrip: Bool {
+        (availableViewportHeight ?? .greatestFiniteMagnitude) < 265 && !expandedCompactMedia
+    }
+    private func updateAttachmentStripHeight() {
+        inputGlassView.setNeedsQuickLayout()
+        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        notifyHeightChange(.immediate)
+    }
+
+    var expandedCompactMedia = false
+    lazy var attachmentCountButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.accessibilityIdentifier = "chats.expandAttachments"
+        button.addAction(UIAction { [weak self] _ in
+            self?.expandedCompactMedia = true
+            self?.updateAttachmentStripHeight()
+        }, for: .touchUpInside)
+        return button
+    }()
+
     /// 指示正在回填识别文本的布尔值，避免将更新误判为手动输入。
     var isApplyingTranscription = false
     /// 按稳定身份保存的活跃 TextKit 附件对象。
@@ -202,9 +226,12 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
                 VStack(spacing: 0) {
                     // 保留零高度的裁剪容器，让首张入场也有真实的旧几何。
                     // 动画中临时挂入固定高度视图会直接盖到下方文本行。
+                    if compactMediaStrip && hasVisibleMediaDraft && !isShowingRecordingUnavailableHint {
+                        attachmentCountButton.resizable(axis: .horizontal).frame(height: 44)
+                    }
                     mediaDraftStripView
                         .resizable()
-                        .frame(height: hasVisibleMediaDraft && !isShowingRecordingUnavailableHint
+                        .frame(height: !compactMediaStrip && hasVisibleMediaDraft && !isShowingRecordingUnavailableHint
                             ? Metrics.mediaDraftHeight : 0)
                         .padding(.horizontal, 4)
                         .padding(.top, hasVisibleMediaDraft && !isShowingRecordingUnavailableHint ? 4 : 0)

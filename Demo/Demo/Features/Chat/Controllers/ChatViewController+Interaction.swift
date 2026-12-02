@@ -186,6 +186,7 @@ extension ChatViewController {
             return documentController.insertLink(url)
 
         case .openMediaDraftItem(let id):
+            if photoController.retryImport(id: id) { return true }
             guard let draft = photoController.draft else { return false }
             let ready = draft.items.compactMap { item -> MediaItem? in
                 guard case .ready(let media) = item.content else { return nil }; return media

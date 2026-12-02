@@ -114,6 +114,8 @@ nonisolated struct MediaGroupAttachment:
 nonisolated enum MediaDraftItemContent: Equatable, Sendable {
     /// 原始文件或媒体元数据仍在导入。
     case importing
+    /// 该槽位仍可移除或重试；整组在所有槽位就绪前都不可发送。
+    case failed
     /// 媒体原件和元数据已经就绪，可参与发送。
     case ready(MediaItem)
 }
@@ -144,7 +146,7 @@ nonisolated struct MediaDraftItemPresentation:
         self.waitsForDisplaySize = waitsForDisplaySize
     }
 
-    var isReadyForDisplay: Bool { !waitsForDisplaySize || displaySize != nil }
+    var isReadyForDisplay: Bool { content == .failed || !waitsForDisplaySize || displaySize != nil }
     var displaySize: CGSize? { mediaItem?.pixelSize ?? initialDisplaySize }
 
     /// 已经导入的媒体项目；仍在导入时为 `nil`。

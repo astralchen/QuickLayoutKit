@@ -38,7 +38,9 @@ final class PhotoPickerController: NSObject,
         let assetIdentifier: String?
         let initialDisplaySize: CGSize?
         let waitsForDisplaySize: Bool
-        /// 条目当前的导入占位或已就绪媒体值。
+        /// 失败时保留原来的文件提供者，重试无需用户再次进入照片选择器。
+        var provider: NSItemProvider?
+        /// 草稿原位切换导入中、失败和就绪状态，身份与顺序保持稳定。
         var content: MediaDraftItemContent = .importing
         /// 系统文件表示加载的可取消进度对象。
         var progress: Progress?

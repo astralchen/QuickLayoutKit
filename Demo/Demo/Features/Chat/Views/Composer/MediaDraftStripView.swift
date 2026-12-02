@@ -106,7 +106,7 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
             removeRequested?(id)
         }
         cell.itemView.previewRequested = { [weak self] in
-            guard let self, latestItems.contains(where: { $0.id == id && $0.mediaItem != nil }) else { return }
+            guard let self, latestItems.contains(where: { $0.id == id && ($0.mediaItem != nil || $0.content == .failed) }) else { return }
             previewRequested?(id)
         }
     }
@@ -140,7 +140,7 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
     }
 
     func previewSource(id: UUID) -> UIView? {
-        guard latestItems.contains(where: { $0.id == id && $0.mediaItem != nil }),
+        guard latestItems.contains(where: { $0.id == id && ($0.mediaItem != nil || $0.content == .failed) }),
               let index = dataSource.indexPath(for: id),
               let cell = collectionView.cellForItem(at: index) as? DraftCell,
               cell.representedID == id, cell.frame.intersects(collectionView.bounds) else { return nil }
@@ -345,6 +345,7 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
         var removeRequested: (() -> Void)?
         /// 已就绪项目的打开动作；导入期间不触发。
         var previewRequested: (() -> Void)?
+        private let retryButton = UIButton(type: .system)
         private var isReady = false
 
 
@@ -395,6 +396,8 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
             livePhotoBadgeImageView.tintColor = .systemBlue
             livePhotoBadgeImageView.contentMode = .scaleAspectFit
 
+            retryButton.setImage(UIImage(systemName: "arrow.clockwise.circle.fill"), for: .normal)
+            retryButton.addAction(UIAction { [weak self] _ in self?.previewRequested?() }, for: .touchUpInside)
             removeButton.addTarget(self, action: #selector(removeTapped), for: .touchUpInside)
         }
 
@@ -411,6 +414,7 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
                 imageView.resizable()
                 activityIndicator.frame(width: 20, height: 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                if !retryButton.isHidden { retryButton.frame(width: 44, height: 44) }
                 removeButton.frame(width: 44, height: 44)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 if !livePhotoBadgeView.isHidden {
@@ -467,7 +471,14 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
             livePhotoBadgeView.isHidden = true
             livePhotoBadgeImageView.isHidden = true
             isReady = false
+            retryButton.isHidden = item.content != .failed
             switch item.content {
+            case .failed:
+                imageView.setThumbnail(nil)
+                activityIndicator.stopAnimating()
+                retryButton.accessibilityLabel = Localization.text("chats.retryImport")
+                retryButton.accessibilityIdentifier = "chats.retryImport"
+                accessibilityLabel = retryButton.accessibilityLabel
             case .importing:
                 imageView.setThumbnail(nil)
                 activityIndicator.startAnimating()
