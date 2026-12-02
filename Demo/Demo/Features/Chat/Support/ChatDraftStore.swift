@@ -69,6 +69,18 @@ final class ChatDraftStore: ChatDraftStoring {
         return task
     }
 
+    /// 在同一文件队列读取会话摘要，只解码清单，不向页面复制附件文件。
+    func summaries(ids: [String]) -> Task<[String: ChatDraftSnapshot], Error> {
+        let root = directory
+        return enqueue {
+            var result: [String: ChatDraftSnapshot] = [:]
+            for id in ids {
+                result[id] = try? ChatDraftFiles(root: root, conversationID: id).snapshot()
+            }
+            return result
+        }
+    }
+
     /// 按提交顺序读取会话清单，并为目标页面创建独立附件副本。
     ///
     /// - Parameters:
@@ -118,6 +130,12 @@ private nonisolated struct ChatDraftFiles: Sendable {
     /// - Returns: 不含路径分隔符的摘要字符串。
     private static func key(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func snapshot() throws -> ChatDraftSnapshot {
+        let snapshot = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: manifest))
+        guard snapshot.version == 1, snapshot.conversationID == conversationID else { throw CocoaError(.fileReadCorruptFile) }
+        return snapshot
     }
 
     /// 删除当前会话的整个草稿目录，不存在时不执行操作。

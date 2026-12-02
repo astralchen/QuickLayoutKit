@@ -76,6 +76,7 @@ final class ChatViewModel {
     static let timestampInterval: TimeInterval = 5 * 60
 
     /// 将消息资源键解析为当前语言文字的本地化服务。
+    var contact: ChatContact = .alex
     let localizer: Localizer
     /// 生成消息时间的可注入时钟。
     let clock: Clock
