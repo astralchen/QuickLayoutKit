@@ -40,7 +40,7 @@ final class MainViewModel {
             .frame, .fixedSize, .containerRelativeSize, .geometry, .arrangement, .adaptivePanel, .sheetPresentation, .popoverPresentation, .overPresentation, .alertExamples, .directionalGrid,
         ]),
         .init(titleKey: "main.section.input", routes: [
-            .horizontalScroll, .dynamicScroll, .keyboard, .form,
+            .horizontalScroll, .dynamicScroll, .keyboard, .growingText, .form,
         ]),
         .init(titleKey: "main.section.lists", routes: [
             .collectionContentConfiguration,

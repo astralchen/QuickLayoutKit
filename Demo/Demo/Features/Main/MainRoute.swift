@@ -41,6 +41,7 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
     case macroCollectionContentConfiguration
     case macroWaterfallContentConfiguration
     case keyboard
+    case growingText
     case form
     case semanticContent
     case representable
@@ -123,6 +124,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "demo.contentConfiguration.macroCollection.title"
         case .macroWaterfallContentConfiguration:
             "demo.contentConfiguration.macroWaterfall.title"
+        case .growingText:
+            "demo.growingText.title"
         case .keyboard:
             "demo.keyboard.title"
         case .form:
@@ -214,6 +217,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "rectangle.grid.1x2.fill"
         case .macroWaterfallContentConfiguration:
             "rectangle.grid.2x2.fill"
+        case .growingText:
+            "text.bubble"
         case .keyboard:
             "keyboard"
         case .form:
