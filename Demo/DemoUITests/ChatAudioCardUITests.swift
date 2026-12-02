@@ -20,6 +20,7 @@ final class ChatAudioCardUITests: XCTestCase {
         let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         route.tap()
+        app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()
@@ -86,6 +87,7 @@ final class ChatAudioCardUITests: XCTestCase {
         XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         route.tap()
+        app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()
@@ -159,6 +161,7 @@ final class ChatAudioCardUITests: XCTestCase {
         XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         route.tap()
+        app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         app.buttons["imessage.composer.attachment"].tap()
@@ -199,6 +202,7 @@ final class ChatAudioCardUITests: XCTestCase {
         let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         route.tap()
+        app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()
@@ -257,6 +261,7 @@ final class ChatAudioCardUITests: XCTestCase {
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.exists)
         route.tap()
+        app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()

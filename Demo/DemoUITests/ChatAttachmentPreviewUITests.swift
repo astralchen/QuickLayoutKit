@@ -25,6 +25,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         }
         XCTAssertTrue(route.waitForExistence(timeout: 10))
         route.tap()
+        app.openAlexFromInbox()
         XCTAssertTrue(app.textViews["imessage.composer.text"].waitForExistence(timeout: 10))
         return app
     }

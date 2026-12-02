@@ -127,6 +127,54 @@ final class AdaptiveNavigationUITests: XCTestCase {
         capture(app, "system-window-restored")
     }
 
+    /// 从 iPad 窗口角实际拖到单栏，再拖回原先宽度恢复双栏；两次变化都应延续当前草稿。
+    @MainActor func testChatDraftAcrossSystemWindowResize() throws {
+        guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("需要 iPadOS 26 的窗口缩放控件")
+        }
+        let app = launch()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // 先等旋转后的窗口几何生效，再用系统坐标拖动真正的窗口角。
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitFor(app) { app.windows.firstMatch.frame.width >= 760 && app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
+        app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
+        app.openAlexFromInbox()
+        let editor = app.textViews["imessage.composer.text"]
+        editor.tap()
+        editor.typeText("Window draft")
+        // 停靠键盘覆盖窗口右下角。先点它的收起键，露出系统拖柄后再开始窗口手势。
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.965, dy: 0.88)).tap()
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        }
+        let window = app.windows.firstMatch
+        let full = window.frame
+        let origin = system.coordinate(withNormalizedOffset: .zero)
+        func resize(to target: CGPoint) {
+            let frame = window.frame
+            origin.withOffset(CGVector(dx: frame.maxX - 8, dy: frame.maxY - 8))
+                .press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: target.x, dy: target.y)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        resize(to: CGPoint(x: full.minX + 560, y: full.minY + 520))
+        defer {
+            if window.frame.width < 720 { resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8)) }
+        }
+        waitFor(app) { window.frame.width < 720 }
+        XCTAssertEqual(editor.value as? String, "Window draft")
+        XCTAssertTrue(editor.isHittable)
+        let row = app.cells["chats.row.demo.chat"]
+        XCTAssertFalse(row.exists && row.isHittable)
+        capture(app, "聊天-系统窄窗口")
+        resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8))
+        waitFor(app) { row.exists && row.isHittable && window.frame.width > 760 }
+        XCTAssertEqual(editor.value as? String, "Window draft")
+        XCTAssertTrue(row.isSelected)
+        capture(app, "聊天-系统恢复双栏")
+    }
+
     @MainActor func testSystemTilingPreservesNavigationAndSearchFocus() throws {
         guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPadOS 26 system window controls") }
         let app = launch()
@@ -404,6 +452,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
         let chat = app.buttons.matching(identifier: "app.tab.chat").firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 10))
         chat.tap()
+        app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
@@ -413,11 +462,13 @@ final class AdaptiveNavigationUITests: XCTestCase {
         timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         let examples = app.buttons.matching(identifier: "app.tab.examples").firstMatch
+        app.returnToInboxIfCollapsed()
         waitFor(app) { examples.isHittable }
         XCTAssertTrue(examples.isHittable)
         examples.tap()
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 5))
         chat.tap()
+        if !editor.isHittable { app.openAlexFromInbox() }
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertEqual(editor.value as? String, "Navigation draft")
         capture(app, "navigation-chat-draft-preserved")

@@ -67,6 +67,7 @@ final class ChatMediaConcurrencyPerformanceTests: XCTestCase {
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.waitForExistence(timeout: 10))
         route.tap()
+        app.openAlexFromInbox()
         let button = app.buttons["media.benchmark.start"]
         XCTAssertTrue(button.waitForExistence(timeout: 10), "App must be built with MEDIA_BENCHMARK")
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'ready' OR value BEGINSWITH 'error:'"), object: button)

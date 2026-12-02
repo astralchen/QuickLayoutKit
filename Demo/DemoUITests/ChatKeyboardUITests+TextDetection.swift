@@ -46,6 +46,7 @@ extension ChatKeyboardUITests {
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.waitForExistence(timeout: 5))
         route.tap()
+        app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()

@@ -20,6 +20,7 @@ final class ChatKeyboardUITests: XCTestCase {
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.waitForExistence(timeout: 5))
         route.tap()
+        app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
@@ -106,6 +107,7 @@ final class ChatKeyboardUITests: XCTestCase {
         }
         XCTAssertTrue(route.exists)
         route.tap()
+        app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()
@@ -176,6 +178,7 @@ final class ChatKeyboardUITests: XCTestCase {
         for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.waitForExistence(timeout: 10))
         route.tap()
+        app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()

@@ -20,8 +20,9 @@ extension AppNavigationTests {
                 ? LocalizationController.followSystemLocaleIdentifier : previousLocale)
         }
         tabs.select(.chat)
-        let navigation = try #require(tabs.featureControllers[.chat] as? UINavigationController)
-        let chat = try #require(navigation.viewControllers.first as? ChatViewController)
+        let navigation = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)
+        navigation.select(.alex)
+        let chat = try #require(navigation.selectedChat)
         #expect(await waitForCondition { !chat.isRestoringDraft })
         chat.composerView.textView.text = "语言切换保留草稿"
         chat.composerView.textView.selectedRange = NSRange(location: chat.composerView.textView.text.utf16.count, length: 0)
@@ -40,7 +41,7 @@ extension AppNavigationTests {
             #expect(tabs.selectedFeature == .chat)
             #expect(tabs.selectedViewController === navigation)
             #expect(tabs.viewModel === originalModel)
-            #expect(navigation.viewControllers.first === chat)
+            #expect(navigation.selectedChat === chat)
             #expect(!chat.hasCleanedUpChat)
             #expect(chat.composerView.textView.text == expectedDraft)
             #expect(chat.composerView.textView.selectedRange == NSRange(location: expectedDraft.utf16.count, length: 0))

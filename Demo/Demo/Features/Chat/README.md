@@ -2,7 +2,15 @@
 
 `Chat` 是 Demo 内独立的一对一聊天页面，用来演示 QuickLayout、ListKit、AppLocalization、iOS 26 UIKit Liquid Glass、文本、音频、照片/视频、文件和网页链接消息与语音输入的组合使用。页面不复用或修改已有的 `UICollectionView` / `UITableView` 消息示例，也不为 QuickLayoutKit 增加公共 API。
 
-该模块仅用于本地界面和交互演示，不接入上传或真实消息服务；添加网页链接时通过系统 Link Presentation 获取公开网页元数据。每次进入页面都会创建新的 `ChatViewModel`、页面附件存储与音频控制器，恢复与联系人 Alex 的固定示例会话。消息时间线和已发送附件只在本次页面生命周期内有效；未发送草稿独立保存在本机，支持离开页面及 App 重启后恢复。
+## 会话列表与导航
+
+聊天 Tab 使用 `ChatSplitViewController`，主列是会话列表，详情列复用既有的 `ChatViewController`。窄窗口逐页导航，宽窗口可以并排阅读或收起列表。容器根据安全区内的可用宽度选择列数，首次展开阈值为 760 pt，从双栏收回单栏的阈值为 720 pt；辅助字号使用单栏。iPhone Duo 的竖向保留区域沿用项目的 SDK 兼容规则。
+
+列表采用系统「信息」的两行摘要、未读圆点与置顶头像网格，辅助字号下置顶会话改用完整列表行。列表和联系人选择器在系统导航标题下方搜索。撰写入口位于列表导航栏后缘，窗口高度低于 500 pt 时移到前缘，避免被系统收入「更多」。窄窗口底部留给应用的全局 Tab。标题模式、搜索、栏按钮和详情联系人标题分别使用 QuickLayoutKit 的 `navigationBarTitleDisplayMode`、`searchable` 和 `toolbar(placement:)` 配置。
+
+列表可按名称搜索、选择本地联系人新建会话，并通过滑动、长按或 VoiceOver 操作置顶、标记已读／未读及删除。选择同一联系人会回到已有详情。每个场景按需保留已打开的会话及其阅读位置、编辑器、消息与附件目录。切换联系人或 Tab 时停止活动音频，草稿按联系人保存。照片导入失败后可在原照片位置重试或移除；整组就绪后才可发送。
+
+该模块仅在本机演示收发消息。重启后重新加载示例会话，并从草稿清单恢复有未发送内容的联系人。已发送消息、附件、置顶和未读状态只保留到当前场景结束。Alex 沿用旧版的 `demo.chat` 草稿标识；网页附件通过系统 Link Presentation 获取公开元数据。
 
 ## 调试日志
 
@@ -10,7 +18,7 @@
 
 ## 草稿自动保存
 
-正常入口按 `demo.chat` 会话标识保存一份草稿，不增加草稿列表。`ChatViewController` 的注入初始化支持 `conversationID` 和 `draftStore`；注入入口默认关闭持久化，避免测试共享用户数据。草稿 UI 测试使用 `-chat-draft-session <独立标识>`，可与既有媒体 fixture 参数组合。
+正常入口按联系人的稳定标识保存草稿，列表只读取清单生成摘要，打开聊天详情后再按需恢复附件。`ChatViewController` 的注入初始化支持 `conversationID` 和 `draftStore`；注入入口默认关闭持久化，避免测试共享用户数据。草稿 UI 测试使用 `-chat-draft-session <独立标识>`，可与既有媒体 fixture 参数组合。
 
 - `ChatDraftSnapshot` 保留有序正文、四种语义富文本格式、空格换行、内联附件、媒体组及独立语音预览。未完成导入、失败附件、正在录音、播放进度和麦克风会话不进入快照。
 - `ChatDraftCoordinator` 对正文编辑防抖 300 毫秒；附件就绪、清空、页面退出和 App 进入后台立即提交。发送被 ViewModel 接受后消费草稿；后续消息发送失败沿用时间线的重试入口。

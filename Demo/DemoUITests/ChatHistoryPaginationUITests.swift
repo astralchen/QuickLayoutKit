@@ -34,6 +34,7 @@ extension ChatKeyboardUITests {
         for _ in 0..<10 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.waitForExistence(timeout: 5))
         route.tap()
+        app.openAlexFromInbox()
         let links = app.descendants(matching: .any).matching(identifier: "imessage.attachment.link.card")
         XCTAssertTrue(links.firstMatch.waitForExistence(timeout: 20))
         capturePagination(app, name: "\(locale)-initial")

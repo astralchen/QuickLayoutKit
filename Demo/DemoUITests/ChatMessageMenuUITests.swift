@@ -31,6 +31,7 @@ final class ChatMessageMenuUITests: XCTestCase {
         }
         XCTAssertTrue(route.waitForExistence(timeout: 5))
         route.tap()
+        app.openAlexFromInbox()
         XCTAssertTrue(app.textViews["imessage.composer.text"].waitForExistence(timeout: 10))
         return app
     }

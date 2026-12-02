@@ -18,6 +18,7 @@ final class ChatDraftUITests: XCTestCase {
         let editor = app.textViews["imessage.composer.text"]
         editor.tap()
         editor.typeText(text)
+        app.returnToInboxIfCollapsed()
         app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
         enterChat(app)
         assertValue(editor, text)
@@ -35,6 +36,7 @@ final class ChatDraftUITests: XCTestCase {
         editor.typeText(" continued")
         app.buttons["imessage.composer.send"].tap()
         assertValue(editor, "")
+        app.returnToInboxIfCollapsed()
         app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
         enterChat(app)
         assertValue(editor, "")
@@ -55,6 +57,7 @@ final class ChatDraftUITests: XCTestCase {
         let editor = app.textViews["imessage.composer.text"]
         editor.tap()
         editor.typeText("照片 GIF Live Photo 视频草稿")
+        app.returnToInboxIfCollapsed()
         app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
         app.terminate()
         app.launchArguments = arguments(session: session)
@@ -72,6 +75,7 @@ final class ChatDraftUITests: XCTestCase {
         app.buttons["imessage.composer.send"].tap()
         assertValue(editor, "")
         XCTAssertTrue(previews.firstMatch.waitForNonExistence(timeout: 5))
+        app.returnToInboxIfCollapsed()
         app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
         enterChat(app)
         XCTAssertFalse(previews.firstMatch.exists)
@@ -99,6 +103,7 @@ final class ChatDraftUITests: XCTestCase {
         selectAll.tap()
         editor.typeText(XCUIKeyboardKey.delete.rawValue)
         assertValue(editor, "")
+        app.returnToInboxIfCollapsed()
         app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
         enterChat(app)
         assertValue(editor, "")
@@ -137,6 +142,7 @@ final class ChatDraftUITests: XCTestCase {
         for _ in 0..<10 where !route.isHittable { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.waitForExistence(timeout: 5))
         route.tap()
+        app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
         XCTAssertTrue(editor.waitForExistence(timeout: 10))
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in editor.isHittable && editor.isEnabled }, object: editor)

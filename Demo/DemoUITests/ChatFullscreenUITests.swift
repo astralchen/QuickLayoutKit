@@ -150,7 +150,8 @@ final class ChatFullscreenUITests: XCTestCase {
 
     /// 导航按钮在 Duo 侧栏中的 AX 顺序不同，返回操作须排除语言菜单。
     @MainActor private func backButton(in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(identifier: "app.tab.examples").firstMatch
+        let examples = app.buttons.matching(identifier: "app.tab.examples").firstMatch
+        return examples.isHittable ? examples : app.navigationBars.buttons["BackButton"].firstMatch
     }
 
     @MainActor private func openChat(rtl: Bool = false, loadsHistory: Bool = false) -> XCUIApplication {
@@ -174,6 +175,7 @@ final class ChatFullscreenUITests: XCTestCase {
         for _ in 0..<10 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
         XCTAssertTrue(route.waitForExistence(timeout: 5))
         route.tap()
+        app.openAlexFromInbox()
         XCTAssertTrue(app.textViews["imessage.composer.text"].waitForExistence(timeout: 5))
         return app
     }

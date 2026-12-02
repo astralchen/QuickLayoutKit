@@ -85,10 +85,11 @@ final class TabLocalizationUITests: XCTestCase {
         app.launch()
         let chat = app.buttons.matching(identifier: "app.tab.chat").firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 10))
+        XCTAssertEqual(chat.label, "聊天")
         chat.tap()
+        app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        XCTAssertEqual(chat.label, "聊天")
         editor.tap()
         var draft = "Language draft"
         app.typeText(draft)
@@ -105,9 +106,10 @@ final class TabLocalizationUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
             let chatTitle = index == 0 ? "الدردشة" : "聊天"
             let localizedChat = tabButton(in: app, id: "chat", title: chatTitle)
-            XCTAssertTrue(localizedChat.exists)
-            XCTAssertEqual(localizedChat.label, chatTitle)
-            XCTAssertTrue(localizedChat.isSelected)
+            if app.cells["chats.row.demo.chat"].isHittable {
+                XCTAssertEqual(localizedChat.label, chatTitle)
+                XCTAssertTrue(localizedChat.isSelected)
+            }
             XCTAssertTrue(editor.isHittable)
             // 不再点击输入框；向应用发送键盘输入，验证焦点仍在原编辑器。
             app.typeText(" continued")

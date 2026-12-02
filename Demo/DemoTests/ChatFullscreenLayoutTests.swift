@@ -14,8 +14,9 @@ struct ChatFullscreenLayoutTests {
         let tabs = AppTabBarController()
         let window = try makeVisibleTestWindow(rootViewController: tabs)
         tabs.select(.chat)
-        let navigation = try #require(tabs.featureControllers[.chat] as? UINavigationController)
-        let page = try #require(navigation.viewControllers.first as? ChatViewController)
+        let navigation = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)
+        navigation.select(.alex)
+        let page = try #require(navigation.selectedChat)
         defer { page.bottomObstructionCoordinator.stop(); window.isHidden = true }
         try await Task.sleep(for: .milliseconds(300))
         if fromKeyboard {
@@ -54,8 +55,9 @@ struct ChatFullscreenLayoutTests {
         let tabs = AppTabBarController()
         let window = try makeVisibleTestWindow(rootViewController: tabs)
         tabs.select(.chat)
-        let nav = try #require(tabs.featureControllers[.chat] as? UINavigationController)
-        let page = try #require(nav.viewControllers.first as? ChatViewController)
+        let nav = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)
+        nav.select(.alex)
+        let page = try #require(nav.selectedChat)
         defer { page.bottomObstructionCoordinator.stop(); window.isHidden = true }
         window.layoutIfNeeded()
         let host = page.view!
@@ -99,13 +101,14 @@ struct ChatFullscreenLayoutTests {
         let originalOffset = list.contentOffset
         let anchor = try #require(list.captureReadingAnchor())
         let originalFrame = try #require(list.layoutAttributesForItem(at: anchor.indexPath)?.frame)
-        let safe = page.view.safeAreaInsets
+        // 本用例只改变顶部遮挡。保留当前宽屏阅读区边距，避免同时触发消息重新换行。
+        let horizontal = list.verticalScrollIndicatorInsets
         let bottom = list.contentInset.bottom
         for top: CGFloat in [24, 37, 24, 27.3333333333, 58, 82, 24] {
             // 模拟页面安全区回调先捕获位置，再提交顶部导航栏的中间高度。
             conversation.prepareForViewportChange()
-            conversation.updateViewportInsets(UIEdgeInsets(top: top, left: safe.left,
-                                                          bottom: bottom, right: safe.right))
+            conversation.updateViewportInsets(UIEdgeInsets(top: top, left: horizontal.left,
+                                                          bottom: bottom, right: horizontal.right))
             list.layoutIfNeeded()
             let frame = try #require(list.layoutAttributesForItem(at: anchor.indexPath)?.frame)
             // estimated 行在物化后会修正前方内容高度；UIKit 可同步补偿 contentOffset。
@@ -232,7 +235,8 @@ struct ChatFullscreenLayoutTests {
         let conversation = page.conversationView
         let list = conversation.collectionView
         #expect(await eventually { conversation.initialPresentation.isPresented })
-        let source = UIView(frame: CGRect(x: 30, y: 0, width: 40, height: 40))
+        // 将来源放进居中的消息阅读区，分别验证导航栏和输入栏的纵向遮挡。
+        let source = UIView(frame: CGRect(x: list.bounds.midX - 20, y: 0, width: 40, height: 40))
         list.addSubview(source)
         let visibleTop = list.bounds.minY + list.contentInset.top
         source.frame.origin.y = visibleTop + 10

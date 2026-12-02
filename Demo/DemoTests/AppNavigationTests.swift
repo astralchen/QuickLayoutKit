@@ -227,16 +227,17 @@ struct AppNavigationTests {
         let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 768, height: 1024))
         defer { window.isHidden = true }
         tabs.select(.chat)
-        let nav = try #require(tabs.featureControllers[.chat] as? UINavigationController)
+        let nav = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)
         nav.loadViewIfNeeded()
-        let chat = try #require(nav.viewControllers.first as? ChatViewController)
+        nav.select(.alex)
+        let chat = try #require(nav.selectedChat)
         chat.loadViewIfNeeded()
         #expect(await waitForCondition { !chat.isRestoringDraft })
         chat.composerView.textView.text = "Draft preserved"
         tabs.select(.examples)
         #expect(!chat.hasCleanedUpChat)
         tabs.select(.chat)
-        #expect(nav.viewControllers.first === chat)
+        #expect(nav.selectedChat === chat)
         #expect(chat.composerView.textView.text == "Draft preserved")
     }
 }
