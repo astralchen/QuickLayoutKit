@@ -1,19 +1,41 @@
 import XCTest
+import StickyPagerKit
 import UIKit
 @testable import Demo
 
 @MainActor
 final class RoomLobbyLayoutTests: XCTestCase {
-    func testFoldedBookAndTabletopKeepMenuAndListInOnePane() {
-        let book = CGRect(x: 0, y: 0, width: 951, height: 669)
-        let spine = CGRect(x: 460, y: 0, width: 15, height: 669)
-        XCTAssertEqual(RoomLobbyLayout.viewport(in: book, divisions: [spine]),
-                       CGRect(x: 475, y: 0, width: 476, height: 669))
-        let tabletop = CGRect(x: 0, y: 0, width: 669, height: 951)
-        let fold = CGRect(x: 0, y: 470, width: 669, height: 11)
-        XCTAssertEqual(RoomLobbyLayout.viewport(in: tabletop, divisions: [fold]),
-                       CGRect(x: 0, y: 0, width: 669, height: 470))
-        XCTAssertEqual(RoomLobbyLayout.viewport(in: book, divisions: []), book)
+    func testHeaderTracksTheSelectedFeed() throws {
+        let lobby = RoomLobbyViewController()
+        let window = try makeVisibleTestWindow(rootViewController: lobby)
+        defer { window.isHidden = true }
+        let pager = try XCTUnwrap(lobby.children.compactMap { $0 as? TabPageViewController }.first)
+        let bar = try XCTUnwrap(pager.bars.first)
+        for (index, feed) in [(0, "discover"), (1, "following"), (0, "discover")] {
+            pager.setSelectedIndex(index, animated: false)
+            let list = try XCTUnwrap(pager.selectedViewController?.contentScrollView(for: .top))
+            XCTAssertEqual(list.accessibilityIdentifier, "liveRoom.lobby.list." + feed)
+            XCTAssertTrue(lobby.contentScrollView(for: .top) === list)
+            if #available(iOS 26.0, *) {
+                let edge = try XCTUnwrap(bar.interactions.compactMap { $0 as? UIScrollEdgeElementContainerInteraction }.first)
+                let indicator = try XCTUnwrap(bar.indicatorView)
+                let glass = try XCTUnwrap(indicator.subviews.compactMap { $0 as? UIVisualEffectView }.first)
+                XCTAssertTrue(glass.effect is UIGlassEffect)
+                let pixel = 1 / window.traitCollection.displayScale
+                XCTAssertEqual(glass.frame.origin, indicator.bounds.origin)
+                XCTAssertEqual(glass.frame.width, indicator.bounds.width, accuracy: pixel)
+                XCTAssertEqual(glass.frame.height, indicator.bounds.height, accuracy: pixel)
+                let button = try XCTUnwrap(bar.allSubviews(of: UIButton.self).first { $0.accessibilityIdentifier == "tab." + String(index) })
+                XCTAssertEqual(indicator.convert(indicator.bounds, to: bar).midX,
+                               button.convert(button.bounds, to: bar).midX, accuracy: 1)
+                XCTAssertEqual(edge.edge, .top)
+                XCTAssertTrue(edge.scrollView === list)
+                XCTAssertEqual(list.topEdgeEffect.style, .hard)
+            } else {
+                XCTAssertNotNil(lobby.navigationItem.scrollEdgeAppearance)
+                XCTAssertEqual(lobby.navigationItem.standardAppearance?.shadowColor, .clear)
+            }
+        }
     }
 
     func testVisibleRoomRowsReflowAsTheSameContainerResizes() async throws {
@@ -42,6 +64,8 @@ final class RoomLobbyLayoutTests: XCTestCase {
                     && first[columns].minY >= first[0].maxY - 1
                     && first.allSatisfy { $0.minX >= 0 && $0.maxX <= list.bounds.width + 1 }
             }
+            let pager = try XCTUnwrap(lobby.children.compactMap { $0 as? TabPageViewController }.first)
+            XCTAssertEqual(pager.view.convert(pager.view.bounds, to: lobby.view), lobby.view.bounds)
             XCTAssertTrue(settled, "Room grid at " + String(width) + " × " + String(height))
         }
         XCTAssertEqual(RoomLobbyLayout.columns(width: 1194, category: .accessibilityExtraExtraExtraLarge), 1)

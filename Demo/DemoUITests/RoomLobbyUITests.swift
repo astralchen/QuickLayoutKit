@@ -2,6 +2,72 @@ import XCTest
 
 final class RoomLobbyUITests: XCTestCase {
     @MainActor
+    private func returnToLobby(in app: XCUIApplication) {
+        let back = app.buttons["BackButton"]
+        if back.exists { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+    }
+
+    @MainActor
+    func testFollowingTabGeometryAfterRotation() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        device.orientation = .portrait
+        defer { device.orientation = .portrait }
+
+        let app = XCUIApplication()
+        app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.voiceRoom"].tap()
+
+        let discover = app.buttons["tab.0"]
+        let following = app.buttons["tab.1"]
+        XCTAssertTrue(following.waitForExistence(timeout: 5))
+        let portraitWidth = following.frame.width
+
+        func assertTitlesCentered() {
+            for button in [discover, following] {
+                let title = button.staticTexts.firstMatch
+                XCTAssertTrue(title.exists)
+                XCTAssertEqual(title.frame.midX, button.frame.midX, accuracy: 1, button.label)
+            }
+        }
+
+        let discoverList = app.collectionViews["liveRoom.lobby.list.discover"]
+
+        device.orientation = .landscapeLeft
+        let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            following.frame.width > portraitWidth + 1
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
+        assertTitlesCentered()
+        let window = app.windows.containing(.collectionView, identifier: discoverList.identifier).firstMatch
+        XCTAssertEqual(discoverList.frame, window.frame)
+        following.tap()
+        XCTAssertTrue(app.staticTexts["还没有关注的房间"].waitForExistence(timeout: 5))
+
+        device.orientation = .portrait
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            abs(following.frame.width - portraitWidth) <= 1
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+        assertTitlesCentered()
+        let followingList = app.collectionViews["liveRoom.lobby.list.following"]
+        let followingWindow = app.windows.containing(.collectionView, identifier: followingList.identifier).firstMatch
+        XCTAssertEqual(followingList.frame, followingWindow.frame)
+        XCTAssertTrue(following.isSelected)
+        XCTAssertTrue(app.staticTexts["还没有关注的房间"].isHittable)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "已关注旋转回竖屏"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        discover.tap()
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: discover)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
+        XCTAssertTrue(discoverList.cells["liveRoom.lobby.join.1038"].isHittable)
+    }
+
+    @MainActor
     func testReturnFromLastRoomPreservesReadingPosition() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -12,10 +78,14 @@ final class RoomLobbyUITests: XCTestCase {
         let list = app.collectionViews["liveRoom.lobby.list.discover"]
         for _ in 0..<12 where !last.isHittable { list.swipeUp() }
         XCTAssertTrue(last.isHittable)
+        let header = XCTAttachment(screenshot: app.screenshot())
+        header.name = "声音广场列表滚动后的顶部栏"
+        header.lifetime = .keepAlways
+        add(header)
         let originalY = last.frame.midY
         last.tap()
         XCTAssertTrue(app.staticTexts["独立乐队排练室"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        returnToLobby(in: app)
         XCTAssertTrue(last.isHittable)
         XCTAssertEqual(last.frame.midY, originalY, accuracy: 3)
     }
@@ -32,6 +102,8 @@ final class RoomLobbyUITests: XCTestCase {
         let radio = discoverList.cells["liveRoom.lobby.join.1038"]
         let following = app.collectionViews["liveRoom.lobby.list.following"]
         XCTAssertTrue(radio.waitForExistence(timeout: 5))
+        let window = app.windows.containing(.collectionView, identifier: discoverList.identifier).firstMatch
+        XCTAssertEqual(discoverList.frame, window.frame)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "声音广场"
         attachment.lifetime = .keepAlways
@@ -49,7 +121,7 @@ final class RoomLobbyUITests: XCTestCase {
         XCTAssertTrue(radio.isHittable)
         discoverList.swipeLeft()
         following.swipeRight()
-        XCTAssertTrue(discoverList.isHittable)
+        XCTAssertTrue(app.buttons["tab.0"].isSelected)
         XCTAssertTrue(radio.isHittable)
         XCTAssertFalse(app.staticTexts["还没有关注的房间"].isHittable)
         radio.tap()
@@ -58,7 +130,7 @@ final class RoomLobbyUITests: XCTestCase {
         follow.tap()
         let confirmed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '已关注'"), object: follow)
         XCTAssertEqual(XCTWaiter.wait(for: [confirmed], timeout: 5), .completed)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        returnToLobby(in: app)
         app.buttons["tab.1"].tap()
         let followedRadio = following.cells["liveRoom.lobby.join.1038"]
         XCTAssertTrue(followedRadio.waitForExistence(timeout: 5))

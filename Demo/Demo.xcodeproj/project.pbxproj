@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		4C4B00032FD0000000000003 /* ListKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4C4B00022FD0000000000002 /* ListKit */; };
 		7714E9A22EFE2AB100F8BC60 /* QuickLayoutKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7714E9A12EFE2AB100F8BC60 /* QuickLayoutKit */; };
-		77306C6030BFB266005F797A /* StickyPagerKit in Frameworks */ = {isa = PBXBuildFile; productRef = 77306C5F30BFB266005F797A /* StickyPagerKit */; };
+		773074FB30BFC2C3005F797A /* StickyPagerKit in Frameworks */ = {isa = PBXBuildFile; productRef = 773074FA30BFC2C3005F797A /* StickyPagerKit */; };
 		77BB26A63040283A001C1ED9 /* AppLocalization in Frameworks */ = {isa = PBXBuildFile; productRef = 77BB26A53040283A001C1ED9 /* AppLocalization */; };
 		AB1500000000000000000013 /* VAPView in Frameworks */ = {isa = PBXBuildFile; productRef = AB1500000000000000000012 /* VAPView */; };
 		AB1500000000000000000023 /* SVGAView in Frameworks */ = {isa = PBXBuildFile; productRef = AB1500000000000000000022 /* SVGAView */; };
@@ -75,7 +75,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				77306C6030BFB266005F797A /* StickyPagerKit in Frameworks */,
+				773074FB30BFC2C3005F797A /* StickyPagerKit in Frameworks */,
 				AB1500000000000000000013 /* VAPView in Frameworks */,
 				AB1500000000000000000023 /* SVGAView in Frameworks */,
 				4C4B00032FD0000000000003 /* ListKit in Frameworks */,
@@ -146,7 +146,7 @@
 				4C4B00022FD0000000000002 /* ListKit */,
 				7714E9A12EFE2AB100F8BC60 /* QuickLayoutKit */,
 				77BB26A53040283A001C1ED9 /* AppLocalization */,
-				77306C5F30BFB266005F797A /* StickyPagerKit */,
+				773074FA30BFC2C3005F797A /* StickyPagerKit */,
 			);
 			productName = Demo;
 			productReference = 7714E96C2EFE2A9100F8BC60 /* Demo.app */;
@@ -238,7 +238,7 @@
 				4C4B00012FD0000000000001 /* XCRemoteSwiftPackageReference "ListKit" */,
 				7714E9A02EFE2AB100F8BC60 /* XCLocalSwiftPackageReference ".." */,
 				77BB26A430402839001C1ED9 /* XCRemoteSwiftPackageReference "AppLocalization" */,
-				77306C5E30BFB266005F797A /* XCRemoteSwiftPackageReference "StickyPagerKit" */,
+				773074F930BFC2C3005F797A /* XCRemoteSwiftPackageReference "StickyPagerKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 7714E96D2EFE2A9100F8BC60 /* Products */;
@@ -654,7 +654,7 @@
 				kind = branch;
 			};
 		};
-		77306C5E30BFB266005F797A /* XCRemoteSwiftPackageReference "StickyPagerKit" */ = {
+		773074F930BFC2C3005F797A /* XCRemoteSwiftPackageReference "StickyPagerKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/astralchen/StickyPagerKit";
 			requirement = {
@@ -698,9 +698,9 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = QuickLayoutKit;
 		};
-		77306C5F30BFB266005F797A /* StickyPagerKit */ = {
+		773074FA30BFC2C3005F797A /* StickyPagerKit */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 77306C5E30BFB266005F797A /* XCRemoteSwiftPackageReference "StickyPagerKit" */;
+			package = 773074F930BFC2C3005F797A /* XCRemoteSwiftPackageReference "StickyPagerKit" */;
 			productName = StickyPagerKit;
 		};
 		77BB26A53040283A001C1ED9 /* AppLocalization */ = {

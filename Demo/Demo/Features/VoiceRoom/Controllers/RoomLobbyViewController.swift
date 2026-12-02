@@ -3,12 +3,14 @@ import QuickLayoutKit
 import StickyPagerKit
 import UIKit
 
-final class RoomLobbyViewController: LocalizedQuickLayoutHostingController {
+final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabPageViewControllerDelegate {
     override var localizedTitleKey: String? { "liveRoom.lobby.title" }
 
     private let model: RoomLobbyViewModel
     private lazy var pager = RoomLobbyPager(model: model) { [weak self] in self?.enter($0) }
     private lazy var host = QuickLayoutViewControllerRepresentable(pager)
+
+    private var updateScrollEdge: ((UIScrollView?) -> Void)?
 
     init(viewModel: RoomLobbyViewModel = RoomLobbyViewModel()) {
         model = viewModel
@@ -17,12 +19,50 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController {
     required init?(coder: NSCoder) { nil }
 
     override var body: Layout {
-        GeometryReader { [host] proxy in
-            let frame = RoomLobbyLayout.viewport(in: proxy)
-            host.resizable().frame(width: frame.width, height: frame.height)
-                .position(x: frame.midX, y: frame.midY)
+        host.resizable()
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let bar = pager.feedBar
+        bar.standardAppearance.configureWithTransparentBackground()
+        if #available(iOS 26.0, *) {
+            let edge = UIScrollEdgeElementContainerInteraction()
+            edge.edge = .top
+            bar.addInteraction(edge)
+            updateScrollEdge = { list in
+                edge.scrollView = list
+                list?.topEdgeEffect.style = .hard
+            }
+        } else {
+            let appearance = UINavigationBarAppearance()
+            appearance.configureWithDefaultBackground()
+            appearance.shadowColor = .clear
+            navigationItem.standardAppearance = appearance
+            navigationItem.scrollEdgeAppearance = appearance
+            navigationItem.compactAppearance = appearance
+            navigationItem.compactScrollEdgeAppearance = appearance
+            bar.standardAppearance.backgroundEffect = appearance.backgroundEffect
+            bar.standardAppearance.backgroundColor = appearance.backgroundColor
         }
-        .safeAreaPadding(.horizontal, 0)
+        pager.delegate = self
+        updateHeader(for: pager.selectedViewController)
+    }
+
+    private func updateHeader(for page: UIViewController?) {
+        let list = page?.contentScrollView(for: .top)
+        setContentScrollView(list, for: .top)
+        updateScrollEdge?(list)
+    }
+
+    func pageViewController(_ controller: TabPageViewController, didReloadWith currentViewController: UIViewController?,
+                            currentPageIndex: Int?) {
+        updateHeader(for: currentViewController)
+    }
+
+    func pageViewController(_ controller: TabPageViewController, didScrollToPageAt index: Int,
+                            direction: TabPageViewController.NavigationDirection, animated: Bool) {
+        updateHeader(for: controller.selectedViewController)
     }
 
     override func reloadLocalizedContent() {
@@ -43,6 +83,7 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController {
 private final class RoomLobbyPager: TabPageViewController, TabPageViewControllerDataSource {
     private let model: RoomLobbyViewModel
     private let enter: (RoomListing) -> Void
+    let feedBar = StickyPagerKit.TabBar()
     private let feeds = RoomLobbyViewModel.Feed.allCases
     private let items = RoomLobbyViewModel.Feed.allCases.map { _ in StickyPagerKit.TabBarItem() }
 
@@ -55,13 +96,23 @@ private final class RoomLobbyPager: TabPageViewController, TabPageViewController
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let bar = StickyPagerKit.TabBar()
+        let bar = feedBar
         bar.accessibilityIdentifier = "liveRoom.lobby.feed"
-        bar.indicatorStyle = .capsule
         bar.layoutConfiguration.itemSizing = .equal
-        bar.tintColor = .label
-        bar.standardAppearance.backgroundColor = .secondarySystemBackground
-        bar.standardAppearance.indicatorColor = .systemBackground
+        if #available(iOS 26.0, *) {
+            let indicator = TabBarIndicatorView()
+            let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            glass.cornerConfiguration = .capsule()
+            glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            indicator.addSubview(glass)
+            bar.indicatorStyle = .custom
+            bar.standardAppearance.indicatorColor = .clear
+            bar.indicatorView = indicator
+            bar.selectionAnimationStyle = .spring
+        } else {
+            bar.indicatorStyle = .capsule
+            bar.tintColor = .label
+        }
         dataSource = self
         addBar(bar, at: .top)
         refreshTitles()

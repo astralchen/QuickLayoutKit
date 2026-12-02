@@ -1,5 +1,5 @@
 {
-  "originHash" : "ba3a9e70680fbb837c50732d25d7b962c7bd205cf9fed8ec562d0ddcb25dbe3f",
+  "originHash" : "149195c29e1b787b9669f9f0a6dfe14f63b0d7a60fdb17f42122bc05af244ec4",
   "pins" : [
     {
       "identity" : "applocalization",
@@ -34,7 +34,7 @@
       "location" : "https://github.com/astralchen/StickyPagerKit",
       "state" : {
         "branch" : "main",
-        "revision" : "d30657be86390175cb814c38b24df2650af08ebf"
+        "revision" : "0cd1f3c224744e4044f086cb37dd30e777d19540"
       }
     },
     {
