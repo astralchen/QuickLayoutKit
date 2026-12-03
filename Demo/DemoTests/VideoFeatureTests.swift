@@ -1,4 +1,4 @@
-import AVFoundation
+import AVKit
 import QuickLayoutKit
 import StickyPagerKit
 import Testing
@@ -400,6 +400,36 @@ struct VideoFeatureTests {
         #expect(abs(picture.minY - window.safeAreaLayoutGuide.layoutFrame.minY) <= 1)
         #expect(!picture.intersects(target))
         #expect(window.safeAreaLayoutGuide.layoutFrame.contains(target))
+    }
+
+    @Test func pictureInPictureRestoresThePlayingItemAfterLeavingThePage() async throws {
+        let tabs = AppTabBarController()
+        let window = try makeVisibleTestWindow(rootViewController: tabs)
+        defer { window.isHidden = true }
+        tabs.select(.video)
+        let navigation = try #require(tabs.selectedViewController as? UINavigationController)
+        let detail = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
+        navigation.pushViewController(detail, animated: false)
+        window.layoutIfNeeded()
+        let screen = try #require(detail.children.compactMap { $0 as? AVPlayerViewController }.first)
+        let player = try #require(screen.player)
+        defer { player.pause() }
+        try #require(await waitForCondition { player.timeControlStatus == .playing })
+        let item = try #require(player.currentItem)
+        #expect(screen.delegate === detail)
+        #expect(screen.allowsPictureInPicturePlayback && screen.canStartPictureInPictureAutomaticallyFromInline)
+        #expect((Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("audio") == true)
+        detail.playerViewControllerWillStartPictureInPicture(screen)
+        navigation.popViewController(animated: false)
+        tabs.select(.examples)
+        #expect(player.rate > 0)
+        var restored = false
+        detail.playerViewController(screen, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: { restored = $0 })
+        #expect(restored && tabs.selectedFeature == .video && navigation.topViewController === detail)
+        #expect(player.currentItem === item)
+        detail.playerViewControllerDidStopPictureInPicture(screen)
+        tabs.select(.examples)
+        #expect(player.rate == 0)
     }
 
     /// 在真正的 AVPlayer 时间线上播放、定位、暂停、再打开影片，验证续播检查点。

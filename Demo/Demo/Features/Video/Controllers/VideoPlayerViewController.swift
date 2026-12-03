@@ -10,6 +10,9 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     private lazy var details = VideoDetailView(viewModel: viewModel)
     private let playerNavigation = VideoPlayerNavigationView()
     private var initialPlay = true
+    private var preparePlayback: Task<Void, Never>?
+    private weak var pictureInPictureNavigation: UINavigationController?
+    var pictureInPictureDidChange: ((VideoPlayerViewController?) -> Void)?
 
     init(video: VideoItem, library: VideoLibraryStore) {
         viewModel = VideoPlayerViewModel(video: video, library: library)
@@ -25,11 +28,12 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
         screen.additionalSafeAreaInsets.top = VideoPlayerNavigationView.controlsInset
         view.backgroundColor = .black
         screen.player = viewModel.player
-        screen.allowsPictureInPicturePlayback = false
+        screen.delegate = self
+        screen.allowsPictureInPicturePlayback = true
+        screen.canStartPictureInPictureAutomaticallyFromInline = true
         playerHost.accessibilityIdentifier = "video.player"
         details.action = { [weak self] in self?.perform($0) }
         viewModel.didChange = { [weak self] in self?.details.render() }
-        NotificationCenter.default.addObserver(self, selector: #selector(background(_:)), name: UIScene.didEnterBackgroundNotification, object: nil)
         details.render()
     }
 
@@ -40,16 +44,33 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if initialPlay { initialPlay = false; viewModel.play(viewModel.video) }
+        // 与聊天的音频操作按顺序配置，由 AVKit 在实际播放时激活会话。
+        let configuration = AudioSessionOperationQueue.shared.enqueue {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        }
+        preparePlayback?.cancel()
+        preparePlayback = Task { [weak self] in
+            if case let .failure(error) = await configuration.result {
+                NSLog("Video audio session: %@", error.localizedDescription)
+            }
+            guard !Task.isCancelled, let self, initialPlay else { return }
+            initialPlay = false
+            viewModel.play(viewModel.video)
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         if isMovingFromParent || navigationController?.isBeingDismissed == true { resignActiveTab() }
     }
-    func resignActiveTab() { viewModel.pause() }
-    @objc private func background(_ note: Notification) {
-        if (note.object as? UIWindowScene) === view.window?.windowScene { resignActiveTab() }
+    func resignActiveTab() {
+        guard pictureInPictureNavigation == nil else { return }
+        preparePlayback?.cancel()
+        viewModel.pause()
+    }
+
+    func selectVideo(_ video: VideoItem) {
+        if video != viewModel.video { viewModel.play(video) }
     }
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
@@ -104,6 +125,47 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
             activity.popoverPresentationController?.sourceView = details.shareButton
             activity.popoverPresentationController?.sourceRect = details.shareButton.bounds
             present(activity, animated: true)
+        }
+    }
+}
+
+extension VideoPlayerViewController: AVPlayerViewControllerDelegate {
+    func playerViewControllerWillStartPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        pictureInPictureNavigation = navigationController
+        pictureInPictureDidChange?(self)
+    }
+
+    func playerViewController(_ playerViewController: AVPlayerViewController,
+                              failedToStartPictureInPictureWithError error: Error) {
+        finishPictureInPicture()
+    }
+
+    func playerViewControllerDidStopPictureInPicture(_ playerViewController: AVPlayerViewController) {
+        finishPictureInPicture()
+    }
+
+    private func finishPictureInPicture() {
+        pictureInPictureNavigation = nil
+        if viewIfLoaded?.window == nil { resignActiveTab() }
+        pictureInPictureDidChange?(nil)
+    }
+
+    func playerViewController(_ playerViewController: AVPlayerViewController,
+                              restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        guard let navigation = pictureInPictureNavigation ?? navigationController else {
+            completionHandler(false)
+            return
+        }
+        (navigation.tabBarController as? AppTabBarController)?.select(.video)
+        if navigation.viewControllers.contains(self) {
+            navigation.popToViewController(self, animated: false)
+        } else {
+            navigation.pushViewController(self, animated: false)
+        }
+        if presentedViewController != nil {
+            dismiss(animated: false) { completionHandler(true) }
+        } else {
+            completionHandler(navigation.visibleViewController === self)
         }
     }
 }

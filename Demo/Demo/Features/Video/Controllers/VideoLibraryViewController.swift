@@ -8,6 +8,7 @@ final class VideoLibraryViewController: LocalizedQuickLayoutHostingController {
     private let header = VideoLibraryHeaderView()
     private lazy var pages = VideoChannelPageViewController(viewModel: viewModel) { [weak self] in self?.open($0) }
     private lazy var pagerHost = QuickLayoutViewControllerRepresentable(pages)
+    private var pictureInPicturePlayer: VideoPlayerViewController?
 
     init(viewModel: VideoLibraryViewModel = VideoLibraryViewModel()) {
         self.viewModel = viewModel
@@ -48,7 +49,16 @@ final class VideoLibraryViewController: LocalizedQuickLayoutHostingController {
 
     private func open(_ video: VideoItem) {
         header.endEditing(true)
-        let detail = VideoPlayerViewController(video: video, library: viewModel.library)
+        let detail: VideoPlayerViewController
+        if let pictureInPicturePlayer {
+            detail = pictureInPicturePlayer
+            detail.selectVideo(video)
+        } else {
+            detail = VideoPlayerViewController(video: video, library: viewModel.library)
+            detail.pictureInPictureDidChange = { [weak self] player in
+                self?.pictureInPicturePlayer = player
+            }
+        }
         detail.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(detail, animated: true)
     }

@@ -1,7 +1,40 @@
+import AVKit
 import XCTest
 
 @MainActor
 final class VideoFeatureUITests: XCTestCase {
+    /// 真机启用「自动开启画中画」时，从主屏幕的小窗恢复原播放页。
+    func testPictureInPictureHomeRoundTrip() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("此用例验证真机上的系统画中画窗口。")
+        #else
+        try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported())
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let player = app.otherElements["video.player"].firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        // 等待内嵌影片开始播放，再触发系统的自动画中画转场。
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let pip = springboard.windows["PIP-SBInteractionPassThroughView"].firstMatch
+        XCTAssertTrue(pip.waitForExistence(timeout: 10))
+        let restore = pip.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH[c] 'Restore' OR label BEGINSWITH '恢复' OR label BEGINSWITH '恢復'"
+        )).firstMatch
+        if !restore.exists || !restore.isHittable {
+            pip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        restore.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["video.action.back"].firstMatch.isHittable)
+        #endif
+    }
+
     /// 保留设备当前姿态，半折时片库也应占满窗口的上下两个区域。
     func testLibraryUsesWholeWindowInCurrentPosture() {
         let app = XCUIApplication()
