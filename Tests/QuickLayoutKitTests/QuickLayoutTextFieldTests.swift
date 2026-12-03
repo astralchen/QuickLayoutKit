@@ -17,8 +17,8 @@ struct QuickLayoutTextFieldTests {
         let insets = view.textContainerInset
         #expect(view.textFieldStyle == .plain)
         #expect(view.layer.borderWidth == 0)
-        view.textFieldStyle = .rounded
-        #expect(view.textFieldStyle == .rounded)
+        view.textFieldStyle(.roundedBorder)
+        #expect(view.textFieldStyle == .roundedBorder)
         #expect(view.layer.cornerRadius == 11)
         #expect(view.layer.borderWidth == 1 / max(1, view.traitCollection.displayScale))
         #expect(view.layer.borderColor == UIColor.separator.resolvedColor(with: view.traitCollection).cgColor)

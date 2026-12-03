@@ -23,7 +23,7 @@ open class QuickLayoutTextField: UITextView {
         /// 无边框样式，适合由外层输入栏绘制背景。
         public static let plain = TextFieldStyle(resolver: nil)
         /// 适合多行编辑区，半径取短边的四分之一，最多 16 点。
-        public static let rounded = custom { min($0.maximumCornerRadius / 2, 16) }
+        public static let roundedBorder = custom { min($0.maximumCornerRadius / 2, 16) }
         /// 单行呈胶囊形；增加行数或预留更大的最小高度时，两侧直边延长。
         public static let message = custom { $0.singleLineHeight / 2 }
 
