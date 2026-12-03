@@ -726,16 +726,19 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
     @MainActor func testSingleImageZoomAndControls() {
         let app = chat(fixture: "photo")
         openMedia(app)
-        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        center.doubleTap()
-        capture(app, "图片双击放大")
-        center.doubleTap()
-        center.tap()
-        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == false"), object: app.buttons["imessage.media.preview.close"])
-        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 3), .completed)
-        center.tap()
-        XCTAssertTrue(app.buttons["imessage.media.preview.close"].waitForExistence(timeout: 3))
-        app.buttons["imessage.media.preview.close"].tap()
+        // 绑定可见的媒体页，让 XCTest 将手势送到承载预览的显示屏。
+        let photo = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.preview.page.")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 5))
+        photo.doubleTap()
+        capture(app, "图片双击放大", screenshot: photo.screenshot())
+        photo.doubleTap()
+        photo.tap()
+        let close = app.buttons["imessage.media.preview.close"]
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        photo.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(close.isHittable)
+        close.tap()
     }
     @MainActor func testPDFAndAudioFileUseCustomPreview() {
         for fixture in ["document", "audio", "preview-text"] {

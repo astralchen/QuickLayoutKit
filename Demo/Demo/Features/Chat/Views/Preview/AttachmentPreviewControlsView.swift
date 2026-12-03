@@ -51,18 +51,41 @@ final class AttachmentPreviewControlsView: QuickLayoutView {
                 }.frame(height: titleView.preferredHeight)
                 Spacer()
                 if bottomHeight > 0 {
-                    VStack(spacing: 0) {
-                        if isPlayable { playbackControls.resizable().frame(height: playbackControls.preferredHeight).padding(.horizontal, 12) }
-                        if itemCount > 1 {
-                            if isPlayable { Spacer().frame(height: 4) }
-                            thumbnailStrip.resizable().frame(height: AttachmentThumbnailStripView.preferredHeight)
-                        }
-                    }.frame(width: min(560, max(0, bounds.width - safeAreaInsets.left - safeAreaInsets.right - 32)), height: bottomHeight)
+                    GeometryReader { [weak self] geometry in
+                        if let self { bottomControls(in: geometry) }
+                    }.frame(height: bottomHeight)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
             .safeAreaPadding(.all, 0)
         }
+    }
+
+    private func bottomControls(in geometry: GeometryProxy) -> Layout {
+        let bounds = CGRect(origin: .zero, size: geometry.size)
+        var region = bounds
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            for division in geometry.reservedRegions(kind: .division) {
+                let cut = region.intersection(division.frame)
+                guard !cut.isEmpty, cut.height >= region.height else { continue }
+                let leading = region.divided(atDistance: cut.minX - region.minX, from: .minXEdge).slice
+                let trailing = region.divided(atDistance: cut.maxX - region.minX, from: .minXEdge).remainder
+                region = leading.width >= trailing.width ? leading : trailing
+            }
+        }
+        #endif
+        return VStack(spacing: 0) {
+            if isPlayable {
+                playbackControls.resizable().frame(height: playbackControls.preferredHeight).padding(.horizontal, 12)
+            }
+            if itemCount > 1 {
+                if isPlayable { Spacer().frame(height: 4) }
+                thumbnailStrip.resizable().frame(height: AttachmentThumbnailStripView.preferredHeight)
+            }
+        }
+        .frame(width: min(560, region.width), height: bottomHeight)
+        .position(x: region.midX, y: bounds.midY)
     }
     /// 标题视图独立管理文本和内容尺寸。
     private let titleView = AttachmentPreviewTitleView()
