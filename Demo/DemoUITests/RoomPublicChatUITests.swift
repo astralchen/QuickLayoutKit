@@ -43,25 +43,54 @@ final class RoomPublicChatUITests: XCTestCase {
         XCTAssertTrue(seat.waitForExistence(timeout: 5))
         let headerFrame = header.frame
         let seatFrame = seat.frame
-        app.buttons["liveRoom.message.button"].tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let message = app.buttons["liveRoom.message.button"]
+        let restingFrame = message.frame
+        message.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         XCTAssertEqual(header.frame, headerFrame)
         XCTAssertEqual(seat.frame, seatFrame)
+        let send = app.buttons["liveRoom.message.send"]
+        let editor = app.textViews["liveRoom.message.input"]
+        XCTAssertTrue(editor.isHittable)
+        XCTAssertFalse(send.isEnabled)
+        editor.typeText("Hello Duo")
+        // XCTest 注入文本时可能短暂收起软键盘。等键盘重新停靠再点击移动后的按钮。
+        let aboveKeyboard = NSPredicate { _, _ in
+            guard keyboard.exists, send.isEnabled, send.isHittable else { return false }
+            let keyboardFrame = keyboard.frame
+            return !keyboardFrame.isEmpty && keyboardFrame.minY < restingFrame.midY
+                && send.frame.maxY <= keyboardFrame.minY + 1
+        }
+        let positioned = XCTNSPredicateExpectation(predicate: aboveKeyboard, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [positioned], timeout: 8), .completed)
+        send.tap()
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["liveRoom.publicChat.latest"].label.contains("Hello Duo"))
     }
 
     @MainActor
     func testRoomReflowsWhenRotated() {
-        XCUIDevice.shared.orientation = .portrait
-        defer { XCUIDevice.shared.orientation = .portrait }
         let app = launchRoom()
+        defer { XCUIDevice.shared.orientation = .portrait }
         let chat = app.collectionViews["liveRoom.publicChat.scroll"]
         let stage = app.otherElements["liveRoom.seat.stage"]
-        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft, .portrait] {
+        let lastSeat = app.buttons["liveRoom.seat.button.8"]
+        let latest = app.staticTexts["liveRoom.publicChat.latest"]
+        for orientation in [UIDeviceOrientation.portrait, .landscapeLeft, .portrait, .landscapeRight, .portrait] {
             XCUIDevice.shared.orientation = orientation
-            XCTAssertTrue(chat.isHittable)
+            let visible = NSPredicate { _, _ in
+                let frame = app.windows.firstMatch.frame
+                guard (frame.width > frame.height) == orientation.isLandscape,
+                      chat.exists, lastSeat.exists, latest.exists else { return false }
+                return frame.contains(lastSeat.frame) && !lastSeat.frame.isEmpty
+                    && chat.frame.intersects(latest.frame) && frame.intersects(latest.frame)
+            }
+            let reflowed = XCTNSPredicateExpectation(predicate: visible, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [reflowed], timeout: 15), .completed)
             verifyArrangement(app, stage: stage, chat: chat)
             XCTAssertTrue(app.buttons["liveRoom.gift.button"].isHittable)
-            if orientation == .landscapeLeft { capture(app, "语音房横屏排列") }
+            capture(app, orientation.isLandscape ? "语音房转入横屏" : "语音房回到竖屏")
         }
     }
 

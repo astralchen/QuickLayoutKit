@@ -9,6 +9,45 @@ import QuickLayoutKit
 
 extension ApplicationTests {
 
+    @available(iOS 17, *)
+    @Test func rotatingMountedRoomKeepsStageAndChatInTheirPanes() async throws {
+        let room = VoiceRoomViewController()
+        let navigation = UINavigationController(rootViewController: room)
+        navigation.traitOverrides.horizontalSizeClass = .compact
+        navigation.traitOverrides.verticalSizeClass = .regular
+        let portrait = CGSize(width: 466, height: 678)
+        let landscape = CGSize(width: 678, height: 466)
+        let host = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: host)
+        defer { window.isHidden = true }
+        host.addChild(navigation)
+        navigation.view.frame = CGRect(origin: .zero, size: portrait)
+        host.view.addSubview(navigation.view)
+        navigation.didMove(toParent: host)
+        layout(room, in: navigation)
+        let chatPane = try #require(room.messagesView.superview)
+        let latest = try #require(room.latestPublicChatMessage)
+        for size in [landscape, portrait, landscape, portrait] {
+            await withCheckedContinuation { continuation in
+                UIView.animate(withDuration: 0.25, animations: {
+                    navigation.traitOverrides.verticalSizeClass = size == landscape ? .compact : .regular
+                    navigation.view.frame.size = size
+                    self.layout(room, in: navigation)
+                }, completion: { _ in continuation.resume() })
+            }
+            let visible = await waitForCondition {
+                self.layout(room, in: navigation)
+                return [room.seatStageView, room.messagesView, room.actionBarView].allSatisfy { content in
+                    content.window === window && !content.bounds.isEmpty
+                        && room.view.bounds.contains(content.convert(content.bounds, to: room.view))
+                }
+            }
+            #expect(visible, "Room content after rotation to \(size)")
+            #expect(room.messagesView.superview === chatPane)
+            #expect(room.latestPublicChatMessage == latest)
+        }
+    }
+
     @Test func voiceRoomSeatLayoutsExpandOnIPadWidth() throws {
         let viewController = VoiceRoomViewController()
         let navigationController = UINavigationController(

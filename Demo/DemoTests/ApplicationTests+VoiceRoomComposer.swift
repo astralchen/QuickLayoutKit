@@ -21,8 +21,7 @@ extension ApplicationTests {
             rootViewController: viewController
         )
         let window = try makeVisibleTestWindow(
-            rootViewController: navigationController,
-            size: CGSize(width: 402, height: 874)
+            rootViewController: navigationController
         )
         defer { window.isHidden = true }
         viewController.overrideUserInterfaceStyle = .light
@@ -83,7 +82,8 @@ extension ApplicationTests {
             let glass = try #require(actionBarView.allSubviews(of: UIVisualEffectView.self).first {
                 $0.effect is UIGlassEffect
             })
-            #expect(glass.bounds.size == actionBarView.bounds.size)
+            #expect(abs(glass.bounds.width - actionBarView.bounds.width) < 0.001)
+            #expect(abs(glass.bounds.height - actionBarView.bounds.height) < 0.001)
         }
         activate(messageButton)
         layout(viewController, in: navigationController)
@@ -127,19 +127,18 @@ extension ApplicationTests {
             }
         )
 
+        let keyboardHeight = min(340, window.bounds.height * 0.4)
         let keyboardFrameInWindow = CGRect(
             x: 0,
-            y: 534,
+            y: window.bounds.maxY - keyboardHeight,
             width: window.bounds.width,
-            height: window.bounds.height - 534
+            height: keyboardHeight
         )
-        let keyboardFrameInScreen = window.convert(
-            keyboardFrameInWindow,
-            to: nil
-        )
+        let screen = try #require(window.windowScene?.screen)
+        let keyboardFrameInScreen = window.convert(keyboardFrameInWindow, to: screen.coordinateSpace)
         NotificationCenter.default.post(
             name: UIResponder.keyboardWillChangeFrameNotification,
-            object: nil,
+            object: screen,
             userInfo: [
                 UIResponder.keyboardFrameBeginUserInfoKey: CGRect(
                     x: 0,
@@ -172,8 +171,8 @@ extension ApplicationTests {
             to: viewController.view
         )
         let keyboardTop = viewController.view.convert(
-            keyboardFrameInScreen,
-            from: nil
+            keyboardFrameInWindow,
+            from: window
         ).minY
         let actionBarFrame = actionBarView.convert(
             actionBarView.bounds,
@@ -189,7 +188,7 @@ extension ApplicationTests {
             == UIColor.label.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)))
         #expect(abs(inputContainer.layer.cornerRadius - inputContainerFrame.height / 2) < 0.5)
         #expect(inputContainer.clipsToBounds)
-        #expect(inputContainerFrame.height >= 35)
+        #expect(inputContainer.bounds.height >= 35)
         #expect(textFieldFrame.minY >= inputContainerFrame.minY + 5)
         #expect(textFieldFrame.maxY <= inputContainerFrame.maxY - 5)
         #expect(abs(sendButtonFrame.height - 35) < 1)
@@ -227,8 +226,8 @@ extension ApplicationTests {
             == UIColor.systemGray.withAlphaComponent(0.8).resolvedColor(with: buttonTraits))
         #expect(disabledArrow.resolvedColor(with: buttonTraits)
             == UIColor.tertiaryLabel.resolvedColor(with: buttonTraits))
-        #expect(sendButtonFrame.size == cancelButtonFrame.size)
-        #expect(sendButtonFrame.width == sendButtonFrame.height)
+        #expect(sendButton.bounds.size == cancelButton.bounds.size)
+        #expect(sendButton.bounds.width == sendButton.bounds.height)
 
         textField.text = "   "
         textField.delegate?.textViewDidChange?(textField)

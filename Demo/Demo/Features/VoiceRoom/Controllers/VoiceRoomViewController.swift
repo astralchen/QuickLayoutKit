@@ -344,7 +344,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
                     .padding(.bottom, actionBarReservedHeight)
                     .splitArrangementLayoutSize(minHeight: actionBarReservedHeight + 24)
             }
-            .arrangementViewStyle(.split)
+            .arrangementViewStyle(.split.collapsesSecondaryInCompactSize(false))
             .padding(.top, 8)
             .frame(maxWidth: 1200, maxHeight: .infinity)
             .padding(.horizontal, 14)
