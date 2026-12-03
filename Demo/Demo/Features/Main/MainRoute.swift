@@ -26,6 +26,7 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
     case alertExamples
     case directionalGrid
     case trailGuide
+    case liquidGlassAlbum
     case profile
     case counter
     case dynamicScroll
@@ -53,7 +54,7 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
     case localizationBoundary
 
     var isAvailable: Bool {
-        guard self == .chat else { return true }
+        guard self == .chat || self == .liquidGlassAlbum else { return true }
         if #available(iOS 26.0, *) { return true }
         return false
     }
@@ -94,6 +95,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "demo.alertExamples.title"
         case .directionalGrid:
             "demo.directionalGrid.title"
+        case .liquidGlassAlbum:
+            "demo.liquidGlassAlbum.title"
         case .trailGuide:
             "trail.title"
         case .profile:
@@ -187,6 +190,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "exclamationmark.bubble"
         case .directionalGrid:
             "square.grid.3x3"
+        case .liquidGlassAlbum:
+            "camera.filters"
         case .trailGuide:
             "map"
         case .profile:

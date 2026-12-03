@@ -854,6 +854,30 @@ struct QuickLayoutKitTests {
         )
     }
 
+    @available(iOS 26.0, *)
+    @MainActor
+    @Test func glassContainerUpdatesFusionSpacingWithoutMovingChildren() {
+        let first = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        let second = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        let container = QuickLayoutGlassEffectContainer(spacing: 20) {
+            HStack(spacing: 12) {
+                first.resizable().frame(width: 44, height: 44)
+                second.resizable().frame(width: 44, height: 44)
+            }
+        }
+        container.semanticContentAttribute = .forceLeftToRight
+        container.frame = CGRect(x: 0, y: 0, width: 100, height: 44)
+        let nativeDefault = UIGlassContainerEffect().spacing
+        for spacing: CGFloat? in [20, 0, nil] {
+            container.spacing = spacing
+            container.layoutIfNeeded()
+            #expect((container.effect as? UIGlassContainerEffect)?.spacing == (spacing ?? nativeDefault))
+            #expect(first.superview === container.contentView)
+            #expect(second.superview === container.contentView)
+            #expect(second.frame.minX - first.frame.maxX == 12)
+        }
+    }
+
     @MainActor
     @Test func quickLayoutVisualEffectViewSupportsSubclassAndFlexibility() {
         let hostedView = QuickLayoutVisualEffectViewBodyProbe()

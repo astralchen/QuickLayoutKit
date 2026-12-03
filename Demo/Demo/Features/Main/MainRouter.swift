@@ -84,6 +84,8 @@ final class MainRouter: MainRouting {
             AlertExamplesViewController()
         case .directionalGrid:
             DirectionalGridViewController()
+        case .liquidGlassAlbum:
+            if #available(iOS 26.0, *) { LiquidGlassAlbumController() } else { nil }
         case .trailGuide:
             TrailGuideController()
         case .profile:

@@ -206,3 +206,40 @@ open class QuickLayoutVisualEffectView:
     }
 
 }
+
+/// 将布局中的多个玻璃元素安装到同一个 UIKit 玻璃合成容器。
+@available(iOS 26.0, *)
+@MainActor
+public final class QuickLayoutGlassEffectContainer: QuickLayoutVisualEffectView {
+    /// 相邻玻璃边缘开始融合的距离。设为 `nil` 时采用 UIKit 默认值。
+    public var spacing: CGFloat? {
+        didSet {
+            guard spacing != oldValue else { return }
+            effect = Self.containerEffect(spacing: spacing)
+        }
+    }
+
+    private let content: () -> Layout
+
+    public init(
+        spacing: CGFloat? = nil,
+        @LayoutBuilder content: @escaping () -> Layout
+    ) {
+        self.spacing = spacing
+        self.content = content
+        super.init(effect: Self.containerEffect(spacing: spacing))
+    }
+
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public override var body: Layout { content() }
+
+    private static func containerEffect(spacing: CGFloat?) -> UIGlassContainerEffect {
+        let effect = UIGlassContainerEffect()
+        if let spacing { effect.spacing = spacing }
+        return effect
+    }
+}

@@ -50,7 +50,7 @@ final class MainViewModel {
             .macroCollectionContentConfiguration,
             .macroWaterfallContentConfiguration,
         ]),
-        .init(titleKey: "main.section.screens", routes: [.profile, .dashboard, .counter, .dailyRecord, .navigationLab, .trailGuide]),
+        .init(titleKey: "main.section.screens", routes: [.profile, .dashboard, .counter, .dailyRecord, .navigationLab, .trailGuide, .liquidGlassAlbum]),
         .init(titleKey: "main.section.hosting", routes: [.representable]),
         .init(titleKey: "main.section.localization", routes: [
             .semanticContent, .localizationOverview, .uikitLocalization,

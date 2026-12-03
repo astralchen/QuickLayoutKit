@@ -622,6 +622,22 @@ let materialView = QuickLayoutVisualEffectView(
 该类型接受任意 `UIVisualEffect`，不提供默认效果或样式。也可以创建子类并重写 `body`；
 本地化、状态或效果变化影响布局时，调用 `setNeedsQuickLayout()`。
 
+### `QuickLayoutGlassEffectContainer`
+
+iOS 26 起，可以让同一容器中的玻璃元素在靠近时融合。`spacing` 设置玻璃边缘开始融合的距离，
+可以在创建后修改，传入 `nil` 恢复 UIKit 默认值。子视图的实际间距由内部布局决定。
+
+```swift
+let editButton = UIButton(configuration: .glass())
+let moreButton = UIButton(configuration: .glass())
+let container = QuickLayoutGlassEffectContainer(spacing: 20) {
+    HStack(spacing: 12) {
+        editButton.resizable().frame(width: 44, height: 44)
+        moreButton.resizable().frame(width: 44, height: 44)
+    }
+}
+```
+
 ### `QuickLayoutButton`
 
 `QuickLayoutButton` 是 `UIControl` 和 `HasBody` 宿主。它负责主要操作、按压/启用/选中状态、

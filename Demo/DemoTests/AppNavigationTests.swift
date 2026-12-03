@@ -79,7 +79,7 @@ struct AppNavigationTests {
         #expect(catalog.count == 6)
         #expect(routes.count == Set(routes).count)
         #expect(catalog.first { $0.id == "main.section.layout" }?.routes.contains { $0.route == .arrangement } == true)
-        #expect(Set(routes) == Set(MainRoute.allCases.filter { AppTab(route: $0) == nil }))
+        #expect(Set(routes) == Set(MainRoute.allCases.filter { $0.isAvailable && AppTab(route: $0) == nil }))
     }
 
     @Test func selectionRejectsRootFeaturesAndKeepsIdentity() {
