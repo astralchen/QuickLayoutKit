@@ -8,6 +8,23 @@ import UIKit
 
 @MainActor
 struct ArrangementViewTests {
+    @Test func doubleCompactSplitCanKeepBothPanesAcrossRotation() {
+        let panes = QuickLayoutKit.ArrangementViewStyleConfiguration(primary: UIView().resizable(),
+                                                                     secondary: UIView().resizable())
+        for size in [CGSize(width: 650, height: 360), CGSize(width: 360, height: 650)] {
+            let rect = CGRect(origin: .zero, size: size)
+            func placement(collapses: Bool) -> ArrangementPlacement {
+                ArrangementPlacement.resolve(panes: panes, style: .split, axes: [.vertical, .horizontal],
+                    rect: rect, divisions: [], horizontal: .compact, vertical: .compact, rtl: false,
+                    collapsesInCompactSize: collapses)
+            }
+            #expect(placement(collapses: true).secondary == nil)
+            let split = placement(collapses: false)
+            #expect(split.axis == (size.width > size.height ? .horizontal : .vertical))
+            #expect(split.secondary.map { !split.primary.intersects($0) && split.primary.union($0) == rect } == true)
+        }
+    }
+
     @Test func placementHonorsDivisionEdgesAndAxisRestrictions() {
         let panes = QuickLayoutKit.ArrangementViewStyleConfiguration(
             primary: UIView().resizable().overlayArrangementEdge(QuickLayoutKit.HorizontalEdge.trailing),

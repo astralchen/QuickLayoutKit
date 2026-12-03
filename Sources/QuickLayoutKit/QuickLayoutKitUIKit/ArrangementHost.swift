@@ -13,10 +13,13 @@ final class ArrangementHost: QuickLayoutView {
     private var style: ArrangementKind = .split
     private var axes: AxisSet = [.horizontal, .vertical]
 
+    private var collapsesInCompactSize = true
+
     // 外层 body 可能每次测量都重新创建。复用同一组内容的宿主，避免打断输入与滚动。
     private static let hosts = NSMapTable<UIView, ArrangementHost>.weakToWeakObjects()
 
-    static func make(panes: ArrangementViewStyleConfiguration, style: ArrangementKind, axes: AxisSet) -> ArrangementHost {
+    static func make(panes: ArrangementViewStyleConfiguration, style: ArrangementKind, axes: AxisSet,
+                     collapsesInCompactSize: Bool = true) -> ArrangementHost {
         var views: [UIView] = []
         panes.primary.quick_extractViewsIntoArray(&views)
         if views.isEmpty { panes.secondary.quick_extractViewsIntoArray(&views) }
@@ -25,6 +28,7 @@ final class ArrangementHost: QuickLayoutView {
         host.panes = panes
         host.primary.element = inheritingArrangementStyle(panes.primary)
         host.secondary.element = inheritingArrangementStyle(panes.secondary)
+        host.collapsesInCompactSize = collapsesInCompactSize
         host.axes = axes
         host.style = style
         host.setNeedsLayout()
@@ -44,7 +48,8 @@ final class ArrangementHost: QuickLayoutView {
             panes: panes, style: style, axes: axes, rect: rect, divisions: divisions,
             windowBounds: divisions.isEmpty ? nil : window.map { convert($0.bounds, from: $0) },
             horizontal: traitCollection.horizontalSizeClass, vertical: traitCollection.verticalSizeClass,
-            rtl: effectiveUserInterfaceLayoutDirection == .rightToLeft, scale: traitCollection.displayScale
+            rtl: effectiveUserInterfaceLayoutDirection == .rightToLeft, scale: traitCollection.displayScale,
+            collapsesInCompactSize: collapsesInCompactSize
         )
         return ZStack {
             if let frame = placement.secondary {

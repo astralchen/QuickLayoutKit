@@ -13,14 +13,14 @@ struct ArrangementPlacement {
     static func resolve(panes: ArrangementViewStyleConfiguration, style: ArrangementKind,
                         axes: AxisSet, rect: CGRect, divisions: [CGRect], windowBounds: CGRect? = nil,
                         horizontal: UIUserInterfaceSizeClass, vertical: UIUserInterfaceSizeClass,
-                        rtl: Bool, scale: CGFloat = 1) -> Self {
+                        rtl: Bool, scale: CGFloat = 1, collapsesInCompactSize: Bool = true) -> Self {
         func single(_ axis: Axis?) -> Self {
             Self(primary: rect, secondary: nil, axis: axis, overlay: false)
         }
         let floating = Self(primary: rect, secondary: rect, axis: nil, overlay: true)
         let canRow = horizontal != .compact
         let canColumn = vertical != .compact
-        let row = canRow && (!canColumn || rect.width > rect.height)
+        let row = canRow == canColumn ? rect.width > rect.height : canRow
         let splitAxis: Axis = row ? .horizontal : .vertical
 
         // 分隔区止于窗口边缘。滚动内容可以超出窗口，仅在可见范围判断是否贯穿。
@@ -68,8 +68,8 @@ struct ArrangementPlacement {
         }
 
         guard style == .split else { return floating }
-        guard canRow || canColumn else {
-            return single(rect.width > rect.height ? .horizontal : .vertical)
+        guard canRow || canColumn || !collapsesInCompactSize else {
+            return single(splitAxis)
         }
         let axis = splitAxis
         guard axes.contains(row ? .horizontal : .vertical) else {
