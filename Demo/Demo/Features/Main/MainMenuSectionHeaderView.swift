@@ -113,7 +113,7 @@ extension MainRoute {
             .systemBlue
         case .trailGuide, .profile, .dashboard, .fixedSize, .dailyRecord, .navigationLab:
             .systemIndigo
-        case .counter, .keyboard, .growingText, .form:
+        case .counter, .keyboard, .quickLayoutTextField, .form:
             .systemOrange
         case .voiceRoom:
             .systemPink

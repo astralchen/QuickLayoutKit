@@ -118,8 +118,8 @@ final class MainRouter: MainRouting {
             MacroContentConfigurationCollectionViewController()
         case .macroWaterfallContentConfiguration:
             MacroListKitWaterfallViewController()
-        case .growingText:
-            GrowingTextExampleController()
+        case .quickLayoutTextField:
+            QuickLayoutTextFieldExampleController()
         case .keyboard:
             KeyboardHandlingViewController()
         case .form:

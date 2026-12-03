@@ -14096,7 +14096,7 @@
         }
       }
     },
-    "demo.growingText.title" : {
+    "demo.quickLayoutTextField.title" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -14108,7 +14108,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Growing Text View"
+            "value" : "QuickLayout Text Field"
           }
         },
         "zh-Hans" : {
@@ -16442,7 +16442,7 @@
         }
       }
     },
-    "growing.animation" : {
+    "quickLayoutTextField.animation" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -16465,7 +16465,7 @@
         }
       }
     },
-    "growing.noAnimation" : {
+    "quickLayoutTextField.noAnimation" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {

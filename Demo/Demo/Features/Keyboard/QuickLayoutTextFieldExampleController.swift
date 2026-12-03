@@ -3,10 +3,12 @@ import QuickLayoutKit
 import UIKit
 
 /// 在短信式输入栏中对比关闭动画和两种动画时长的伸缩效果。
-final class GrowingTextExampleController: LocalizedQuickLayoutHostingController, UITextViewDelegate {
-    override var localizedTitleKey: String? { "demo.growingText.title" }
+final class QuickLayoutTextFieldExampleController: LocalizedQuickLayoutHostingController, UITextViewDelegate {
+    override var localizedTitleKey: String? { "demo.quickLayoutTextField.title" }
 
-    private let editor = GrowingTextView()
+    private let editor = QuickLayoutTextField()
+        .textFieldStyle(.plain)
+        .lineLimit(1...5)
     private let sendButton = UIButton(type: .system)
     private let durationControl = UISegmentedControl(items: ["", "", ""])
     private let sentMessage = UITextView()
@@ -36,16 +38,16 @@ final class GrowingTextExampleController: LocalizedQuickLayoutHostingController,
         editor.font = .preferredFont(forTextStyle: .body)
         editor.textContainerInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
         editor.textContainer.lineFragmentPadding = 0
-        editor.accessibilityIdentifier = "growing.editor"
+        editor.accessibilityIdentifier = "quickLayoutTextField.editor"
         sendButton.setImage(UIImage(systemName: "arrow.up.circle.fill", withConfiguration:
             UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)), for: .normal)
-        sendButton.accessibilityIdentifier = "growing.send"
+        sendButton.accessibilityIdentifier = "quickLayoutTextField.send"
         sendButton.addTarget(self, action: #selector(sendMessage), for: .touchUpInside)
         sentMessage.isEditable = false
         sentMessage.backgroundColor = .clear
         sentMessage.font = .preferredFont(forTextStyle: .body)
         sentMessage.adjustsFontForContentSizeCategory = true
-        sentMessage.accessibilityIdentifier = "growing.sent"
+        sentMessage.accessibilityIdentifier = "quickLayoutTextField.sent"
 
         textViewDidChange(editor)
     }
@@ -77,8 +79,8 @@ final class GrowingTextExampleController: LocalizedQuickLayoutHostingController,
         editor.placeholder = Localization.text("imessage.composer.placeholder")
         editor.accessibilityLabel = editor.placeholder
         sendButton.accessibilityLabel = Localization.text("imessage.composer.send")
-        durationControl.accessibilityLabel = Localization.text("growing.animation")
-        durationControl.setTitle(Localization.text("growing.noAnimation"), forSegmentAt: 0)
+        durationControl.accessibilityLabel = Localization.text("quickLayoutTextField.animation")
+        durationControl.setTitle(Localization.text("quickLayoutTextField.noAnimation"), forSegmentAt: 0)
         let formatter = MeasurementFormatter()
         formatter.unitOptions = .providedUnit
         formatter.unitStyle = .short
