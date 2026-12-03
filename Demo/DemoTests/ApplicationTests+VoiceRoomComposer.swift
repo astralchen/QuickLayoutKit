@@ -222,13 +222,12 @@ extension ApplicationTests {
         let disabledFill = try #require(sendButton.backgroundColor)
         let arrow = try #require(sendButton.allSubviews(of: UIImageView.self).first)
         let disabledArrow = try #require(arrow.tintColor)
-        #expect(disabledFill.cgColor.alpha < 0.2)
-        if #available(iOS 26.0, *) {
-            #expect(disabledFill.cgColor.alpha > 0)
-            #expect(disabledFill == cancelButton.backgroundColor)
-            #expect(sendButtonFrame.size == cancelButtonFrame.size)
-            #expect(disabledArrow.cgColor.alpha < 0.5)
-        }
+        let buttonTraits = sendButton.traitCollection
+        #expect(disabledFill.resolvedColor(with: buttonTraits)
+            == UIColor.systemGray.withAlphaComponent(0.8).resolvedColor(with: buttonTraits))
+        #expect(disabledArrow.resolvedColor(with: buttonTraits)
+            == UIColor.tertiaryLabel.resolvedColor(with: buttonTraits))
+        #expect(sendButtonFrame.size == cancelButtonFrame.size)
         #expect(sendButtonFrame.width == sendButtonFrame.height)
 
         textField.text = "   "
@@ -243,14 +242,10 @@ extension ApplicationTests {
         textField.delegate?.textViewDidChange?(textField)
         #expect(sendButton.isEnabled)
         actionBarView.tintColor = .systemTeal
-        let buttonTraits = sendButton.traitCollection
-        let expectedTint = UIColor.systemTeal.resolvedColor(with: buttonTraits)
-        if #available(iOS 26.0, *) {
-            #expect(sendButton.backgroundColor == cancelButton.backgroundColor)
-            #expect(arrow.tintColor.resolvedColor(with: arrow.traitCollection) == expectedTint)
-        } else {
-            #expect(sendButton.backgroundColor?.resolvedColor(with: buttonTraits) == expectedTint)
-        }
+        #expect(sendButton.backgroundColor?.resolvedColor(with: buttonTraits)
+            == UIColor.systemBlue.resolvedColor(with: buttonTraits))
+        #expect(arrow.tintColor.resolvedColor(with: buttonTraits)
+            == UIColor.white.resolvedColor(with: buttonTraits))
         textField.text = ""
         textField.delegate?.textViewDidChange?(textField)
         #expect(!sendButton.isEnabled)

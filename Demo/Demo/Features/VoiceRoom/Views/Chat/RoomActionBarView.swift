@@ -278,26 +278,15 @@ final class RoomActionBarView: QuickLayoutView, UITextViewDelegate {
             for: .horizontal
         )
 
-        if #available(iOS 26.0, *) {
-            sendButton.configure(
-                symbolName: "arrow.up",
-                symbolSize: 22,
-                weight: .bold,
-                tintColor: .tintColor,
-                disabledTintColor: UIColor.white.withAlphaComponent(0.35),
-                disabledBackgroundColor: SymbolButton.defaultBackgroundColor
-            )
-        } else {
-            sendButton.configure(
-                symbolName: "arrow.up",
-                symbolSize: 19,
-                weight: .bold,
-                tintColor: .black,
-                backgroundColor: .tintColor,
-                disabledTintColor: UIColor.white.withAlphaComponent(0.48),
-                disabledBackgroundColor: UIColor.white.withAlphaComponent(0.10)
-            )
-        }
+        sendButton.configure(
+            symbolName: "arrow.up",
+            symbolSize: 19,
+            weight: .semibold,
+            tintColor: .white,
+            backgroundColor: .systemBlue,
+            disabledTintColor: .tertiaryLabel,
+            disabledBackgroundColor: UIColor.systemGray.withAlphaComponent(0.8)
+        )
         sendButton.accessibilityIdentifier = "liveRoom.message.send"
         sendButton.isEnabled = false
         sendButton.setContentCompressionResistancePriority(
