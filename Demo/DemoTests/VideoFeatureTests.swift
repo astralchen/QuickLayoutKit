@@ -366,8 +366,8 @@ struct VideoFeatureTests {
         #expect(restored.videos(in: .saved).isEmpty)
     }
 
-    /// 顶部画面延伸到窗口边缘，两个独立导航按钮位于画面内，透明区域允许触摸穿透。
-    @Test func inlinePlayerReachesWindowTop() async throws {
+    /// 视频和导航按钮从顶部安全区开始，按钮以外的区域允许触摸穿透。
+    @Test func inlinePlayerStartsAtSafeAreaTop() async throws {
         let controller = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         let navigation = UINavigationController(rootViewController: UIViewController())
         let window = try makeVisibleTestWindow(rootViewController: navigation)
@@ -386,16 +386,18 @@ struct VideoFeatureTests {
         let overlay = try #require(controller.view.allSubviews(of: VideoPlayerNavigationView.self).first)
         #expect(navigation.isNavigationBarHidden)
         let safeFrame = overlay.convert(overlay.safeAreaLayoutGuide.layoutFrame, to: window)
-        for button in overlay.allSubviews(of: UIButton.self) {
+        let buttons = overlay.allSubviews(of: UIButton.self)
+        #expect(buttons.count == 2)
+        for button in buttons {
             let frame = button.convert(button.bounds, to: window)
-            #expect(frame.minY >= safeFrame.minY + 20 - 0.5)
+            #expect(abs(frame.minY - picture.minY) <= 0.5)
             #expect(frame.minX >= safeFrame.minX + 28 - 0.5)
             #expect(frame.maxX <= safeFrame.maxX - 28 + 0.5)
             #expect(picture.contains(frame) && !frame.intersects(target))
             #expect(button.bounds.size == CGSize(width: 44, height: 44))
         }
         #expect(overlay.hitTest(CGPoint(x: overlay.bounds.midX, y: overlay.bounds.midY), with: nil) == nil)
-        #expect(abs(picture.minY - window.bounds.minY) <= 1)
+        #expect(abs(picture.minY - window.safeAreaLayoutGuide.layoutFrame.minY) <= 1)
         #expect(!picture.intersects(target))
         #expect(window.safeAreaLayoutGuide.layoutFrame.contains(target))
     }

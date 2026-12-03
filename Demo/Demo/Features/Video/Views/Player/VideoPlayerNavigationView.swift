@@ -4,11 +4,9 @@ import UIKit
 /// 内嵌播放器的页面导航。只有两个按钮响应触摸，其余区域交给 AVKit。
 final class VideoPlayerNavigationView: QuickLayoutView {
     private static let buttonSize: CGFloat = 44
-    // 屏幕圆角靠近安全区边缘，给悬浮按钮额外留出呼吸空间。
-    private static let topPadding: CGFloat = 20
     private static let sidePadding: CGFloat = 28
     /// 为下一排 AVKit 控件保留独立的触控间隔。
-    static var controlsInset: CGFloat { topPadding + buttonSize + 8 }
+    static var controlsInset: CGFloat { buttonSize + 8 }
 
     var goBack: (() -> Void)?
     private let back = UIButton(type: .system)
@@ -55,7 +53,6 @@ final class VideoPlayerNavigationView: QuickLayoutView {
             }
             Spacer()
         }
-        .safeAreaPadding(.top, Self.topPadding)
         .safeAreaPadding(.horizontal, Self.sidePadding)
     }
 

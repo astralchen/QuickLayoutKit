@@ -77,6 +77,7 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
                 }
             }
         }
+        .safeAreaPadding(.top)
     }
 
     override var prefersStatusBarHidden: Bool { true }
