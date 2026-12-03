@@ -19409,6 +19409,14 @@
         }
       }
     },
+    "liveRoom.action.clearInput": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Clear message" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "清空输入" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "مسح نص الرسالة" } }
+      }
+    },
     "liveRoom.action.input.placeholder" : {
       "extractionState" : "manual",
       "localizations" : {

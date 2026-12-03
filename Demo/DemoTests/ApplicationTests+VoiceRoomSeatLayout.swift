@@ -111,7 +111,7 @@ extension ApplicationTests {
             $0.accessibilityIdentifier == "liveRoom.message.button"
         })
         activate(messageButton)
-        let input = try #require(room.actionBarView.allSubviews(of: UITextField.self).first)
+        let input = try #require(room.actionBarView.allSubviews(of: QuickLayoutTextField.self).first)
         input.text = "保留草稿"
         let chat = room.publicChatScrollView
 

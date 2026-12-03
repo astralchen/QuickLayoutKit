@@ -223,6 +223,9 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         updateChatColumnInsets()
+        let barFrame = actionBarView.convert(actionBarView.bounds, to: stageContainer)
+        stageContainer.composerTop = isShowingMessageComposer && stageContainer.bounds.intersects(barFrame)
+            ? barFrame.minY : nil
         let didChangeCompactPresentation = seatStageView.setCompactPresentation(
             usesCompactPageLayout
         )
@@ -508,6 +511,12 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
 /// 正常高度下原尺寸展示麦位。空间不足时整体等比缩小，保留全部麦位及点击区域。
 private final class FittedRoomStageView: UIView {
     private let content: QuickLayoutView
+    /// 输入栏随键盘移入舞台时，为麦位保留栏顶以上的可见区域。
+    var composerTop: CGFloat? {
+        didSet {
+            if composerTop != oldValue { setNeedsLayout() }
+        }
+    }
 
     init(header: RoomHeaderView, stage: SeatStageView) {
         content = QuickLayoutView {
@@ -531,7 +540,8 @@ private final class FittedRoomStageView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let ideal = content.sizeThatFits(CGSize(width: bounds.width, height: .infinity))
-        let scale = ideal.height > 0 ? min(1, bounds.height / ideal.height) : 1
+        let availableHeight = max(0, min(bounds.height, composerTop ?? bounds.height))
+        let scale = ideal.height > 0 ? min(1, availableHeight / ideal.height) : 1
         content.bounds.size = CGSize(width: bounds.width, height: ideal.height)
         content.center = CGPoint(x: bounds.midX, y: ideal.height * scale / 2)
         content.transform = CGAffineTransform(scaleX: scale, y: scale)

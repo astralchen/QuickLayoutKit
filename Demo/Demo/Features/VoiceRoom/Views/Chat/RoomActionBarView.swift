@@ -10,45 +10,16 @@ import QuickLayout
 import QuickLayoutKit
 import UIKit
 
-/// 为公屏输入文字和占位文字提供统一水平内边距的文本框。
-final class RoomMessageTextField: UITextField {
-
-    /// 文本和占位文字两侧的内边距，单位为点。
-    private let horizontalTextInset: CGFloat = 14
-
-    /// 返回应用水平内边距后的静态文本绘制区域。
-    override func textRect(forBounds bounds: CGRect) -> CGRect {
-        super.textRect(forBounds: bounds).insetBy(
-            dx: horizontalTextInset,
-            dy: 0
-        )
-    }
-
-    /// 返回应用水平内边距后的编辑区域。
-    override func editingRect(forBounds bounds: CGRect) -> CGRect {
-        super.editingRect(forBounds: bounds).insetBy(
-            dx: horizontalTextInset,
-            dy: 0
-        )
-    }
-
-    /// 返回与正文对齐的占位文字绘制区域。
-    override func placeholderRect(forBounds bounds: CGRect) -> CGRect {
-        super.placeholderRect(forBounds: bounds).insetBy(
-            dx: horizontalTextInset,
-            dy: 0
-        )
-    }
-}
-
 /// 包裹公屏文本框并提供圆角背景的输入容器。
 final class RoomMessageInputView: QuickLayoutView {
 
     /// 组件布局允许的最小高度，单位为点。
     private static let minimumHeight: CGFloat = 35
+    private static let verticalPadding: CGFloat = 6
 
     /// 接收公屏消息输入的文本框。
-    let textField = RoomMessageTextField()
+    let textField = QuickLayoutTextField().lineLimit(5)
+    let clearButton = UIButton(type: .system)
 
     /// 使用指定初始矩形创建视图并配置初始外观。
     ///
@@ -68,15 +39,21 @@ final class RoomMessageInputView: QuickLayoutView {
 
     /// 描述此组件当前内容和布局关系的 QuickLayout 布局。
     override var body: Layout {
-        // 最小高度属于输入容器自身；标准字号为 35pt，辅助字号需要时仍可自然长高。
-        textField
-            .resizable()
-            .frame(minHeight: Self.minimumHeight)
+        HStack(alignment: .bottom, spacing: 0) {
+            // 留白属于输入容器，长草稿滚动时正文仍与上下边框保持距离。
+            textField.resizable(axis: .horizontal)
+                .padding(.vertical, Self.verticalPadding)
+            if !clearButton.isHidden {
+                clearButton.resizable().frame(width: 32, height: Self.minimumHeight)
+            }
+        }
+        .frame(minHeight: Self.minimumHeight)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layer.cornerRadius = min(bounds.width, bounds.height) / 2
+        let lineHeight = textField.font?.lineHeight ?? 0
+        layer.cornerRadius = min(bounds.height, max(Self.minimumHeight, lineHeight + 2 * Self.verticalPadding)) / 2
     }
 
     /// 配置组件的基础样式和交互行为。
@@ -87,11 +64,17 @@ final class RoomMessageInputView: QuickLayoutView {
         layer.borderWidth = 1
         layer.borderColor = UIColor.white.withAlphaComponent(0.16).cgColor
         clipsToBounds = true
+        textField.textContainer.lineFragmentPadding = 0
+        textField.textContainerInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+        clearButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
+        clearButton.tintColor = .secondaryLabel
+        clearButton.accessibilityIdentifier = "liveRoom.message.clear"
+        clearButton.isHidden = true
     }
 }
 
 /// 在常规操作按钮与公屏消息编辑区域之间切换的底部工具栏。
-final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
+final class RoomActionBarView: QuickLayoutView, UITextViewDelegate {
 
     private let glassBackground: UIVisualEffectView? = {
         guard #available(iOS 26.0, *) else { return nil }
@@ -120,7 +103,7 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
     private let cancelButton = SymbolButton(frame: .zero)
 
     /// 公屏消息输入容器中的实际文本框。
-    private var messageTextField: RoomMessageTextField {
+    private var messageTextField: QuickLayoutTextField {
         messageInputView.textField
     }
 
@@ -168,11 +151,10 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
     @LayoutBuilder
     private var controls: Layout {
         if isShowingMessageComposer {
-            HStack(spacing: 8) {
+            HStack(alignment: .bottom, spacing: 8) {
                 messageInputView
                     .resizable(axis: .horizontal)
-                    .frame(height: controlHeight)
-                    .frame(minWidth: 96)
+                    .frame(minWidth: 96, minHeight: controlHeight)
                 sendButton
                     .resizable()
                     .frame(width: controlHeight, height: controlHeight)
@@ -236,6 +218,8 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
                 .foregroundColor: UIColor.white.withAlphaComponent(0.68),
             ]
         )
+        messageTextField.accessibilityLabel = inputPlaceholder
+        messageInputView.clearButton.accessibilityLabel = Localization.text("liveRoom.action.clearInput")
         sendButton.accessibilityLabel = send
         cancelButton.accessibilityLabel = cancel
     }
@@ -276,21 +260,18 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
         messageTextField.backgroundColor = .clear
         messageTextField.tintColor = .label
         messageTextField.textColor = .white
-        messageTextField.borderStyle = .none
         messageTextField.font = .preferredFont(forTextStyle: .body)
         messageTextField.adjustsFontForContentSizeCategory = true
 
         messageTextField.keyboardAppearance = .dark
-        messageTextField.clearButtonMode = .whileEditing
         messageTextField.returnKeyType = .send
         messageTextField.enablesReturnKeyAutomatically = true
         messageTextField.delegate = self
         messageTextField.accessibilityIdentifier = "liveRoom.message.input"
-        messageTextField.addTarget(
-            self,
-            action: #selector(messageTextDidChange),
-            for: .editingChanged
-        )
+        messageInputView.clearButton.addAction(UIAction { [weak self] _ in
+            self?.messageTextField.text = ""
+            self?.updateInputButtons()
+        }, for: .touchUpInside)
         messageTextField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         messageTextField.setContentCompressionResistancePriority(
             .defaultLow,
@@ -358,8 +339,8 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
     }
 
     /// 在文本变化时更新发送按钮的可用状态。
-    @objc private func messageTextDidChange() {
-        updateSendButtonState()
+    func textViewDidChange(_ textView: UITextView) {
+        updateInputButtons()
     }
 
     /// 取消当前消息编辑并恢复常规操作栏。
@@ -376,7 +357,7 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
     private func dismissMessageComposer() {
         messageTextField.text = nil
 
-        updateSendButtonState()
+        updateInputButtons()
         messageTextField.resignFirstResponder()
         isShowingMessageComposer = false
         updateComposerAppearance()
@@ -384,8 +365,8 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
     }
 
     /// 响应键盘发送动作，提交当前消息。
-    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-        guard sendButton.isEnabled else { return false }
+    func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard text == "\n", textView.markedTextRange == nil else { return true }
         sendMessage()
         return false
     }
@@ -397,9 +378,15 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
         ) ?? ""
     }
 
-    /// 根据当前输入是否包含非空文本更新发送按钮。
-    private func updateSendButtonState() {
-        // 输入内容必须包含非空白字符；按钮和键盘 Return 键共用这条发送规则。
+    /// 输入任意文字后可以清空，包含非空白字符时可以发送。
+    private func updateInputButtons() {
+        let clearButton = messageInputView.clearButton
+        let hideClear = messageTextField.text.isEmpty
+        if clearButton.isHidden != hideClear {
+            clearButton.isHidden = hideClear
+            messageInputView.setNeedsQuickLayout()
+            setNeedsQuickLayout()
+        }
         sendButton.isEnabled = !normalizedMessageText.isEmpty
     }
 
@@ -415,7 +402,12 @@ final class RoomActionBarView: QuickLayoutView, UITextFieldDelegate {
 
     /// 同步编辑状态对应的控件可见性、布局和辅助功能状态。
     private func updateComposerAppearance() {
-        guard glassBackground == nil else { return }
+        if #available(iOS 26.0, *), let glassBackground {
+            glassBackground.cornerConfiguration = isShowingMessageComposer
+                ? .uniformCorners(radius: .fixed(controlHeight / 2 + 10))
+                : .capsule()
+            return
+        }
         layer.cornerRadius = 20
         layer.cornerCurve = .continuous
         layer.borderWidth = 1

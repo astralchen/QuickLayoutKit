@@ -18,6 +18,7 @@
                <Test Identifier="VoiceRoomDataConsistencyTests" />
                <Test Identifier="SeatStageTransitionTests" />
                <Test Identifier="ApplicationTests/voiceRoomMessageButtonSendsScrollsAndRemovesComposer()" />
+               <Test Identifier="ApplicationTests/voiceRoomComposerGrowsToFiveLinesAndScrollsLongDrafts()" />
                <Test Identifier="ApplicationTests/voiceRoomActionBarUsesSafeAreaOrViewBottomWithoutExtraSpacing()" />
                <Test Identifier="ApplicationTests/voiceRoomKeyboardDismissPaddingTracksActionBarLayoutChanges()" />
                <Test Identifier="ApplicationTests/voiceRoomActionBarIgnoresFloatingKeyboard()" />

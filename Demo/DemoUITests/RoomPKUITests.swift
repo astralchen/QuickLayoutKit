@@ -68,10 +68,12 @@ final class RoomPKUITests: XCTestCase {
     func testPKKeyboardKeepsSeatsAndInputVisible() throws {
         let app = launchRoomPK()
         app.buttons["liveRoom.message.button"].tap()
-        let input = app.textFields["liveRoom.message.input"]
+        let input = app.textViews["liveRoom.message.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 3))
         input.tap()
-        input.typeText("PK")
+        let singleLineHeight = input.frame.height
+        input.typeText(String(repeating: "PK room ", count: 30))
+        XCTAssertGreaterThan(input.frame.height, singleLineHeight * 2)
         for side in ["current", "opponent"] {
             let lastSeat = app.buttons["liveRoom.seat.button.\(side).8"]
             XCTAssertTrue(lastSeat.exists)
