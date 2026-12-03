@@ -65,24 +65,36 @@ final class RoomPKUITests: XCTestCase {
     }
 
     @MainActor
-    func testPKKeyboardKeepsSeatsAndInputVisible() throws {
+    func testPKStageStaysFixedWhileComposing() throws {
         let app = launchRoomPK()
+        let fixedViews = [
+            app.buttons["liveRoom.follow.button"],
+            app.buttons["liveRoom.seat.button.current.0"],
+            app.buttons["liveRoom.seat.button.current.8"],
+            app.buttons["liveRoom.seat.button.opponent.8"],
+        ]
+        let initialFrames = fixedViews.map(\.frame)
+        XCTAssertTrue(initialFrames.allSatisfy { !$0.isEmpty })
+        let bar = app.otherElements["liveRoom.actionBar"]
+        let restingBottom = bar.frame.maxY
         app.buttons["liveRoom.message.button"].tap()
         let input = app.textViews["liveRoom.message.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 3))
         input.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 3))
+        XCTAssertLessThan(bar.frame.maxY, restingBottom)
+        XCTAssertLessThanOrEqual(bar.frame.maxY, keyboard.frame.minY + 1)
+        XCTAssertEqual(fixedViews.map(\.frame), initialFrames)
         let singleLineHeight = input.frame.height
         input.typeText(String(repeating: "PK room ", count: 30))
         XCTAssertGreaterThan(input.frame.height, singleLineHeight * 2)
-        for side in ["current", "opponent"] {
-            let lastSeat = app.buttons["liveRoom.seat.button.\(side).8"]
-            XCTAssertTrue(lastSeat.exists)
-            XCTAssertFalse(lastSeat.frame.intersects(input.frame),
-                "输入条不能遮住 \(side) 最后一排麦位")
-        }
+        XCTAssertLessThanOrEqual(bar.frame.maxY, keyboard.frame.minY + 1)
+        XCTAssertEqual(fixedViews.map(\.frame), initialFrames)
         capture(app, "厅PK-键盘展开")
         app.buttons["liveRoom.message.cancel"].tap()
-        XCTAssertTrue(app.buttons["liveRoom.seat.button.opponent.0"].exists)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(fixedViews.map(\.frame), initialFrames)
         capture(app, "厅PK-收起键盘")
     }
 

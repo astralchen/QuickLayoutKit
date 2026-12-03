@@ -54,7 +54,7 @@ xcodebuild "${COMMON[@]}" -scheme Demo "${SELECTORS[@]}" \
 verify_nonempty_result "$RESULT_ROOT/Unit.xcresult"
 xcodebuild "${COMMON[@]}" -scheme RoomPK \
     -only-testing:DemoUITests/RoomPublicChatUITests \
-    -only-testing:DemoUITests/RoomPKUITests/testPKKeyboardKeepsSeatsAndInputVisible \
+    -only-testing:DemoUITests/RoomPKUITests/testPKStageStaysFixedWhileComposing \
     -resultBundlePath "$RESULT_ROOT/UI.xcresult" test
 verify_nonempty_result "$RESULT_ROOT/UI.xcresult"
 printf 'Public chat verification results: %s\n' "$RESULT_ROOT"

@@ -36,6 +36,20 @@ final class RoomPublicChatUITests: XCTestCase {
     }
 
     @MainActor
+    func testPartyStageStaysFixedWhileComposing() {
+        let app = launchRoom()
+        let header = app.buttons["liveRoom.room.avatar.button"]
+        let seat = app.buttons["liveRoom.seat.button.8"]
+        XCTAssertTrue(seat.waitForExistence(timeout: 5))
+        let headerFrame = header.frame
+        let seatFrame = seat.frame
+        app.buttons["liveRoom.message.button"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(header.frame, headerFrame)
+        XCTAssertEqual(seat.frame, seatFrame)
+    }
+
+    @MainActor
     func testRoomReflowsWhenRotated() {
         XCUIDevice.shared.orientation = .portrait
         defer { XCUIDevice.shared.orientation = .portrait }
