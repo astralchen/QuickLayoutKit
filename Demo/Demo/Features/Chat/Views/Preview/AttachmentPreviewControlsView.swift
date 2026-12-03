@@ -38,7 +38,7 @@ final class AttachmentPreviewControlsView: QuickLayoutView {
     var prefersStatusBarHidden: Bool { !controlsVisible || (isScrubbingPresentation && !UIAccessibility.isVoiceOverRunning) }
 
     /// 玻璃合成容器只承载控制层，不参与主图布局。
-    private lazy var glassContainer = QuickLayoutVisualEffectView(effect: UIGlassContainerEffect()) { [weak self] in
+    private lazy var glassContainer = QuickLayoutGlassEffectContainer { [weak self] in
         if let self {
             VStack(spacing: 0) {
                 ZStack {
