@@ -21,31 +21,6 @@ open class QuickLayoutVisualEffectView:
     /// 记录上一次环境快照，并向宿主合并发布实际环境变化。
     private let quickLayoutEnvironmentState = _QuickLayoutEnvironmentState()
 
-    /// 宿主水平尺寸弹性的显式覆盖值。
-    ///
-    /// 默认值 `nil` 表示从 ``body`` 推导水平尺寸弹性。
-    open var quickLayoutHorizontalFlexibility: Flexibility? {
-        didSet {
-            guard quickLayoutHorizontalFlexibility != oldValue else { return }
-            invalidateIntrinsicContentSize()
-            setNeedsQuickLayout()
-            superview?.setNeedsLayout()
-        }
-    }
-
-    /// 宿主垂直尺寸弹性的显式覆盖值。
-    ///
-    /// 默认值 `nil` 表示从 ``body`` 推导垂直尺寸弹性。
-    open var quickLayoutVerticalFlexibility: Flexibility? {
-        didSet {
-            guard quickLayoutVerticalFlexibility != oldValue else { return }
-            invalidateIntrinsicContentSize()
-            setNeedsQuickLayout()
-            superview?.setNeedsLayout()
-        }
-    }
-
-
     /// 视觉效果视图承载的 QuickLayout 内容。
     ///
     /// 默认实现使用布局构建器初始化方法提供的内容；通过 `init(effect:)` 创建时为空布局。
@@ -162,16 +137,9 @@ open class QuickLayoutVisualEffectView:
         }
     }
 
-    /// 优先采用显式轴弹性，否则从内容推导，最后回退到父类。
+    /// 从 body 推导对应轴的尺寸弹性，无法推导时使用父类结果。
     open override func quick_flexibility(for axis: Axis) -> Flexibility {
-        let explicitFlexibility: Flexibility? = switch axis {
-        case .horizontal:
-            quickLayoutHorizontalFlexibility
-        case .vertical:
-            quickLayoutVerticalFlexibility
-        }
-        return explicitFlexibility
-            ?? _QuickLayoutViewImplementation.quick_flexibility(self, for: axis)
+        _QuickLayoutViewImplementation.quick_flexibility(self, for: axis)
             ?? super.quick_flexibility(for: axis)
     }
 

@@ -879,32 +879,20 @@ struct QuickLayoutKitTests {
     }
 
     @MainActor
-    @Test func quickLayoutVisualEffectViewSupportsSubclassAndFlexibility() {
+    @Test func visualEffectViewDerivesAxisFlexibilityFromSubclassBody() {
         let hostedView = QuickLayoutVisualEffectViewBodyProbe()
+        let parent = QuickLayoutView { hostedView }
 
-        #expect(hostedView.quickLayoutHorizontalFlexibility == nil)
-        #expect(hostedView.quickLayoutVerticalFlexibility == nil)
-        #expect(
-            hostedView.quick_flexibility(for: .horizontal)
-                == .fullyFlexible
-        )
-        #expect(
-            hostedView.quick_flexibility(for: .vertical) == .fixedSize
-        )
+        #expect(parent.quick_flexibility(for: .horizontal) == .fullyFlexible)
+        #expect(parent.quick_flexibility(for: .vertical) == .fixedSize)
 
-        hostedView.quickLayoutHorizontalFlexibility = .fixedSize
-        hostedView.quickLayoutVerticalFlexibility = .fullyFlexible
-        hostedView.frame = CGRect(x: 0, y: 0, width: 160, height: 44)
+        parent.frame = CGRect(x: 0, y: 0, width: 160, height: 80)
+        parent.layoutIfNeeded()
         hostedView.layoutIfNeeded()
 
         #expect(hostedView.child.superview === hostedView.contentView)
-        #expect(
-            hostedView.quick_flexibility(for: .horizontal) == .fixedSize
-        )
-        #expect(
-            hostedView.quick_flexibility(for: .vertical)
-                == .fullyFlexible
-        )
+        #expect(hostedView.bounds.size == CGSize(width: 160, height: 44))
+        #expect(hostedView.child.bounds.size == hostedView.bounds.size)
     }
 
     @MainActor
