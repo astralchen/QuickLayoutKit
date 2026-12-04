@@ -2,9 +2,50 @@ import XCTest
 
 final class RoomLobbyUITests: XCTestCase {
     @MainActor
-    private func returnToLobby(in app: XCUIApplication) {
+    private func goBack(in app: XCUIApplication) {
         let back = app.buttons["BackButton"]
         if back.exists { back.tap() } else { app.navigationBars.buttons.firstMatch.tap() }
+    }
+
+    @MainActor
+    func testFeaturedRoomsScrollWithinDiscoverAndOpenTheSelectedRoom() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.voiceRoom"].tap()
+
+        let first = app.buttons["liveRoom.lobby.join.9527"]
+        let second = app.buttons["liveRoom.lobby.join.1038"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(second.isHittable)
+        XCTAssertGreaterThan(second.frame.minX, first.frame.maxX)
+        XCTAssertEqual(first.frame.midY, second.frame.midY, accuracy: 1)
+        let initialY = first.frame.midY
+
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: second.frame.midX, dy: initialY))
+        let end = origin.withOffset(CGVector(dx: first.frame.minX + 8, dy: initialY))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertTrue(app.buttons["tab.0"].isSelected)
+        let last = app.buttons["liveRoom.lobby.join.3308"]
+        for _ in 0..<5 {
+            if last.exists && last.isHittable { break }
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
+        XCTAssertTrue(last.isHittable)
+        XCTAssertEqual(last.frame.midY, initialY, accuracy: 1)
+        let cardX = last.frame.midX
+        last.tap()
+        XCTAssertTrue(app.buttons["liveRoom.room.avatar.button"].waitForExistence(timeout: 5))
+        app.buttons["liveRoom.room.avatar.button"].tap()
+        XCTAssertEqual(app.staticTexts["liveRoom.information.roomID"].label, "3308")
+        goBack(in: app)
+        XCTAssertTrue(app.buttons["liveRoom.room.avatar.button"].waitForExistence(timeout: 5))
+        goBack(in: app)
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.isHittable)
+        XCTAssertEqual(last.frame.midX, cardX, accuracy: 2)
     }
 
     @MainActor
@@ -85,7 +126,7 @@ final class RoomLobbyUITests: XCTestCase {
         let originalY = last.frame.midY
         last.tap()
         XCTAssertTrue(app.staticTexts["独立乐队排练室"].waitForExistence(timeout: 5))
-        returnToLobby(in: app)
+        goBack(in: app)
         XCTAssertTrue(last.isHittable)
         XCTAssertEqual(last.frame.midY, originalY, accuracy: 3)
     }
@@ -130,7 +171,7 @@ final class RoomLobbyUITests: XCTestCase {
         follow.tap()
         let confirmed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '已关注'"), object: follow)
         XCTAssertEqual(XCTWaiter.wait(for: [confirmed], timeout: 5), .completed)
-        returnToLobby(in: app)
+        goBack(in: app)
         app.buttons["tab.1"].tap()
         let followedRadio = following.cells["liveRoom.lobby.join.1038"]
         XCTAssertTrue(followedRadio.waitForExistence(timeout: 5))

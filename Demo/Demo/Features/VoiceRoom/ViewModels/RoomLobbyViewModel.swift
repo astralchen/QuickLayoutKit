@@ -6,7 +6,7 @@ final class RoomLobbyViewModel {
 
     struct State: Equatable {
         var feed: Feed
-        var featured: RoomListing?
+        var featuredRooms: [RoomListing] = []
         var rooms: [RoomListing]
     }
 
@@ -20,7 +20,7 @@ final class RoomLobbyViewModel {
     func state(for feed: Feed) -> State {
         switch feed {
         case .discover:
-            return State(feed: feed, featured: catalog.first, rooms: Array(catalog.dropFirst()))
+            return State(feed: feed, featuredRooms: Array(catalog.prefix(6)), rooms: Array(catalog.dropFirst()))
         case .following:
             let rooms = catalog.filter { sessions[$0.id]?.state.isFollowing == true }
             return State(feed: feed, rooms: rooms)

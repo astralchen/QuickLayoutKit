@@ -7,7 +7,9 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
     override var localizedTitleKey: String? { "liveRoom.lobby.title" }
 
     private let model: RoomLobbyViewModel
-    private lazy var pager = RoomLobbyPager(model: model) { [weak self] in self?.enter($0) }
+    private lazy var pager = RoomLobbyPager(model: model) { [weak self] room, sourceView in
+        self?.enter(room, sourceView: sourceView)
+    }
     private lazy var host = QuickLayoutViewControllerRepresentable(pager)
 
     private var updateScrollEdge: ((UIScrollView?) -> Void)?
@@ -71,23 +73,26 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
         pager.refreshTitles()
     }
 
-    private func enter(_ room: RoomListing) {
+    private func enter(_ room: RoomListing, sourceView: @escaping () -> UIView?) {
         guard let navigationController, navigationController.topViewController === self else { return }
         let session = model.session(for: room)
         let stage = VoiceRoomViewController(viewModel: session, initialGiftBalance: session.giftBalance)
         stage.hidesBottomBarWhenPushed = true
+        if #available(iOS 18.0, *) {
+            stage.preferredTransition = .zoom { _ in sourceView() }
+        }
         navigationController.pushViewController(stage, animated: true)
     }
 }
 
 private final class RoomLobbyPager: TabPageViewController, TabPageViewControllerDataSource {
     private let model: RoomLobbyViewModel
-    private let enter: (RoomListing) -> Void
+    private let enter: RoomFeedViewController.EnterRoom
     let feedBar = StickyPagerKit.TabBar()
     private let feeds = RoomLobbyViewModel.Feed.allCases
     private let items = RoomLobbyViewModel.Feed.allCases.map { _ in StickyPagerKit.TabBarItem() }
 
-    init(model: RoomLobbyViewModel, enter: @escaping (RoomListing) -> Void) {
+    init(model: RoomLobbyViewModel, enter: @escaping RoomFeedViewController.EnterRoom) {
         self.model = model
         self.enter = enter
         super.init(nibName: nil, bundle: nil)

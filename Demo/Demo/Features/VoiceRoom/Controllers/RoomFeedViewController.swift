@@ -5,16 +5,18 @@ import UIKit
 
 /// 两个频道分别拥有集合视图和 ListKit 快照，共享大厅的房间会话。
 final class RoomFeedViewController: QuickLayoutHostingController {
+    typealias EnterRoom = (RoomListing, @escaping () -> UIView?) -> Void
+
     private let model: RoomLobbyViewModel
     private let feed: RoomLobbyViewModel.Feed
     var discoverRooms: (() -> Void)?
-    private let enter: (RoomListing) -> Void
+    private let enter: EnterRoom
     private let list = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
     private lazy var adapter = CollectionListAdapter<String>(collectionView: list)
     private var readingAnchor: (roomID: String, y: CGFloat)?
     private var rendered: (state: RoomLobbyViewModel.State, locale: String)?
 
-    init(model: RoomLobbyViewModel, feed: RoomLobbyViewModel.Feed, enter: @escaping (RoomListing) -> Void) {
+    init(model: RoomLobbyViewModel, feed: RoomLobbyViewModel.Feed, enter: @escaping EnterRoom) {
         self.model = model
         self.feed = feed
         self.enter = enter
@@ -52,12 +54,19 @@ final class RoomFeedViewController: QuickLayoutHostingController {
         readingAnchor = nil
         guard let row = state.rooms.firstIndex(where: { $0.id == anchor.roomID }) else { return }
         list.layoutIfNeeded()
-        let path = IndexPath(item: row, section: state.featured == nil ? 0 : 1)
+        let path = IndexPath(item: row, section: state.featuredRooms.isEmpty ? 0 : 1)
         guard let frame = list.layoutAttributesForItem(at: path)?.frame else { return }
         let top = -list.adjustedContentInset.top
         let bottom = max(top, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)
         let y = min(max(frame.minY - anchor.y, top), bottom)
         list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
+    }
+
+    private func open(_ room: RoomListing, from identity: AnyListIdentity) {
+        enter(room) { [weak self] in
+            guard let self, let path = adapter.indexPath(for: identity) else { return nil }
+            return list.cellForItem(at: path)?.contentView
+        }
     }
 
     func refresh() {
@@ -69,18 +78,37 @@ final class RoomFeedViewController: QuickLayoutHostingController {
         list.backgroundView = feed == .following && state.rooms.isEmpty ? emptyFollowingView() : nil
         let showsRoomHeading = feed == .discover && !state.rooms.isEmpty
         adapter.apply(transaction: .disabled) {
-            if let room = state.featured {
+            if !state.featuredRooms.isEmpty {
                 ListSection("featured") {
-                    Row("featured", model: room, cell: UICollectionViewCell.self) { [enter] cell, room, _ in
-                        cell.isAccessibilityElement = false
-                        cell.contentConfiguration = FeaturedRoomView.Configuration(room: room, enter: enter)
+                    ForEach(state.featuredRooms, id: \.id) { room in
+                        Row("featured." + room.id, model: room, cell: UICollectionViewCell.self) { [weak self] cell, room, context in
+                            cell.isAccessibilityElement = false
+                            cell.contentConfiguration = FeaturedRoomView.Configuration(room: room) { [weak self, identity = context.identity] room in
+                                self?.open(room, from: identity)
+                            }
+                        }
+                        .refreshID(locale)
+                        .onSelect { [weak self] room, context in
+                            context.collectionView.deselectItem(at: context.indexPath, animated: false)
+                            self?.open(room, from: context.identity)
+                        }
                     }
-                    .refreshID(locale)
                 }
-                .selectionMode(.none)
+                .selectionMode(.single)
                 .layout {
-                    GridLayout(tracks: 1).itemMainAxisSize(.estimated(260))
-                        .sectionInsets(.init(top: 12, leading: 18, bottom: 16, trailing: 18))
+                    EnvironmentLayout(layoutKey: "featured") { environment in
+                        let traits = environment.traitCollection
+                        let available = max(1, environment.container.effectiveContentSize.width - 18)
+                        let width = traits.preferredContentSizeCategory.isAccessibilityCategory
+                            ? min(available * 0.85, 360) : min(210, available * 0.41)
+                        let height = max(width * 1.28, UIFontMetrics.default.scaledValue(for: 180, compatibleWith: traits))
+                        GridLayout(tracks: 1)
+                            .itemMainAxisSize(.fixed(width))
+                            .crossAxisSize(.fixed(height))
+                            .lineSpacing(10)
+                            .orthogonalScrolling(.continuous)
+                            .sectionInsets(.init(top: 12, leading: 18, bottom: 16, trailing: 18))
+                    }
                 }
             }
             ListSection("rooms") {
@@ -95,7 +123,7 @@ final class RoomFeedViewController: QuickLayoutHostingController {
                         if let frame = list.layoutAttributesForItem(at: context.indexPath)?.frame {
                             readingAnchor = (room.id, frame.minY - list.contentOffset.y)
                         }
-                        enter(room)
+                        open(room, from: context.identity)
                     }
                 }
             } supplementaries: {
@@ -193,6 +221,6 @@ final class RoomFeedViewController: QuickLayoutHostingController {
 #if DEBUG
 @available(iOS 17.0, *)
 #Preview("发现房间") {
-    RoomFeedViewController(model: VoiceRoomPreviewData.makeLobby(), feed: .discover, enter: { _ in })
+    RoomFeedViewController(model: VoiceRoomPreviewData.makeLobby(), feed: .discover, enter: { _, _ in })
 }
 #endif
