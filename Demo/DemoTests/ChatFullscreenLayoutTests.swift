@@ -105,7 +105,7 @@ struct ChatFullscreenLayoutTests {
         let anchor = try #require(list.captureReadingAnchor())
         let originalFrame = try #require(list.layoutAttributesForItem(at: anchor.indexPath)?.frame)
         // 本用例只改变顶部遮挡，保留当前左右安全区边距。
-        let horizontal = list.verticalScrollIndicatorInsets
+        let horizontal = page.view.safeAreaInsets
         let bottom = list.contentInset.bottom
         for top: CGFloat in [24, 37, 24, 27.3333333333, 58, 82, 24] {
             // 模拟页面安全区回调先捕获位置，再提交顶部导航栏的中间高度。
@@ -150,8 +150,8 @@ struct ChatFullscreenLayoutTests {
                 #expect(abs(list.contentOffset.x + inset.left) < 1)
                 let safeFrame = page.view.convert(page.view.safeAreaLayoutGuide.layoutFrame, to: list)
                 let indicator = list.verticalScrollIndicatorInsets
-                #expect(abs(list.bounds.minX + indicator.left - safeFrame.minX) < 1)
-                #expect(abs(list.bounds.maxX - indicator.right - safeFrame.maxX) < 1)
+                #expect(indicator.left == 0)
+                #expect(indicator.right == 0)
                 let composerFrame = page.composerView.convert(page.composerView.bounds, to: list)
                 #expect(abs(composerFrame.minX - safeFrame.minX) < 1)
                 #expect(abs(composerFrame.maxX - safeFrame.maxX) < 1)

@@ -236,8 +236,9 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     /// 列表 frame 始终全屏，只有内容及指示器避让覆盖在其上方的界面。
     func updateViewportInsets(_ insets: UIEdgeInsets) {
         guard !isUpdatingViewport else { return }
-        if collectionView.verticalScrollIndicatorInsets != insets {
-            collectionView.verticalScrollIndicatorInsets = insets
+        let verticalInsets = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
+        if collectionView.verticalScrollIndicatorInsets != verticalInsets {
+            collectionView.verticalScrollIndicatorInsets = verticalInsets
         }
         let old = viewportInsets
         let horizontalGeometryChanged = abs(old.left - insets.left) > 0.5
@@ -268,7 +269,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         }
         viewportSize = collectionView.bounds.size
         viewportInsets = insets
-        collectionView.contentInset = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
+        collectionView.contentInset = verticalInsets
         if horizontalGeometryChanged {
             debugLogScroll("viewport.invalidateLayout")
             collectionView.collectionViewLayout.invalidateLayout()
