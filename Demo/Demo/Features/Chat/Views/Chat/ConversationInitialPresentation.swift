@@ -1,9 +1,32 @@
 import UIKit
 
+/// 在首个快照产生内容尺寸时就定位到底部，使自适应布局优先测量即将展示的消息。
+final class ConversationCollectionView: UICollectionView {
+    var followsInitialBottom = true
+
+    override var contentSize: CGSize {
+        didSet {
+            guard followsInitialBottom, contentSize.height != oldValue.height,
+                  bounds.height > 0 else { return }
+            alignToBottom()
+        }
+    }
+
+    var bottomOffset: CGFloat {
+        max(-adjustedContentInset.top, contentSize.height - bounds.height + adjustedContentInset.bottom)
+    }
+
+    func alignToBottom() {
+        if abs(contentOffset.y - bottomOffset) >= 0.5 {
+            contentOffset.y = bottomOffset
+        }
+    }
+}
+
 /// 在首批数据与自适应布局稳定后展示时间线，避免暴露初始底部定位过程。
 @MainActor
 final class ConversationInitialPresentation: NSObject {
-    private weak var collectionView: UICollectionView?
+    private weak var collectionView: ConversationCollectionView?
     private let indicator = UIActivityIndicatorView(style: .medium)
     private var displayLink: CADisplayLink?
     private var waitsForHistory = false
@@ -17,7 +40,7 @@ final class ConversationInitialPresentation: NSObject {
         let insets: UIEdgeInsets
     }
 
-    init(collectionView: UICollectionView) {
+    init(collectionView: ConversationCollectionView) {
         self.collectionView = collectionView
         super.init()
         collectionView.alpha = 0
@@ -79,26 +102,17 @@ final class ConversationInitialPresentation: NSObject {
               list.bounds.width > 0, list.bounds.height > 0 else { return }
         UIView.performWithoutAnimation {
             list.layoutIfNeeded()
-            let section = list.numberOfSections - 1
-            if section >= 0, list.numberOfItems(inSection: section) > 0 {
-                list.scrollToItem(at: IndexPath(item: list.numberOfItems(inSection: section) - 1,
-                                               section: section), at: .bottom, animated: false)
-                list.layoutIfNeeded()
-            }
-            // 同时计入分区尾部留白与安全区；短列表保持正常顶部起点。
-            let bottom = max(-list.adjustedContentInset.top,
-                             list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)
-            list.setContentOffset(CGPoint(x: list.contentOffset.x, y: bottom), animated: false)
+            list.alignToBottom()
             list.layoutIfNeeded()
             let geometry = Geometry(size: list.contentSize, bounds: list.bounds,
                                     insets: list.adjustedContentInset)
             // 连续两次屏幕刷新前布局一致，才允许首帧消息进入可见状态。
             guard geometry == previousGeometry,
-                  abs(list.contentOffset.y - max(-list.adjustedContentInset.top,
-                      list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)) < 1 else {
+                  abs(list.contentOffset.y - list.bottomOffset) < 1 else {
                 previousGeometry = geometry
                 return
             }
+            list.followsInitialBottom = false
             isPresented = true
             list.alpha = 1
             list.accessibilityElementsHidden = false

@@ -5,6 +5,19 @@ import UIKit
 
 /// 验证历史分页的数量、去重、取消、并发消息及真实窗口中的阅读位置。
 extension ChatHistoryTests {
+    @Test func firstPageSkipsSimulatedNetworkDelay() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let store = PageAttachmentStore()
+        defer { store.removeAll() }
+        let source = SampleHistoryLoader(store: store) { _ in throw CancellationError() }
+        let firstPage = try await source.loadPage(before: nil, limit: 38)
+        #expect(firstPage.messages.count == 38)
+        let cursor = try #require(firstPage.nextCursor)
+        await #expect(throws: CancellationError.self) {
+            try await source.loadPage(before: cursor, limit: 20)
+        }
+    }
+
     /// 使用真实样例资源加载全部四页，确认 98 条消息有序且导入不触发发送或回复。
     @Test func paginatedSampleContains98OrderedUniqueMessagesWithoutSending() async throws {
         guard #available(iOS 26.0, *) else { return }

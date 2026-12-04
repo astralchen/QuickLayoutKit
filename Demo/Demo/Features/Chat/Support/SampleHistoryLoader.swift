@@ -13,7 +13,7 @@ final class SampleHistoryLoader: MessageHistoryLoading {
     private let localizer: Localizer
     /// 本次会话的固定时间基准，保证不同页和重试之间的消息时间一致。
     private let referenceDate: Date
-    /// 可注入的挂起操作；生产演示模拟延时，测试可立即完成或控制等待。
+    /// 可注入的挂起操作；向上翻页时模拟延时，测试可立即完成或控制等待。
     private let sleeper: @Sendable (Duration) async throws -> Void
     #if DEBUG
     /// 调试参数启用的一次性故障，只影响首次请求更早历史，供 UI 测试验证重试。
@@ -26,7 +26,7 @@ final class SampleHistoryLoader: MessageHistoryLoading {
     ///   - store: 页面拥有的附件存储。
     ///   - localizer: 样例文字的本地化依赖，默认使用应用当前语言。
     ///   - referenceDate: 生成各页消息时间的固定基准，默认使用当前时间。
-    ///   - sleeper: 接收模拟时长的可取消延时操作，每次请求传入 400 毫秒。
+    ///   - sleeper: 接收模拟时长的可取消延时操作，仅请求更早页时传入 400 毫秒。
     init(store: any AttachmentStoring, localizer: Localizer = .live, referenceDate: Date = Date(),
          sleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.store = store
@@ -49,12 +49,13 @@ final class SampleHistoryLoader: MessageHistoryLoading {
     /// - Returns: 有稳定来源身份和时间的样例页；更早区间读完后游标为 `nil`。
     /// - Throws: 无效分页参数、样例资源准备错误、调试故障或取消错误。
     func loadPage(before cursor: String?, limit: Int) async throws -> HistoryPage {
-        try await sleeper(.milliseconds(400))
         try Task.checkCancellation()
         if let cursor {
             guard let end = Int(cursor), (1...60).contains(end), limit > 0 else {
                 throw Failure.invalidCursor
             }
+            try await sleeper(.milliseconds(400))
+            try Task.checkCancellation()
             #if DEBUG
             if failsNextOlderPage {
                 failsNextOlderPage = false

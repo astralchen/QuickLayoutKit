@@ -1,5 +1,5 @@
 import AppLocalization
-import AVFAudio
+import CoreGraphics
 import Foundation
 import OSLog
 
@@ -47,6 +47,9 @@ enum SampleChatHistory {
             if !completed { created.forEach { store.removeFile(at: $0) } }
         }
 
+        // 固定样例的封面和波形随包提供，进入会话时无需启动媒体解码器。
+        let previews = resourceDirectory?.appendingPathComponent("History", isDirectory: true)
+        let metadata = await previewMetadata(in: previews)
         for name in ["preview-image-03.jpg", "preview-image-01.gif", "live-photo.jpg",
                      "preview-video-01.mp4", "default-message.caf", "preview-document-01.pdf"] {
             try Task.checkCancellation()
@@ -59,20 +62,26 @@ enum SampleChatHistory {
                 let attachment: Attachment
                 switch name {
                 case "default-message.caf":
-                    let metadata = try await audioMetadata(at: original)
+                    guard let audio = metadata?.audio else { throw CocoaError(.fileReadCorruptFile) }
                     // 转写忠实对应随包中文录音；它不是随界面语言变化的翻译。
-                    attachment = .audio(.init(fileURL: original, duration: metadata.duration,
-                        waveform: metadata.waveform, transcript: "你好，这是一条语音消息。点击播放，听听效果。"))
+                    attachment = .audio(.init(fileURL: original, duration: audio.duration,
+                        waveform: audio.waveform, transcript: "你好，这是一条语音消息。点击播放，听听效果。"))
                 case "preview-document-01.pdf":
                     let bytes = try original.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     attachment = .file(.init(id: UUID(), fileURL: original, displayName: "Claude.pdf",
                         typeIdentifier: "com.adobe.pdf", byteCount: Int64(bytes)))
                 default:
-                    let thumbnail = store.makeFileURL(prefix: "sample-cover", pathExtension: "jpg")
-                    created.append(thumbnail)
-                    let metadata = try await MediaImportProcessor.makeMetadata(originalURL: original,
-                        thumbnailURL: thumbnail, isVideo: name.hasSuffix(".mp4"))
-                    try Task.checkCancellation()
+                    guard let preview = metadata?.media[name], let previews else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    let thumbnail: URL
+                    if let cover = preview.cover {
+                        thumbnail = try store.importFile(at: previews.appendingPathComponent(cover),
+                                                         prefix: "sample-cover", pathExtension: nil)
+                        created.append(thumbnail)
+                    } else {
+                        thumbnail = original
+                    }
                     var pairedVideo: URL?
                     if name == "live-photo.jpg" {
                         pairedVideo = try store.importFile(at: resourceDirectory.appendingPathComponent("live-photo.mov"),
@@ -80,8 +89,10 @@ enum SampleChatHistory {
                         created.append(pairedVideo!)
                     }
                     attachment = .mediaGroup(.init(items: [.init(assetIdentifier: nil,
-                        originalFileURL: original, thumbnailFileURL: thumbnail, pixelSize: metadata.pixelSize,
-                        kind: metadata.kind, isAnimatedImage: metadata.isAnimatedImage, livePhotoVideoURL: pairedVideo)]))
+                        originalFileURL: original, thumbnailFileURL: thumbnail,
+                        pixelSize: CGSize(width: preview.width, height: preview.height),
+                        kind: preview.duration.map { .video(duration: $0) } ?? .image,
+                        isAnimatedImage: preview.animated ?? false, livePhotoVideoURL: pairedVideo)]))
                 }
                 try Task.checkCancellation()
                 samples += pair(.attachment(attachment))
@@ -113,27 +124,24 @@ enum SampleChatHistory {
         return [.init(direction: .incoming, content: content), .init(direction: .outgoing, content: outgoing)]
     }
 
-    /// 离开主 Actor 读取随包短音频，直接从 PCM 获取真实时长和振幅。
-    @concurrent private static func audioMetadata(at url: URL) async throws -> (duration: TimeInterval, waveform: [Float]) {
-        try Task.checkCancellation()
-        let file = try AVAudioFile(forReading: url)
-        guard file.length > 0, file.processingFormat.sampleRate > 0,
-              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 2048) else {
-            throw CocoaError(.fileReadCorruptFile)
+    private nonisolated struct PreviewMetadata: Decodable, Sendable {
+        struct Media: Decodable, Sendable {
+            let width, height: Int
+            let duration: Double?
+            let animated: Bool?
+            let cover: String?
         }
-        var waveform: [Float] = []
-        while file.framePosition < file.length {
-            try Task.checkCancellation()
-            try file.read(into: buffer)
-            guard buffer.frameLength > 0, let channels = buffer.floatChannelData else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            var peak: Float = 0
-            for channel in 0..<Int(buffer.format.channelCount) {
-                for frame in 0..<Int(buffer.frameLength) { peak = max(peak, abs(channels[channel][frame])) }
-            }
-            waveform.append(min(1, max(0.08, sqrt(peak))))
+        struct Audio: Decodable, Sendable {
+            let duration: Double
+            let waveform: [Float]
         }
-        return (Double(file.length) / file.processingFormat.sampleRate, waveform)
+        let media: [String: Media]
+        let audio: Audio
+    }
+
+    @concurrent private static func previewMetadata(in directory: URL?) async -> PreviewMetadata? {
+        guard let url = directory?.appendingPathComponent("metadata.json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(PreviewMetadata.self, from: data)
     }
 }

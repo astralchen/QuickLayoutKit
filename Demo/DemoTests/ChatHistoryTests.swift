@@ -1,5 +1,6 @@
 import AppLocalization
-import AVFAudio
+import AVFoundation
+import ImageIO
 import PDFKit
 import Testing
 import UIKit
@@ -65,6 +66,19 @@ struct ChatHistoryTests {
         #expect(media.filter(\.isAnimatedImage).count == 2)
         #expect(media.filter { $0.kind.isVideo }.count == 2)
         #expect(media.allSatisfy { !($0.isLivePhoto && $0.isAnimatedImage) })
+        for item in media {
+            let cover = try #require(CGImageSourceCreateWithURL(item.thumbnailFileURL as CFURL, nil))
+            #expect(CGImageSourceGetCount(cover) == 1)
+            if let seconds = item.kind.duration {
+                let asset = AVURLAsset(url: item.originalFileURL)
+                let duration = try await asset.load(.duration)
+                let tracks = try await asset.loadTracks(withMediaType: .video)
+                let track = try #require(tracks.first)
+                let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+                #expect(abs(duration.seconds - seconds) < 0.01)
+                #expect(CGRect(origin: .zero, size: size).applying(transform).standardized.size == item.pixelSize)
+            }
+        }
         model.insertInitialHistory(samples)
         #expect(model.messages.count == 38)
         store.removeAll()
@@ -310,11 +324,16 @@ struct ChatHistoryTests {
         window.rootViewController = navigation
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        let openStart = CACurrentMediaTime()
         let page = ChatViewController()
         let list = page.conversationView.collectionView
         var visibleFrames = 0
         let probe = ChatInitialFrameProbe {
             guard list.window != nil, list.alpha == 1 else { return }
+            if visibleFrames == 0 {
+                let milliseconds = Int((CACurrentMediaTime() - openStart) * 1_000)
+                print("首次打开聊天至首帧消息可见耗时 \(milliseconds) ms")
+            }
             visibleFrames += 1
             let bottom = max(-list.adjustedContentInset.top,
                              list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)

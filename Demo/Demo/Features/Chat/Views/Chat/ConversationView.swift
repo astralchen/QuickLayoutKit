@@ -48,7 +48,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     }
 
     /// 垂直滚动并支持交互式收起键盘的消息集合视图。
-    let collectionView = UICollectionView(
+    let collectionView = ConversationCollectionView(
         frame: .zero,
         collectionViewLayout: UICollectionViewFlowLayout()
     )
@@ -599,8 +599,11 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
             updatePolicy: .serial
         )
 
+        // 首批历史整体替换隐藏的加载提示，无需逐行插入并测量过渡中的位置。
+        let loadsFirstSnapshot = reason == .historyLoaded && !initialPresentation.isPresented
         adapter.apply(
-            transaction: transaction,
+            options: ListApplyOptions(transaction: transaction,
+                                      applicationMode: loadsFirstSnapshot ? .reloadData : .differences),
             completion: { [weak self] _ in
                 guard let self, self.renderGeneration == generation else {
                     return
