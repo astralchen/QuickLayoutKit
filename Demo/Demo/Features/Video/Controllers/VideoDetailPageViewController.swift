@@ -8,16 +8,6 @@ final class VideoDetailPageViewController: TabPageViewController,
     private let viewModel: VideoPlayerViewModel
     private let sections = VideoPlayerViewModel.Section.allCases
     private var lastVideo: String?
-    var visibleScrollViewDidChange: ((UIScrollView?) -> Void)?
-
-    var bottomContentInset: CGFloat = 0 {
-        didSet {
-            guard bottomContentInset != oldValue else { return }
-            for page in children.compactMap({ $0 as? VideoDetailSectionViewController }) {
-                page.setBottomContentInset(bottomContentInset)
-            }
-        }
-    }
 
     init(viewModel: VideoPlayerViewModel) {
         self.viewModel = viewModel
@@ -55,22 +45,13 @@ final class VideoDetailPageViewController: TabPageViewController,
     }
 
     func pageViewController(_ controller: TabPageViewController, viewControllerAt index: Int) -> UIViewController {
-        let page = VideoDetailSectionViewController(viewModel: viewModel, section: sections[index])
-        page.setBottomContentInset(bottomContentInset)
-        return page
+        VideoDetailSectionViewController(viewModel: viewModel, section: sections[index])
     }
 
     func pageViewController(_ controller: TabPageViewController, didScrollToPageAt index: Int,
                             direction: TabPageViewController.NavigationDirection, animated: Bool) {
-        visibleScrollViewDidChange?((controller.selectedViewController as? VideoDetailSectionViewController)?.content.collection)
         let section = sections[index]
         if viewModel.section != section { viewModel.select(section) }
-    }
-
-    func pageViewController(_ controller: TabPageViewController, didReloadWith currentViewController: UIViewController?,
-                            currentPageIndex: Int?) {
-        // 首次加载和换片都会替换列表；横向切页由提交选择的回调更新。
-        visibleScrollViewDidChange?((currentViewController as? VideoDetailSectionViewController)?.content.collection)
     }
 }
 
@@ -87,11 +68,6 @@ final class VideoDetailSectionViewController: QuickLayoutHostingController {
     override func viewDidLoad() {
         super.viewDidLoad()
         content.render()
-    }
-
-    func setBottomContentInset(_ bottom: CGFloat) {
-        content.collection.contentInset.bottom = bottom
-        content.collection.verticalScrollIndicatorInsets.bottom = bottom
     }
 
     override var body: Layout { content.resizable() }

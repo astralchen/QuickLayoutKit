@@ -5,6 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "QuickLayoutKit",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v15),
     ],
@@ -46,7 +47,8 @@ let package = Package(
                 "QuickLayout",
                 "QuickLayoutKitCore",
             ],
-            path: "Sources/QuickLayoutKit/QuickLayoutKitUIKit"
+            path: "Sources/QuickLayoutKit/QuickLayoutKitUIKit",
+            resources: [.process("Resources")]
         ),
         .testTarget(
             name: "QuickLayoutKitTests",

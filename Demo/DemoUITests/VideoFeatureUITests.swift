@@ -31,7 +31,9 @@ final class VideoFeatureUITests: XCTestCase {
         restore.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(player.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["video.action.back"].firstMatch.isHittable)
+        let back = app.buttons["video.action.back"].firstMatch
+        if !back.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(back.isHittable)
         #endif
     }
 
@@ -60,45 +62,142 @@ final class VideoFeatureUITests: XCTestCase {
         card.tap()
         let sections = app.segmentedControls["video.sections"].firstMatch
         XCTAssertTrue(sections.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.collectionViews["video.details.scroll"].firstMatch.isHittable)
+        // 检查用户实际点击的详情按钮；列表本身的命中点可能由卡片占据。
+        let details = app.collectionViews["video.details.scroll"].buttons["video.details.expand"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 5))
+        XCTAssertTrue(details.isHittable)
         XCTAssertFalse(app.buttons["video.remote.play"].exists)
         let language = app.buttons["demo.language.menu"].firstMatch
         let back = app.buttons["video.action.back"].firstMatch
         let player = app.otherElements["video.player"].firstMatch
+        // 暂停后检查几何与语言切换，避免多次读取辅助功能树跨过自动隐藏期限。
+        let play = app.buttons["playback.play"].firstMatch
+        if !play.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        play.tap()
         XCTAssertTrue(back.isHittable)
         XCTAssertTrue(language.isHittable)
         XCTAssertLessThan(back.frame.midX, language.frame.midX)
         XCTAssertTrue(player.frame.contains(back.frame) && player.frame.contains(language.frame))
         XCTAssertFalse(app.navigationBars.firstMatch.exists)
         capture("画面顶部的返回与语言菜单")
-        // 调出 AVKit 自带的控件，确认返回与全屏具有独立的点击区域。
-        let fullscreen = app.buttons["Fullscreen Button"].firstMatch
-        if !(fullscreen.exists && fullscreen.isHittable) {
-            player.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.65)).tap()
-        }
-        let controlsVisible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: fullscreen)
-        let visibility = XCTWaiter.wait(for: [controlsVisible], timeout: 3)
-        if visibility != .completed {
-            capture("播放控件点击区域")
-            let tree = XCTAttachment(string: app.debugDescription)
-            tree.lifetime = .keepAlways
-            add(tree)
-        }
-        XCTAssertEqual(visibility, .completed)
+        let fullscreen = app.buttons["playback.fullscreen"].firstMatch
+        XCTAssertTrue(fullscreen.isHittable)
         XCTAssertGreaterThanOrEqual(fullscreen.frame.minY - back.frame.maxY, 7.5)
         language.tap()
         let english = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "English")).firstMatch
         XCTAssertTrue(english.waitForExistence(timeout: 5))
         english.tap()
         XCTAssertTrue(sections.buttons["Discussion"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(fullscreen.label, "Enter fullscreen")
         capture("内嵌播放与影片详情")
         sections.buttons.element(boundBy: 1).tap()
         XCTAssertTrue(sections.buttons.element(boundBy: 1).isSelected)
         language.tap()
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "简体中文")).firstMatch.tap()
         XCTAssertTrue(sections.buttons["讨论"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(fullscreen.label, "进入全屏")
         back.tap()
         XCTAssertTrue(card.waitForExistence(timeout: 6))
+    }
+
+    /// 暂停时打开全屏，选择倍速并退出，验证操作停留在原详情页。
+    func testFullscreenSpeedMenuRoundTrip() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        let card = app.cells["video.card.sintel"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.label.hasSuffix("00:52"))
+        card.tap()
+        let player = app.otherElements["video.player"].firstMatch
+        let play = app.buttons["playback.play"].firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        if !play.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        play.tap()
+        let fullscreen = app.buttons["playback.fullscreen"].firstMatch
+        fullscreen.tap()
+        let speed = app.buttons["playback.speed"].firstMatch
+        XCTAssertTrue(speed.waitForExistence(timeout: 5))
+        XCTAssertEqual(speed.label, "播放速度")
+        XCTAssertEqual(speed.value as? String, "1倍")
+        let slider = app.descendants(matching: .any)["playback.progress"].firstMatch
+        XCTAssertEqual(play.frame.midY, slider.frame.midY, accuracy: 1)
+        XCTAssertEqual(speed.frame.midY, slider.frame.midY, accuracy: 1)
+        let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        let end = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.5))
+        // 详情页可恢复上次进度，先点到确定的位置，再验证拖动后的时间。
+        start.tap()
+        let oldPosition = slider.value as? String
+        XCTAssertNotNil(oldPosition)
+        start.press(forDuration: 0.3, thenDragTo: end)
+        let newPosition = slider.value as? String
+        XCTAssertNotNil(newPosition)
+        XCTAssertNotEqual(newPosition, oldPosition)
+        capture("全屏单行控制栏")
+        speed.tap()
+        let halfSpeed = app.buttons["0.5倍"].firstMatch
+        XCTAssertTrue(halfSpeed.waitForExistence(timeout: 4))
+        halfSpeed.tap()
+        XCTAssertEqual(speed.value as? String, "0.5倍")
+        fullscreen.tap()
+        XCTAssertTrue(app.segmentedControls["video.sections"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.isHittable)
+        XCTAssertFalse(speed.exists)
+    }
+
+    /// 横屏进入详情也先显示内嵌视频，栏目始终位于画面下方。
+    func testOpeningInLandscapeKeepsDetailsBelowThePlayer() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { if original.isPortrait || original.isLandscape { device.orientation = original } }
+        device.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let sections = app.segmentedControls["video.sections"].firstMatch
+        XCTAssertTrue(sections.waitForExistence(timeout: 8))
+        let player = app.otherElements["video.player"].firstMatch
+        XCTAssertFalse(app.otherElements["playback.fullscreen.container"].exists)
+        XCTAssertLessThanOrEqual(player.frame.maxY, sections.frame.minY + 1)
+        XCTAssertTrue(sections.isHittable)
+    }
+
+    /// 验证方向变化驱动真实转场，返回详情后保留同一栏目与播放状态。
+    func testPhoneRotationEntersAndLeavesFullscreen() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { if original.isPortrait || original.isLandscape { device.orientation = original } }
+        device.orientation = .portrait
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let sections = app.segmentedControls["video.sections"].firstMatch
+        XCTAssertTrue(sections.waitForExistence(timeout: 8))
+        sections.buttons.element(boundBy: 1).tap()
+        let player = app.otherElements["video.player"].firstMatch
+        let play = app.buttons["playback.play"].firstMatch
+        if !play.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        play.tap()
+        let label = play.label
+        capture("01-竖屏内嵌播放")
+        device.orientation = .landscapeLeft
+        let full = app.otherElements["playback.fullscreen.container"].firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 5))
+        XCTAssertFalse(sections.isHittable)
+        XCTAssertTrue(app.buttons["playback.speed"].firstMatch.isHittable)
+        capture("02-横屏全屏播放")
+        device.orientation = .portrait
+        XCTAssertTrue(sections.waitForExistence(timeout: 5))
+        XCTAssertFalse(full.exists)
+        XCTAssertTrue(sections.buttons.element(boundBy: 1).isSelected)
+        XCTAssertEqual(play.label, label)
+        capture("03-转回竖屏恢复栏目")
     }
 
     func testScrollLibraryBehindFixedNavigation() {
@@ -170,6 +269,31 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["video.card.bunny"].firstMatch.exists)
     }
 
+    func testDetailToolbarCentersActionsWithConsistentSpacing() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+
+        XCTAssertTrue(app.buttons["video.action.share"].firstMatch.waitForExistence(timeout: 8))
+        capture("视频详情底部工具栏")
+        let identifiers = ["comment", "save", "savedItem", "export", "share"].map { "video.action." + $0 }
+        let frames = app.buttons.matching(NSPredicate(format: "identifier IN %@", identifiers))
+            .allElementsBoundByIndex.map(\.frame).sorted { $0.minX < $1.minX }
+        XCTAssertEqual(frames.count, 4)
+        let window = app.windows.containing(.segmentedControl, identifier: "video.sections").firstMatch
+        XCTAssertEqual(frames[0].union(frames[3]).midX, window.frame.midX, accuracy: 2)
+        let outerMargin = frames[0].minX - window.frame.minX
+        let firstGap = frames[1].minX - frames[0].maxX
+        for (left, right) in zip(frames, frames.dropFirst()) {
+            let gap = right.minX - left.maxX
+            XCTAssertGreaterThan(gap, 0)
+            XCTAssertLessThan(gap, outerMargin)
+            XCTAssertEqual(gap, firstGap, accuracy: 2)
+        }
+    }
+
     func testOpenPlaySaveCommentAndRotate() async throws {
         continueAfterFailure = false
         let device = XCUIDevice.shared
@@ -202,7 +326,7 @@ final class VideoFeatureUITests: XCTestCase {
         capture("播放详情")
         let related = details.descendants(matching: .any)["video.card.preview-video-01"].firstMatch
         let neighbor = details.descendants(matching: .any)["video.card.preview-video-02"].firstMatch
-        // 让推荐行完整进入分段栏与浮动工具栏之间，再记录真实滚动位置。
+        // 让推荐行完整进入分段栏与系统工具栏之间，再记录真实滚动位置。
         let start = details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
         for _ in 0..<5 {
             if related.exists && related.frame.minY >= details.frame.minY && related.frame.maxY <= saved.frame.minY { break }
@@ -223,6 +347,11 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertEqual(related.frame.minY, readingFrame.minY, accuracy: 1)
         capture("切回视频后保留推荐卡片位置")
         device.orientation = .landscapeLeft
+        if app.otherElements["playback.fullscreen.container"].firstMatch.waitForExistence(timeout: 3) {
+            device.orientation = .portrait
+            XCTAssertTrue(sections.waitForExistence(timeout: 5))
+            XCTAssertEqual(related.frame.minY, readingFrame.minY, accuracy: 1)
+        }
         // 系统方向已更新时，旧窗口的截图仍可能处在旋转动画里。等操作栏几何稳定后取证。
         var previous = CGRect.null
         var stableSamples = 0
@@ -247,10 +376,14 @@ final class VideoFeatureUITests: XCTestCase {
     }
 
     private func capture(_ title: String) {
-        // Duo 的内外屏分别取图；iOS 26 真机只采主屏，避免请求 XCTest 枚举出的离线显示器。
+        // 真机取当前主屏，避免 XCTest 枚举出的离线显示器导致截图失败。
         let screens: [XCUIScreen]
+        #if targetEnvironment(simulator)
         if #available(iOS 27.1, *) { screens = XCUIScreen.screens }
         else { screens = [.main] }
+        #else
+        screens = [.main]
+        #endif
         for (index, screen) in screens.enumerated() {
             let attachment = XCTAttachment(screenshot: screen.screenshot())
             attachment.name = title + "-display" + String(index)

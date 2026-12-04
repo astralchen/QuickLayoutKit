@@ -1264,6 +1264,102 @@ final class ParentViewController: QuickLayoutHostingController {
 需要延迟创建子控制器时，使用 QuickLayout 的 `LazyView`。子控制器的
 `preferredContentSize` 变化后，调用 `invalidateChildLayout()` 触发重新测量。
 
+### 视频播放器
+
+`QuickVideoPlayerViewController` 接收宿主持有的 `AVPlayer`。将控制器嵌入 UIKit 或
+QuickLayout 页面后，使用同一个播放器切换媒体、播放和暂停。内嵌与全屏共用时间线，
+全屏控制栏提供倍速菜单。
+
+```swift
+import AVFoundation
+import QuickLayoutKit
+
+final class FilmPage: QuickLayoutHostingController {
+    private let player = AVPlayer()
+    private lazy var playback = QuickVideoPlayerViewController(player: player)
+    private lazy var playerHost = QuickLayoutViewControllerRepresentable(playback, parent: self)
+
+    override var body: Layout { playerHost.resizable() }
+
+    func play(url: URL) {
+        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        player.play()
+    }
+}
+```
+
+使用 `setFullscreen(_:animated:)` 切换全屏，使用 `playbackSpeed` 设置倍速。
+切换期间，当前播放图层随画面从内嵌位置缩放到窗口，再由全屏容器接管。
+窗口同时旋转时，视频随系统旋转动画移动。可在 iPhone 模拟器中运行
+[全屏转场对照示例](Experiments/VideoFullscreenTransition/VideoFullscreenTransition.xcodeproj)。
+默认演示实时缩放，在 Scheme 的启动参数中加入 `dissolve` 可对照之前的淡入淡出流程。
+手机播放页由竖屏转到横屏时自动进入全屏，转回竖屏恢复详情页。宿主可将
+`automaticallyEntersFullscreenOnRotation` 设为 `false` 关闭此行为。
+需要画中画时，启用 `allowsPictureInPicturePlayback`，由宿主配置后台音频与
+播放会话，并通过 `pictureInPictureDelegate` 恢复页面。Demo 的视频详情页展示了完整接入。
+
+播放器使用 `QuickLayoutSlider` 显示时间线。内嵌与全屏共用 `timelineSliderStyle` 和 `timelineTrackConfiguration`。
+拖动时播放器显示目标帧和时间，松手后定位，取消时收起预览并恢复当前播放时间。
+
+### 通用数值滑块
+
+`QuickLayoutSlider` 是可跨模块继承的 `UIControl`。通过 `value` 读取或设置当前数值，默认范围为 0 到 1。可通过
+`minimumValue` 和 `maximumValue` 指定数值范围。使用 `setValue(_:animated:)` 可以平滑更新位置。
+默认使用 2 点高的深灰轨道、浅灰色填充部分和 4 点白色圆点。按住时轨道向上展开到 12 点，圆点变为 8 × 16 点的白色胶囊。上移 44 点后，水平拖动以四分之一速度精调，移回轨道可继续正常拖动。松手后轨道短暂保持 4 点高，再收回细线。取消时恢复按下前的数值。可分别设置 `minimumTrackTintColor`、
+`maximumTrackTintColor` 和 `thumbTintColor`。支持从右到左布局和旁白调节。
+
+Auto Layout 由容器指定宽度。固有高度以当前系统的标准滑块为基准，并为按住后的轨道、滑块和可选刻度提示预留空间。
+`sizeThatFits(_:)` 接受可用宽度，宽度过窄或无界时返回最小可用宽度；返回高度与固有高度一致。
+手指拖动时尺寸保持稳定，默认纵向触摸区域至少为 44 点（受父视图命中范围限制）。
+
+通过 `slider.sliderStyle` 选择 `QuickLayoutSlider.Style`。`.default` 显示轨道和滑块，
+`.thumbless` 只显示轨道，按住时轨道仍会加粗。
+
+使用 `QuickLayoutSlider.TrackConfiguration` 配置轨道内部的刻度。位置、可选区间和填充起点
+都用 0 到 1 的比例表示。`numberOfTicks: 5` 会生成包含两端的五个等距刻度，也可自定义刻度位置。
+
+```swift
+let slider = QuickLayoutSlider()
+slider.trackConfiguration = .init(
+    allowsTickValuesOnly: false,
+    neutralValue: 0,
+    enabledRange: 0...1,
+    ticks: [
+        .init(position: 0, title: "低"),
+        .init(position: 0.5, title: "中"),
+        .init(position: 1, title: "高")
+    ]
+)
+```
+
+连续模式支持在刻度之间自由取值，拖到刻度附近会轻微吸附并显示刻度提示。手指拖到或快速跨过可选刻度时提供一次系统选择触感；停留在同一刻度不会重复触发。
+离散模式（`allowsTickValuesOnly: true`，默认）将赋值和拖动吸附到最近的可用刻度，
+旁白逐个调节。可选区间内没有刻度时使用区间内的连续值。两种模式均从 `neutralValue` 向当前值填充。
+将 `slider.trackConfiguration` 设为 `nil` 可恢复连续调节。
+[原生 UISlider 对照示例](Experiments/SliderTrackConfiguration.playground) 可在 Xcode 中打开，并选用 iOS 26 及以上的模拟器。
+
+`isContinuous` 默认开启。设为 `false` 时，滑块仍跟手移动，松手后才发送数值变化。
+监听 `.editingDidBegin` 和 `.editingDidEnd` 获取拖动的开始与结束事件，监听 `.valueChanged` 读取新值。
+触摸取消时，宿主可通过 `.touchCancel` 恢复预览。旁白调节会直接发送 `.valueChanged`。
+
+例如，宿主可以将范围设为 0 到 100，并指定按住时的外观。
+
+```swift
+let slider = QuickLayoutSlider()
+slider.maximumValue = 100
+slider.isContinuous = false
+slider.trackHeight = 3
+slider.thumbSize = CGSize(width: 10, height: 10)
+slider.highlightedThumbScale = 1.8
+slider.highlightedTrackScale = 2
+slider.minimumTrackTintColor = .systemPink
+slider.setThumbImage(UIImage(systemName: "circle.fill"), for: .highlighted)
+slider.setValue(45, animated: false)
+```
+
+`setMinimumTrackImage(_:for:)` 和 `setMaximumTrackImage(_:for:)` 支持可拉伸轨道图片。
+子类可重写 `trackRect(forBounds:)` 和 `thumbRect(forBounds:trackRect:value:)` 调整布局。
+
 ## 键盘处理
 
 `QuickLayoutKeyboardObserver` 观察 UIKit 键盘通知并发布 `QuickLayoutKeyboardContext`。

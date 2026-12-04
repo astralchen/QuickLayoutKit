@@ -27,7 +27,7 @@ struct VideoItem: Identifiable, Equatable {
     var duration: String { Self.time(Double(seconds)) }
     static func time(_ seconds: Double) -> String {
         let s = seconds.isFinite ? Int(max(0, seconds)) : 0
-        return String(format: "%d:%02d", s / 60, s % 60)
+        return String(format: "%02ld:%02ld", s / 60, s % 60)
     }
 
     private static let artwork = Bundle.main.url(forResource: "ScreeningRoom", withExtension: "bundle")

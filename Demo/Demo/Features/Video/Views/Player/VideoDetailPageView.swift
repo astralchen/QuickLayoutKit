@@ -22,8 +22,7 @@ final class VideoDetailPageView: QuickLayoutView {
         self.section = section
         super.init(frame: .zero)
         collection.accessibilityIdentifier = "video.details.scroll"
-        // 操作栏已经包含底部安全区，指示器不再叠加系统边距。
-        collection.automaticallyAdjustsScrollIndicatorInsets = false
+        collection.contentInsetAdjustmentBehavior = .scrollableAxes
         collection.openVideo = { [weak viewModel] in viewModel?.play($0) }
         name.accessibilityTraits.insert(.header)
         disclosure.accessibilityIdentifier = "video.details.expand"

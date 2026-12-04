@@ -129,24 +129,8 @@ struct VideoFeatureTests {
         controller.view = panel
         let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 350, height: 600))
         defer { window.isHidden = true; model.pause() }
-
-        var originalEdgeInteraction: (any UIInteraction)?
-        func checkBottomEdgeTracks(_ list: VideoCollectionView) throws {
-            if #available(iOS 26.0, *) {
-                let dock = try #require(panel.allSubviews(of: VideoActionBarView.self).first)
-                let interactions = dock.interactions.compactMap { $0 as? UIScrollEdgeElementContainerInteraction }
-                #expect(interactions.count == 1)
-                let interaction = try #require(interactions.first)
-                #expect(interaction.scrollView === list)
-                #expect(interaction.edge == .bottom)
-                #expect(list.bottomEdgeEffect.style == .soft)
-                if let originalEdgeInteraction {
-                    #expect(interaction === originalEdgeInteraction)
-                } else {
-                    originalEdgeInteraction = interaction
-                }
-            }
-        }
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 24, bottom: 0, right: 12)
+        window.layoutIfNeeded()
 
         func show(_ section: VideoPlayerViewModel.Section) async throws -> VideoCollectionView {
             model.select(section)
@@ -160,7 +144,10 @@ struct VideoFeatureTests {
                 list.layoutIfNeeded()
                 return !list.visibleCells.isEmpty
             })
-            try checkBottomEdgeTracks(list)
+            #expect(panel.visibleCollection === list)
+            let frame = list.convert(list.bounds, to: panel)
+            #expect(abs(frame.minX - panel.bounds.minX) < 1)
+            #expect(abs(frame.maxX - panel.bounds.maxX) < 1)
             return list
         }
 
@@ -174,7 +161,6 @@ struct VideoFeatureTests {
         let anchor = try #require(overview.captureReadingAnchor())
         let anchorFrame = try #require(overview.layoutAttributesForItem(at: anchor.indexPath)?.frame)
         let anchorY = overview.convert(anchorFrame, to: panel).minY
-        let shareButton = panel.shareButton
 
         let discussion = try await show(.discussion)
         #expect(discussion !== overview)
@@ -193,7 +179,6 @@ struct VideoFeatureTests {
             #expect(overview.contentOffset.approximatelyEquals(overviewOffset))
             let frame = try #require(overview.layoutAttributesForItem(at: anchor.indexPath)?.frame)
             #expect(abs(overview.convert(frame, to: panel).minY - anchorY) < 1)
-            #expect(panel.shareButton === shareButton)
             #expect(try await show(.discussion) === discussion)
             #expect(discussion.contentOffset.approximatelyEquals(discussionOffset))
             #expect(try await show(.info) === info)
@@ -213,13 +198,13 @@ struct VideoFeatureTests {
         let segments = try #require(panel.allSubviews(of: UISegmentedControl.self).first)
         #expect(segments.selectedSegmentIndex == 1)
         #expect(discussion.contentOffset.approximatelyEquals(discussionOffset))
-        try checkBottomEdgeTracks(discussion)
+        #expect(panel.visibleCollection === discussion)
         pager.setSelectedIndex(0, animated: false)
         panel.layoutIfNeeded()
         #expect(model.section == .overview)
         #expect(segments.selectedSegmentIndex == 0)
         #expect(overview.contentOffset.approximatelyEquals(overviewOffset))
-        try checkBottomEdgeTracks(overview)
+        #expect(panel.visibleCollection === overview)
 
         model.play(VideoItem.titles[1])
         model.pause()
@@ -306,40 +291,42 @@ struct VideoFeatureTests {
         }
     }
 
-    /// 浮层下保留列表视口，胶囊边缘透传，四个实际按钮仍可命中。
-    @Test func floatingToolbarOverlapsListAndLetsLastCardClearIt() async throws {
-        let model = VideoPlayerViewModel(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
-        let panel = VideoDetailView(viewModel: model)
-        let controller = UIViewController()
-        controller.view = panel
-        let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 350, height: 380))
+    @Test func detailUsesNavigationToolbarAndLastCardClearsIt() async throws {
+        let tabs = AppTabBarController()
+        let window = try makeVisibleTestWindow(rootViewController: tabs)
         defer { window.isHidden = true }
-        panel.render()
-        for width: CGFloat in [350, 640] {
-            panel.frame = CGRect(x: 0, y: 0, width: width, height: 380)
-            panel.layoutIfNeeded()
-            let list = try #require(panel.allSubviews(of: VideoCollectionView.self).first)
-            let bar = try #require(panel.allSubviews(of: VideoActionBarView.self).first)
-            if #available(iOS 26.0, *) { #expect(bar.effect is UIGlassEffect) }
-            else { #expect(bar.effect is UIBlurEffect) }
-            let barFrame = bar.convert(bar.bounds, to: panel)
-            let listFrame = list.convert(list.bounds, to: panel)
-            #expect(listFrame.contains(barFrame))
-            let corner = CGPoint(x: barFrame.minX + 1, y: barFrame.minY + 1)
-            #expect(panel.hitTest(corner, with: nil)?.isDescendant(of: list) == true)
-            let button = bar.share
-            let buttonCenter = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: panel)
-            #expect(panel.hitTest(buttonCenter, with: nil)?.isDescendant(of: button) == true)
-            let last = IndexPath(item: model.recommendations.count - 1, section: 1)
-            try #require(await waitForCondition {
-                list.layoutIfNeeded()
-                return list.numberOfSections == 2 && list.layoutAttributesForItem(at: last) != nil
-            })
-            let offset = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
-            list.setContentOffset(CGPoint(x: 0, y: max(0, offset)), animated: false)
-            let attributes = try #require(list.layoutAttributesForItem(at: last))
-            #expect(list.convert(attributes.frame, to: panel).maxY < barFrame.minY)
-        }
+        tabs.select(.video)
+        let navigation = try #require(tabs.selectedViewController as? UINavigationController)
+        let player = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
+        player.hidesBottomBarWhenPushed = true
+        navigation.pushViewController(player, animated: false)
+        window.layoutIfNeeded()
+        let panel = try #require(player.view.allSubviews(of: VideoDetailView.self).first)
+        let list = try #require(panel.visibleCollection)
+        let last = IndexPath(item: VideoItem.titles.count - 2, section: 1)
+        try #require(await waitForCondition {
+            window.layoutIfNeeded()
+            return !navigation.isToolbarHidden && list.layoutAttributesForItem(at: last) != nil
+        })
+        let items = try #require(player.toolbarItems)
+        #expect(items.compactMap(\.accessibilityIdentifier) == [
+            "video.action.comment", "video.action.save", "video.action.export", "video.action.share"
+        ])
+        #expect(player.contentScrollView(for: .bottom) === list)
+        let offset = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+        list.setContentOffset(CGPoint(x: 0, y: max(0, offset)), animated: false)
+        let attributes = try #require(list.layoutAttributesForItem(at: last))
+        let safeBottom = player.view.safeAreaLayoutGuide.layoutFrame.maxY
+        #expect(list.convert(attributes.frame, to: player.view).maxY <= safeBottom + 1)
+
+        let segments = try #require(panel.allSubviews(of: UISegmentedControl.self).first)
+        segments.selectedSegmentIndex = 1
+        segments.sendActions(for: .valueChanged)
+        let discussion = try #require(panel.visibleCollection)
+        #expect(discussion !== list)
+        #expect(player.contentScrollView(for: .bottom) === discussion)
+        navigation.popViewController(animated: false)
+        #expect(navigation.isToolbarHidden)
     }
 
     @Test func watchlistHistoryCommentsAndResumeSurviveReopening() throws {
@@ -411,25 +398,149 @@ struct VideoFeatureTests {
         let detail = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         navigation.pushViewController(detail, animated: false)
         window.layoutIfNeeded()
-        let screen = try #require(detail.children.compactMap { $0 as? AVPlayerViewController }.first)
-        let player = try #require(screen.player)
+        let screen = try #require(detail.children.compactMap { $0 as? QuickVideoPlayerViewController }.first)
+        let player = screen.player
         defer { player.pause() }
         try #require(await waitForCondition { player.timeControlStatus == .playing })
         let item = try #require(player.currentItem)
-        #expect(screen.delegate === detail)
-        #expect(screen.allowsPictureInPicturePlayback && screen.canStartPictureInPictureAutomaticallyFromInline)
+        #expect(screen.pictureInPictureDelegate === detail)
+        #expect(screen.allowsPictureInPicturePlayback)
         #expect((Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("audio") == true)
-        detail.playerViewControllerWillStartPictureInPicture(screen)
+        let pip = AVPictureInPictureController(contentSource: .init(playerLayer: AVPlayerLayer()))
+        detail.pictureInPictureControllerWillStartPictureInPicture(pip)
         navigation.popViewController(animated: false)
         tabs.select(.examples)
         #expect(player.rate > 0)
         var restored = false
-        detail.playerViewController(screen, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: { restored = $0 })
+        detail.pictureInPictureController(pip, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: { restored = $0 })
         #expect(restored && tabs.selectedFeature == .video && navigation.topViewController === detail)
         #expect(player.currentItem === item)
-        detail.playerViewControllerDidStopPictureInPicture(screen)
+        detail.pictureInPictureControllerDidStopPictureInPicture(pip)
         tabs.select(.examples)
         #expect(player.rate == 0)
+    }
+
+    /// 从控件入口驱动真实媒体；暂停拖动、重播和换片共用同一播放器。
+    @Test func customPlaybackControlsDriveTheCurrentItem() async throws {
+        let url = try #require(VideoItem.titles[0].url)
+        let player = AVPlayer(url: url)
+        defer { player.pause() }
+        let screen = QuickVideoPlayerViewController(player: player)
+        screen.localizationLocale = Locale(identifier: "zh-Hans")
+        let window = try makeVisibleTestWindow(rootViewController: screen)
+        defer { window.isHidden = true }
+        let play = try #require(screen.view.allSubviews(of: UIButton.self).first { $0.accessibilityIdentifier == "playback.play" })
+        let slider = try #require(screen.view.allSubviews(of: QuickLayoutSlider.self).first)
+        // 首次启动模拟器时，AVFoundation 准备本地媒体和可定位区间可能超过两秒。
+        try #require(await waitForCondition(attempts: 800) { play.isEnabled && slider.isEnabled })
+        let duration = try #require(player.currentItem?.duration.seconds)
+        screen.playbackSpeed = 1.5
+        #expect(player.rate == 0)
+        screen.timelineTrackConfiguration = .init(allowsTickValuesOnly: false, ticks: [
+            .init(position: 0, title: "Intro"), .init(position: 0.3, title: "Scene"), .init(position: 0.8, title: "Credits")
+        ])
+        slider.sendActions(for: .editingDidBegin)
+        slider.value = 0.4
+        slider.sendActions(for: .valueChanged)
+        let thumbnail = try #require(screen.view.allSubviews(of: UIImageView.self).first {
+            $0.accessibilityIdentifier == "playback.scrubThumbnail"
+        })
+        try #require(await waitForCondition(attempts: 800) { thumbnail.image != nil && !thumbnail.isHidden })
+        let chapter = try #require(thumbnail.superview?.allSubviews(of: UILabel.self).first { $0.text == "Scene" })
+        #expect(chapter.superview?.isHidden == false)
+        #expect(thumbnail.superview?.isHidden == false)
+        #expect(player.currentTime().seconds < 1)
+        slider.sendActions(for: .editingDidEnd)
+        #expect(thumbnail.image == nil && thumbnail.superview?.isHidden == true)
+        try #require(await waitForCondition { abs(player.currentTime().seconds - duration * 0.4) < 0.2 })
+        #expect(player.rate == 0)
+        slider.accessibilityIncrement()
+        try #require(await waitForCondition { abs(player.currentTime().seconds - duration * 0.4 - 10) < 0.2 })
+        #expect(player.rate == 0)
+        play.sendActions(for: .touchUpInside)
+        try #require(await waitForCondition { player.rate == 1.5 && player.timeControlStatus == .playing })
+        slider.sendActions(for: .editingDidBegin)
+        slider.value = 0.998
+        slider.sendActions(for: .editingDidEnd)
+        try #require(await waitForCondition { player.timeControlStatus == .paused && player.currentTime().seconds > duration - 0.2 })
+        try #require(await waitForCondition { play.accessibilityLabel == "重新播放" })
+        play.sendActions(for: .touchUpInside)
+        try #require(await waitForCondition { player.rate == 1.5 && player.currentTime().seconds < 2 })
+        play.sendActions(for: .touchUpInside)
+        #expect(player.rate == 0)
+        slider.sendActions(for: .editingDidBegin)
+        slider.value = 0.9
+        let next = AVPlayerItem(url: try #require(VideoItem.titles[1].url))
+        player.replaceCurrentItem(with: next)
+        try #require(await waitForCondition { next.status == .readyToPlay && slider.value < 0.01 })
+        slider.sendActions(for: .editingDidEnd)
+        #expect(player.currentTime().seconds < 1)
+        #expect(screen.playbackSpeed == 1.5)
+    }
+
+    /// 停留在暂停或拖动状态时控件保持可见，继续播放后重新计算隐藏时间。
+    @Test func playbackControlsWaitForAnIdlePlayingInterval() async throws {
+        let player = AVPlayer(url: try #require(VideoItem.titles[0].url))
+        defer { player.pause() }
+        let screen = QuickVideoPlayerViewController(player: player)
+        let window = try makeVisibleTestWindow(rootViewController: screen)
+        defer { window.isHidden = true }
+        let slider = try #require(screen.view.allSubviews(of: QuickLayoutSlider.self).first)
+        let controls = try #require(slider.superview)
+        try #require(await waitForCondition { slider.isEnabled })
+        player.play()
+        try #require(await waitForCondition { player.timeControlStatus == .playing })
+        slider.sendActions(for: .editingDidBegin)
+        try await Task.sleep(for: .milliseconds(3200))
+        #expect(!controls.isHidden)
+        slider.sendActions(for: .touchCancel)
+        try #require(await waitForCondition(attempts: 450) { controls.isHidden })
+        player.pause()
+        try #require(await waitForCondition { !controls.isHidden })
+    }
+
+    /// 在真实窗口中进出全屏，检查同一显示图层和暂停的时间线回到内嵌位置。
+    @Test func customFullscreenReturnsTheOriginalLayerAndPlaybackState() async throws {
+        let detail = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
+        let window = try makeVisibleTestWindow(rootViewController: UINavigationController(rootViewController: detail))
+        defer { window.isHidden = true }
+        let screen = try #require(detail.children.compactMap { $0 as? QuickVideoPlayerViewController }.first)
+        try #require(await waitForCondition { screen.player.timeControlStatus == .playing })
+        let item = try #require(screen.player.currentItem)
+        let layer = try #require(screen.view.allSubviews(of: UIView.self).map(\.layer).compactMap { $0 as? AVPlayerLayer }.first)
+        screen.player.pause()
+        screen.playbackSpeed = 2
+        let position = screen.player.currentTime()
+        screen.setFullscreen(true, animated: false)
+        try #require(await waitForCondition { screen.isFullscreen && (layer.delegate as? UIView)?.isDescendant(of: screen.view) == false })
+        await Task.yield()
+        screen.setFullscreen(false, animated: false)
+        try #require(await waitForCondition { !screen.isFullscreen && (layer.delegate as? UIView)?.isDescendant(of: screen.view) == true })
+        #expect(layer.player === screen.player)
+        #expect(screen.player.currentItem === item)
+        #expect(screen.player.currentTime() == position && screen.player.rate == 0)
+        #expect(screen.playbackSpeed == 2)
+    }
+
+    /// 连续请求进入和退出时，在途视频仍处于可见窗口，并按最后的请求归还原容器。
+    @Test func animatedFullscreenKeepsTheLayerInWindowWhenReversed() async throws {
+        let screen = QuickVideoPlayerViewController(player: AVPlayer())
+        let parent = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: parent)
+        defer { window.isHidden = true }
+        parent.addChild(screen)
+        parent.view.addSubview(screen.view)
+        screen.view.frame = CGRect(x: 12, y: 90, width: 250, height: 142)
+        screen.didMove(toParent: parent)
+        let canvas = try #require(screen.view.allSubviews(of: UIView.self).first { $0.layer is AVPlayerLayer })
+        screen.setFullscreen(true, animated: true)
+        #expect(canvas.window === window)
+        screen.setFullscreen(false, animated: true)
+        #expect(canvas.window === window)
+        try #require(await waitForCondition(attempts: 500) {
+            !screen.isFullscreen && canvas.isDescendant(of: screen.view)
+        })
+        #expect(canvas.window === window && canvas.bounds.size == screen.view.bounds.size)
     }
 
     /// 在真正的 AVPlayer 时间线上播放、定位、暂停、再打开影片，验证续播检查点。
@@ -458,13 +569,13 @@ struct VideoFeatureTests {
         let phone = CGSize(width: 375, height: 690)
         let compact = CGSize(width: 420, height: 500)
         let large = CGSize(width: 850, height: 630)
-        #expect(VideoPlayerLayoutMode.resolve(size: phone, divisions: []) == .vertical(playerHeight: phone.width * 9 / 16, spacing: 0))
-        #expect(VideoPlayerLayoutMode.resolve(size: compact, divisions: []) == .vertical(playerHeight: compact.width * 9 / 16, spacing: 0))
-        #expect(VideoPlayerLayoutMode.resolve(size: CGSize(width: 760, height: 320), divisions: []) == .horizontal(playerWidth: 760 * 0.56, spacing: 0))
-        #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: []) == .horizontal(playerWidth: large.width * 0.56, spacing: 0))
-        #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: [CGRect(x: 418, y: -50, width: 12, height: 750)]) == .horizontal(playerWidth: 418, spacing: 12))
-        #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: [CGRect(x: -10, y: 290, width: 900, height: 14)]) == .vertical(playerHeight: 290, spacing: 14))
-        #expect(VideoPlayerLayoutMode.resolve(size: phone, divisions: [CGRect(x: -12, y: 0, width: 12, height: 690)]) == .vertical(playerHeight: phone.width * 9 / 16, spacing: 0))
+        #expect(VideoPlayerLayoutMode.resolve(size: phone, divisions: []) == .init(playerHeight: phone.width * 9 / 16, spacing: 0))
+        #expect(VideoPlayerLayoutMode.resolve(size: compact, divisions: []) == .init(playerHeight: compact.width * 9 / 16, spacing: 0))
+        #expect(VideoPlayerLayoutMode.resolve(size: CGSize(width: 760, height: 320), divisions: []) == .init(playerHeight: 320 * 0.48, spacing: 0))
+        #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: []) == .init(playerHeight: large.height * 0.48, spacing: 0))
+        #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: [CGRect(x: 418, y: -50, width: 12, height: 750)]) == .init(playerHeight: large.height * 0.48, spacing: 0))
+        #expect(VideoPlayerLayoutMode.resolve(size: large, divisions: [CGRect(x: -10, y: 290, width: 900, height: 14)]) == .init(playerHeight: 290, spacing: 14))
+        #expect(VideoPlayerLayoutMode.resolve(size: phone, divisions: [CGRect(x: -12, y: 0, width: 12, height: 690)]) == .init(playerHeight: phone.width * 9 / 16, spacing: 0))
         #expect(VideoCollectionView.columns(width: 365, accessibility: false) == 2)
         #expect(VideoCollectionView.columns(width: 508, accessibility: false) == 3)
         #expect(VideoCollectionView.columns(width: 705, accessibility: false) == 4)

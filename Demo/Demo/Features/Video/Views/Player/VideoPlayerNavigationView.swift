@@ -1,12 +1,10 @@
 import QuickLayoutKit
 import UIKit
 
-/// 内嵌播放器的页面导航。只有两个按钮响应触摸，其余区域交给 AVKit。
+/// 内嵌播放器的页面导航。只有两个按钮响应触摸，其余区域交给播放控制层。
 final class VideoPlayerNavigationView: QuickLayoutView {
     private static let buttonSize: CGFloat = 44
     private static let sidePadding: CGFloat = 28
-    /// 为下一排 AVKit 控件保留独立的触控间隔。
-    static var controlsInset: CGFloat { buttonSize + 8 }
 
     var goBack: (() -> Void)?
     private let back = UIButton(type: .system)
