@@ -550,13 +550,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
             return
         }
         let safeFrame = view.safeAreaLayoutGuide.layoutFrame
-        // 列表仍覆盖整列，额外边距只收窄阅读区，与输入栏共享 620 pt 上限。
-        let readingInset = max(0, (safeFrame.width - 620) / 2)
         conversationView.updateViewportInsets(UIEdgeInsets(
             top: max(0, safeFrame.minY - listFrame.minY),
-            left: max(0, safeFrame.minX - listFrame.minX) + readingInset,
+            left: max(0, safeFrame.minX - listFrame.minX),
             bottom: max(0, listFrame.maxY - composerFrame.minY),
-            right: max(0, listFrame.maxX - safeFrame.maxX) + readingInset
+            right: max(0, listFrame.maxX - safeFrame.maxX)
         ))
     }
 

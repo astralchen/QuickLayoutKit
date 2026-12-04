@@ -101,7 +101,7 @@ struct ChatFullscreenLayoutTests {
         let originalOffset = list.contentOffset
         let anchor = try #require(list.captureReadingAnchor())
         let originalFrame = try #require(list.layoutAttributesForItem(at: anchor.indexPath)?.frame)
-        // 本用例只改变顶部遮挡。保留当前宽屏阅读区边距，避免同时触发消息重新换行。
+        // 本用例只改变顶部遮挡，保留当前左右安全区边距。
         let horizontal = list.verticalScrollIndicatorInsets
         let bottom = list.contentInset.bottom
         for top: CGFloat in [24, 37, 24, 27.3333333333, 58, 82, 24] {
@@ -146,8 +146,13 @@ struct ChatFullscreenLayoutTests {
                 #expect(list.contentSize.width + inset.left + inset.right <= list.bounds.width + 1)
                 #expect(abs(list.contentOffset.x + inset.left) < 1)
                 let safeFrame = page.view.convert(page.view.safeAreaLayoutGuide.layoutFrame, to: list)
+                let indicator = list.verticalScrollIndicatorInsets
+                #expect(abs(list.bounds.minX + indicator.left - safeFrame.minX) < 1)
+                #expect(abs(list.bounds.maxX - indicator.right - safeFrame.maxX) < 1)
+                let readingWidth = min(620, safeFrame.width)
                 for index in list.indexPathsForVisibleItems {
                     let frame = try #require(list.layoutAttributesForItem(at: index)?.frame)
+                    #expect(abs(frame.width - readingWidth) < 1)
                     #expect(frame.minX >= safeFrame.minX - 1,
                             "row=\(frame), safe=\(safeFrame), size=\(size), rtl=\(rtl), list=\(list.convert(list.bounds, to: page.view)), composer=\(page.composerView.convert(page.composerView.bounds, to: page.view)), page=\(page.view.bounds), obstruction=\(page.bottomObstruction)")
                     #expect(frame.maxX <= safeFrame.maxX + 1,
