@@ -43,6 +43,9 @@ struct ChatFullscreenLayoutTests {
         let panelFrame = panel.convert(panel.bounds, to: window)
         let composer = page.composerView
         let composerFrame = composer.convert(composer.bounds, to: window)
+        let safeFrame = page.view.convert(page.view.safeAreaLayoutGuide.layoutFrame, to: window)
+        #expect(abs(composerFrame.minX - safeFrame.minX) < 1)
+        #expect(abs(composerFrame.maxX - safeFrame.maxX) < 1)
         let inputFrame = composer.inputGlassView.convert(composer.inputGlassView.bounds, to: window)
         let diagnostic = "keyboard=\(fromKeyboard) panel=\(panelFrame) composer=\(composerFrame) input=\(inputFrame) safe=\(page.view.safeAreaInsets) obstruction=\(page.bottomObstruction) sheetView=\(sheet.view.convert(sheet.view.bounds, to: window))"
         #expect(abs(panelFrame.minY - inputFrame.maxY - ComposerView.Metrics.verticalPadding) <= 1, "\(diagnostic)")
@@ -149,10 +152,12 @@ struct ChatFullscreenLayoutTests {
                 let indicator = list.verticalScrollIndicatorInsets
                 #expect(abs(list.bounds.minX + indicator.left - safeFrame.minX) < 1)
                 #expect(abs(list.bounds.maxX - indicator.right - safeFrame.maxX) < 1)
-                let readingWidth = min(620, safeFrame.width)
+                let composerFrame = page.composerView.convert(page.composerView.bounds, to: list)
+                #expect(abs(composerFrame.minX - safeFrame.minX) < 1)
+                #expect(abs(composerFrame.maxX - safeFrame.maxX) < 1)
                 for index in list.indexPathsForVisibleItems {
                     let frame = try #require(list.layoutAttributesForItem(at: index)?.frame)
-                    #expect(abs(frame.width - readingWidth) < 1)
+                    #expect(abs(frame.width - safeFrame.width) < 1)
                     #expect(frame.minX >= safeFrame.minX - 1,
                             "row=\(frame), safe=\(safeFrame), size=\(size), rtl=\(rtl), list=\(list.convert(list.bounds, to: page.view)), composer=\(page.composerView.convert(page.composerView.bounds, to: page.view)), page=\(page.view.bounds), obstruction=\(page.bottomObstruction)")
                     #expect(frame.maxX <= safeFrame.maxX + 1,
@@ -240,7 +245,7 @@ struct ChatFullscreenLayoutTests {
         let conversation = page.conversationView
         let list = conversation.collectionView
         #expect(await eventually { conversation.initialPresentation.isPresented })
-        // 将来源放进居中的消息阅读区，分别验证导航栏和输入栏的纵向遮挡。
+        // 将来源放在列表中央，分别验证导航栏和输入栏的纵向遮挡。
         let source = UIView(frame: CGRect(x: list.bounds.midX - 20, y: 0, width: 40, height: 40))
         list.addSubview(source)
         let visibleTop = list.bounds.minY + list.contentInset.top

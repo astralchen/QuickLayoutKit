@@ -227,17 +227,11 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     }
 
     /// 列表 frame 始终全屏，只有内容及指示器避让覆盖在其上方的界面。
-    func updateViewportInsets(_ unobscuredInsets: UIEdgeInsets) {
+    func updateViewportInsets(_ insets: UIEdgeInsets) {
         guard !isUpdatingViewport else { return }
-        if collectionView.verticalScrollIndicatorInsets != unobscuredInsets {
-            collectionView.verticalScrollIndicatorInsets = unobscuredInsets
+        if collectionView.verticalScrollIndicatorInsets != insets {
+            collectionView.verticalScrollIndicatorInsets = insets
         }
-        // 气泡阅读区与输入栏共享 620 pt 上限，指示器沿页面安全区边缘显示。
-        let safeWidth = collectionView.bounds.width - unobscuredInsets.left - unobscuredInsets.right
-        let readingInset = max(0, (safeWidth - 620) / 2)
-        var insets = unobscuredInsets
-        insets.left += readingInset
-        insets.right += readingInset
         let old = viewportInsets
         let horizontalGeometryChanged = abs(old.left - insets.left) > 0.5
             || abs(old.right - insets.right) > 0.5

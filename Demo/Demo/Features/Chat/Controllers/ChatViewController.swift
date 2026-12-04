@@ -293,7 +293,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
                 if hasNewMessages { newMessagesButton.fixedSize().padding(.bottom, 4) }
                 composerSlot.resizable(axis: .horizontal).fixedSize(axis: .vertical)
             }
-                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, bottomObstruction)
                 .safeAreaPadding([.horizontal, .bottom], 0)
         }
@@ -501,10 +501,9 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         guard let sheet = resizingSheet, let accessory = sheetAccessory,
               let surface = accessory.superview else { return }
         let area = view.convert(view.safeAreaLayoutGuide.layoutFrame, to: surface)
-        let width = min(620, area.width)
-        let height = composerView.sizeThatFits(CGSize(width: width, height: area.height)).height
+        let height = composerView.sizeThatFits(area.size).height
         let top = sheet.view.convert(sheet.view.bounds, to: surface).minY
-        accessory.frame = CGRect(x: area.midX - width / 2, y: top - height, width: width, height: height)
+        accessory.frame = CGRect(x: area.minX, y: top - height, width: area.width, height: height)
         if composerView.superview === accessory { composerView.frame = accessory.bounds }
     }
 
