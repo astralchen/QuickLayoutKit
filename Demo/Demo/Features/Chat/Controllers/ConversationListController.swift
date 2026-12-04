@@ -21,6 +21,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
     var delete: ((ChatContact) -> Void)?
     var visibilityChanged: (() -> Void)?
     var highlighted: ChatContact?
+    private var hasPendingDirectoryChange = false
     private var wide = false
     private var usesShortToolbar = false
     private var unreadOnly = false
@@ -140,12 +141,14 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        if hasPendingDirectoryChange { render() }
         if !picker { navigationController?.navigationBar.prefersLargeTitles = true }
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         visibilityChanged?()
+        if hasPendingDirectoryChange { render() }
     }
 
     override var keyCommands: [UIKeyCommand]? {
@@ -175,8 +178,18 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         visibilityChanged?()
     }
 
+    /// 窄屏已经进入详情时，返回列表再提交最新目录。双栏仍立即更新。
+    func directoryDidChange(deferUntilVisible: Bool) {
+        if deferUntilVisible {
+            hasPendingDirectoryChange = true
+        } else {
+            render()
+        }
+    }
+
     /// Row 的身份固定为联系人 ID；摘要、语言、筛选高亮变化仅刷新对应内容。
     func render(completion: (() -> Void)? = nil) {
+        hasPendingDirectoryChange = false
         guard isViewLoaded else { return }
         let query = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let contacts = picker ? ChatContact.allCases.filter { directory.matches($0, query: query) }

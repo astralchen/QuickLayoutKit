@@ -121,8 +121,12 @@ extension ChatViewController {
                                options: [.beginFromCurrentState, .allowUserInteraction], animations: updates)
             }
         }
-        composerView.applyState(audioController.state)
-        composerView.applyMediaDraft(photoController.draft, animated: false)
+        if audioController.state != composerView.composerState {
+            composerView.applyState(audioController.state)
+        }
+        if let draft = photoController.draft {
+            composerView.applyMediaDraft(draft, animated: false)
+        }
         composerView.textInputDidBeginEditing = { [weak self] in
             guard let self, photoController.isPresented else { return }
             // 先保存交接起点再关闭面板，否则面板向下退出时输入栏也会先下落再随键盘升起。

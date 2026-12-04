@@ -54,7 +54,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     )
 
     /// 首次展示与后续消息滚动分开管理；隐藏期间集合视图仍参与真实布局。
-    private(set) lazy var initialPresentation = ConversationInitialPresentation(collectionView: collectionView)
+    private(set) lazy var initialPresentation = ConversationInitialPresentation(collectionView: collectionView) { [weak self] in
+        guard let self else { return }
+        for cell in collectionView.visibleCells {
+            if let index = collectionView.indexPath(for: cell), let message = message(at: index) {
+                configureMessageMenu(cell, message: message)
+            }
+        }
+    }
     /// 子视图首次挂载可能晚于控制器布局回调，展示前必须先同步最终边距。
     var viewportDidLayout: (() -> Void)?
 
@@ -314,17 +321,18 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         return attachmentSaveState?(key) ?? saveStates[key] ?? .available
     }
 
-    /// 将消息内容身份与保存反馈组合的单元格刷新身份。
-    nonisolated private struct SaveRefreshIdentity: Hashable, Sendable {
-        /// 消息正文、附件、方向与发送状态构成的内容身份。
-        let message: MessageRefreshIdentity
-        /// 当前附件保存状态，参与判断单元格是否需要重新配置。
-        let state: AttachmentSaveState
-    }
+    /// 刷新比较保留完整内容，诊断描述只需行身份，避免为日志展开正文和音频波形。
+    nonisolated private struct MessageRowRefreshID: Hashable, Sendable, CustomStringConvertible {
+        let id: Int
+        let content: MessageRefreshIdentity
+        let saveState: AttachmentSaveState?
+        var description: String { "message-\(id)" }
 
-    /// 将消息内容身份和当前保存状态组合为列表刷新标识。
-    private func saveRefreshIdentity(_ message: MessagePresentation) -> SaveRefreshIdentity {
-        .init(message: message.refreshIdentity, state: saveState(for: message))
+        init(_ message: MessagePresentation, saveState: AttachmentSaveState? = nil) {
+            id = message.id
+            content = message.refreshIdentity
+            self.saveState = saveState
+        }
     }
 
     /// 最近一次提交的时间线项目数量，用于判断初始滚动行为。
@@ -428,11 +436,16 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
            let item = lastState?.timeline.first, case .historyStatus(let presentation) = item.content {
             cell.configure(presentation)
         }
-        if let timeline = lastState?.timeline, timeline.indices.contains(indexPath.item),
-           case .message(let message) = timeline[indexPath.item].content {
-            configureMessageMenu(cell, message: message)
+        if let message = message(at: indexPath) {
+            if initialPresentation.isPresented { configureMessageMenu(cell, message: message) }
             readingDidChange?()
         }
+    }
+
+    private func message(at indexPath: IndexPath) -> MessagePresentation? {
+        guard let timeline = lastState?.timeline, timeline.indices.contains(indexPath.item),
+              case .message(let message) = timeline[indexPath.item].content else { return nil }
+        return message
     }
 
     /// 离屏立即取消读取并释放图像，无需等待 Cell 进入复用池。
@@ -440,8 +453,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         MediaImageView.setContentActive(false, in: cell)
     }
 
+    func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        collectionView.releaseInitialBottom()
+        return true
+    }
+
     /// 开始新的用户滚动手势，重置本次分页额度，并使旧的阅读位置恢复请求失效。
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        collectionView.releaseInitialBottom()
         #if DEBUG
         debugScrollGesture &+= 1
         #endif
@@ -509,6 +528,16 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         reason: ChatViewModel.UpdateReason
     ) {
         debugLogScroll("render.begin", detail: "reason=\(reason) count=\(state.timeline.count)")
+        // 首批历史返回前，独立的指示器已覆盖空列表。只有可显示的内容或失败提示才需要提交给 UIKit。
+        if initialPresentation.waitsForHistory, lastState == nil,
+           reason == .initial || reason == .historyStatus || reason == .localization,
+           state.historyState != .failed, state.timeline.allSatisfy({ item in
+               if case .historyStatus = item.content { return true }
+               return false
+           }) {
+            initialPresentation.didApplySnapshot()
+            return
+        }
         if reason == .historyStatus, let previous = lastState,
            previous.timeline.map(\.id) == state.timeline.map(\.id),
            let item = state.timeline.first, case .historyStatus(let presentation) = item.content {
@@ -685,14 +714,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                             ) { [weak self] cell, message, _ in
                                 cell.deliveryStatusView.retryRequested = { [weak self] in self?.actionRequested?(.retryMessage(messageID: $0)) }
                                 cell.configure(message)
-                                self?.configureMessageMenu(cell, message: message)
+                                self?.configureMessageMenu(cell, message: message, reconfiguring: true)
                             }
                             .contextMenuPreview(highlighting: { [weak self] _ in
                                 self?.messageMenuCoordinator.preview(for: message.id)
                             }, dismissal: { [weak self] _ in
                                 self?.messageMenuCoordinator.preview(for: message.id, dismissing: true)
                             })
-                            .refreshID(message.refreshIdentity)
+                            .refreshID(MessageRowRefreshID(message))
                             .refresh(when: .automatic, action: .reconfigure(layout: .invalidate))
 
                         case .attachment(let attachment):
@@ -705,14 +734,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                                         self?.actionRequested?(.saveAttachment(messageID: message.id, attachment: attachment))
                                     }
                                     cell.configure(message, saveState: self?.saveState(for: message) ?? .available)
-                                    self?.configureMessageMenu(cell, message: message)
+                                    self?.configureMessageMenu(cell, message: message, reconfiguring: true)
                                 }
                                 .contextMenuPreview(highlighting: { [weak self] _ in
                                     self?.messageMenuCoordinator.preview(for: message.id)
                                 }, dismissal: { [weak self] _ in
                                     self?.messageMenuCoordinator.preview(for: message.id, dismissing: true)
                                 })
-                                .refreshID(saveRefreshIdentity(message))
+                                .refreshID(MessageRowRefreshID(message, saveState: saveState(for: message)))
                                 .refresh(when: .automatic, action: .reconfigure(layout: .invalidate))
                             case .audio:
                                 Row(
@@ -740,14 +769,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                                             "imessage.audio.pause"
                                         )
                                     )
-                                    configureMessageMenu(cell, message: message)
+                                    configureMessageMenu(cell, message: message, reconfiguring: true)
                                 }
                                 .contextMenuPreview(highlighting: { [weak self] _ in
                                     self?.messageMenuCoordinator.preview(for: message.id)
                                 }, dismissal: { [weak self] _ in
                                     self?.messageMenuCoordinator.preview(for: message.id, dismissing: true)
                                 })
-                                .refreshID(message.refreshIdentity)
+                                .refreshID(MessageRowRefreshID(message))
                                 .refresh(when: .automatic, action: .reconfigure(layout: .invalidate))
                             case .mediaGroup(let group):
                                 Row(
@@ -787,14 +816,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                                         strings: mediaStrings,
                                         saveState: saveState(for: message)
                                     )
-                                    configureMessageMenu(cell, message: message)
+                                    configureMessageMenu(cell, message: message, reconfiguring: true)
                                 }
                                 .contextMenuPreview(highlighting: { [weak self] _ in
                                     self?.messageMenuCoordinator.preview(for: message.id)
                                 }, dismissal: { [weak self] _ in
                                     self?.messageMenuCoordinator.preview(for: message.id, dismissing: true)
                                 })
-                                .refreshID(saveRefreshIdentity(message))
+                                .refreshID(MessageRowRefreshID(message, saveState: saveState(for: message)))
                                 .refresh(when: .automatic, action: .reconfigure(layout: .invalidate))
                             }
                         }
@@ -906,7 +935,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
 
     /// 重查稳定身份，供菜单和执行入口共同使用。
     func message(for target: MessageMenuTarget) -> MessagePresentation? {
-        lastState?.timeline.compactMap { item -> MessagePresentation? in
+        lastState?.timeline.lazy.compactMap { item -> MessagePresentation? in
             guard case .message(let message) = item.content, target.matches(message) else { return nil }
             return message
         }.first
@@ -1010,7 +1039,9 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     /// - Parameters:
     ///   - cell: 已完成消息内容配置的 Cell。
     ///   - message: 本次绑定的消息，用于建立稳定目标和附件身份。
-    private func configureMessageMenu(_ cell: UICollectionViewCell, message: MessagePresentation) {
+    private func configureMessageMenu(_ cell: UICollectionViewCell, message: MessagePresentation, reconfiguring: Bool = false) {
+        // 隐藏和预取期间只测量气泡；VoiceOver 动作在首次展示或可见行重配时安装。
+        guard !reconfiguring || (initialPresentation.isPresented && cell.window != nil) else { return }
         var target = MessageMenuTarget(messageID: message.id)
         if case .attachment(let attachment) = message.content { target.attachmentID = attachment.id }
         let menu: MessageMenuAccessibility
@@ -1099,8 +1130,9 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
             viewportInsets.right,
             CGFloat(collectionView.effectiveUserInterfaceLayoutDirection.rawValue),
         ]) { [weak self] _ in
+            // 文本与附件混排时，过小的估算高度会让 UIKit 在定位到末尾前创建多屏的气泡。
             let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                              heightDimension: .estimated(52))
+                                              heightDimension: .estimated(120))
             let item = NSCollectionLayoutItem(layoutSize: size)
             let group = NSCollectionLayoutGroup.horizontal(layoutSize: size, subitems: [item])
             let section = NSCollectionLayoutSection(group: group)

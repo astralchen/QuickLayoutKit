@@ -47,7 +47,7 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
         }
         directory.changed = { [weak self] in
             guard let self else { return }
-            inbox.render()
+            inbox.directoryDidChange(deferUntilVisible: isCollapsed && compactDetail)
             if let chat = selectedChat { chat.refreshSettings() }
         }
         restoreDraftSummaries()

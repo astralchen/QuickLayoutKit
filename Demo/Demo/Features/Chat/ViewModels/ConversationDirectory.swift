@@ -141,8 +141,10 @@ final class ConversationDirectory {
     }
 
     func open(_ contact: ChatContact) {
-        if entries[contact] == nil { entries[contact] = ConversationEntry(contact: contact) }
         selected = contact
+        // 选择高亮由分栏控制器更新；已有联系人的目录内容没有变化。
+        guard entries[contact] == nil else { return }
+        entries[contact] = ConversationEntry(contact: contact)
         changed?()
     }
 

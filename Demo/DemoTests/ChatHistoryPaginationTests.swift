@@ -94,11 +94,18 @@ extension ChatHistoryTests {
         guard #available(iOS 26.0, *) else { return }
         let source = ControlledHistorySource()
         let model = ChatViewModel()
+        let timeline = ConversationView()
+        let list = timeline.collectionView
+        timeline.initialPresentation.waitForHistory(in: timeline)
+        model.bind { timeline.render($0, reason: $1) }
         model.configureHistory(source: source)
         model.loadHistory()
         #expect(await historyEventually { source.requests.count == 1 })
+        #expect(list.numberOfSections == 0 || list.numberOfItems(inSection: 0) == 0)
         source.finish(.failure(URLError(.notConnectedToInternet)))
         #expect(await historyEventually { model.historyState == .failed })
+        #expect(await historyEventually { list.numberOfSections == 1 && list.numberOfItems(inSection: 0) == 1 })
+        #expect(!timeline.initialPresentation.waitsForHistory)
         #expect(!model.hasLoadedHistoryPage)
         model.loadHistory(retrying: true)
         #expect(await historyEventually { source.requests.count == 2 })

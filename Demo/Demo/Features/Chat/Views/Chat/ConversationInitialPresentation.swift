@@ -2,7 +2,33 @@ import UIKit
 
 /// 在首个快照产生内容尺寸时就定位到底部，使自适应布局优先测量即将展示的消息。
 final class ConversationCollectionView: UICollectionView {
-    var followsInitialBottom = true
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if followsInitialBottom, bounds.height > 0 { alignToBottom() }
+    }
+
+    // UIKit 展示首帧后仍可能修正估算行高；收到新的滚动意图或快照后再交还定位。
+    private var followsInitialBottom = true
+    var initialTimelineIsVisible = false
+
+    func releaseInitialBottom() {
+        if initialTimelineIsVisible { followsInitialBottom = false }
+    }
+
+    override func scrollToItem(at indexPath: IndexPath, at scrollPosition: UICollectionView.ScrollPosition, animated: Bool) {
+        releaseInitialBottom()
+        super.scrollToItem(at: indexPath, at: scrollPosition, animated: animated)
+    }
+
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        releaseInitialBottom()
+        super.setContentOffset(contentOffset, animated: animated)
+    }
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        releaseInitialBottom()
+        return super.accessibilityScroll(direction)
+    }
 
     override var contentSize: CGSize {
         didSet {
@@ -27,9 +53,10 @@ final class ConversationCollectionView: UICollectionView {
 @MainActor
 final class ConversationInitialPresentation: NSObject {
     private weak var collectionView: ConversationCollectionView?
+    private let onPresent: () -> Void
     private let indicator = UIActivityIndicatorView(style: .medium)
     private var displayLink: CADisplayLink?
-    private var waitsForHistory = false
+    private(set) var waitsForHistory = false
     private var hasAppliedSnapshot = false
     private var previousGeometry: Geometry?
     private(set) var isPresented = false
@@ -40,7 +67,8 @@ final class ConversationInitialPresentation: NSObject {
         let insets: UIEdgeInsets
     }
 
-    init(collectionView: ConversationCollectionView) {
+    init(collectionView: ConversationCollectionView, onPresent: @escaping () -> Void) {
+        self.onPresent = onPresent
         self.collectionView = collectionView
         super.init()
         collectionView.alpha = 0
@@ -68,7 +96,10 @@ final class ConversationInitialPresentation: NSObject {
     }
 
     func willApplySnapshot() {
-        guard !isPresented else { return }
+        guard !isPresented else {
+            collectionView?.releaseInitialBottom()
+            return
+        }
         hasAppliedSnapshot = false
         previousGeometry = nil
     }
@@ -112,9 +143,10 @@ final class ConversationInitialPresentation: NSObject {
                 previousGeometry = geometry
                 return
             }
-            list.followsInitialBottom = false
+            list.initialTimelineIsVisible = true
             isPresented = true
             list.alpha = 1
+            onPresent()
             list.accessibilityElementsHidden = false
             indicator.stopAnimating()
             indicator.removeFromSuperview()

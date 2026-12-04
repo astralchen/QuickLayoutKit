@@ -94,6 +94,7 @@ final class MessageMenuAccessibility {
 
     /// 按对象身份移除本次绑定安装的动作，保留调用方原有的其他辅助功能操作。
     private func removeActions() {
+        guard !actions.isEmpty else { return }
         accessibilityView?.accessibilityCustomActions?.removeAll { old in actions.contains { $0 === old } }
         actions.removeAll()
     }
