@@ -6,16 +6,23 @@ import UIKit
 final class JournalLibraryController: LocalizedQuickLayoutHostingController {
     private let selected: JournalAlbum
     private let onSelection: (JournalAlbum) -> Void
+    private let presentationSettings: JournalPresentationSettings
     private let titleLabel = JournalLabel(.largeTitle)
     private let name = JournalLabel(.headline)
     private let handle = JournalLabel(.subheadline, color: .secondaryLabel)
     private let avatar = UIImageView(image: UIImage(named: "VoiceRoomAvatarHost"))
     private let close = UIButton(type: .system)
+    private let effects = UIButton(type: .system)
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private lazy var adapter = TableListAdapter<Int>(tableView: table)
 
-    init(selected: JournalAlbum, onSelection: @escaping (JournalAlbum) -> Void) {
+    init(
+        selected: JournalAlbum,
+        presentationSettings: JournalPresentationSettings,
+        onSelection: @escaping (JournalAlbum) -> Void
+    ) {
         self.selected = selected
+        self.presentationSettings = presentationSettings
         self.onSelection = onSelection
         super.init(nibName: nil, bundle: nil)
     }
@@ -45,6 +52,11 @@ final class JournalLibraryController: LocalizedQuickLayoutHostingController {
         close.configuration = configuration
         close.accessibilityIdentifier = "over.close"
         close.addAction(UIAction { [weak self] _ in self?.dismiss(animated: true) }, for: .touchUpInside)
+        configuration.image = UIImage(systemName: "slider.horizontal.3")
+        effects.configuration = configuration
+        effects.showsMenuAsPrimaryAction = true
+        effects.accessibilityIdentifier = "over.effect"
+        updateEffectsMenu()
         table.accessibilityIdentifier = "over.menu"
         table.backgroundColor = .clear
         table.rowHeight = UITableView.automaticDimension
@@ -59,6 +71,7 @@ final class JournalLibraryController: LocalizedQuickLayoutHostingController {
                     close.resizable().frame(width: 44, height: 44)
                     titleLabel
                     Spacer()
+                    effects.resizable().frame(width: 44, height: 44)
                 }
                 HStack(spacing: 12) {
                     avatar.resizable().frame(width: 44, height: 44)
@@ -85,7 +98,42 @@ final class JournalLibraryController: LocalizedQuickLayoutHostingController {
         titleLabel.text = Localization.text("over.menu")
         name.text = Localization.text("over.name")
         close.accessibilityLabel = Localization.text("common.close")
+        updateEffectsMenu()
         if table.window != nil { renderAlbums() }
+    }
+
+    private func updateEffectsMenu() {
+        let title = Localization.text("over.settings.title")
+        let widths = selectionMenu(Localization.text("over.width.title"), selection: \.width,
+                                   choices: JournalPresentationSettings.Width.allCases, titleForChoice: { $0.title }) {
+            $0.detent = $1.detent
+        }
+        let movements = selectionMenu(Localization.text("over.effect.title"), selection: \.movement,
+                                      choices: JournalPresentationSettings.Movement.allCases, titleForChoice: { $0.title }) {
+            $0.presentingViewEffect = $1.effect
+        }
+        effects.accessibilityLabel = title
+        effects.accessibilityValue = [presentationSettings.width.title, presentationSettings.movement.title].joined(separator: ", ")
+        effects.menu = UIMenu(title: title, children: [widths, movements])
+    }
+
+    private func selectionMenu<Choice: Equatable>(
+        _ title: String,
+        selection: ReferenceWritableKeyPath<JournalPresentationSettings, Choice>,
+        choices: [Choice],
+        titleForChoice: (Choice) -> String,
+        apply: @escaping (OverPresentationController, Choice) -> Void
+    ) -> UIMenu {
+        let selected = presentationSettings[keyPath: selection]
+        let actions = choices.map { choice in
+            UIAction(title: titleForChoice(choice), state: choice == selected ? .on : .off) { [weak self] _ in
+                guard let self, let presentation = overPresentationController else { return }
+                presentationSettings[keyPath: selection] = choice
+                presentation.animateChanges { apply(presentation, choice) }
+                updateEffectsMenu()
+            }
+        }
+        return UIMenu(title: title, options: .singleSelection, children: actions)
     }
 
     private func renderAlbums() {

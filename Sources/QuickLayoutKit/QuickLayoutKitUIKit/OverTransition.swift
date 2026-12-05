@@ -20,10 +20,11 @@ final class OverTransition: NSObject, UIViewControllerTransitioningDelegate {
 
     func present(_ content: UIViewController, animated: Bool, completion: (() -> Void)?) {
         guard let source else { return }
-        // 从容器根控制器呈现，让导航栏和标签栏与底页一起平移。
+        // 由最外层容器呈现，使导航栏和标签栏也参与呈现方视图的位移动画。
         var host = source
         while let parent = host.parent { host = parent }
         guard host.presentedViewController == nil, content.presentingViewController == nil else { return }
+        // UIKit 弱引用转场委托，由被呈现视图控制器在呈现期间持有它。
         objc_setAssociatedObject(content, &overTransitionKey, self, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
         content.modalPresentationStyle = .custom
         content.transitioningDelegate = self
@@ -47,7 +48,7 @@ final class OverTransition: NSObject, UIViewControllerTransitioningDelegate {
 
     func track(_ gesture: UIPanGestureRecognizer) {
         guard let driver else { return }
-        // 底页会随手势移动，因此在窗口坐标系中取位移，并按面板宽度换算本次转场的完成比例。
+        // 在窗口坐标系中读取手势位移，避免呈现方视图的移动影响转场进度。
         let window = gesture.view?.window
         let width = max(1, presentation?.frameOfPresentedViewInContainerView.width ?? 1)
         let fraction = min(1, max(0, direction * gesture.translation(in: window).x / width))
@@ -56,6 +57,7 @@ final class OverTransition: NSObject, UIViewControllerTransitioningDelegate {
             driver.update(fraction)
         case .ended:
             let velocity = direction * gesture.velocity(in: window).x
+            // 根据松手时的速度预测转场进度，再决定完成或取消。
             let projected = fraction + velocity * 0.18 / width
             if projected >= 0.5 { driver.finish() } else { driver.cancel() }
         case .cancelled, .failed:

@@ -4348,6 +4348,62 @@
         }
       }
     },
+    "over.settings.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Panel settings" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "侧栏设置" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إعدادات اللوحة" } }
+      }
+    },
+    "over.width.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Panel width" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "侧栏宽度" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "عرض اللوحة" } }
+      }
+    },
+    "over.width.automatic": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Automatic" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "自动" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تلقائي" } }
+      }
+    },
+    "over.effect.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Page movement" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "底页移动效果" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "حركة الصفحة" } }
+      }
+    },
+    "over.effect.overlay": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Overlay · no movement" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "覆盖 · 底页不动" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "تراكب · الصفحة ثابتة" } }
+      }
+    },
+    "over.effect.push": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Push · full movement" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "推移 · 底页同步移动" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "دفع · إزاحة كاملة" } }
+      }
+    },
+    "over.effect.parallax": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Parallax %@" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "视差 %@" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اختلاف المنظر %@" } }
+      }
+    },
     "over.menu": {
       "extractionState": "manual",
       "localizations": {

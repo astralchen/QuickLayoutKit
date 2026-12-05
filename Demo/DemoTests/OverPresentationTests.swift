@@ -5,6 +5,58 @@ import UIKit
 @MainActor
 @Suite(.serialized)
 struct OverPresentationTests {
+    @Test func presenterEffectsMoveVisibleContentInTabAndSplitView() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let source = UIViewController()
+        let split = UISplitViewController(style: .doubleColumn)
+        split.setViewController(UIViewController(), for: .primary)
+        split.setViewController(UINavigationController(rootViewController: source), for: .secondary)
+        let compactSource = UIViewController()
+        split.setViewController(UINavigationController(rootViewController: compactSource), for: .compact)
+        let tabs = UITabBarController()
+        tabs.viewControllers = [split]
+        window.rootViewController = tabs
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        window.layoutIfNeeded()
+
+        let presenter = split.isCollapsed ? compactSource : source
+        presenter.view.semanticContentAttribute = .forceLeftToRight
+        let content = UIViewController()
+        let original = tabs.view.convert(tabs.view.bounds.origin, to: window)
+        await withCheckedContinuation { c in
+            presenter.presentOver(content, animated: false, configure: {
+                $0.detent = .absolute(200)
+                $0.presentingViewEffect = .overlay
+            }, completion: { c.resume() })
+        }
+        let controller = try #require(content.overPresentationController)
+        let container = try #require(controller.containerView)
+        let panelFrame = content.view.convert(content.view.bounds, to: window)
+        #expect(tabs.view.convert(tabs.view.bounds.origin, to: window) == original)
+        let modes: [(effect: OverPresentationController.PresentingViewEffect, offset: CGFloat)] = [
+            (.push, -200), (.overlay, 0), (.parallax(factor: 0.5), -100),
+        ]
+        for (effect, offset) in modes {
+            controller.presentingViewEffect = effect
+            container.layoutIfNeeded()
+            #expect(abs(tabs.view.convert(tabs.view.bounds.origin, to: window).x - original.x - offset) < 1)
+            #expect(content.view.convert(content.view.bounds, to: window) == panelFrame)
+        }
+        let widthFractions: [CGFloat] = [0.6, 0.75, 1.0]
+        for fraction in widthFractions {
+            controller.detent = .fractional(fraction)
+            container.layoutIfNeeded()
+            let width = container.bounds.width * fraction
+            #expect(abs(content.view.bounds.width - width) < 1)
+            #expect(abs(tabs.view.convert(tabs.view.bounds.origin, to: window).x - original.x + width * 0.5) < 1)
+        }
+        await withCheckedContinuation { c in content.dismiss(animated: false) { c.resume() } }
+        #expect(tabs.view.convert(tabs.view.bounds.origin, to: window) == original)
+    }
+
     @Test func backgroundEffectFollowsPresentedPanelAndSelectedDetent() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.keyWindow

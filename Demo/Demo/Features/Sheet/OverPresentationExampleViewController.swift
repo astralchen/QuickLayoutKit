@@ -2,6 +2,44 @@ import QuickLayoutKit
 import QuickLook
 import UIKit
 
+@MainActor
+final class JournalPresentationSettings {
+    enum Width: Int, CaseIterable {
+        case automatic = 0, narrow = 60, wide = 75, full = 100
+
+        @MainActor var title: String {
+            self == .automatic ? Localization.text("over.width.automatic") : Localization.percent(Double(rawValue) / 100)
+        }
+
+        @MainActor var detent: OverPresentationController.Detent {
+            self == .automatic ? .automatic() : .fractional(CGFloat(rawValue) / 100)
+        }
+    }
+
+    enum Movement: Int, CaseIterable {
+        case overlay = 0, parallax25 = 25, parallax50 = 50, parallax75 = 75, push = 100
+
+        @MainActor var title: String {
+            switch self {
+            case .overlay: Localization.text("over.effect.overlay")
+            case .push: Localization.text("over.effect.push")
+            default: Localization.text("over.effect.parallax", Localization.percent(Double(rawValue) / 100))
+            }
+        }
+
+        var effect: OverPresentationController.PresentingViewEffect {
+            switch self {
+            case .overlay: .overlay
+            case .push: .push
+            default: .parallax(factor: CGFloat(rawValue) / 100)
+            }
+        }
+    }
+
+    var width: Width = .automatic
+    var movement: Movement = .overlay
+}
+
 /// 摄影主页和图库共用同一份相册数据。菜单按钮与屏幕边缘手势共用一个呈现入口。
 final class OverPresentationExampleViewController: LocalizedQuickLayoutHostingController, QLPreviewControllerDataSource {
     override var localizedTitleKey: String? { "over.journal" }
@@ -10,6 +48,7 @@ final class OverPresentationExampleViewController: LocalizedQuickLayoutHostingCo
     private let cover = JournalCoverView()
     private let sectionHeader = JournalSectionHeader()
     private var album = JournalAlbum.all
+    private let presentationSettings = JournalPresentationSettings()
     private let tiles = JournalPhoto.collection.map { JournalPhotoTile($0) }
     private var interaction: OverPresentationInteraction?
 
@@ -20,13 +59,16 @@ final class OverPresentationExampleViewController: LocalizedQuickLayoutHostingCo
         for tile in tiles {
             tile.button.addAction(UIAction { [weak self, photo = tile.photo] _ in self?.preview(photo) }, for: .touchUpInside)
         }
-        interaction = installOverPresentationInteraction(makeViewController: { [weak self] in
-            JournalLibraryController(selected: self?.album ?? .all) { [weak self] album in
+        interaction = installOverPresentationInteraction(makeViewController: { [weak self, presentationSettings] in
+            JournalLibraryController(
+                selected: self?.album ?? .all,
+                presentationSettings: presentationSettings
+            ) { [weak self] album in
                 self?.select(album)
             }
-        }) { presentation in
-            presentation.detent = .automatic()
-            presentation.presentingViewEffect = .push
+        }) { [presentationSettings] presentation in
+            presentation.detent = presentationSettings.width.detent
+            presentation.presentingViewEffect = presentationSettings.movement.effect
         }
         refreshGallery()
     }
