@@ -117,7 +117,7 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
         /// 将侧栏叠在呈现方视图上。
         case overlay
 
-        /// 将呈现方视图向容器的另一侧移动一个侧栏宽度。
+        /// 侧栏以导航推入的视差滑过底页。iOS 26 起，侧栏圆角跟随呈现容器。
         case push
 
         /// 将呈现方视图移动侧栏宽度的指定比例。`factor` 限制在 `0` 到 `1` 之间。
@@ -126,7 +126,7 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
         fileprivate var factor: CGFloat {
             switch self {
             case .overlay: 0
-            case .push: 1
+            case .push: 0.3
             case .parallax(let value): min(1, max(0, value))
             }
         }
@@ -162,10 +162,13 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
     open var dismissesOnBackdropTap = true
 
     private let backdrop = UIView()
+    private let cornerGuide = UIView()
     private let material = UIVisualEffectView()
     private var configuredEdge: Edge = .trailing
     private var originalTransform = CGAffineTransform.identity
     private var isSettledOpen = false
+    private var pendingCornerFill: Task<Void, Never>?
+    private var restorePushCorners: (() -> Void)?
     private var userDismissal = false
     private weak var source: UIViewController?
     private weak var transition: OverTransition?
@@ -269,6 +272,12 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
         backdrop.backgroundColor = backdropColor
         backdrop.frame = containerView.bounds
         backdrop.alpha = 0
+        if #available(iOS 26, *) {
+            cornerGuide.isHidden = true
+            cornerGuide.frame = containerView.bounds
+            cornerGuide.cornerConfiguration = .corners(radius: .containerConcentric())
+            containerView.addSubview(cornerGuide)
+        }
         containerView.insertSubview(backdrop, at: 0)
         // 将材质放在遮罩与内容之间，使其透过内容的透明区域显示。
         material.isUserInteractionEnabled = false
@@ -298,6 +307,7 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
     open override func containerViewWillLayoutSubviews() {
         super.containerViewWillLayoutSubviews()
         backdrop.frame = containerView?.bounds ?? .zero
+        cornerGuide.frame = backdrop.frame
         if isSettledOpen { apply(open: true) }
     }
 
@@ -308,6 +318,7 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
         let panelFrame = open ? frame : frame.offsetBy(dx: travel, dy: 0)
         presentedView?.frame = panelFrame
         material.frame = panelFrame
+        if #available(iOS 26, *) { updatePushCorners(panelWidth: frame.width) }
         var transform = originalTransform
         if open { transform.tx -= travel * presentingViewEffect.factor }
         presentingViewController.view.transform = transform
@@ -321,10 +332,25 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
         if !completed { tearDown() }
     }
 
-    open override func dismissalTransitionWillBegin() { isSettledOpen = false }
+    open override func dismissalTransitionWillBegin() {
+        pendingCornerFill?.cancel()
+        pendingCornerFill = nil
+        isSettledOpen = false
+    }
 
     open override func dismissalTransitionDidEnd(_ completed: Bool) {
         isSettledOpen = !completed
+        if #available(iOS 26, *), !completed, userDismissal, case .push = presentingViewEffect,
+           let containerView, frameOfPresentedViewInContainerView.width == containerView.bounds.width,
+           !UIAccessibility.isReduceMotionEnabled {
+            // 取消回调晚于画面归位。补足系统侧滑归位后约 0.16 秒的圆角停留。
+            pendingCornerFill = Task { [weak self] in
+                do { try await Task.sleep(nanoseconds: 145_000_000) } catch { return }
+                guard let self else { return }
+                pendingCornerFill = nil
+                UIView.performWithoutAnimation { self.apply(open: true) }
+            }
+        }
         apply(open: !completed)
         transition?.endInteraction()
         if completed {
@@ -334,8 +360,50 @@ open class OverPresentationController: UIPresentationController, UIGestureRecogn
         userDismissal = false
     }
 
+    @available(iOS 26, *)
+    private func updatePushCorners(panelWidth: CGFloat) {
+        guard case .push = presentingViewEffect, let panel = presentedView else {
+            restorePushCorners?()
+            restorePushCorners = nil
+            return
+        }
+        if restorePushCorners == nil {
+            let base = presentingViewController.view!
+            let baseConfiguration = base.cornerConfiguration
+            let baseRadius = base.layer.cornerRadius
+            base.cornerConfiguration = .uniformCorners(radius: .fixed(0))
+            base.layer.cornerRadius = 0
+            let surfaces = [panel, material]
+            let originalMasks = surfaces.map(\.mask)
+            for view in surfaces {
+                let mask = UIView(frame: view.bounds)
+                mask.backgroundColor = .black
+                mask.layer.cornerCurve = .continuous
+                view.mask = mask
+            }
+            restorePushCorners = {
+                for (view, mask) in zip(surfaces, originalMasks) { view.mask = mask }
+                base.layer.cornerRadius = baseRadius
+                base.cornerConfiguration = baseConfiguration
+            }
+        }
+        // 移动中的前景始终使用容器圆角。全宽停稳后填满四角，开始返回时恢复圆角。
+        cornerGuide.layoutIfNeeded()
+        let fillsContainer = containerView?.bounds.width == panelWidth
+        let radius = isSettledOpen && fillsContainer && pendingCornerFill == nil ? 0 : cornerGuide.effectiveRadius(corner: .allCorners)
+        for view in [panel, material] {
+            view.mask?.frame = view.bounds
+            view.mask?.layer.cornerRadius = radius
+        }
+    }
+
     private func tearDown() {
+        pendingCornerFill?.cancel()
+        pendingCornerFill = nil
+        restorePushCorners?()
+        restorePushCorners = nil
         NotificationCenter.default.removeObserver(self, name: Detent.effectChanged, object: nil)
+        cornerGuide.removeFromSuperview()
         material.removeFromSuperview()
         pan.view?.removeGestureRecognizer(pan)
         backdrop.removeFromSuperview()

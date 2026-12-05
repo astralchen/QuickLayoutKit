@@ -31,6 +31,13 @@ final class OverPresentationUITests: XCTestCase {
         profile.name = "FieldNotes-Profile-\(locale)"
         profile.lifetime = .keepAlways
         add(profile)
+        let reference = app.buttons["over.systemPush"]
+        XCTAssertTrue(reference.isHittable)
+        reference.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["over.effect"].exists)
+        app.cells["over.album.all"].tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 4))
         let original = open.frame
         let window = app.windows.firstMatch
         let width = window.frame.width

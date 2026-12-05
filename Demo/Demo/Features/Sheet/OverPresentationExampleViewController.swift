@@ -37,7 +37,7 @@ final class JournalPresentationSettings {
     }
 
     var width: Width = .automatic
-    var movement: Movement = .overlay
+    var movement: Movement = .push
 }
 
 /// 摄影主页和图库共用同一份相册数据。菜单按钮与屏幕边缘手势共用一个呈现入口。
@@ -59,14 +59,20 @@ final class OverPresentationExampleViewController: LocalizedQuickLayoutHostingCo
         for tile in tiles {
             tile.button.addAction(UIAction { [weak self, photo = tile.photo] _ in self?.preview(photo) }, for: .touchUpInside)
         }
-        interaction = installOverPresentationInteraction(makeViewController: { [weak self, presentationSettings] in
+        let makeLibrary: @MainActor @Sendable () -> UIViewController = { [weak self, presentationSettings] in
             JournalLibraryController(
                 selected: self?.album ?? .all,
                 presentationSettings: presentationSettings
             ) { [weak self] album in
                 self?.select(album)
             }
-        }) { [presentationSettings] presentation in
+        }
+        let reference = UIBarButtonItem(title: Localization.text("over.systemPush"), primaryAction: UIAction { [weak self] _ in
+            self?.navigationController?.pushViewController(makeLibrary(), animated: true)
+        })
+        reference.accessibilityIdentifier = "over.systemPush"
+        navigationItem.rightBarButtonItem = reference
+        interaction = installOverPresentationInteraction(makeViewController: makeLibrary) { [presentationSettings] presentation in
             presentation.detent = presentationSettings.width.detent
             presentation.presentingViewEffect = presentationSettings.movement.effect
         }
@@ -95,6 +101,7 @@ final class OverPresentationExampleViewController: LocalizedQuickLayoutHostingCo
 
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
+        navigationItem.rightBarButtonItem?.title = Localization.text("over.systemPush")
         cover.reloadText()
         tiles.forEach { $0.reloadText() }
         refreshGallery()

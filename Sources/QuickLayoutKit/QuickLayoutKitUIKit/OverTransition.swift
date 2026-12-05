@@ -101,7 +101,16 @@ private final class OverAnimator: NSObject, UIViewControllerAnimatedTransitionin
     init(opening: Bool) { self.opening = opening }
 
     func transitionDuration(using context: (any UIViewControllerContextTransitioning)?) -> TimeInterval {
-        UIAccessibility.isReduceMotionEnabled ? 0.16 : 0.32
+        if UIAccessibility.isReduceMotionEnabled { return 0.16 }
+        return usesNavigationPush(in: context) ? 0.35 : 0.32
+    }
+
+    private func usesNavigationPush(in context: (any UIViewControllerContextTransitioning)?) -> Bool {
+        let key: UITransitionContextViewControllerKey = opening ? .to : .from
+        if case .push? = context?.viewController(forKey: key)?.overPresentationController?.presentingViewEffect {
+            return true
+        }
+        return false
     }
 
     func animateTransition(using context: any UIViewControllerContextTransitioning) {
@@ -117,7 +126,14 @@ private final class OverAnimator: NSObject, UIViewControllerAnimatedTransitionin
         }
         controller?.apply(open: !opening)
         controller?.presentedView?.layoutIfNeeded()
-        let animation = UIViewPropertyAnimator(duration: transitionDuration(using: context), curve: .easeOut) {
+        let timing: any UITimingCurveProvider
+        if usesNavigationPush(in: context), !UIAccessibility.isReduceMotionEnabled {
+            timing = UISpringTimingParameters(dampingRatio: 1)
+        } else {
+            timing = UICubicTimingParameters(animationCurve: .easeOut)
+        }
+        let animation = UIViewPropertyAnimator(duration: transitionDuration(using: context), timingParameters: timing)
+        animation.addAnimations {
             controller?.apply(open: self.opening)
         }
         animation.scrubsLinearly = true

@@ -4480,12 +4480,20 @@
         "ar": { "stringUnit": { "state": "translated", "value": "تراكب · الصفحة ثابتة" } }
       }
     },
+    "over.systemPush": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "System Push" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "系统推入" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "دفع النظام" } }
+      }
+    },
     "over.effect.push": {
       "extractionState": "manual",
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Push · full movement" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "推移 · 底页同步移动" } },
-        "ar": { "stringUnit": { "state": "translated", "value": "دفع · إزاحة كاملة" } }
+        "en": { "stringUnit": { "state": "translated", "value": "Navigation push" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "导航推入" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "دفع بأسلوب التنقل" } }
       }
     },
     "over.effect.parallax": {

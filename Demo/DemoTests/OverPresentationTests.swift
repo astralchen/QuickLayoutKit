@@ -37,13 +37,28 @@ struct OverPresentationTests {
         let panelFrame = content.view.convert(content.view.bounds, to: window)
         #expect(tabs.view.convert(tabs.view.bounds.origin, to: window) == original)
         let modes: [(effect: OverPresentationController.PresentingViewEffect, offset: CGFloat)] = [
-            (.push, -200), (.overlay, 0), (.parallax(factor: 0.5), -100),
+            (.push, -60), (.overlay, 0), (.parallax(factor: 0.5), -100),
         ]
         for (effect, offset) in modes {
             controller.presentingViewEffect = effect
             container.layoutIfNeeded()
             #expect(abs(tabs.view.convert(tabs.view.bounds.origin, to: window).x - original.x - offset) < 1)
             #expect(content.view.convert(content.view.bounds, to: window) == panelFrame)
+            let material = try #require(container.subviews.compactMap { $0 as? UIVisualEffectView }.first)
+            if #available(iOS 26, *), case .push = effect {
+                let reference = UIView(frame: container.bounds)
+                reference.isHidden = true
+                reference.cornerConfiguration = .corners(radius: .containerConcentric())
+                container.addSubview(reference)
+                defer { reference.removeFromSuperview() }
+                reference.layoutIfNeeded()
+                let mask = try #require(content.view.mask)
+                #expect(tabs.view.layer.cornerRadius == 0)
+                #expect(mask.layer.cornerRadius == material.mask?.layer.cornerRadius)
+                #expect(abs(mask.layer.cornerRadius - reference.effectiveRadius(corner: .allCorners)) < 1)
+            } else {
+                #expect(content.view.layer.cornerRadius == 0)
+            }
         }
         let widthFractions: [CGFloat] = [0.6, 0.75, 1.0]
         for fraction in widthFractions {
@@ -55,6 +70,53 @@ struct OverPresentationTests {
         }
         await withCheckedContinuation { c in content.dismiss(animated: false) { c.resume() } }
         #expect(tabs.view.convert(tabs.view.bounds.origin, to: window) == original)
+    }
+
+    @Test func fullWidthPushKeepsMovingCornersAndFillsSettledCorners() async throws {
+        guard #available(iOS 26, *) else { return }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let previous = scene.keyWindow
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+        host.view.semanticContentAttribute = .forceLeftToRight
+        let reference = UIView(frame: window.bounds)
+        reference.isHidden = true
+        reference.cornerConfiguration = .corners(radius: .containerConcentric())
+        window.addSubview(reference)
+        window.layoutIfNeeded()
+        reference.layoutIfNeeded()
+        let radius = reference.effectiveRadius(corner: .allCorners)
+        guard UIView.areAnimationsEnabled else { return }
+        let panel = UIViewController()
+        let width = window.bounds.width
+        for opening in [true, false] {
+            if opening {
+                host.presentOver(panel) { $0.detent = .absolute(width) }
+            } else {
+                panel.dismiss(animated: true)
+            }
+            var sampled = false
+            let deadline = CACurrentMediaTime() + 0.55
+            while CACurrentMediaTime() < deadline {
+                try await Task.sleep(for: .milliseconds(8))
+                guard let layer = panel.view.layer.presentation(), let root = window.layer.presentation() else { continue }
+                let x = layer.convert(CGPoint.zero, to: root).x
+                let progress = (window.bounds.width - x) / width
+                if (0.1...0.9).contains(progress) {
+                    sampled = true
+                    let mask = try #require(panel.view.mask?.layer.presentation())
+                    #expect(abs(mask.cornerRadius - radius) < max(1, radius * 0.05))
+                }
+            }
+            #expect(sampled)
+            if opening {
+                let mask = try #require(panel.view.mask)
+                #expect(mask.layer.cornerRadius == 0)
+            }
+        }
     }
 
     @Test func backgroundEffectFollowsPresentedPanelAndSelectedDetent() async throws {
@@ -155,7 +217,7 @@ struct OverPresentationTests {
         let controller = try #require(content.overPresentationController)
         let container = try #require(controller.containerView)
         #expect(abs(content.view.bounds.width - 210) < 1)
-        #expect(abs(host.view.transform.tx - 210) < 1)
+        #expect(abs(host.view.transform.tx - 63) < 1)
         content.preferredContentSize.width = 190
         container.layoutIfNeeded()
         #expect(abs(content.view.bounds.width - 190) < 1)
@@ -170,7 +232,7 @@ struct OverPresentationTests {
                 let expected = controller.frameOfPresentedViewInContainerView
                 #expect(expected.width > 190)
                 #expect(abs(content.view.frame.width - expected.width) < 1)
-                #expect(abs(host.view.transform.tx - expected.width) < 1)
+                #expect(abs(host.view.transform.tx - expected.width * 0.3) < 1)
             }
         }
         controller.detent = .fractional(0.4)

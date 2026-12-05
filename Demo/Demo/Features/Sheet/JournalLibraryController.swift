@@ -68,10 +68,10 @@ final class JournalLibraryController: LocalizedQuickLayoutHostingController {
             VStack(alignment: .leading, spacing: 18) {
                 // 关闭按钮靠近面板内缘，宽窗口中也能避开外侧的系统控件。
                 HStack(spacing: 12) {
-                    close.resizable().frame(width: 44, height: 44)
+                    if navigationController == nil { close.resizable().frame(width: 44, height: 44) }
                     titleLabel
                     Spacer()
-                    effects.resizable().frame(width: 44, height: 44)
+                    if navigationController == nil { effects.resizable().frame(width: 44, height: 44) }
                 }
                 HStack(spacing: 12) {
                     avatar.resizable().frame(width: 44, height: 44)
@@ -171,7 +171,12 @@ final class JournalLibraryController: LocalizedQuickLayoutHostingController {
         .refreshID(album.title)
         .onSelect { [weak self] album, _ in
             guard let self else { return }
-            self.dismiss(animated: true) { self.onSelection(album) }
+            if let navigationController = self.navigationController {
+                self.onSelection(album)
+                navigationController.popViewController(animated: true)
+            } else {
+                self.dismiss(animated: true) { self.onSelection(album) }
+            }
         }
     }
 }
