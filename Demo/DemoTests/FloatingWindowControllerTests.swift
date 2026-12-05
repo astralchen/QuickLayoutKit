@@ -7,6 +7,109 @@ import UIKit
 @MainActor
 @Suite(.serialized)
 struct FloatingWindowControllerTests {
+    @Test func snapshotPreservesAsymmetricCornersAndCardFollowsContainer() async throws {
+        guard #available(iOS 26, *) else { return }
+        let example = FloatingWindowExampleViewController()
+        let window = try makeVisibleTestWindow(rootViewController: example)
+        defer { window.isHidden = true }
+        let source = UIView(frame: CGRect(x: 40, y: 120, width: 100, height: 140))
+        source.cornerConfiguration = .corners(topLeftRadius: 4, topRightRadius: 12, bottomLeftRadius: 22, bottomRightRadius: 31)
+        example.view.addSubview(source)
+        let corners: [UIRectCorner] = [.topLeft, .topRight, .bottomLeft, .bottomRight]
+        let controller = FloatingWindowController(window: window)
+        let content = UIView()
+        var snapshotRadii: [CGFloat]?
+        let started = controller.minimize(example, sourceView: source, contentView: content, animated: false) {
+            // 收起回调发生在来源视图被移走前，此时可检查窗口覆盖层中的转场首帧。
+            if let preview = content.superview?.superview?.subviews.last as? UIImageView {
+                snapshotRadii = corners.map { preview.effectiveRadius(corner: $0) }
+            }
+        } onRestore: { _ in true } onClose: { _ in }
+        try #require(started)
+        defer { controller.close(animated: false) }
+        #expect(snapshotRadii == [4, 12, 22, 31])
+        let card = try #require(content.superview)
+        let cover = try #require(example.view.child("floatingExample.open"))
+        let concentric = UICornerConfiguration.corners(radius: .containerConcentric(minimum: 14))
+        #expect(card.cornerConfiguration == concentric)
+        #expect(cover.cornerConfiguration == concentric)
+        let reference = UIView()
+        reference.cornerConfiguration = concentric
+        window.addSubview(reference)
+        for origin in [CGPoint.zero, CGPoint(x: window.bounds.midX, y: window.bounds.midY)] {
+            reference.frame = CGRect(origin: origin, size: card.bounds.size)
+            card.frame = window.convert(reference.frame, to: card.superview)
+            window.layoutIfNeeded()
+            await Task.yield()
+            let expected = corners.map { reference.effectiveRadius(corner: $0) }
+            let actual = corners.map { card.effectiveRadius(corner: $0) }
+            #expect(actual == expected)
+            #expect(actual.allSatisfy { $0 >= 14 })
+        }
+    }
+
+    @Test func navigationZoomReturnsSamePageAndPreservesItsOriginalTransition() async throws {
+        guard #available(iOS 18.0, *) else { return }
+        let root = UIViewController()
+        let page = UIViewController()
+        let nav = UINavigationController(rootViewController: root)
+        let window = try makeVisibleTestWindow(rootViewController: nav)
+        defer { window.isHidden = true }
+        let transition = UIViewController.Transition.zoom { _ in root.view }
+        page.preferredTransition = transition
+        nav.pushViewController(page, animated: false)
+        try #require(await waitForCondition { page.view.window === window })
+
+        let controller = FloatingWindowController(window: window)
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
+        var canRestore = false
+        let content = UIView()
+        try #require(controller.minimize(page, in: nav, contentView: content, configuration: .init(cornerRadius: 24),
+                                         prepareToRestore: { canRestore }))
+        try #require(await waitForCondition { controller.state == .minimized })
+        let card = try #require(content.superview)
+        if #available(iOS 26, *) {
+            #expect(card.cornerConfiguration == .corners(radius: .containerConcentric(minimum: 24)))
+        } else {
+            #expect(card.layer.cornerRadius == 24)
+        }
+        #expect(nav.topViewController === root)
+        #expect(page.preferredTransition === transition)
+        controller.restore()
+        #expect(delegate.failures == [.hostDeclined])
+        canRestore = true
+        controller.restore()
+        try #require(await waitForCondition { controller.state == .idle })
+        #expect(nav.topViewController === page)
+        #expect(page.preferredTransition === transition)
+        #expect(delegate.shown == [page])
+        #expect(delegate.restored == [page])
+        #expect(window.child("floatingWindow.card") == nil)
+    }
+
+    @Test func minimizedCornerRadiusUsesEachSessionsConfiguration() throws {
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let controller = FloatingWindowController(window: window)
+        var config = FloatingWindowController.Configuration()
+        #expect(config.cornerRadius == 14)
+        for (input, expected): (CGFloat, CGFloat) in [(28, 28), (0, 0), (-1, 14), (.nan, 14), (.infinity, 14)] {
+            config.cornerRadius = input
+            let content = UIView()
+            try #require(controller.minimize(page, contentView: content, configuration: config, animated: false,
+                                             onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
+            let card = try #require(content.superview)
+            if #available(iOS 26, *) {
+                #expect(card.cornerConfiguration == .corners(radius: .containerConcentric(minimum: expected)))
+            } else {
+                #expect(card.layer.cornerRadius == expected)
+            }
+            controller.close(animated: false)
+        }
+    }
+
     @Test func manualDockSurvivesControllerAndDirectionChanges() throws {
         let page = UIViewController()
         let window = try makeVisibleTestWindow(rootViewController: page)

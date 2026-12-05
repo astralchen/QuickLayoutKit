@@ -79,12 +79,16 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     private let closeIcon = UIImageView(image: UIImage(systemName: "xmark.circle.fill"))
     private var handleOnLeft = false
 
-    init(content: UIView, label: String?) {
+    init(content: UIView, label: String?, cornerRadius: CGFloat) {
         self.content = content
         super.init(frame: .zero)
         backgroundColor = .secondarySystemBackground
-        layer.cornerRadius = 14
-        layer.cornerCurve = .continuous
+        if #available(iOS 26, *) {
+            cornerConfiguration = .corners(radius: .containerConcentric(minimum: cornerRadius))
+        } else {
+            layer.cornerRadius = cornerRadius
+            layer.cornerCurve = .continuous
+        }
         clipsToBounds = true
         accessibilityIdentifier = "floatingWindow.card"
         addSubview(restoreButton)

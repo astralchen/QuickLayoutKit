@@ -3,10 +3,10 @@ import UIKit
 /// 接收浮窗转场和拖动事件。
 @MainActor
 public protocol FloatingWindowControllerDelegate: AnyObject {
-    /// 已接受显示请求，状态为 `.minimizing`，即将调用宿主的 onMinimize。
+    /// 已接受显示请求，状态为 `.minimizing`，即将移出原页面。
     func floatingWindowController(_ controller: FloatingWindowController, willShow page: UIViewController)
 
-    /// 即将调用宿主的 onRestore，状态为 `.restoring`。宿主仍可拒绝本次恢复。
+    /// 即将尝试重新挂载原页面，状态为 `.restoring`。宿主仍可拒绝本次恢复。
     func floatingWindowController(_ controller: FloatingWindowController, willRestore page: UIViewController)
 
     /// 拖动开始时发送卡片在窗口中的起始位置。
@@ -32,7 +32,7 @@ public protocol FloatingWindowControllerDelegate: AnyObject {
     /// 浮窗已移除，状态为 `.idle`。此事件在宿主的 onClose 闭包之前发送。
     func floatingWindowController(_ controller: FloatingWindowController, didClose page: UIViewController)
 
-    /// 本次恢复失败。宿主拒绝时可重试，其余原因表示控制器已清理浮窗。
+    /// 本次恢复失败。宿主拒绝或导航转场取消时可重试，其余原因表示控制器已清理浮窗。
     func floatingWindowController(_ controller: FloatingWindowController, didFailToRestore page: UIViewController,
                                   reason: FloatingWindowController.RestoreFailureReason)
 }
@@ -79,6 +79,8 @@ public final class FloatingWindowController: NSObject {
     public enum RestoreFailureReason: Equatable, Sendable {
         /// 宿主的 onRestore 返回 false，浮窗继续显示。
         case hostDeclined
+        /// UIKit 取消了恢复转场，浮窗继续显示。
+        case navigationCancelled
         /// 控制器绑定的窗口已经释放。
         case windowUnavailable
         /// 恢复目标视图未加载。
@@ -93,7 +95,7 @@ public final class FloatingWindowController: NSObject {
     public enum State: Sendable {
         /// 控制器当前没有展示页面，可以开始最小化。
         case idle
-        /// 正在将来源视图的快照过渡到浮窗。
+        /// 正在从来源页面过渡到浮窗。
         case minimizing
         /// 浮窗已显示，可以拖动、恢复或关闭。贴边半隐藏也属于此状态。
         case minimized
@@ -148,6 +150,10 @@ public final class FloatingWindowController: NSObject {
         /// 若首选尺寸的任一维度无效，则使用默认尺寸。
         public var preferredContentSize: CGSize
 
+        /// 最小化后的卡片圆角，单位为点，默认 14。iOS 26 起用作各角的同心圆角最小值，
+        /// 更早系统用作固定半径。支持 0。负数和非有限值在展示时回退到默认值。
+        public var cornerRadius: CGFloat
+
         /// 根据当前布局环境测量卡片内容的闭包。默认值为 `nil`，表示使用首选尺寸。
         ///
         /// 同一轮测量会复用相同可用尺寸的结果。闭包返回的宽或高为非正数或非有限值时，
@@ -170,9 +176,12 @@ public final class FloatingWindowController: NSObject {
         ///   - contentSizeProvider: 自适应尺寸的测量闭包。有效的测量结果优先于首选尺寸。
         ///   - docking: 卡片松手后是否允许半隐藏。
         ///   - restoreAccessibilityLabel: 恢复按钮的辅助功能标签，例如“恢复音乐房间”。
+        ///   - cornerRadius: 最小化后的卡片圆角，默认 14 pt。
         public init(preferredContentSize: CGSize = CGSize(width: 104, height: 144),
                     contentSizeProvider: ContentSizeProvider? = nil, docking: Docking = .visible,
-                    restoreAccessibilityLabel: String? = nil, initialDockingPosition: DockingPosition? = nil) {
+                    restoreAccessibilityLabel: String? = nil, initialDockingPosition: DockingPosition? = nil,
+                    cornerRadius: CGFloat = 14) {
+            self.cornerRadius = cornerRadius
             self.initialDockingPosition = initialDockingPosition
             self.preferredContentSize = preferredContentSize
             self.contentSizeProvider = contentSizeProvider
@@ -199,6 +208,13 @@ public final class FloatingWindowController: NSObject {
     private var isDragging = false
     private var dragOrigin = CGPoint.zero
     private var measurements: [(maximum: CGSize, preferred: CGSize)] = []
+
+    private struct NavigationHost {
+        weak var controller: UINavigationController?
+    }
+
+    private var navigationHost: NavigationHost?
+    private var pendingCloseAnimated: Bool?
 
     private struct Session {
         let page: UIViewController
@@ -253,11 +269,79 @@ public final class FloatingWindowController: NSObject {
         let image = Self.snapshot(source)
         let preview = Self.imageView(image)
         let compactContent = contentView ?? Self.imageView(image, mode: .scaleAspectFit)
-        let card = FloatingWindowCardView(content: compactContent, label: configuration.restoreAccessibilityLabel)
+        let session = Session(page: page, source: sourceView, attach: onRestore, close: onClose)
+        let card = prepareCard(in: window, source: source, compactContent: compactContent,
+                               configuration: configuration, session: session)
+        preview.frame = source.convert(source.bounds, to: overlay)
+        overlay.addSubview(preview)
+        Self.matchSnapshotCorners(preview, to: source)
+        delegate?.floatingWindowController(self, willShow: page)
+        onMinimize()
+        window.bringSubviewToFront(overlay)
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        card.alpha = 0
+        animate(animated, duration: reduce ? 0.16 : 0.4, fadeDelay: reduce ? 0 : 0.65) {
+            if !reduce {
+                preview.frame = self.dockedFrame
+                Self.matchSnapshotCorners(preview, to: card)
+            }
+        } fade: {
+            preview.alpha = 0
+            card.alpha = 1
+        } completion: {
+            preview.removeFromSuperview()
+            self.showCard(card)
+            self.delegate?.floatingWindowController(self, didShow: page)
+        }
+        return true
+    }
+
+    /// 将导航栈顶页面收起为浮窗。iOS 18 起由 UINavigationController 执行系统 Zoom 转场。
+    /// 恢复时将同一个页面推回原导航栈。跨标签页时，可在 prepareToRestore 中切回该栈。
+    /// 返回 false 可暂缓恢复。iOS 15–17 使用组件的快照转场。
+    @discardableResult
+    public func minimize(_ page: UIViewController, in navigationController: UINavigationController,
+                         contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
+                         prepareToRestore: @escaping () -> Bool = { true },
+                         onClose: @escaping (UIViewController) -> Void = { _ in }) -> Bool {
+        guard state == .idle, let window, let source = page.viewIfLoaded, source.window === window,
+              !source.bounds.isEmpty, navigationController.topViewController === page,
+              navigationController.viewControllers.count > 1, navigationController.transitionCoordinator == nil else { return false }
+
+        let prepare = { [weak navigationController, weak window] in
+            guard prepareToRestore(), let nav = navigationController, let window,
+                  nav.viewIfLoaded?.window === window, nav.transitionCoordinator == nil,
+                  !nav.viewControllers.contains(page), page.parent == nil else { return false }
+            return true
+        }
+        if #available(iOS 18.0, *) {
+            let session = Session(page: page, source: nil, attach: { _ in prepare() }, close: onClose)
+            let compact = contentView ?? Self.imageView(Self.snapshot(source), mode: .scaleAspectFit)
+            let card = prepareCard(in: window, source: source, compactContent: compact,
+                                   configuration: configuration, session: session)
+            navigationHost = NavigationHost(controller: navigationController)
+            delegate?.floatingWindowController(self, willShow: page)
+            navigate(page, in: navigationController, card: card, restoring: false, animated: animated)
+            return true
+        }
+        return minimize(page, contentView: contentView, configuration: configuration, animated: animated) {
+            navigationController.popViewController(animated: false)
+        } onRestore: { [weak navigationController] original in
+            guard prepare() else { return false }
+            navigationController?.pushViewController(original, animated: false)
+            return true
+        } onClose: { original in onClose(original) }
+    }
+
+    private func prepareCard(in window: UIWindow, source: UIView, compactContent: UIView,
+                             configuration: Configuration, session: Session) -> FloatingWindowCardView {
+        let radius = configuration.cornerRadius
+        let card = FloatingWindowCardView(content: compactContent, label: configuration.restoreAccessibilityLabel,
+                                          cornerRadius: radius.isFinite && radius >= 0 ? radius : Configuration().cornerRadius)
         self.configuration = configuration
         measurements.removeAll()
         self.card = card
-        session = Session(page: page, source: sourceView, attach: onRestore, close: onClose)
+        self.session = session
         state = .minimizing
         if let positionStorageKey,
            let saved = UserDefaults.standard.dictionary(forKey: positionStorageKey),
@@ -292,31 +376,63 @@ public final class FloatingWindowController: NSObject {
             ]
         }
         card.isUserInteractionEnabled = false
-        preview.frame = source.convert(source.bounds, to: overlay)
-        overlay.addSubview(preview)
-        delegate?.floatingWindowController(self, willShow: page)
-        onMinimize()
-        window.bringSubviewToFront(overlay)
-        let reduce = UIAccessibility.isReduceMotionEnabled
-        card.alpha = 0
-        animate(animated, duration: reduce ? 0.16 : 0.4, fadeDelay: reduce ? 0 : 0.65) {
-            if !reduce {
-                preview.frame = self.dockedFrame
-                preview.layer.cornerRadius = card.layer.cornerRadius
+        return card
+    }
+
+    private func showCard(_ card: FloatingWindowCardView) {
+        card.frame = dockedFrame
+        card.isUserInteractionEnabled = true
+        state = .minimized
+        overlay.blocksBackground = false
+        UIAccessibility.post(notification: .layoutChanged, argument: card.restoreButton)
+    }
+
+    @available(iOS 18.0, *)
+    private func navigate(_ page: UIViewController, in nav: UINavigationController, card: FloatingWindowCardView,
+                          restoring: Bool, animated: Bool) {
+        // UIKit 在缩小的一端取源视图。把同一张卡片临时交给该页面，并保留用户拖动后的窗口坐标。
+        let frame = card.frame
+        let original = page.preferredTransition
+        page.preferredTransition = .zoom { [weak overlay, weak card] context in
+            guard let overlay, let card, let host = context.sourceViewController.viewIfLoaded else { return nil }
+            if card.superview !== host {
+                host.addSubview(card)
+                card.frame = host.convert(frame, from: overlay)
+                card.layoutIfNeeded()
             }
-        } fade: {
-            preview.alpha = 0
-            card.alpha = 1
-        } completion: {
-            preview.removeFromSuperview()
-            card.frame = self.dockedFrame
-            card.isUserInteractionEnabled = true
-            self.state = .minimized
-            self.overlay.blocksBackground = false
-            UIAccessibility.post(notification: .layoutChanged, argument: card.restoreButton)
-            self.delegate?.floatingWindowController(self, didShow: page)
+            return card
         }
-        return true
+        card.isUserInteractionEnabled = false
+        if restoring {
+            nav.pushViewController(page, animated: animated)
+        } else {
+            nav.popViewController(animated: animated)
+        }
+        let finish = { [self] in
+            guard self.card === card, state == (restoring ? .restoring : .minimizing) else { return }
+            page.preferredTransition = original
+            // UIKit 可能取消可交互转场，以最终导航栈为准。
+            if nav.viewControllers.contains(page) {
+                card.removeFromSuperview()
+                reset()
+                UIAccessibility.post(notification: .screenChanged, argument: page.viewIfLoaded)
+                delegate?.floatingWindowController(self, didRestore: page)
+            } else {
+                overlay.addSubview(card)
+                let closeRequest = pendingCloseAnimated
+                pendingCloseAnimated = nil
+                showCard(card)
+                if restoring {
+                    delegate?.floatingWindowController(self, didFailToRestore: page, reason: .navigationCancelled)
+                } else {
+                    delegate?.floatingWindowController(self, didShow: page)
+                }
+                if let closeRequest, self.card === card { close(animated: closeRequest) }
+            }
+        }
+        if let coordinator = nav.transitionCoordinator,
+           coordinator.animate(alongsideTransition: nil, completion: { _ in finish() }) { return }
+        finish()
     }
 
     /// 请求在下一次布局时重新测量浮窗内容。
@@ -353,6 +469,22 @@ public final class FloatingWindowController: NSObject {
         state = .restoring
         endDragging(reason: .cancelled)
         overlay.blocksBackground = true
+        if #available(iOS 18.0, *), let navigationHost, let card {
+            delegate?.floatingWindowController(self, willRestore: session.page)
+            guard let nav = navigationHost.controller else {
+                endFailedRestore(session, reason: .targetNotInWindow)
+                return
+            }
+            guard session.attach(session.page) else {
+                state = .minimized
+                overlay.blocksBackground = false
+                settle()
+                delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: .hostDeclined)
+                return
+            }
+            navigate(session.page, in: nav, card: card, restoring: true, animated: animated)
+            return
+        }
         // 保留当前窗口的背景快照，让宿主先完成目标页面、标签栏和分栏的布局。
         overlay.isHidden = true
         let background = window.snapshotView(afterScreenUpdates: true)
@@ -409,7 +541,6 @@ public final class FloatingWindowController: NSObject {
         let preview = Self.imageView(Self.snapshot(target))
         let reduce = UIAccessibility.isReduceMotionEnabled
         preview.frame = reduce ? frame : card.frame
-        preview.layer.cornerRadius = reduce ? 0 : card.layer.cornerRadius
         // 将卡片快照叠在页面快照上，在展开初期淡出卡片，使背景始终由页面覆盖。
         let compact = Self.imageView(Self.snapshot(card))
         compact.frame = preview.bounds
@@ -417,6 +548,7 @@ public final class FloatingWindowController: NSObject {
         if !reduce { preview.addSubview(compact) }
         preview.alpha = reduce ? 0 : 1
         overlay.addSubview(preview)
+        Self.matchSnapshotCorners(preview, to: reduce ? target : card)
         card.isUserInteractionEnabled = false
         if !reduce {
             card.alpha = 0
@@ -424,7 +556,7 @@ public final class FloatingWindowController: NSObject {
         }
         animate(animated, duration: reduce ? 0.16 : 0.4, fadeDelay: reduce ? 0 : 0.7) {
             preview.frame = frame
-            preview.layer.cornerRadius = 0
+            Self.matchSnapshotCorners(preview, to: target)
             preview.alpha = 1
             card.alpha = 0
         } fade: {
@@ -443,6 +575,10 @@ public final class FloatingWindowController: NSObject {
     ///
     /// - Parameter animated: 是否使用关闭动画。传入 `false` 也可立即结束正在进行的关闭动画。
     public func close(animated: Bool = true) {
+        if state == .minimizing, navigationHost != nil {
+            pendingCloseAnimated = (pendingCloseAnimated ?? true) && animated
+            return
+        }
         if state == .minimizing || (state == .closing && !animated) { finishTransition() }
         guard state == .minimized, let card, let session else { return }
         stopSnapAtCurrentPosition()
@@ -467,6 +603,8 @@ public final class FloatingWindowController: NSObject {
         overlay.removeFromSuperview()
         overlay.subviews.forEach { $0.removeFromSuperview() }
         session = nil
+        navigationHost = nil
+        pendingCloseAnimated = nil
         configuration = Configuration()
         measurements.removeAll()
         card = nil
@@ -481,6 +619,29 @@ public final class FloatingWindowController: NSObject {
             if !view.drawHierarchy(in: CGRect(origin: .zero, size: view.bounds.size), afterScreenUpdates: true) {
                 view.layer.render(in: context.cgContext)
             }
+        }
+    }
+
+    /// 快照挂在窗口覆盖层，先从真实端点分别读取四角，避免在不同容器中解析出另一组半径。
+    private static func matchSnapshotCorners(_ preview: UIView, to endpoint: UIView) {
+        if #available(iOS 26, *) {
+            // 卡片和快照同处覆盖层时共享动态配置，布局变化仍由 UIKit 逐角解析。
+            if preview.superview === endpoint.superview {
+                preview.cornerConfiguration = endpoint.cornerConfiguration
+                return
+            }
+            endpoint.layoutIfNeeded()
+            let fillsWindow = endpoint.window.map { endpoint.convert(endpoint.bounds, to: $0) == $0.bounds } ?? false
+            func radius(_ corner: UIRectCorner) -> UICornerRadius {
+                let effective = endpoint.effectiveRadius(corner: corner)
+                // 整窗页面的可见轮廓还受窗口裁切，由 UIKit 匹配当前窗口的对应角。
+                return fillsWindow ? .containerConcentric(minimum: effective) : .fixed(effective)
+            }
+            preview.cornerConfiguration = .corners(topLeftRadius: radius(.topLeft), topRightRadius: radius(.topRight),
+                                                   bottomLeftRadius: radius(.bottomLeft), bottomRightRadius: radius(.bottomRight))
+        } else {
+            preview.layer.cornerRadius = endpoint.layer.cornerRadius
+            preview.layer.maskedCorners = endpoint.layer.maskedCorners
         }
     }
 

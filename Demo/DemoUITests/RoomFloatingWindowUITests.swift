@@ -18,6 +18,40 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["floatingWindow.restore"].waitForExistence(timeout: 5))
     }
 
+    func testCompareSystemAndFloatingWindowTransitions() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
+        app.launch()
+        let sidebar = app.buttons["Show Sidebar"]
+        if sidebar.exists, sidebar.isHittable { sidebar.tap() }
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("Floating Window Transitions")
+        app.cells["demo.floatingWindow.title"].tap()
+        let modes = app.segmentedControls["floatingExample.mode"]
+        let open = app.buttons["floatingExample.open"]
+        let minimize = app.buttons["floatingExample.minimize"]
+        let restore = app.buttons["floatingWindow.restore"]
+        var names = ["Push", "Floating window"]
+        if #available(iOS 18.0, *) { names.insert("Zoom", at: 1) }
+        for mode in names {
+            modes.buttons[mode].tap()
+            open.tap()
+            XCTAssertTrue(minimize.waitForExistence(timeout: 5))
+            minimize.tap()
+            if mode == "Floating window" {
+                XCTAssertTrue(restore.waitForExistence(timeout: 5))
+                restore.tap()
+                XCTAssertTrue(minimize.waitForExistence(timeout: 5))
+                minimize.tap()
+                app.buttons["floatingWindow.close"].tap()
+            }
+            XCTAssertTrue(open.waitForExistence(timeout: 5))
+        }
+        XCTAssertTrue(modes.buttons["Floating window"].isSelected)
+    }
+
     func testDragAcrossTabsRestoreAndClose() {
         let app = enterRoom()
         let follow = app.buttons["liveRoom.follow.button"]

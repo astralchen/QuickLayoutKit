@@ -545,7 +545,16 @@ iOS 18 起，使用原生 `UITab`、`UITabGroup` 或 `UISearchTab` 的页面还�
 
 ## 页面浮窗
 
-宿主持有一个绑定到当前 `UIWindow` 的 `FloatingWindowController`。收起前先捕获页面，然后在回调里同步移出页面。恢复回调把**同一个控制器**装回可见的导航层级，返回成功后，组件从浮窗当前位置向实际目标区域放大。
+宿主持有一个绑定到当前 `UIWindow` 的 `FloatingWindowController`。栈顶页面可直接使用导航重载。iOS 18 起，收起和恢复分别由 `UINavigationController` 的 pop 和 push 执行系统 Zoom，以可拖动卡片的当前位置为缩放端点。iOS 15–17 使用快照转场。通过 `Configuration.cornerRadius` 设置最小化后的卡片圆角，默认 14 pt。iOS 26 起，UIKit 用这个值作为同心圆角的最小值，分别计算四个角。更早系统使用此值作为固定半径。自定义转场快照会读取端点各角的实际半径。
+
+```swift
+floatingWindow.minimize(page, in: navigationController, contentView: coverView,
+                        configuration: .init(cornerRadius: 24))
+```
+
+在 Demo 的「示例 → 浮窗转场对照」中，用同一张封面对比默认 Push、系统 Zoom 和浮窗。点封面展开，点「最小化」收回。在浮窗模式下，还可以拖动卡片再展开。
+
+自定义页面容器可以使用下面的回调重载。收起前先捕获页面，然后在回调里同步移出页面。恢复回调把**同一个控制器**装回可见的导航层级，返回成功后，组件从浮窗当前位置向实际目标区域放大。
 
 ```swift
 // floatingWindow 是窗口宿主持有的属性

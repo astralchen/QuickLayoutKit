@@ -1,6 +1,98 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "demo.floatingWindow.title": {
+        "extractionState": "manual",
+        "localizations": {
+            "en": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "Floating Window Transitions"
+                }
+            },
+            "zh-Hans": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "浮窗转场对照"
+                }
+            },
+            "ar": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "مقارنة انتقالات النافذة العائمة"
+                }
+            }
+        }
+    },
+    "floatingExample.window": {
+        "extractionState": "manual",
+        "localizations": {
+            "en": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "Floating window"
+                }
+            },
+            "zh-Hans": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "浮窗"
+                }
+            },
+            "ar": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "نافذة عائمة"
+                }
+            }
+        }
+    },
+    "floatingExample.hint": {
+        "extractionState": "manual",
+        "localizations": {
+            "en": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "Tap the cover to open it, then tap Minimize. In floating window mode, drag the cover and open it again."
+                }
+            },
+            "zh-Hans": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "点封面展开，再点右上角的“最小化”。选择“浮窗”时，可以拖动封面后再展开。"
+                }
+            },
+            "ar": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "اضغط على الغلاف لفتحه ثم اضغط على تصغير. في وضع النافذة العائمة، اسحب الغلاف وافتحه مجددًا."
+                }
+            }
+        }
+    },
+    "floatingExample.open": {
+        "extractionState": "manual",
+        "localizations": {
+            "en": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "Open cover"
+                }
+            },
+            "zh-Hans": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "打开封面"
+                }
+            },
+            "ar": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "فتح الغلاف"
+                }
+            }
+        }
+    },
     "liveRoom.exit.menu": {
         "extractionState": "manual",
         "localizations": {

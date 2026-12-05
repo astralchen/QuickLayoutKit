@@ -72,6 +72,8 @@ final class MainRouter: MainRouting {
             GeometryViewController()
         case .arrangement:
             ArrangementViewController()
+        case .floatingWindow:
+            FloatingWindowExampleViewController()
         case .adaptivePanel:
             AdaptivePanelExampleViewController()
         case .popoverPresentation:

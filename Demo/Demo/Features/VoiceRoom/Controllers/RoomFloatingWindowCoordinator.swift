@@ -3,7 +3,7 @@ import UIKit
 
 /// 管理当前窗口的语音房浮窗，并在房间列表与原房间页面之间协调导航。
 @MainActor
-final class RoomFloatingWindowCoordinator {
+final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     private var floatingWindow: FloatingWindowController?
     private var roomID: String?
 
@@ -30,23 +30,19 @@ final class RoomFloatingWindowCoordinator {
         let title = Localization.text(room.information.titleKey)
         let card = RoomFloatingWindowContentView(room: room, title: title)
         stage.view.endEditing(true)
-        let started = controller.minimize(stage, contentView: card, configuration: .init(
+        controller.delegate = self
+        stage.isMinimized = true
+        let started = controller.minimize(stage, in: nav, contentView: card, configuration: .init(
             contentSizeProvider: { card.sizeThatFits($0.maximumContentSize) },
             restoreAccessibilityLabel: Localization.text("liveRoom.floatingWindow.restore", title)
-        )) {
-            stage.isMinimized = true
-            nav.popViewController(animated: false)
-        } onRestore: { [weak self, weak nav, weak tabs] page in
-            guard let nav, let stage = page as? VoiceRoomViewController else { return false }
+        ), prepareToRestore: { [weak nav, weak tabs] in
+            guard let nav else { return false }
             // 浮窗可能在其他标签页的面板上方被点按。先收起面板，再切回原标签页。
             let root: UIViewController = tabs ?? nav
             if root.presentedViewController != nil { root.dismiss(animated: false) }
             if let origin { tabs?.select(origin) }
-            nav.pushViewController(stage, animated: false)
-            stage.isMinimized = false
-            self?.clear()
             return true
-        } onClose: { [weak self] page in
+        }) { [weak self] page in
             if let stage = page as? VoiceRoomViewController {
                 stage.isMinimized = false
                 stage.endRoomPresentation()
@@ -56,7 +52,14 @@ final class RoomFloatingWindowCoordinator {
         if started {
             floatingWindow = controller
             roomID = room.id
+        } else {
+            stage.isMinimized = false
         }
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController) {
+        (page as? VoiceRoomViewController)?.isMinimized = false
+        clear()
     }
 
     private func clear() {
