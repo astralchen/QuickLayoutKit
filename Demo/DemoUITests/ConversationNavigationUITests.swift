@@ -32,6 +32,25 @@ extension XCUIApplication {
 }
 
 final class ConversationNavigationUITests: XCTestCase {
+    @MainActor func testFirstCompactAlexPresentation() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
+        let app = XCUIApplication()
+        app.launchArguments += ["-imessage-basic-history"]
+        app.launch()
+        let chatTab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
+        chatTab.tap()
+        app.openAlexFromInbox()
+        XCTAssertTrue(app.textViews["imessage.composer.text"].waitForExistence(timeout: 5))
+        if app.buttons["chats.sidebar"].exists { throw XCTSkip("Requires collapsed navigation") }
+        XCTAssertFalse(chatTab.isHittable)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Alex-first-open"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        app.returnToInboxIfCollapsed()
+        XCTAssertTrue(chatTab.isHittable)
+    }
+
     /// 长按、滑动与辅助功能共用业务动作。这里通过系统菜单验证置顶、未读及删除确认。
     @MainActor func testManageConversationAndConfirmDeletion() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }

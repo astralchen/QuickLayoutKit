@@ -147,6 +147,8 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
         chat.opensWithoutKeyboard = chat.viewIfLoaded?.window == nil
         chat.viewIfLoaded?.endEditing(true)
         compactDetail = true
+        // 在 UIKit 准备列转场前收起标签栏，避免转场快照保留空的玻璃背景。
+        updateTabBarVisibility()
         if detail.topViewController !== chat {
             detail.setViewControllers([chat], animated: false)
         }
@@ -226,9 +228,14 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
                 chat.toolbar(placement: .topBarLeading) { button }
             }
         }
-        if tabBarController?.selectedViewController === self {
-            tabBarController?.setTabBarHidden(isCollapsed && (compactDetail || inbox.searching), animated: false)
-        }
+        updateTabBarVisibility()
+    }
+
+    private func updateTabBarVisibility() {
+        guard let tabs = tabBarController, tabs.selectedViewController === self else { return }
+        let hidden = isCollapsed && (compactDetail || inbox.searching)
+        guard tabs.isTabBarHidden != hidden else { return }
+        tabs.setTabBarHidden(hidden, animated: false)
     }
 
     /// 容器收拢时继续阅读当前会话；未选择联系人时直接显示会话列表。
