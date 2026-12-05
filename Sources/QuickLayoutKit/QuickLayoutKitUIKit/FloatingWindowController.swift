@@ -219,6 +219,8 @@ public final class FloatingWindowController: NSObject {
     private struct Session {
         let page: UIViewController
         weak var source: UIView?
+        // 指定过的子视图可能在恢复之前释放。此时根视图提供快照，转场使用无来源回退。
+        let hasCustomSource: Bool
         let attach: (UIViewController) -> Bool
         let close: (UIViewController) -> Void
     }
@@ -249,6 +251,7 @@ public final class FloatingWindowController: NSObject {
     /// - Parameters:
     ///   - page: 要最小化的页面。控制器在展示期间持有此实例。
     ///   - sourceView: 快照和缩放转场使用的视图。传入 `nil` 时使用页面已加载的根视图。
+    ///     已滚出屏幕或隐藏的视图仍提供缩放位置。指定的视图脱离窗口后，改用页面快照在中心缩放并淡入淡出。
     ///   - contentView: 显示在浮窗中的自定义视图。传入 `nil` 时显示来源视图的静态快照。
     ///   - configuration: 本次展示的尺寸、停靠方式和辅助功能设置。
     ///   - animated: 是否使用动画收起页面。默认值为 `true`。
@@ -263,13 +266,16 @@ public final class FloatingWindowController: NSObject {
                          configuration: Configuration = .init(), animated: Bool = true,
                          onMinimize: () -> Void, onRestore: @escaping (UIViewController) -> Bool,
                          onClose: @escaping (UIViewController) -> Void) -> Bool {
-        guard state == .idle, let window, let source = sourceView ?? page.viewIfLoaded,
+        guard state == .idle, let window else { return false }
+        let missingSource = sourceView != nil && sourceView?.window == nil
+        guard let source = (missingSource ? nil : sourceView) ?? page.viewIfLoaded,
               source.window === window, !source.bounds.isEmpty else { return false }
 
         let image = Self.snapshot(source)
         let preview = Self.imageView(image)
         let compactContent = contentView ?? Self.imageView(image, mode: .scaleAspectFit)
-        let session = Session(page: page, source: sourceView, attach: onRestore, close: onClose)
+        let session = Session(page: page, source: sourceView, hasCustomSource: sourceView != nil,
+                              attach: onRestore, close: onClose)
         let card = prepareCard(in: window, source: source, compactContent: compactContent,
                                configuration: configuration, session: session)
         preview.frame = source.convert(source.bounds, to: overlay)
@@ -279,11 +285,17 @@ public final class FloatingWindowController: NSObject {
         onMinimize()
         window.bringSubviewToFront(overlay)
         let reduce = UIAccessibility.isReduceMotionEnabled
+        let fallback = missingSource || card.window !== window
         card.alpha = 0
-        animate(animated, duration: reduce ? 0.16 : 0.4, fadeDelay: reduce ? 0 : 0.65) {
+        animate(animated, with: snapshotAnimator(reduceMotion: reduce, fallback: fallback),
+                fadeDelay: reduce || fallback ? 0 : 0.65) {
             if !reduce {
-                preview.frame = self.dockedFrame
-                Self.matchSnapshotCorners(preview, to: card)
+                if fallback {
+                    preview.transform = Self.collapsedScale
+                } else {
+                    preview.frame = card.convert(card.bounds, to: self.overlay)
+                    Self.matchSnapshotCorners(preview, to: card)
+                }
             }
         } fade: {
             preview.alpha = 0
@@ -315,7 +327,7 @@ public final class FloatingWindowController: NSObject {
             return true
         }
         if #available(iOS 18.0, *) {
-            let session = Session(page: page, source: nil, attach: { _ in prepare() }, close: onClose)
+            let session = Session(page: page, source: nil, hasCustomSource: false, attach: { _ in prepare() }, close: onClose)
             let compact = contentView ?? Self.imageView(Self.snapshot(source), mode: .scaleAspectFit)
             let card = prepareCard(in: window, source: source, compactContent: compact,
                                    configuration: configuration, session: session)
@@ -379,6 +391,8 @@ public final class FloatingWindowController: NSObject {
     }
 
     private func showCard(_ card: FloatingWindowCardView) {
+        if card.superview !== overlay { overlay.addSubview(card) }
+        card.isHidden = false
         card.frame = dockedFrame
         card.isUserInteractionEnabled = true
         state = .minimized
@@ -390,7 +404,6 @@ public final class FloatingWindowController: NSObject {
     private func navigate(_ page: UIViewController, in nav: UINavigationController, card: FloatingWindowCardView,
                           restoring: Bool, animated: Bool) {
         // UIKit 在缩小的一端取源视图。把同一张卡片临时交给该页面，并保留用户拖动后的窗口坐标。
-        let frame = card.frame
         let original = page.preferredTransition
         // 展开时由卡片保留起点的圆角，透明子视图为 UIKit 提供同一位置的页面缩放端点。
         let expansionSource = restoring && animated ? UIView(frame: card.bounds) : nil
@@ -400,10 +413,12 @@ public final class FloatingWindowController: NSObject {
             card.addSubview(expansionSource)
         }
         page.preferredTransition = .zoom { [weak overlay, weak card] context in
-            guard let overlay, let card, let host = context.sourceViewController.viewIfLoaded else { return nil }
+            guard let window = overlay?.window, let card, card.window === window,
+                  let host = context.sourceViewController.viewIfLoaded else { return nil }
             if card.superview !== host {
+                let frame = card.convert(card.bounds, to: host)
                 host.addSubview(card)
-                card.frame = host.convert(frame, from: overlay)
+                card.frame = frame
                 card.layoutIfNeeded()
             }
             return expansionSource ?? card
@@ -425,7 +440,6 @@ public final class FloatingWindowController: NSObject {
                 UIAccessibility.post(notification: .screenChanged, argument: page.viewIfLoaded)
                 delegate?.floatingWindowController(self, didRestore: page)
             } else {
-                overlay.addSubview(card)
                 let closeRequest = pendingCloseAnimated
                 pendingCloseAnimated = nil
                 showCard(card)
@@ -538,7 +552,8 @@ public final class FloatingWindowController: NSObject {
     private func expand(_ session: Session, in window: UIWindow, background: UIView?, animated: Bool) {
         guard let card, state == .restoring else { return }
         let source = session.source
-        let target = source?.window === window ? source : session.page.viewIfLoaded
+        let attachedSource = source?.window === window ? source : nil
+        let target = attachedSource ?? session.page.viewIfLoaded
         guard let target else {
             endFailedRestore(session, reason: .targetViewUnavailable)
             return
@@ -554,24 +569,39 @@ public final class FloatingWindowController: NSObject {
         let frame = target.convert(target.bounds, to: overlay)
         let preview = Self.imageView(Self.snapshot(target))
         let reduce = UIAccessibility.isReduceMotionEnabled
-        preview.frame = reduce ? frame : card.frame
-        // 将卡片快照叠在页面快照上，在展开初期淡出卡片，使背景始终由页面覆盖。
-        let compact = Self.imageView(Self.snapshot(card))
-        compact.frame = preview.bounds
-        compact.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        if !reduce { preview.addSubview(compact) }
-        preview.alpha = reduce ? 0 : 1
+        let fallback = (session.hasCustomSource && attachedSource == nil) || card.window !== window
+        preview.frame = reduce || fallback ? frame : card.convert(card.bounds, to: overlay)
+        if fallback && !reduce { preview.transform = Self.collapsedScale }
+        preview.alpha = reduce || fallback ? 0 : 1
         overlay.addSubview(preview)
-        Self.matchSnapshotCorners(preview, to: reduce ? target : card)
+        Self.matchSnapshotCorners(preview, to: reduce || fallback ? target : card)
         card.isUserInteractionEnabled = false
-        if !reduce {
+        if !reduce && !fallback {
+            // 在页面快照上淡出卡片快照，保持展开时的视觉连续。
+            let compact = Self.imageView(Self.snapshot(card))
+            compact.frame = preview.bounds
+            compact.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            preview.addSubview(compact)
             card.alpha = 0
             UIView.animate(withDuration: animated ? 0.14 : 0) { compact.alpha = 0 }
         }
-        animate(animated, duration: reduce ? 0.16 : 0.4, fadeDelay: reduce ? 0 : 0.7) {
+        // 系统的页面内容先淡入，尺寸随后才收稳。透明度动画只作用于本次临时快照。
+        let fadesAheadOfScale = fallback && !reduce && animated && UIView.areAnimationsEnabled
+        if fadesAheadOfScale {
+            let timing = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.16, y: 0),
+                                                 controlPoint2: CGPoint(x: 0.13, y: 1))
+            let fade = UIViewPropertyAnimator(duration: 0.37, timingParameters: timing)
+            fade.addAnimations { preview.alpha = 1 }
+            fade.startAnimation()
+        }
+        // 保持底层整页被背景覆盖，直到中心的快照已接近全屏。
+        let backgroundFadeDelay: CGFloat = fallback ? 0.55 : 0.7
+        animate(animated, with: snapshotAnimator(reduceMotion: reduce, fallback: fallback),
+                fadeDelay: reduce ? 0 : backgroundFadeDelay) {
+            preview.transform = .identity
             preview.frame = frame
             Self.matchSnapshotCorners(preview, to: target)
-            preview.alpha = 1
+            if !fadesAheadOfScale { preview.alpha = 1 }
             card.alpha = 0
         } fade: {
             background?.alpha = 0
@@ -599,7 +629,7 @@ public final class FloatingWindowController: NSObject {
         state = .closing
         endDragging(reason: .cancelled)
         card.isUserInteractionEnabled = false
-        animate(animated, duration: 0.18) {
+        animate(animated, with: UIViewPropertyAnimator(duration: 0.18, curve: .easeInOut)) {
             card.alpha = 0
             if !UIAccessibility.isReduceMotionEnabled {
                 card.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
@@ -626,7 +656,14 @@ public final class FloatingWindowController: NSObject {
         overlay.blocksBackground = false
     }
 
+    // 无来源时从中心淡出，末段仍保留约 4% 的页面宽度。
+    private static let collapsedScale = CGAffineTransform(scaleX: 0.04, y: 0.04)
+
     private static func snapshot(_ view: UIView) -> UIImage {
+        // UIKit Zoom 仍使用隐藏来源的内容。仅在同步绘制快照期间显示该视图。
+        let wasHidden = view.isHidden
+        if wasHidden { view.isHidden = false }
+        defer { if wasHidden { view.isHidden = true } }
         let format = UIGraphicsImageRendererFormat.preferred()
         format.scale = view.traitCollection.displayScale
         return UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { context in
@@ -667,7 +704,21 @@ public final class FloatingWindowController: NSObject {
         return view
     }
 
-    private func animate(_ animated: Bool, duration: TimeInterval, fadeDelay: CGFloat = 0,
+    private func snapshotAnimator(reduceMotion: Bool, fallback: Bool) -> UIViewPropertyAnimator {
+        guard fallback && !reduceMotion else {
+            return UIViewPropertyAnimator(duration: reduceMotion ? 0.16 : 0.4, curve: .easeInOut)
+        }
+        // 根据 iPhone Duo、iOS 27.2 的无来源 Zoom 录屏拟合。展开的最后几帧
+        // 以临界阻尼靠近全屏，收起则在系统协调器报告的 0.34 秒内淡出。
+        if state == .restoring {
+            return UIViewPropertyAnimator(duration: 0.57, dampingRatio: 1)
+        }
+        let timing = UICubicTimingParameters(controlPoint1: CGPoint(x: 0.27, y: 0),
+                                             controlPoint2: CGPoint(x: 0.06, y: 1))
+        return UIViewPropertyAnimator(duration: 0.34, timingParameters: timing)
+    }
+
+    private func animate(_ animated: Bool, with animator: UIViewPropertyAnimator, fadeDelay: CGFloat = 0,
                          changes: @escaping () -> Void, fade: (() -> Void)? = nil,
                          completion: @escaping () -> Void) {
         guard animated && UIView.areAnimationsEnabled else {
@@ -675,7 +726,7 @@ public final class FloatingWindowController: NSObject {
             completion()
             return
         }
-        let animator = UIViewPropertyAnimator(duration: duration, curve: .easeInOut, animations: changes)
+        animator.addAnimations(changes)
         if let fade { animator.addAnimations(fade, delayFactor: fadeDelay) }
         transition = animator
         animator.addCompletion { [weak self] _ in

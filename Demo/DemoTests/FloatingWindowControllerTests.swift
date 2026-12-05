@@ -236,6 +236,107 @@ struct FloatingWindowControllerTests {
         #expect(delegate.closed.isEmpty && delegate.restored.isEmpty)
     }
 
+    @Test func hiddenCustomSourceStillSuppliesItsSnapshot() throws {
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let source = UIView(frame: CGRect(x: 16, y: 48, width: 88, height: 112))
+        source.backgroundColor = .systemOrange
+        page.view.addSubview(source)
+        let controller = FloatingWindowController(window: window)
+        func thumbnail(hidden: Bool) throws -> Data {
+            source.isHidden = hidden
+            try #require(controller.minimize(page, sourceView: source, animated: false) {
+            } onRestore: { _ in true } onClose: { _ in })
+            defer { controller.close(animated: false) }
+            #expect(source.isHidden == hidden)
+            let card = try #require(window.child("floatingWindow.card"))
+            let image = try #require(card.subviews.compactMap { $0 as? UIImageView }.first?.image)
+            return try #require(image.pngData())
+        }
+        let visible = try thumbnail(hidden: false)
+        let hidden = try thumbnail(hidden: true)
+        #expect(visible == hidden)
+    }
+
+    @Test func releasedCustomSourceRestoresFromPageCenter() async throws {
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        var source: UIView? = UIView(frame: CGRect(x: 18, y: 70, width: 64, height: 90))
+        page.view.addSubview(try #require(source))
+        let controller = FloatingWindowController(window: window)
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
+        let content = UIView()
+        try #require(controller.minimize(page, sourceView: source, contentView: content, animated: false) {
+            source?.removeFromSuperview()
+            source = nil
+        } onRestore: { _ in true } onClose: { _ in })
+        let overlay = try #require(content.superview?.superview)
+        controller.restore()
+        let preview = try #require(overlay.subviews.last as? UIImageView)
+        // 回退帧与页面同心，同时改变透明度和尺寸。普通卡片展开从停靠点开始。
+        let center = page.view.convert(page.view.bounds, to: overlay)
+        let sawFade = await waitForCondition {
+            guard let layer = preview.layer.presentation(), layer.opacity > 0, layer.opacity < 1 else { return false }
+            return abs(layer.frame.midX - center.midX) < 1 && abs(layer.frame.midY - center.midY) < 1
+                && (UIAccessibility.isReduceMotionEnabled || layer.frame.width < center.width - 1)
+        }
+        #expect(sawFade)
+        if !UIAccessibility.isReduceMotionEnabled {
+            let zoom = try #require(preview.layer.animation(forKey: "transform"))
+            #expect(abs(zoom.duration - 0.57) < 0.001)
+            let fade = try #require(preview.layer.animation(forKey: "opacity"))
+            #expect(fade.duration < zoom.duration)
+        }
+        #expect(await waitForCondition { controller.state == .idle })
+        #expect(delegate.restored == [page])
+        #expect(delegate.failures.isEmpty)
+    }
+
+    enum ZoomSourceState: CaseIterable { case scrolled, hidden, removed }
+
+    @Test(arguments: ZoomSourceState.allCases)
+    func navigationRestoreResolvesCurrentCard(_ sourceState: ZoomSourceState) async throws {
+        guard #available(iOS 18, *) else { return }
+        let root = UIViewController()
+        let host = CardTrackingView()
+        root.view = host
+        let nav = UINavigationController(rootViewController: root)
+        let window = try makeVisibleTestWindow(rootViewController: nav)
+        defer { window.isHidden = true }
+        let page = UIViewController()
+        nav.pushViewController(page, animated: false)
+        try #require(await waitForCondition { page.view.window === window })
+        let controller = FloatingWindowController(window: window)
+        let content = UIView()
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
+        try #require(controller.minimize(page, in: nav, contentView: content))
+        try #require(await waitForCondition { controller.state == .minimized && nav.transitionCoordinator == nil })
+        let card = try #require(content.superview)
+        let scroll = UIScrollView(frame: window.bounds)
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.contentSize = CGSize(width: scroll.bounds.width, height: scroll.bounds.height * 3)
+        let overlay = try #require(card.superview)
+        overlay.addSubview(scroll)
+        scroll.addSubview(card)
+        card.frame = CGRect(x: 32, y: 70, width: 88, height: 112)
+        switch sourceState {
+        case .scrolled: scroll.contentOffset.y = window.bounds.height
+        case .hidden: card.isHidden = true
+        case .removed: card.removeFromSuperview()
+        }
+        let expected = sourceState == .removed ? nil : card.convert(card.bounds, to: host)
+        host.tracked = card
+        controller.restore()
+        try #require(await waitForCondition { controller.state == .idle })
+        #expect(nav.topViewController === page)
+        #expect(delegate.failures.isEmpty)
+        #expect(host.lastCardFrame == expected)
+    }
+
     @Test(arguments: [FloatingWindowController.RestoreFailureReason.targetViewUnavailable, .targetNotInWindow, .targetBoundsEmpty])
     func invalidRestoreTargetReportsReason(_ reason: FloatingWindowController.RestoreFailureReason) async throws {
         let root = UIViewController()
@@ -644,6 +745,16 @@ private extension UIView {
             if let match = view.child(identifier) { return match }
         }
         return nil
+    }
+}
+
+private final class CardTrackingView: UIView {
+    weak var tracked: UIView?
+    var lastCardFrame: CGRect?
+
+    override func willRemoveSubview(_ subview: UIView) {
+        if subview === tracked { lastCardFrame = subview.frame }
+        super.willRemoveSubview(subview)
     }
 }
 

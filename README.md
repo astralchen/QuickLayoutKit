@@ -547,6 +547,8 @@ iOS 18 起，使用原生 `UITab`、`UITabGroup` 或 `UISearchTab` 的页面还�
 
 宿主持有一个绑定到当前 `UIWindow` 的 `FloatingWindowController`。栈顶页面可直接使用导航重载。iOS 18 起，收起和恢复分别由 `UINavigationController` 的 pop 和 push 执行系统 Zoom，以可拖动卡片的当前位置为缩放端点。iOS 15–17 使用快照转场。通过 `Configuration.cornerRadius` 设置最小化后的卡片圆角，默认 14 pt。iOS 26 起，UIKit 用这个值作为同心圆角的最小值，分别计算四个角。更早系统使用此值作为固定半径。自定义转场快照会读取端点各角的实际半径。
 
+缩放端点仍在同一窗口时，即使已滚出屏幕或设置了 `isHidden`，转场仍使用它的实际位置。导航转场的端点是浮窗卡片，原列表封面滚走不影响浮窗恢复。卡片已移除时，组件向 UIKit 返回 `nil`。回调重载中，卡片或显式指定的 `sourceView` 脱离窗口时，快照会在页面中心缩放并淡入淡出。
+
 ```swift
 floatingWindow.minimize(page, in: navigationController, contentView: coverView,
                         configuration: .init(cornerRadius: 24))
