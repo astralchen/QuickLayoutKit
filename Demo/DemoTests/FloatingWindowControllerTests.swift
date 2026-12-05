@@ -55,11 +55,15 @@ struct FloatingWindowControllerTests {
         page.view.addSubview(source)
         try #require(await waitForCondition { source.window === window })
         let controller = FloatingWindowController(window: window)
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
         var restores = 0
         var canRestore = false
         let started = controller.minimize(page, sourceView: source, animated: false) {
+            #expect(delegate.showRequests == [page])
             nav.popViewController(animated: false)
         } onRestore: { original in
+            #expect(delegate.restoreRequests == (canRestore ? [page, page] : [page]))
             guard canRestore else { return false }
             #expect(original === page)
             restores += 1
@@ -76,13 +80,73 @@ struct FloatingWindowControllerTests {
         #expect(window.hitTest(point, with: nil)?.isDescendant(of: nav.view) == true)
         controller.restore(animated: false)
         #expect(controller.state == .minimized)
+        #expect(delegate.shown == [page])
+        #expect(delegate.restored.isEmpty)
+        #expect(delegate.failures == [.hostDeclined])
         canRestore = true
         controller.restore(animated: false)
         controller.restore(animated: false)
+        #expect(delegate.restoreRequests == [page, page])
         #expect(restores == 1)
         #expect(await waitForCondition { controller.state == .idle })
+        #expect(delegate.restored == [page])
         #expect(nav.topViewController === page)
         #expect(card.window == nil)
+    }
+
+    @Test func releasedWindowReportsRestoreFailure() async throws {
+        let page = UIViewController()
+        let delegate = CompletionDelegate()
+        weak var originalWindow: UIWindow?
+        let controller = try autoreleasepool {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+            originalWindow = window
+            window.addSubview(page.view)
+            page.view.frame = window.bounds
+            let controller = FloatingWindowController(window: window)
+            controller.delegate = delegate
+            try #require(controller.minimize(page, animated: false) {
+                page.view.removeFromSuperview()
+            } onRestore: { _ in
+                Issue.record("Unexpected restore without a window")
+                return false
+            } onClose: { _ in Issue.record("Unexpected close") })
+            return controller
+        }
+        try #require(await waitForCondition { originalWindow == nil })
+        controller.restore(animated: false)
+        #expect(delegate.failures == [.windowUnavailable])
+        #expect(delegate.failedPages == [page])
+        #expect(delegate.closed.isEmpty && delegate.restored.isEmpty)
+    }
+
+    @Test(arguments: [FloatingWindowController.RestoreFailureReason.targetViewUnavailable, .targetNotInWindow, .targetBoundsEmpty])
+    func invalidRestoreTargetReportsReason(_ reason: FloatingWindowController.RestoreFailureReason) async throws {
+        let root = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: root)
+        defer { window.isHidden = true }
+        let page = UIViewController()
+        let source = UIView(frame: CGRect(x: 0, y: 0, width: 80, height: 80))
+        root.view.addSubview(source)
+        let controller = FloatingWindowController(window: window)
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
+        try #require(controller.minimize(page, sourceView: source, animated: false) {
+            source.removeFromSuperview()
+        } onRestore: { _ in
+            if reason == .targetNotInWindow { page.loadViewIfNeeded() }
+            if reason == .targetBoundsEmpty {
+                root.view.addSubview(page.view)
+                page.view.bounds = .zero
+            }
+            return true
+        } onClose: { _ in Issue.record("Unexpected close") })
+        controller.restore(animated: false)
+        #expect(await waitForCondition { controller.state == .idle })
+        controller.restore(animated: false)
+        #expect(delegate.failures == [reason])
+        #expect(delegate.failedPages == [page])
+        #expect(delegate.restored.isEmpty && delegate.closed.isEmpty)
     }
 
     @Test func customContentAndCloseAreIndependentAndScopedToOneWindow() throws {
@@ -94,6 +158,8 @@ struct FloatingWindowControllerTests {
         let content = UIView()
         let action = UISwitch(frame: CGRect(x: 5, y: 55, width: 55, height: 32))
         content.addSubview(action)
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
         var closes = 0
         #expect(controller.minimize(page, contentView: content, animated: false) {
         } onRestore: { _ in false } onClose: { _ in closes += 1 })
@@ -109,6 +175,7 @@ struct FloatingWindowControllerTests {
         controller.close(animated: false)
         controller.close(animated: false)
         #expect(closes == 1)
+        #expect(delegate.closed == [page])
         #expect(controller.state == .idle)
         #expect(content.window == nil)
     }
@@ -138,12 +205,14 @@ struct FloatingWindowControllerTests {
         }
     }
 
-    @Test func dragCanReachWindowCornersAndSettlesInsideSafeAreaOnReleaseOrCancellation() throws {
+    @Test func dragCanReachWindowCornersAndSettlesInsideSafeAreaOnReleaseOrCancellation() async throws {
         for topLeft in [true, false] {
             let page = UIViewController()
             let window = try makeVisibleTestWindow(rootViewController: page)
             defer { window.isHidden = true }
             let controller = FloatingWindowController(window: window)
+            let delegate = CompletionDelegate()
+            controller.delegate = delegate
             let content = UIView()
             #expect(controller.minimize(page, contentView: content, animated: false,
                                         onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
@@ -151,13 +220,18 @@ struct FloatingWindowControllerTests {
             let overlay = try #require(card.superview as? FloatingWindowOverlay)
             let size = card.bounds.size
             let initialFrame = card.frame
+            let startInWindow = card.convert(card.bounds, to: window)
             let windowBounds = overlay.bounds
             let target = CGPoint(x: topLeft ? windowBounds.minX : windowBounds.maxX - size.width,
                                  y: topLeft ? windowBounds.minY : windowBounds.maxY - size.height)
             let pan = CardTestPan()
             pan.state = .began
             controller.drag(pan)
-            pan.movement = CGPoint(x: target.x - card.frame.minX, y: target.y - card.frame.minY)
+            pan.movement = CGPoint(x: 0, y: 10)
+            pan.state = .changed
+            controller.drag(pan)
+            let firstFrame = card.convert(card.bounds, to: window)
+            pan.movement = CGPoint(x: target.x - initialFrame.minX, y: target.y - initialFrame.minY)
             pan.state = .changed
             controller.drag(pan)
             let desired = CGRect(origin: target, size: size)
@@ -165,14 +239,23 @@ struct FloatingWindowControllerTests {
             let safe = overlay.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 4, dy: 4)
             #expect(!safe.contains(card.frame))
 
+            let lastFrame = card.convert(card.bounds, to: window)
             pan.state = topLeft ? .ended : .cancelled
             controller.drag(pan)
+            #expect(delegate.startFrames == [startInWindow])
+            #expect(delegate.endFrames == [lastFrame])
+            #expect(delegate.endReasons == [topLeft ? .released : .cancelled])
+            #expect(delegate.dragFrames == [firstFrame, lastFrame])
+            #expect(delegate.draggedPages == [page, page])
             #expect(safe.contains(card.frame))
             if pan.state == .cancelled {
                 #expect(card.frame == initialFrame)
             } else {
                 #expect(card.frame == overlay.dockingArea.resolve(desired, sideIsLeft: topLeft, docking: .visible))
             }
+            try #require(await waitForCondition { delegate.dockFrames.count == 1 })
+            #expect(delegate.dockFrames == [card.convert(card.bounds, to: window)])
+            #expect(delegate.hiddenAtEdge == [false])
             #expect(!card.restoreButton.isHidden)
             controller.close(animated: false)
         }
@@ -248,11 +331,13 @@ struct FloatingWindowControllerTests {
         #expect(frame.minY >= camera.maxY)
     }
 
-    @Test func hiddenHandleRevealsTheCardBeforeRestoring() throws {
+    @Test func hiddenHandleRevealsTheCardBeforeRestoring() async throws {
         let page = UIViewController()
         let window = try makeVisibleTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
         var restores = 0
         #expect(controller.minimize(page, configuration: .init(docking: .allowsHiding), animated: false) {
         } onRestore: { _ in restores += 1; return true } onClose: { _ in })
@@ -263,10 +348,20 @@ struct FloatingWindowControllerTests {
         window.layoutIfNeeded()
         #expect(!reveal.isHidden && restore.isHidden)
         #expect(reveal.bounds.width >= 44 && reveal.bounds.height >= 44)
+        try #require(await waitForCondition { delegate.hiddenAtEdge == [true] })
+        let card = try #require(restore.superview)
+        #expect(delegate.dockFrames == [card.convert(card.bounds, to: window)])
         reveal.sendActions(for: .touchUpInside)
         #expect(reveal.isHidden && !restore.isHidden)
+        try #require(await waitForCondition { delegate.hiddenAtEdge == [true, false] })
+        #expect(delegate.dockFrames.last == card.convert(card.bounds, to: window))
         #expect(restores == 0)
+        // 在下一次贴边动画进行时恢复，旧动画不能再报告停靠完成。
+        #expect(action.actionHandler?(action) == true)
+        let completedBeforeRestore = delegate.dockFrames.count
         controller.restore(animated: false)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(delegate.dockFrames.count == completedBeforeRestore)
         #expect(restores == 1)
     }
 
@@ -433,5 +528,83 @@ private extension UIView {
             if let match = view.child(identifier) { return match }
         }
         return nil
+    }
+}
+
+@MainActor
+private final class CompletionDelegate: FloatingWindowControllerDelegate {
+    var dockFrames: [CGRect] = []
+    var hiddenAtEdge: [Bool] = []
+
+    func floatingWindowController(_ controller: FloatingWindowController, didDock page: UIViewController,
+                                  frameInWindow: CGRect, isHiddenAtEdge: Bool) {
+        #expect(controller.state == .minimized)
+        #expect(shown.last === page)
+        dockFrames.append(frameInWindow)
+        hiddenAtEdge.append(isHiddenAtEdge)
+    }
+
+    var showRequests: [UIViewController] = []
+    var restoreRequests: [UIViewController] = []
+    var draggedPages: [UIViewController] = []
+    var dragFrames: [CGRect] = []
+    var startFrames: [CGRect] = []
+    var endFrames: [CGRect] = []
+    var endReasons: [FloatingWindowController.DragEndReason] = []
+
+    func floatingWindowController(_ controller: FloatingWindowController, didBeginDragging page: UIViewController, frameInWindow: CGRect) {
+        #expect(shown.last === page)
+        startFrames.append(frameInWindow)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didEndDragging page: UIViewController,
+                                  frameInWindow: CGRect, reason: FloatingWindowController.DragEndReason) {
+        #expect(shown.last === page)
+        endFrames.append(frameInWindow)
+        endReasons.append(reason)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, willShow page: UIViewController) {
+        #expect(controller.state == .minimizing)
+        showRequests.append(page)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, willRestore page: UIViewController) {
+        #expect(controller.state == .restoring)
+        restoreRequests.append(page)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didDrag page: UIViewController, frameInWindow: CGRect) {
+        #expect(controller.state == .minimized)
+        draggedPages.append(page)
+        dragFrames.append(frameInWindow)
+    }
+
+    var shown: [UIViewController] = []
+    var restored: [UIViewController] = []
+    var closed: [UIViewController] = []
+    var failedPages: [UIViewController] = []
+    var failures: [FloatingWindowController.RestoreFailureReason] = []
+
+    func floatingWindowController(_ controller: FloatingWindowController, didClose page: UIViewController) {
+        #expect(controller.state == .idle)
+        closed.append(page)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didFailToRestore page: UIViewController,
+                                  reason: FloatingWindowController.RestoreFailureReason) {
+        #expect(controller.state == (reason == .hostDeclined ? .minimized : .idle))
+        failures.append(reason)
+        failedPages.append(page)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didShow page: UIViewController) {
+        #expect(controller.state == .minimized)
+        shown.append(page)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController) {
+        #expect(controller.state == .idle)
+        restored.append(page)
     }
 }
