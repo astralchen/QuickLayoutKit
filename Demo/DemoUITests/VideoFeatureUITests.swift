@@ -375,6 +375,32 @@ final class VideoFeatureUITests: XCTestCase {
         saved.tap()
     }
 
+    func testCommentEditorKeepsLongInputAboveKeyboard() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        let card = app.cells["video.card.sintel"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        card.tap()
+        let comment = app.buttons["video.action.comment"]
+        XCTAssertTrue(comment.waitForExistence(timeout: 8))
+        comment.tap()
+
+        let editor = app.textViews["video.comment.editor"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY)
+
+        let note = String(repeating: "Line\n", count: 24) + "Last line"
+        editor.typeText(note)
+        XCTAssertEqual(editor.value as? String, note)
+        XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY)
+        XCTAssertTrue(app.buttons["video.comment.post"].isEnabled)
+        capture("长短评与键盘")
+    }
+
     private func capture(_ title: String) {
         // 真机取当前主屏，避免 XCTest 枚举出的离线显示器导致截图失败。
         let screens: [XCUIScreen]

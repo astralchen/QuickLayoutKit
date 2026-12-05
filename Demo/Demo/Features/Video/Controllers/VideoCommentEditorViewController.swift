@@ -15,6 +15,7 @@ final class VideoCommentEditorViewController: QuickLayoutHostingController, UITe
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        quickLayoutKeyboardSafeAreaBehavior = .followsDockedKeyboard()
         view.backgroundColor = .systemBackground
         title = Localization.text("video.comment")
         editor.font = .preferredFont(forTextStyle: .body)
@@ -33,12 +34,21 @@ final class VideoCommentEditorViewController: QuickLayoutHostingController, UITe
         navigationItem.rightBarButtonItem?.accessibilityIdentifier = "video.comment.post"
         textViewDidChange(editor)
     }
-    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); editor.becomeFirstResponder() }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        editor.becomeFirstResponder()
+    }
+
     func textViewDidChange(_ textView: UITextView) {
         navigationItem.rightBarButtonItem?.isEnabled = !textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     override var body: Layout {
-        VStack(alignment: .leading, spacing: 12) { film; editor.resizable() }.padding(16).safeAreaPadding(0)
+        VStack(alignment: .leading, spacing: 12) {
+            film
+            editor.resizable()
+        }
+        .safeAreaPadding(16)
     }
 }
 

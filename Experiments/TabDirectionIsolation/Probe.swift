@@ -384,12 +384,14 @@ struct TabDirectionProbe {
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(150))
             tabs.tabBar.standardAppearance = original
+        #if compiler(>=6.4)
         case "batch":
             if #available(iOS 27.0, *) {
                 tabs.performBatchUpdates {
                     tabs.viewControllers?.forEach { $0.tabBarItem.badgeValue = "1" }
                 }
             }
+        #endif
         case "minimize":
             if #available(iOS 26.0, *) {
                 tabs.tabBarMinimizeBehavior = .onScrollDown

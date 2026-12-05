@@ -16,6 +16,7 @@ struct LiquidGlassAlbumLayoutTests {
             == .stacked(CGRect(x: 40, y: 0, width: 720, height: 600)))
     }
 
+    #if compiler(>=6.4)
     @available(iOS 27.1, *)
     @Test func photoAndGalleryRespectActiveDisplayDivision() async throws {
         let page = LiquidGlassAlbumController()
@@ -40,6 +41,7 @@ struct LiquidGlassAlbumLayoutTests {
         print("Album active division \(cut), safe \(safe)")
         #expect(settled)
     }
+    #endif
 
     @available(iOS 26.0, *)
     @Test(arguments: [UIContentSizeCategory.large, .accessibilityExtraLarge])
