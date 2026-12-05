@@ -28,6 +28,9 @@ final class RoomHeaderView: TranslucentCardView {
         image: UIImage(systemName: "ellipsis")
     )
 
+    /// 打开房间选项菜单的按钮，提供最小化和离开房间操作。
+    private let exitButton = RoomExitMenuButton(type: .system)
+
     /// 用户点击在线人数入口时调用的回调。
     var audienceDidTap: (() -> Void)?
     /// 用户点击房间头像入口时调用的回调。
@@ -60,6 +63,7 @@ final class RoomHeaderView: TranslucentCardView {
                         followLayout
                         audienceLayout
                     }
+                    if exitButton.menu != nil { exitLayout }
                 }
                 .padding(12)
                 // 360 是单行组合的设计下限；由当前测量提议选择，不读取上一次 bounds。
@@ -128,9 +132,24 @@ final class RoomHeaderView: TranslucentCardView {
             .fixedSize(axis: .vertical)
     }
 
-    /// 页头更多信息指示图标的布局。
+    /// 房间选项按钮的布局，保留 44 × 44 点的点击区域。
+    private var exitLayout: Layout { exitButton.resizable().frame(width: 44, height: 44) }
+
+    /// 在房间菜单关闭后执行操作。菜单未显示时立即执行。
+    func afterExitMenuDismisses(_ action: @escaping () -> Void) {
+        exitButton.afterDismissal(action)
+    }
+
+    /// 配置房间选项菜单及其按钮的本地化辅助功能标签。
+    func configureExitMenu(_ menu: UIMenu, label: String) {
+        exitButton.menu = menu
+        exitButton.accessibilityLabel = label
+        setNeedsQuickLayout()
+    }
+
     private var moreLayout: Layout {
-        moreImageView
+        if exitButton.menu != nil { return exitLayout }
+        return moreImageView
             .resizable()
             .scaledToFit()
             .frame(width: 22, height: 22)
@@ -211,11 +230,46 @@ final class RoomHeaderView: TranslucentCardView {
             self?.audienceDidTap?()
         }
 
+        exitButton.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+        exitButton.tintColor = .white
+        exitButton.showsMenuAsPrimaryAction = true
+        exitButton.accessibilityIdentifier = "liveRoom.exit.menu"
         moreImageView.tintColor = .white
         moreImageView.contentMode = .scaleAspectFit
         moreImageView.accessibilityLabel = Localization.text(
             "liveRoom.action.more"
         )
+    }
+}
+
+/// 在菜单消失后执行待办操作，使页面快照仅包含房间内容。
+private final class RoomExitMenuButton: UIButton {
+    private var menuVisible = false
+    private var pendingAction: (() -> Void)?
+
+    func afterDismissal(_ action: @escaping () -> Void) {
+        if menuVisible { pendingAction = action } else { action() }
+    }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                         willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        menuVisible = true
+    }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                         willEndFor configuration: UIContextMenuConfiguration,
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        let finish = { [weak self] in
+            guard let self else { return }
+            menuVisible = false
+            let action = pendingAction
+            pendingAction = nil
+            action?()
+        }
+        if let animator { animator.addCompletion(finish) } else { finish() }
     }
 }
 

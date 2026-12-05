@@ -9,6 +9,8 @@ protocol AppTabActivity: AnyObject {
 }
 
 final class AppTabBarController: UITabBarController, UITabBarControllerDelegate, UIKitLocalizationApplying {
+    /// 各标签页共用的语音房浮窗协调器。
+    let roomFloatingWindowCoordinator = RoomFloatingWindowCoordinator()
     let viewModel: AppNavigationViewModel
     private(set) var featureControllers: [AppTab: UIViewController] = [:]
 

@@ -17,6 +17,11 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
     /// 导航标题使用的本地化资源键。
     override var localizedTitleKey: String? { "demo.liveRoom.title" }
 
+    /// 宿主提供的最小化操作。配置此回调后，页头可显示房间选项菜单。
+    var minimizeRoom: (() -> Void)?
+    /// 页面是否仍由浮窗持有。最小化时移出导航栈会保留房间会话。
+    var isMinimized = false
+
     /// 提供当前页面业务状态并处理用户操作的视图模型。
     let viewModel: VoiceRoomViewModel
     /// 页面使用的星点渐变背景视图。
@@ -270,13 +275,18 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
 
     /// 页面不可见时停止接收和播放排队主特效。
     ///
-    /// 仅当页面退出导航层级或整个导航容器被关闭时，才进一步取消飞行动画、关注请求和快照订阅，并清理子控制器及转场。
+    /// 普通退出或关闭导航容器时清理房间资源。最小化也会移出页面，此时保留资源供恢复使用。
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         isGiftEffectPageVisible = false
         giftMainEffectCoordinator.deactivate()
-        guard isMovingFromParent || navigationController?.isBeingDismissed == true
+        guard !isMinimized, isMovingFromParent || navigationController?.isBeingDismissed == true
         else { return }
+        endRoomPresentation()
+    }
+
+    /// 在离开房间或关闭浮窗时取消房间任务、停止舞台快照订阅并移除面板。
+    func endRoomPresentation() {
         giftFlightAnimators.values.forEach { $0.cancel() }
         giftFlightAnimators.removeAll()
         followRequestTask?.cancel()
@@ -292,6 +302,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
     /// 根据当前语言刷新显示文案和辅助功能描述。
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
+        configureExitMenu()
         reloadPublicChat(scrollToLatest: false)
         actionBarView.configure(
             message: Localization.text("liveRoom.action.message"),

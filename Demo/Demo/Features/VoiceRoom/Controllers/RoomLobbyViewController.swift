@@ -6,6 +6,8 @@ import UIKit
 final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabPageViewControllerDelegate {
     override var localizedTitleKey: String? { "liveRoom.lobby.title" }
 
+    /// 房间列表独立于应用标签栏展示时使用的浮窗协调器。
+    private let standaloneFloatingWindowCoordinator = RoomFloatingWindowCoordinator()
     private let model: RoomLobbyViewModel
     private lazy var pager = RoomLobbyPager(model: model) { [weak self] room, sourceView in
         self?.enter(room, sourceView: sourceView)
@@ -75,8 +77,14 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
 
     private func enter(_ room: RoomListing, sourceView: @escaping () -> UIView?) {
         guard let navigationController, navigationController.topViewController === self else { return }
+        let coordinator = (tabBarController as? AppTabBarController)?.roomFloatingWindowCoordinator ?? standaloneFloatingWindowCoordinator
+        if coordinator.handleSelection(room) { return }
         let session = model.session(for: room)
         let stage = VoiceRoomViewController(viewModel: session, initialGiftBalance: session.giftBalance)
+        stage.minimizeRoom = { [weak coordinator, weak stage] in
+            guard let stage else { return }
+            coordinator?.minimize(stage, room: room)
+        }
         stage.hidesBottomBarWhenPushed = true
         if #available(iOS 18.0, *) {
             stage.preferredTransition = .zoom { _ in sourceView() }

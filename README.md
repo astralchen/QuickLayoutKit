@@ -13,6 +13,7 @@ QuickLayoutKit 是面向 UIKit 的 [QuickLayout](https://github.com/facebookincu
 - [控制器根布局](#控制器根布局)
 - [导航栏与工具栏](#导航栏与工具栏)
 - [标签栏](#标签栏)
+- [页面浮窗](#页面浮窗)
 - [宿主视图与按钮](#宿主视图与按钮)
 - [滚动视图](#滚动视图)
 - [内容边距与安全区域](#内容边距与安全区域)
@@ -541,6 +542,40 @@ standaloneBar.selectedItem = libraryItem
 
 iOS 18 起，使用原生 `UITab`、`UITabGroup` 或 `UISearchTab` 的页面还可以通过
 `tabController.tabs { … }` 安装这些标签，并通过 `selectedTab` 切换选中项。
+
+## 页面浮窗
+
+宿主持有一个绑定到当前 `UIWindow` 的 `FloatingWindowController`。收起前先捕获页面，然后在回调里同步移出页面。恢复回调把**同一个控制器**装回可见的导航层级，返回成功后，组件从浮窗当前位置向实际目标区域放大。
+
+```swift
+// floatingWindow 是窗口宿主持有的属性
+floatingWindow.minimize(page) {
+    navigationController.popViewController(animated: false)
+} onRestore: { [weak navigationController] original in
+    guard let navigationController else { return false }
+    navigationController.pushViewController(original, animated: false)
+    return true
+} onClose: { original in
+    // 在这里结束该页面持有的会话
+}
+```
+
+默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration: .init(preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsHiding)` 开启向窗口左右边缘外拖动半隐藏，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开卡片，点卡片恢复，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
+
+浮窗默认首选尺寸为 104 × 144 pt。固定尺寸用 `Configuration(preferredContentSize:)`，包括 64 × 64 pt 的头像卡片。自适应尺寸用 `contentSizeProvider`，在主线程按候选停靠区域测量。比如一个最长 200 pt 宽的 16:9 视频预览可以这样配置。
+
+```swift
+var configuration = FloatingWindowController.Configuration()
+configuration.contentSizeProvider = { context in
+    let maximum = context.maximumContentSize
+    let width = min(200, maximum.width, maximum.height * 16 / 9)
+    return CGSize(width: width, height: width * 9 / 16)
+}
+```
+
+文字卡片可以在闭包里调用 `contentView.sizeThatFits(context.maximumContentSize)` 或用 Auto Layout 测量。内容变化后调用 `floatingWindow.invalidateContentSize()`，同一布局周期的请求会合并。窗口、折叠区域或 trait 变化会自动重新测量，普通拖动沿用当前卡片尺寸。闭包返回非正数或非有限值时使用首选尺寸。可用空间足够时，每个维度至少为 44 pt。
+
+iOS 27.1 起，浮窗会避开系统报告的活动折叠带和摄像头遮挡。拖过折痕可将卡片移到另一侧，松手后贴窗口边缘。姿态变化时优先保留卡片尺寸和停靠侧，超出单侧可用空间的自定义卡片会随之缩小。
 
 ## 宿主视图与按钮
 

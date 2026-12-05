@@ -148,6 +148,24 @@ enum SheetRegionGeometry {
         return height
     }
 
+    /// 返回避开局部遮挡后可放置内容的候选矩形。
+    ///
+    /// 同一遮挡周围的候选矩形可以重叠，调用方可按内容尺寸和期望位置选择。
+    static func excluding(_ occlusions: [CGRect], from regions: [CGRect]) -> [CGRect] {
+        occlusions.reduce(regions) { regions, occlusion in
+            regions.flatMap { region -> [CGRect] in
+                let covered = region.intersection(occlusion)
+                guard !covered.isNull, !covered.isEmpty else { return [region] }
+                return [
+                    CGRect(x: region.minX, y: region.minY, width: region.width, height: covered.minY - region.minY),
+                    CGRect(x: region.minX, y: covered.maxY, width: region.width, height: region.maxY - covered.maxY),
+                    CGRect(x: region.minX, y: region.minY, width: covered.minX - region.minX, height: region.height),
+                    CGRect(x: covered.maxX, y: region.minY, width: region.maxX - covered.maxX, height: region.height),
+                ].filter { !$0.isEmpty }
+            }
+        }
+    }
+
     /// 仅使用贯穿宿主可见区域的分隔带切分空间，坐标统一为宿主坐标。
     static func regions(in bounds: CGRect, divisions: [CGRect]) -> [CGRect] {
         var regions = [bounds]

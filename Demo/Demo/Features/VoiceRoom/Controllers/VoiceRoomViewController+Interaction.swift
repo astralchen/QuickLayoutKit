@@ -11,6 +11,31 @@ import UIKit
 
 extension VoiceRoomViewController {
 
+    /// 为支持浮窗的房间配置选项菜单。选择最小化时，先收起菜单和已展示的礼物面板。
+    func configureExitMenu() {
+        guard minimizeRoom != nil else { return }
+        let menu = UIMenu(children: [
+            UIAction(title: Localization.text("liveRoom.minimize"), image: UIImage(systemName: "pip.enter")) {
+                [weak self] _ in
+                self?.roomHeaderView.afterExitMenuDismisses { [weak self] in
+                    guard let self else { return }
+                    if let sheet = giftSheetViewController {
+                        closeGiftSheet(sheet) { [weak self] in self?.minimizeRoom?() }
+                    } else {
+                        minimizeRoom?()
+                    }
+                }
+            },
+            UIAction(title: Localization.text("liveRoom.leave"), image: UIImage(systemName: "rectangle.portrait.and.arrow.right"),
+                     attributes: .destructive) { [weak self] _ in
+                guard let self, navigationController?.topViewController === self else { return }
+                navigationController?.popViewController(animated: true)
+            },
+            UIAction(title: Localization.text("liveRoom.action.cancel")) { _ in }
+        ])
+        roomHeaderView.configureExitMenu(menu, label: Localization.text("liveRoom.exit.menu"))
+    }
+
     /// 在没有在途关注任务时请求切换关注状态。
     func toggleFollowing() {
         guard followRequestTask == nil else { return }

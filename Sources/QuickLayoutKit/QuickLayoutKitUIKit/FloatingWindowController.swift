@@ -1,0 +1,464 @@
+import UIKit
+
+/// 在指定窗口中将页面收起为可拖动的浮窗，并管理恢复和关闭转场。
+///
+/// 浮窗显示期间，宿主应持有此控制器。控制器保留原页面，宿主负责在回调中更新导航层级，
+/// 并在关闭浮窗时清理页面关联的资源。
+@MainActor
+public final class FloatingWindowController: NSObject {
+    /// 浮窗当前所处的展示阶段。
+    public enum State: Sendable {
+        /// 控制器当前没有展示页面，可以开始最小化。
+        case idle
+        /// 正在将来源视图的快照过渡到浮窗。
+        case minimizing
+        /// 浮窗已显示，可以拖动、恢复或关闭。贴边半隐藏也属于此状态。
+        case minimized
+        /// 正在将浮窗恢复为原页面。
+        case restoring
+        /// 正在移除浮窗，完成后调用宿主的关闭回调。
+        case closing
+    }
+
+    /// 浮窗在拖动结束时使用的停靠方式。
+    public enum Docking: Sendable {
+        /// 将整张卡片停靠在安全区内的可用边缘。
+        case visible
+        /// 允许向窗口左右边缘外拖动，将卡片收起为可点按的把手。
+        case allowsHiding
+    }
+
+    /// 控制器测量浮窗内容时提供的布局环境。
+    public struct ContentSizeContext {
+        /// 当前候选停靠区域可容纳的最大尺寸，单位为点。
+        ///
+        /// 该尺寸已经扣除安全区边距，并避开活动折叠带和摄像头等遮挡。
+        public let maximumContentSize: CGSize
+        /// 浮窗所在视图的特征集合，可用于按尺寸类别或动态字体大小测量内容。
+        public let traitCollection: UITraitCollection
+    }
+
+    /// 根据候选停靠区域和视图特征返回期望尺寸的闭包。控制器在主线程上调用此闭包。
+    public typealias ContentSizeProvider = @MainActor @Sendable (ContentSizeContext) -> CGSize
+
+    /// 一次浮窗展示所使用的内容尺寸、停靠方式和辅助功能设置。
+    public struct Configuration: Sendable {
+        /// 卡片的首选尺寸，单位为点。默认值为 104 × 144 点。
+        ///
+        /// 控制器根据停靠区域约束最终尺寸。空间充足时，宽和高至少各为 44 点。
+        /// 若首选尺寸的任一维度无效，则使用默认尺寸。
+        public var preferredContentSize: CGSize
+
+        /// 根据当前布局环境测量卡片内容的闭包。默认值为 `nil`，表示使用首选尺寸。
+        ///
+        /// 同一轮测量会复用相同可用尺寸的结果。闭包返回的宽或高为非正数或非有限值时，
+        /// 控制器回退到首选尺寸。闭包依赖的外部内容变化后，调用 ``FloatingWindowController/invalidateContentSize()``。
+        public var contentSizeProvider: ContentSizeProvider?
+
+        /// 松手后浮窗的停靠方式。默认值为 `.visible`。
+        public var docking: Docking
+
+        /// 辅助技术用于描述恢复按钮的本地化标签。值为 `nil` 时使用组件提供的“恢复”文案。
+        public var restoreAccessibilityLabel: String?
+
+        /// 创建一次浮窗展示的配置。
+        ///
+        /// - Parameters:
+        ///   - preferredContentSize: 卡片的首选尺寸。宽和高应为有限的正数。
+        ///   - contentSizeProvider: 自适应尺寸的测量闭包。有效的测量结果优先于首选尺寸。
+        ///   - docking: 卡片松手后是否允许半隐藏。
+        ///   - restoreAccessibilityLabel: 恢复按钮的辅助功能标签，例如“恢复音乐房间”。
+        public init(preferredContentSize: CGSize = CGSize(width: 104, height: 144),
+                    contentSizeProvider: ContentSizeProvider? = nil, docking: Docking = .visible,
+                    restoreAccessibilityLabel: String? = nil) {
+            self.preferredContentSize = preferredContentSize
+            self.contentSizeProvider = contentSizeProvider
+            self.docking = docking
+            self.restoreAccessibilityLabel = restoreAccessibilityLabel
+        }
+    }
+
+    /// 当前展示状态。初始值为 `.idle`。
+    public private(set) var state: State = .idle
+    private weak var window: UIWindow?
+    private let overlay = FloatingWindowOverlay()
+    private var card: FloatingWindowCardView?
+    private var session: Session?
+    private var configuration = Configuration()
+    private var transition: UIViewPropertyAnimator?
+    private var snap: UIViewPropertyAnimator?
+    private var placement = FloatingWindowPlacement()
+    private var dragOrigin = CGPoint.zero
+    private var measurements: [(maximum: CGSize, preferred: CGSize)] = []
+
+    private struct Session {
+        let page: UIViewController
+        weak var source: UIView?
+        let attach: (UIViewController) -> Bool
+        let close: (UIViewController) -> Void
+    }
+
+    /// 创建绑定到指定窗口的浮窗控制器。
+    ///
+    /// - Parameter window: 承载浮窗和转场的窗口。控制器弱引用此窗口。
+    public init(window: UIWindow) {
+        self.window = window
+        super.init()
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        overlay.geometryDidChange = { [weak self] interruptsTransition in
+            self?.geometryChanged(interruptsTransition: interruptsTransition)
+        }
+    }
+
+    deinit {
+        Task { @MainActor [overlay] in overlay.removeFromSuperview() }
+    }
+
+    /// 将页面收起为浮窗，并在恢复或关闭时将原页面交回宿主。
+    ///
+    /// 控制器先捕获来源视图的快照，再调用 `onMinimize`。宿主应在最小化和恢复回调中
+    /// 同步更新导航层级，并关闭宿主自身的导航动画，由浮窗控制器完成视觉转场。
+    ///
+    /// - Parameters:
+    ///   - page: 要最小化的页面。控制器在展示期间持有此实例。
+    ///   - sourceView: 快照和缩放转场使用的视图。传入 `nil` 时使用页面已加载的根视图。
+    ///   - contentView: 显示在浮窗中的自定义视图。传入 `nil` 时显示来源视图的静态快照。
+    ///   - configuration: 本次展示的尺寸、停靠方式和辅助功能设置。
+    ///   - animated: 是否使用动画收起页面。默认值为 `true`。
+    ///   - onMinimize: 快照完成后、收起转场开始前调用。宿主在此处从可见层级移出页面。
+    ///   - onRestore: 恢复转场前调用。宿主将传入的原页面装回窗口后返回 `true`。
+    ///     返回 `false` 时，浮窗继续显示。
+    ///   - onClose: 关闭浮窗并清理展示状态后调用，参数为原页面。宿主可在此结束关联的会话。
+    /// - Returns: 控制器接受展示请求时返回 `true`。控制器正忙、窗口已释放、
+    ///   来源视图尚未加载、位于其他窗口或没有可用尺寸时返回 `false`。
+    @discardableResult
+    public func minimize(_ page: UIViewController, sourceView: UIView? = nil, contentView: UIView? = nil,
+                         configuration: Configuration = .init(), animated: Bool = true,
+                         onMinimize: () -> Void, onRestore: @escaping (UIViewController) -> Bool,
+                         onClose: @escaping (UIViewController) -> Void) -> Bool {
+        guard state == .idle, let window, let source = sourceView ?? page.viewIfLoaded,
+              source.window === window, !source.bounds.isEmpty else { return false }
+
+        let image = Self.snapshot(source)
+        let preview = Self.imageView(image)
+        let compactContent = contentView ?? Self.imageView(image, mode: .scaleAspectFit)
+        let card = FloatingWindowCardView(content: compactContent, label: configuration.restoreAccessibilityLabel)
+        self.configuration = configuration
+        measurements.removeAll()
+        self.card = card
+        session = Session(page: page, source: sourceView, attach: onRestore, close: onClose)
+        state = .minimizing
+        placement = FloatingWindowPlacement()
+        overlay.blocksBackground = true
+        overlay.frame = window.bounds
+        window.addSubview(overlay)
+        overlay.layoutIfNeeded()
+        card.frame = dockedFrame
+        overlay.addSubview(card)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+        pan.delegate = card
+        card.addGestureRecognizer(pan)
+        card.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
+        card.closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        card.revealButton.addTarget(self, action: #selector(revealTapped), for: .touchUpInside)
+        if configuration.docking == .allowsHiding {
+            card.restoreButton.accessibilityCustomActions = [
+                UIAccessibilityCustomAction(name: FloatingWindowCardView.text("Hide at edge")) { [weak self] _ in
+                    guard let self, state == .minimized else { return false }
+                    placement.hiddenAtEdge = true
+                    settle()
+                    return true
+                }
+            ]
+        }
+        card.isUserInteractionEnabled = false
+        preview.frame = source.convert(source.bounds, to: overlay)
+        overlay.addSubview(preview)
+        onMinimize()
+        window.bringSubviewToFront(overlay)
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        card.alpha = 0
+        animate(animated, duration: reduce ? 0.16 : 0.4, fadeDelay: reduce ? 0 : 0.65) {
+            if !reduce {
+                preview.frame = self.dockedFrame
+                preview.layer.cornerRadius = card.layer.cornerRadius
+            }
+        } fade: {
+            preview.alpha = 0
+            card.alpha = 1
+        } completion: {
+            preview.removeFromSuperview()
+            card.frame = self.dockedFrame
+            card.isUserInteractionEnabled = true
+            self.state = .minimized
+            self.overlay.blocksBackground = false
+            UIAccessibility.post(notification: .layoutChanged, argument: card.restoreButton)
+        }
+        return true
+    }
+
+    /// 请求在下一次布局时重新测量浮窗内容。
+    ///
+    /// 字幕、标题等测量输入发生变化时调用此方法。同一布局周期内的多次请求会合并。
+    /// 窗口几何、活动保留区域或视图特征变化时，控制器会自动重新测量。
+    /// 此方法在正在最小化和已最小化状态下生效。
+    public func invalidateContentSize() {
+        guard state == .minimizing || state == .minimized else { return }
+        overlay.invalidateContentSize()
+    }
+
+    @objc private func restoreTapped() { restore() }
+    @objc private func closeTapped() { close() }
+    @objc private func revealTapped() {
+        placement.hiddenAtEdge = false
+        settle()
+        UIAccessibility.post(notification: .layoutChanged, argument: card?.restoreButton)
+    }
+
+    /// 从当前停靠位置恢复原页面。
+    ///
+    /// 浮窗处于 `.minimized` 时，控制器先调用展示时传入的恢复回调。回调成功后，
+    /// 控制器使用窗口中目标视图的实际位置完成转场。
+    ///
+    /// - Parameter animated: 是否使用动画展开浮窗。默认值为 `true`。
+    public func restore(animated: Bool = true) {
+        guard state == .minimized, let window, let session else { return }
+        stopSnapAtCurrentPosition()
+        state = .restoring
+        overlay.blocksBackground = true
+        // 保留当前窗口的背景快照，让宿主先完成目标页面、标签栏和分栏的布局。
+        overlay.isHidden = true
+        let background = window.snapshotView(afterScreenUpdates: true)
+        overlay.isHidden = false
+        if let background {
+            background.frame = overlay.bounds
+            background.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            overlay.insertSubview(background, at: 0)
+        }
+        guard session.attach(session.page) else {
+            background?.removeFromSuperview()
+            state = .minimized
+            overlay.blocksBackground = false
+            settle()
+            return
+        }
+        window.layoutIfNeeded()
+        window.bringSubviewToFront(overlay)
+        if session.page.viewIfLoaded?.window !== window {
+            // UIKit 有时会在下一个主运行循环才挂载推入的页面，待目标视图进入窗口后再计算终点。
+            DispatchQueue.main.async { [self] in
+                window.layoutIfNeeded()
+                expand(session, in: window, background: background, animated: animated)
+            }
+        } else {
+            expand(session, in: window, background: background, animated: animated)
+        }
+    }
+
+    private func expand(_ session: Session, in window: UIWindow, background: UIView?, animated: Bool) {
+        guard let card, state == .restoring else { return }
+        let source = session.source
+        let target = source?.window === window ? source : session.page.viewIfLoaded
+        guard let target, target.window === window, !target.bounds.isEmpty else {
+            reset()
+            return
+        }
+        let frame = target.convert(target.bounds, to: overlay)
+        let preview = Self.imageView(Self.snapshot(target))
+        let reduce = UIAccessibility.isReduceMotionEnabled
+        preview.frame = reduce ? frame : card.frame
+        preview.layer.cornerRadius = reduce ? 0 : card.layer.cornerRadius
+        // 将卡片快照叠在页面快照上，在展开初期淡出卡片，使背景始终由页面覆盖。
+        let compact = Self.imageView(Self.snapshot(card))
+        compact.frame = preview.bounds
+        compact.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if !reduce { preview.addSubview(compact) }
+        preview.alpha = reduce ? 0 : 1
+        overlay.addSubview(preview)
+        card.isUserInteractionEnabled = false
+        if !reduce {
+            card.alpha = 0
+            UIView.animate(withDuration: animated ? 0.14 : 0) { compact.alpha = 0 }
+        }
+        animate(animated, duration: reduce ? 0.16 : 0.4, fadeDelay: reduce ? 0 : 0.7) {
+            preview.frame = frame
+            preview.layer.cornerRadius = 0
+            preview.alpha = 1
+            card.alpha = 0
+        } fade: {
+            background?.alpha = 0
+        } completion: {
+            self.reset()
+            UIAccessibility.post(notification: .screenChanged, argument: target)
+        }
+    }
+
+    /// 关闭当前浮窗，并在移除浮窗后调用展示时传入的关闭回调。
+    ///
+    /// 如果收起动画正在进行，控制器先完成该动画，再开始关闭。
+    /// 关闭完成后，控制器回到 `.idle`，可以用于展示另一个页面。
+    ///
+    /// - Parameter animated: 是否使用关闭动画。传入 `false` 也可立即结束正在进行的关闭动画。
+    public func close(animated: Bool = true) {
+        if state == .minimizing || (state == .closing && !animated) { finishTransition() }
+        guard state == .minimized, let card, let session else { return }
+        stopSnapAtCurrentPosition()
+        state = .closing
+        card.isUserInteractionEnabled = false
+        animate(animated, duration: 0.18) {
+            card.alpha = 0
+            if !UIAccessibility.isReduceMotionEnabled {
+                card.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
+            }
+        } completion: {
+            self.reset()
+            session.close(session.page)
+            UIAccessibility.post(notification: .layoutChanged, argument: nil)
+        }
+    }
+
+    private func reset() {
+        overlay.removeFromSuperview()
+        overlay.subviews.forEach { $0.removeFromSuperview() }
+        session = nil
+        configuration = Configuration()
+        measurements.removeAll()
+        card = nil
+        state = .idle
+        overlay.blocksBackground = false
+    }
+
+    private static func snapshot(_ view: UIView) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.scale = view.traitCollection.displayScale
+        return UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { context in
+            if !view.drawHierarchy(in: CGRect(origin: .zero, size: view.bounds.size), afterScreenUpdates: true) {
+                view.layer.render(in: context.cgContext)
+            }
+        }
+    }
+
+    private static func imageView(_ image: UIImage, mode: UIView.ContentMode = .scaleAspectFill) -> UIImageView {
+        let view = UIImageView(image: image)
+        view.contentMode = mode
+        view.clipsToBounds = true
+        view.layer.cornerCurve = .continuous
+        return view
+    }
+
+    private func animate(_ animated: Bool, duration: TimeInterval, fadeDelay: CGFloat = 0,
+                         changes: @escaping () -> Void, fade: (() -> Void)? = nil,
+                         completion: @escaping () -> Void) {
+        guard animated && UIView.areAnimationsEnabled else {
+            UIView.performWithoutAnimation { changes(); fade?() }
+            completion()
+            return
+        }
+        let animator = UIViewPropertyAnimator(duration: duration, curve: .easeInOut, animations: changes)
+        if let fade { animator.addAnimations(fade, delayFactor: fadeDelay) }
+        transition = animator
+        animator.addCompletion { [weak self] _ in
+            self?.transition = nil
+            completion()
+        }
+        animator.startAnimation()
+    }
+
+    private func finishTransition() {
+        guard let transition, transition.state == .active else { return }
+        transition.stopAnimation(false)
+        transition.finishAnimation(at: .end)
+    }
+
+    private func geometryChanged(interruptsTransition: Bool) {
+        // 返回导航的首帧可能只改变安全区边距。窗口尺寸或硬件保留区域改变转场终点时，立即完成当前动画。
+        measurements.removeAll()
+        if interruptsTransition { finishTransition() }
+        guard state == .minimized else { return }
+        stopSnapAtCurrentPosition()
+        guard let card else { return }
+        if let pan = card.gestureRecognizers?.first as? UIPanGestureRecognizer, pan.state == .changed || pan.state == .began {
+            card.frame = draggedFrame(at: card.frame.origin)
+            dragOrigin = card.frame.origin
+            pan.setTranslation(.zero, in: overlay)
+        } else {
+            card.frame = dockedFrame
+            placement.rememberHeight(of: card.frame, in: overlay.dockingArea.bounds)
+        }
+    }
+
+    private var dockedFrame: CGRect {
+        let area = overlay.dockingArea
+        return area.resolve(sideIsLeft: placement.left, docking: configuration.docking, hidden: placement.hiddenAtEdge) { maximum in
+            placement.frame(in: area.bounds, preferredSize: preferredSize(for: maximum))
+        }
+    }
+
+    private func draggedFrame(at origin: CGPoint) -> CGRect {
+        // 按手指所在分区取得已测量的尺寸，再在整窗内定位，让拖动可以越过安全区边缘。
+        let area = overlay.dockingArea
+        let fitted = area.resolve(sideIsLeft: nil, docking: .visible, hidden: false) { maximum in
+            let size = placement.frame(in: area.bounds, preferredSize: preferredSize(for: maximum)).size
+            return CGRect(origin: origin, size: size)
+        }
+        return overlay.dragArea.resolve(CGRect(origin: origin, size: fitted.size), docking: configuration.docking)
+    }
+
+    private func preferredSize(for maximum: CGSize) -> CGSize {
+        let fixed = configuration.preferredContentSize
+        let fallback = fixed.width.isFinite && fixed.height.isFinite && fixed.width > 0 && fixed.height > 0
+            ? fixed : Configuration().preferredContentSize
+        guard let provider = configuration.contentSizeProvider else { return fallback }
+        if let cached = measurements.first(where: { $0.maximum == maximum }) { return cached.preferred }
+        let size = provider(ContentSizeContext(maximumContentSize: maximum, traitCollection: overlay.traitCollection))
+        let preferred = size.width.isFinite && size.height.isFinite && size.width > 0 && size.height > 0 ? size : fallback
+        measurements.append((maximum, preferred))
+        return preferred
+    }
+
+    private func stopSnapAtCurrentPosition() {
+        guard let snap else { return }
+        let position = card?.layer.presentation()?.frame
+        snap.stopAnimation(true)
+        self.snap = nil
+        if let position { card?.frame = position }
+    }
+
+    @objc func drag(_ gesture: UIPanGestureRecognizer) {
+        guard state == .minimized, let card, !placement.hiddenAtEdge else { return }
+        func updateDragPosition() {
+            let movement = gesture.translation(in: overlay)
+            card.frame = draggedFrame(at: CGPoint(x: dragOrigin.x + movement.x, y: dragOrigin.y + movement.y))
+        }
+        switch gesture.state {
+        case .began:
+            stopSnapAtCurrentPosition()
+            dragOrigin = card.frame.origin
+        case .changed:
+            updateDragPosition()
+        case .ended, .cancelled, .failed:
+            if gesture.state == .ended { updateDragPosition() }
+            placement.dock(card.frame, in: overlay.dockingArea.bounds, windowBounds: overlay.bounds,
+                           allowsHiding: gesture.state == .ended && configuration.docking == .allowsHiding,
+                           draggedOriginX: dragOrigin.x + gesture.translation(in: overlay).x)
+            settle()
+        default: break
+        }
+    }
+
+    private func settle() {
+        guard let card else { return }
+        stopSnapAtCurrentPosition()
+        card.showHandle(placement.hiddenAtEdge, onLeft: placement.left)
+        let goal = dockedFrame
+        let animate = !UIAccessibility.isReduceMotionEnabled && overlay.dragArea.canAnimate(from: card.frame, to: goal)
+        let animator = UIViewPropertyAnimator(duration: animate ? 0.22 : 0,
+                                              curve: .easeOut) { card.frame = goal }
+        snap = animator
+        animator.addCompletion { [weak self, weak animator] _ in
+            if self?.snap === animator { self?.snap = nil }
+        }
+        animator.startAnimation()
+        if placement.hiddenAtEdge { UIAccessibility.post(notification: .layoutChanged, argument: card.revealButton) }
+    }
+}

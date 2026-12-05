@@ -1,0 +1,194 @@
+import UIKit
+
+/// 承载浮窗卡片和转场快照的窗口覆盖视图。
+///
+/// 最小化完成后，卡片以外的触摸交给下方页面处理。
+final class FloatingWindowOverlay: UIView {
+    var geometryDidChange: ((_ interruptsTransition: Bool) -> Void)?
+    var blocksBackground = false
+    private var previousBounds = CGRect.null
+    private var divisions: [CGRect] = []
+    private var occlusions: [CGRect] = []
+    private var reservedRegionsChanged = false
+    private var needsContentMeasurement = false
+    /// 拖动时按整个窗口计算的可用区域，包含安全区外可到达的位置。
+    private(set) var dragArea = FloatingWindowArea(bounds: .zero)
+    /// 松手后用于停靠的区域，位于安全区内，并与其边界保持 4 点间距。
+    private(set) var dockingArea = FloatingWindowArea(bounds: .zero)
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        setNeedsUpdateConstraints()
+    }
+
+    override func updateConstraints() {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            // UIKit 会跟踪约束更新时读取的保留区域，因此窗口尺寸不变时也能响应折叠姿态变化。
+            let newDivisions = reservedRegions(kind: .division).map(\.frame)
+            let newOcclusions = reservedRegions(kind: .occlusion).map(\.frame)
+            if divisions != newDivisions || occlusions != newOcclusions {
+                divisions = newDivisions
+                occlusions = newOcclusions
+                reservedRegionsChanged = true
+                setNeedsLayout()
+            }
+        }
+        #endif
+        super.updateConstraints()
+    }
+
+    func invalidateContentSize() {
+        needsContentMeasurement = true
+        setNeedsLayout()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        invalidateContentSize()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let safeBounds = safeAreaLayoutGuide.layoutFrame.insetBy(dx: 4, dy: 4)
+        let needsDragArea = bounds != previousBounds || reservedRegionsChanged
+        guard needsDragArea || dockingArea.bounds != safeBounds || needsContentMeasurement else { return }
+        needsContentMeasurement = false
+        let interruptsTransition = !previousBounds.isNull && (previousBounds.size != bounds.size || reservedRegionsChanged)
+        reservedRegionsChanged = false
+        if needsDragArea {
+            dragArea = FloatingWindowArea(bounds: bounds, divisions: divisions, occlusions: occlusions)
+        }
+        previousBounds = bounds
+        dockingArea = FloatingWindowArea(bounds: safeBounds, divisions: divisions, occlusions: occlusions)
+        geometryDidChange?(interruptsTransition)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        return hit === self && !blocksBackground ? nil : hit
+    }
+}
+
+/// 显示自定义内容或页面快照，并提供恢复、关闭和展开把手的交互。
+final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
+    let restoreButton = UIButton(type: .custom)
+    let closeButton = UIButton(type: .system)
+    let revealButton = UIButton(type: .system)
+    private let content: UIView
+    private let closeIcon = UIImageView(image: UIImage(systemName: "xmark.circle.fill"))
+    private var handleOnLeft = false
+
+    init(content: UIView, label: String?) {
+        self.content = content
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 14
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        accessibilityIdentifier = "floatingWindow.card"
+        addSubview(restoreButton)
+        addSubview(content)
+        addSubview(closeButton)
+        addSubview(revealButton)
+        restoreButton.accessibilityLabel = label ?? Self.text("Restore")
+        restoreButton.accessibilityIdentifier = "floatingWindow.restore"
+        closeButton.accessibilityLabel = Self.text("Close")
+        closeButton.accessibilityIdentifier = "floatingWindow.close"
+        closeIcon.preferredSymbolConfiguration = .init(pointSize: 19, weight: .semibold)
+        closeIcon.tintColor = .white
+        closeIcon.backgroundColor = UIColor.black.withAlphaComponent(0.65)
+        closeIcon.layer.cornerRadius = 11
+        closeIcon.clipsToBounds = true
+        closeIcon.contentMode = .center
+        closeButton.addSubview(closeIcon)
+        revealButton.accessibilityLabel = Self.text("Show floating window")
+        revealButton.accessibilityIdentifier = "floatingWindow.reveal"
+        revealButton.backgroundColor = .secondarySystemBackground
+        revealButton.isHidden = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    static func text(_ key: String) -> String {
+        Bundle.module.localizedString(forKey: key, value: key, table: "FloatingWindow")
+    }
+
+    /// 根据停靠侧切换卡片与边缘把手。点按把手会先展开卡片。
+    func showHandle(_ hiddenAtEdge: Bool, onLeft: Bool) {
+        handleOnLeft = onLeft
+        backgroundColor = hiddenAtEdge ? .clear : .secondarySystemBackground
+        revealButton.isHidden = !hiddenAtEdge
+        restoreButton.isHidden = hiddenAtEdge
+        closeButton.isHidden = hiddenAtEdge
+        content.isHidden = hiddenAtEdge
+        revealButton.setImage(UIImage(systemName: onLeft ? "chevron.right" : "chevron.left"), for: .normal)
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        content.frame = bounds
+        restoreButton.frame = bounds
+        closeButton.frame = CGRect(x: bounds.maxX - 44, y: 0, width: 44, height: 44)
+        closeIcon.frame = CGRect(x: 16, y: 6, width: 22, height: 22)
+        revealButton.frame = CGRect(x: handleOnLeft ? bounds.maxX - 44 : 0, y: 0, width: 44, height: bounds.height)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var target = touch.view
+        while let view = target, view !== self {
+            if view === restoreButton || view === closeButton { return true }
+            if view is UIControl || view.gestureRecognizers?.isEmpty == false { return false }
+            target = view.superview
+        }
+        return true
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if !revealButton.isHidden && !revealButton.frame.contains(point) { return nil }
+        guard let hit = super.hitTest(point, with: event) else { return nil }
+        // 小卡片的按钮热区有重叠。沿对角线划分重叠部分，让右上角关闭卡片，中心和左下方恢复页面。
+        if hit === closeButton, max(bounds.width, bounds.height) < 88,
+           point.x * bounds.height <= point.y * bounds.width {
+            return restoreButton
+        }
+        // 装饰内容上的点击用于恢复页面，内容中的控件和带手势的视图自行处理触摸。
+        var ancestor: UIView? = hit
+        while let view = ancestor, view !== self {
+            if view is UIControl || view.gestureRecognizers?.isEmpty == false { return hit }
+            ancestor = view.superview
+        }
+        return restoreButton
+    }
+}
+
+/// 记录停靠侧和相对垂直位置，以便窗口大小变化后重新定位卡片。
+struct FloatingWindowPlacement {
+    private(set) var left = false
+    private var verticalFraction: CGFloat = 0.2
+    var hiddenAtEdge = false
+
+    func frame(in area: CGRect, preferredSize: CGSize) -> CGRect {
+        let width = min(max(44, preferredSize.width), max(1, area.width))
+        let height = min(max(44, preferredSize.height), max(1, area.height))
+        var x = left ? area.minX : area.maxX - width
+        if hiddenAtEdge { x = left ? area.minX - width + 44 : area.maxX - 44 }
+        let y = area.minY + max(0, area.height - height) * verticalFraction
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
+    mutating func dock(_ frame: CGRect, in area: CGRect, windowBounds: CGRect, allowsHiding: Bool,
+                      draggedOriginX: CGFloat? = nil) {
+        left = frame.midX < area.midX
+        // 小卡片可能已到达 44 点把手的移动边界，仍需按手指松开的位置判断向外拖动的距离。
+        let x = draggedOriginX ?? frame.minX
+        let overhang = left ? windowBounds.minX - x : x + frame.width - windowBounds.maxX
+        hiddenAtEdge = allowsHiding && overhang > min(24, frame.width / 4)
+        rememberHeight(of: frame, in: area)
+    }
+
+    mutating func rememberHeight(of frame: CGRect, in area: CGRect) {
+        verticalFraction = min(1, max(0, (frame.minY - area.minY) / max(1, area.height - frame.height)))
+    }
+}
