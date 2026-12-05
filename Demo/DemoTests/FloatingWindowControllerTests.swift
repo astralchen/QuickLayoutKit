@@ -33,6 +33,11 @@ struct FloatingWindowControllerTests {
         let concentric = UICornerConfiguration.corners(radius: .containerConcentric(minimum: 14))
         #expect(card.cornerConfiguration == concentric)
         #expect(cover.cornerConfiguration == concentric)
+        let slider = try #require(example.view.child("floatingExample.cornerRadius") as? UISlider)
+        #expect(slider.value == 14)
+        slider.value = 38
+        slider.sendActions(for: .valueChanged)
+        #expect(cover.cornerConfiguration == .corners(radius: .containerConcentric(minimum: 38)))
         let reference = UIView()
         reference.cornerConfiguration = concentric
         window.addSubview(reference)
@@ -74,6 +79,14 @@ struct FloatingWindowControllerTests {
         } else {
             #expect(card.layer.cornerRadius == 24)
         }
+        let dockedFrame = card.frame
+        controller.updateCornerRadius(36)
+        if #available(iOS 26, *) {
+            #expect(card.cornerConfiguration == .corners(radius: .containerConcentric(minimum: 36)))
+        } else {
+            #expect(card.layer.cornerRadius == 36)
+        }
+        #expect(card.frame == dockedFrame)
         #expect(nav.topViewController === root)
         #expect(page.preferredTransition === transition)
         controller.restore()

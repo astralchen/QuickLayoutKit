@@ -33,15 +33,26 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let open = app.buttons["floatingExample.open"]
         let minimize = app.buttons["floatingExample.minimize"]
         let restore = app.buttons["floatingWindow.restore"]
+        let radius = app.sliders["floatingExample.cornerRadius"]
+        XCTAssertEqual(radius.value as? String, "14 pt")
+        radius.adjust(toNormalizedSliderPosition: 0.8)
+        let selectedRadius = radius.value as? String
+        XCTAssertNotNil(selectedRadius)
+        XCTAssertNotEqual(selectedRadius, "14 pt")
         var names = ["Push", "Floating window"]
         if #available(iOS 18.0, *) { names.insert("Zoom", at: 1) }
         for mode in names {
             modes.buttons[mode].tap()
+            XCTAssertEqual(radius.value as? String, selectedRadius)
             open.tap()
             XCTAssertTrue(minimize.waitForExistence(timeout: 5))
             minimize.tap()
             if mode == "Floating window" {
                 XCTAssertTrue(restore.waitForExistence(timeout: 5))
+                let docked = restore.frame
+                radius.adjust(toNormalizedSliderPosition: 0.25)
+                XCTAssertNotEqual(radius.value as? String, selectedRadius)
+                XCTAssertEqual(restore.frame, docked)
                 restore.tap()
                 XCTAssertTrue(minimize.waitForExistence(timeout: 5))
                 minimize.tap()

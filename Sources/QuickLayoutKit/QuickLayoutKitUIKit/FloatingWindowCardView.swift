@@ -83,12 +83,7 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
         self.content = content
         super.init(frame: .zero)
         backgroundColor = .secondarySystemBackground
-        if #available(iOS 26, *) {
-            cornerConfiguration = .corners(radius: .containerConcentric(minimum: cornerRadius))
-        } else {
-            layer.cornerRadius = cornerRadius
-            layer.cornerCurve = .continuous
-        }
+        setCornerRadius(cornerRadius)
         clipsToBounds = true
         accessibilityIdentifier = "floatingWindow.card"
         addSubview(restoreButton)
@@ -113,6 +108,16 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func setCornerRadius(_ cornerRadius: CGFloat) {
+        let radius = cornerRadius.isFinite && cornerRadius >= 0 ? cornerRadius : FloatingWindowController.Configuration().cornerRadius
+        if #available(iOS 26, *) {
+            cornerConfiguration = .corners(radius: .containerConcentric(minimum: radius))
+        } else {
+            layer.cornerRadius = radius
+            layer.cornerCurve = .continuous
+        }
+    }
 
     static func text(_ key: String) -> String {
         Bundle.module.localizedString(forKey: key, value: key, table: "FloatingWindow")

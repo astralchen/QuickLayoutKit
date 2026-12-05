@@ -7,9 +7,12 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
 
     private let modes = UISegmentedControl()
     private let hint = UILabel()
+    private let radiusLabel = UILabel()
+    private let radiusSlider = UISlider()
+    private let controlsScroll = UIScrollView()
     private let cover = UIButton(type: .custom)
     private let image = UIImage(named: "RoomCoverJazz")
-    private let cardConfiguration = FloatingWindowController.Configuration(
+    private var cardConfiguration = FloatingWindowController.Configuration(
         preferredContentSize: CGSize(width: 108, height: 144), initialDockingPosition: .init(verticalFraction: 0.5)
     )
     private var floatingWindow: FloatingWindowController?
@@ -35,27 +38,40 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
         style.cornerStyle = .fixed
         style.background.cornerRadius = 0
         cover.configuration = style
-        if #available(iOS 26, *) {
-            cover.cornerConfiguration = .corners(radius: .containerConcentric(minimum: cardConfiguration.cornerRadius))
-        } else {
-            cover.layer.cornerRadius = cardConfiguration.cornerRadius
-            cover.layer.cornerCurve = .continuous
-        }
         cover.clipsToBounds = true
         cover.accessibilityIdentifier = "floatingExample.open"
         cover.addAction(UIAction { [weak self] _ in self?.openCover() }, for: .touchUpInside)
 
-        let controls = UIStackView(arrangedSubviews: [modes, hint])
+        radiusLabel.font = .preferredFont(forTextStyle: .subheadline)
+        radiusLabel.adjustsFontForContentSizeCategory = true
+        radiusLabel.numberOfLines = 0
+        radiusLabel.isAccessibilityElement = false
+        radiusSlider.maximumValue = Float(cardConfiguration.preferredContentSize.width / 2)
+        radiusSlider.value = Float(cardConfiguration.cornerRadius)
+        radiusSlider.accessibilityIdentifier = "floatingExample.cornerRadius"
+        radiusSlider.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            radiusSlider.value = radiusSlider.value.rounded()
+            cardConfiguration.cornerRadius = CGFloat(radiusSlider.value)
+            updateRadius()
+        }, for: .valueChanged)
+
+        let controls = UIStackView(arrangedSubviews: [modes, radiusLabel, radiusSlider, hint])
         controls.axis = .vertical
         controls.spacing = 12
         controls.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(controls)
+        controls.setCustomSpacing(2, after: radiusLabel)
+        controlsScroll.contentInsetAdjustmentBehavior = .never
+        view.addSubview(controlsScroll)
+        controlsScroll.addSubview(controls)
         view.addSubview(cover)
-        let safe = view.safeAreaLayoutGuide
+        let content = controlsScroll.contentLayoutGuide
         NSLayoutConstraint.activate([
-            controls.topAnchor.constraint(equalTo: safe.topAnchor, constant: 16),
-            controls.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
-            controls.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -16)
+            controls.topAnchor.constraint(equalTo: content.topAnchor),
+            controls.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            controls.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            controls.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            controls.widthAnchor.constraint(equalTo: controlsScroll.frameLayoutGuide.widthAnchor)
         ])
         reloadLocalizedContent()
     }
@@ -69,6 +85,18 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
         let cardSize = cardConfiguration.preferredContentSize
         cover.frame = CGRect(x: rtl ? safe.minX : safe.maxX - cardSize.width,
                              y: midY - cardSize.height / 2, width: cardSize.width, height: cardSize.height)
+
+        // 矮窗口将控件放在封面旁边，窄窗口在封面上方滚动，保留封面的系统转场起点。
+        var available = view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 16, dy: 16)
+        if available.width > available.height {
+            let minX = rtl ? cover.frame.maxX + 12 : available.minX
+            let maxX = rtl ? available.maxX : cover.frame.minX - 12
+            available.origin.x = minX
+            available.size.width = max(0, maxX - minX)
+        } else {
+            available.size.height = max(0, cover.frame.minY - 12 - available.minY)
+        }
+        controlsScroll.frame = available
     }
 
     override func reloadLocalizedContent() {
@@ -78,6 +106,21 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
         }
         hint.text = Localization.text("floatingExample.hint")
         cover.accessibilityLabel = Localization.text("floatingExample.open")
+        radiusSlider.accessibilityLabel = Localization.text("floatingExample.radius")
+        updateRadius()
+    }
+
+    private func updateRadius() {
+        let value = Localization.text("floatingExample.points", Int(cardConfiguration.cornerRadius))
+        radiusLabel.text = [Localization.text("floatingExample.radius"), value].joined(separator: "  ")
+        radiusSlider.accessibilityValue = value
+        if #available(iOS 26, *) {
+            cover.cornerConfiguration = .corners(radius: .containerConcentric(minimum: cardConfiguration.cornerRadius))
+        } else {
+            cover.layer.cornerRadius = cardConfiguration.cornerRadius
+            cover.layer.cornerCurve = .continuous
+        }
+        floatingWindow?.updateCornerRadius(cardConfiguration.cornerRadius)
     }
 
     private func openCover() {

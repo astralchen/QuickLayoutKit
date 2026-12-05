@@ -335,9 +335,8 @@ public final class FloatingWindowController: NSObject {
 
     private func prepareCard(in window: UIWindow, source: UIView, compactContent: UIView,
                              configuration: Configuration, session: Session) -> FloatingWindowCardView {
-        let radius = configuration.cornerRadius
         let card = FloatingWindowCardView(content: compactContent, label: configuration.restoreAccessibilityLabel,
-                                          cornerRadius: radius.isFinite && radius >= 0 ? radius : Configuration().cornerRadius)
+                                          cornerRadius: configuration.cornerRadius)
         self.configuration = configuration
         measurements.removeAll()
         self.card = card
@@ -433,6 +432,13 @@ public final class FloatingWindowController: NSObject {
         if let coordinator = nav.transitionCoordinator,
            coordinator.animate(alongsideTransition: nil, completion: { _ in finish() }) { return }
         finish()
+    }
+
+    /// 更新已最小化卡片的圆角，保留当前停靠位置。取值规则与 ``Configuration/cornerRadius`` 相同。
+    public func updateCornerRadius(_ radius: CGFloat) {
+        guard state == .minimized else { return }
+        configuration.cornerRadius = radius
+        card?.setCornerRadius(radius)
     }
 
     /// 请求在下一次布局时重新测量浮窗内容。
