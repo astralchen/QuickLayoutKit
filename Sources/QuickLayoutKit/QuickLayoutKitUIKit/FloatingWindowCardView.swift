@@ -166,8 +166,13 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
 /// 记录停靠侧和相对垂直位置，以便窗口大小变化后重新定位卡片。
 struct FloatingWindowPlacement {
     private(set) var left = false
-    private var verticalFraction: CGFloat = 0.2
+    private(set) var verticalFraction: CGFloat = 0.2
     var hiddenAtEdge = false
+
+    init(left: Bool = false, verticalFraction: CGFloat = 0.2) {
+        self.left = left
+        self.verticalFraction = verticalFraction
+    }
 
     func frame(in area: CGRect, preferredSize: CGSize) -> CGRect {
         let width = min(max(44, preferredSize.width), max(1, area.width))

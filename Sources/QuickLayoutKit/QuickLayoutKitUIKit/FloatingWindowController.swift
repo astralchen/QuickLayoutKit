@@ -41,6 +41,22 @@ public final class FloatingWindowController: NSObject {
     /// 根据候选停靠区域和视图特征返回期望尺寸的闭包。控制器在主线程上调用此闭包。
     public typealias ContentSizeProvider = @MainActor @Sendable (ContentSizeContext) -> CGSize
 
+    /// 没有手动停靠记录时使用的初始位置，水平方向随界面语言镜像。
+    public struct DockingPosition: Sendable {
+        public enum Edge: Sendable {
+            case leading, trailing
+        }
+
+        public let edge: Edge
+        /// 在卡片可移动高度内的比例。0 为顶部，1 为底部。
+        public let verticalFraction: CGFloat
+
+        public init(edge: Edge = .trailing, verticalFraction: CGFloat = 0.2) {
+            self.edge = edge
+            self.verticalFraction = verticalFraction.isFinite ? min(1, max(0, verticalFraction)) : 0.2
+        }
+    }
+
     /// 一次浮窗展示所使用的内容尺寸、停靠方式和辅助功能设置。
     public struct Configuration: Sendable {
         /// 卡片的首选尺寸，单位为点。默认值为 104 × 144 点。
@@ -54,6 +70,9 @@ public final class FloatingWindowController: NSObject {
         /// 同一轮测量会复用相同可用尺寸的结果。闭包返回的宽或高为非正数或非有限值时，
         /// 控制器回退到首选尺寸。闭包依赖的外部内容变化后，调用 ``FloatingWindowController/invalidateContentSize()``。
         public var contentSizeProvider: ContentSizeProvider?
+
+        /// 未设置时自动停靠在尾侧、距顶部约 20% 的可移动高度处。
+        public var initialDockingPosition: DockingPosition?
 
         /// 松手后浮窗的停靠方式。默认值为 `.visible`。
         public var docking: Docking
@@ -70,7 +89,8 @@ public final class FloatingWindowController: NSObject {
         ///   - restoreAccessibilityLabel: 恢复按钮的辅助功能标签，例如“恢复音乐房间”。
         public init(preferredContentSize: CGSize = CGSize(width: 104, height: 144),
                     contentSizeProvider: ContentSizeProvider? = nil, docking: Docking = .visible,
-                    restoreAccessibilityLabel: String? = nil) {
+                    restoreAccessibilityLabel: String? = nil, initialDockingPosition: DockingPosition? = nil) {
+            self.initialDockingPosition = initialDockingPosition
             self.preferredContentSize = preferredContentSize
             self.contentSizeProvider = contentSizeProvider
             self.docking = docking
@@ -88,6 +108,8 @@ public final class FloatingWindowController: NSObject {
     private var transition: UIViewPropertyAnimator?
     private var snap: UIViewPropertyAnimator?
     private var placement = FloatingWindowPlacement()
+    private let positionStorageKey: String?
+    private var manualPlacement: FloatingWindowPlacement?
     private var dragOrigin = CGPoint.zero
     private var measurements: [(maximum: CGSize, preferred: CGSize)] = []
 
@@ -101,7 +123,9 @@ public final class FloatingWindowController: NSObject {
     /// 创建绑定到指定窗口的浮窗控制器。
     ///
     /// - Parameter window: 承载浮窗和转场的窗口。控制器弱引用此窗口。
-    public init(window: UIWindow) {
+    /// - Parameter positionStorageKey: 指定后跨控制器和应用启动保存手动停靠位置。
+    public init(window: UIWindow, positionStorageKey: String? = nil) {
+        self.positionStorageKey = positionStorageKey
         self.window = window
         super.init()
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -148,7 +172,16 @@ public final class FloatingWindowController: NSObject {
         self.card = card
         session = Session(page: page, source: sourceView, attach: onRestore, close: onClose)
         state = .minimizing
-        placement = FloatingWindowPlacement()
+        if let positionStorageKey,
+           let saved = UserDefaults.standard.dictionary(forKey: positionStorageKey),
+           let left = saved["left"] as? Bool, let height = saved["height"] as? Double,
+           (0...1).contains(height) {
+            manualPlacement = FloatingWindowPlacement(left: left, verticalFraction: CGFloat(height))
+        }
+        let position = configuration.initialDockingPosition ?? DockingPosition()
+        let rtl = source.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        placement = manualPlacement ?? FloatingWindowPlacement(left: position.edge == .trailing ? rtl : !rtl,
+                                                               verticalFraction: position.verticalFraction)
         overlay.blocksBackground = true
         overlay.frame = window.bounds
         window.addSubview(overlay)
@@ -383,7 +416,6 @@ public final class FloatingWindowController: NSObject {
             pan.setTranslation(.zero, in: overlay)
         } else {
             card.frame = dockedFrame
-            placement.rememberHeight(of: card.frame, in: overlay.dockingArea.bounds)
         }
     }
 
@@ -436,11 +468,19 @@ public final class FloatingWindowController: NSObject {
             dragOrigin = card.frame.origin
         case .changed:
             updateDragPosition()
-        case .ended, .cancelled, .failed:
-            if gesture.state == .ended { updateDragPosition() }
+        case .ended:
+            updateDragPosition()
             placement.dock(card.frame, in: overlay.dockingArea.bounds, windowBounds: overlay.bounds,
-                           allowsHiding: gesture.state == .ended && configuration.docking == .allowsHiding,
+                           allowsHiding: configuration.docking == .allowsHiding,
                            draggedOriginX: dragOrigin.x + gesture.translation(in: overlay).x)
+            placement.rememberHeight(of: dockedFrame, in: overlay.dockingArea.bounds)
+            manualPlacement = FloatingWindowPlacement(left: placement.left, verticalFraction: placement.verticalFraction)
+            if let positionStorageKey {
+                UserDefaults.standard.set(["left": placement.left, "height": Double(placement.verticalFraction)],
+                                          forKey: positionStorageKey)
+            }
+            settle()
+        case .cancelled, .failed:
             settle()
         default: break
         }

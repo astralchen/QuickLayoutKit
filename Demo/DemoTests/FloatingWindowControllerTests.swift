@@ -7,6 +7,43 @@ import UIKit
 @MainActor
 @Suite(.serialized)
 struct FloatingWindowControllerTests {
+    @Test func manualDockSurvivesControllerAndDirectionChanges() throws {
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        let key = UUID().uuidString
+        defer {
+            window.isHidden = true
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        func present(_ position: FloatingWindowController.DockingPosition? = nil) throws -> (FloatingWindowController, UIView) {
+            let controller = FloatingWindowController(window: window, positionStorageKey: key)
+            let content = UIView()
+            try #require(controller.minimize(page, contentView: content, configuration: .init(initialDockingPosition: position), animated: false,
+                                             onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
+            return (controller, try #require(content.superview))
+        }
+        page.view.semanticContentAttribute = .forceRightToLeft
+        let (configured, configuredCard) = try present(.init(edge: .leading, verticalFraction: 1))
+        #expect(configuredCard.frame.midX > window.bounds.midX)
+        #expect(configuredCard.frame.midY > window.bounds.midY)
+        configured.close(animated: false)
+        let (first, card) = try present()
+        #expect(card.frame.midX < window.bounds.midX)
+        #expect(UserDefaults.standard.object(forKey: key) == nil)
+        let pan = CardTestPan()
+        pan.state = .began
+        first.drag(pan)
+        pan.movement = CGPoint(x: 0, y: 60)
+        pan.state = .ended
+        first.drag(pan)
+        let docked = card.frame
+        first.close(animated: false)
+        page.view.semanticContentAttribute = .forceLeftToRight
+        let (second, restored) = try present()
+        defer { second.close(animated: false) }
+        #expect(restored.frame == docked)
+    }
+
     @Test func thumbnailUsesSourceAndRestoresTheOriginalPage() async throws {
         let page = UIViewController()
         let nav = UINavigationController(rootViewController: UIViewController())
@@ -113,6 +150,7 @@ struct FloatingWindowControllerTests {
             let card = try #require(content.superview as? FloatingWindowCardView)
             let overlay = try #require(card.superview as? FloatingWindowOverlay)
             let size = card.bounds.size
+            let initialFrame = card.frame
             let windowBounds = overlay.bounds
             let target = CGPoint(x: topLeft ? windowBounds.minX : windowBounds.maxX - size.width,
                                  y: topLeft ? windowBounds.minY : windowBounds.maxY - size.height)
@@ -130,7 +168,11 @@ struct FloatingWindowControllerTests {
             pan.state = topLeft ? .ended : .cancelled
             controller.drag(pan)
             #expect(safe.contains(card.frame))
-            #expect(card.frame == overlay.dockingArea.resolve(desired, sideIsLeft: topLeft, docking: .visible))
+            if pan.state == .cancelled {
+                #expect(card.frame == initialFrame)
+            } else {
+                #expect(card.frame == overlay.dockingArea.resolve(desired, sideIsLeft: topLeft, docking: .visible))
+            }
             #expect(!card.restoreButton.isHidden)
             controller.close(animated: false)
         }

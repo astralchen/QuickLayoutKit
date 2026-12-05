@@ -45,6 +45,53 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         #endif
     }
 
+    func testManualDockReturnsAfterUnfolding() async throws {
+        #if compiler(>=6.4)
+        guard #available(iOS 27.1, *), ProcessInfo.processInfo.environment["VERIFY_FLOATING_WINDOW_PARTIAL_POSE"] == "1" else {
+            throw XCTSkip("Requires the Duo Device Hub pose driver")
+        }
+        continueAfterFailure = false
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        let window = try XCTUnwrap(windows.first(where: \.isKeyWindow))
+        let page = try XCTUnwrap(window.rootViewController)
+        let controller = FloatingWindowController(window: window)
+        let content = UIView()
+        // 宽度超过半屏，使竖向折叠带也必定与原停靠位置相交。
+        let size = CGSize(width: window.bounds.width * 0.6, height: window.bounds.height * 0.35)
+        XCTAssertTrue(controller.minimize(page, contentView: content, configuration: .init(preferredContentSize: size),
+                                          animated: false, onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
+        defer { controller.close(animated: false) }
+        let card = try XCTUnwrap(content.superview)
+        let overlay = try XCTUnwrap(card.superview)
+        func fold() -> CGRect? { overlay.reservedRegions(kind: .division).first?.frame }
+        XCTAssertNil(fold())
+        let initial = card.frame
+        let pan = CardTestPan()
+        pan.state = .began
+        controller.drag(pan)
+        pan.movement = CGPoint(x: -overlay.bounds.width, y: overlay.bounds.midY - initial.midY)
+        pan.state = .ended
+        controller.drag(pan)
+        let docked = card.frame
+        XCTAssertLessThan(docked.midX, overlay.bounds.midX)
+        XCTAssertNotEqual(docked, initial)
+        print("MANUAL_DOCK", docked)
+        print("FLOATING_WINDOW_POSE_REQUEST partial")
+        let avoided = await waitForCondition(attempts: 1500) {
+            guard let region = fold() else { return false }
+            return !docked.intersection(region).isEmpty && card.frame.intersection(region).isEmpty && !card.frame.isEmpty
+        }
+        XCTAssertTrue(avoided)
+        print("FOLDED_DOCK", card.frame, "DIVISION", try XCTUnwrap(fold()))
+        print("FLOATING_WINDOW_POSE_REQUEST open")
+        let restored = await waitForCondition(attempts: 1500) { fold() == nil && card.frame == docked }
+        print("UNFOLDED_DOCK", card.frame)
+        XCTAssertTrue(restored)
+        #else
+        throw XCTSkip("Requires the iOS 27.1 SDK")
+        #endif
+    }
+
     /// 按测试输出的标记在 Device Hub 中半折叠、旋转和展开设备，验证两个折叠方向的实际保留区域。
     func testFloatingWindowAcrossBothPartialPoses() async throws {
         #if compiler(>=6.4)

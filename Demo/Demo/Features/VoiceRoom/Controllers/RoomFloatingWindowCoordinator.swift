@@ -26,7 +26,7 @@ final class RoomFloatingWindowCoordinator {
               nav.topViewController === stage, floatingWindow == nil else { return }
         let tabs = nav.tabBarController as? AppTabBarController
         let origin = tabs?.selectedFeature
-        let controller = FloatingWindowController(window: window)
+        let controller = FloatingWindowController(window: window, positionStorageKey: "voiceRoom.floatingWindow.position")
         let title = Localization.text(room.information.titleKey)
         let card = RoomFloatingWindowContentView(room: room, title: title)
         stage.view.endEditing(true)
