@@ -392,6 +392,13 @@ public final class FloatingWindowController: NSObject {
         // UIKit 在缩小的一端取源视图。把同一张卡片临时交给该页面，并保留用户拖动后的窗口坐标。
         let frame = card.frame
         let original = page.preferredTransition
+        // 展开时由卡片保留起点的圆角，透明子视图为 UIKit 提供同一位置的页面缩放端点。
+        let expansionSource = restoring && animated ? UIView(frame: card.bounds) : nil
+        if let expansionSource {
+            expansionSource.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            expansionSource.isUserInteractionEnabled = false
+            card.addSubview(expansionSource)
+        }
         page.preferredTransition = .zoom { [weak overlay, weak card] context in
             guard let overlay, let card, let host = context.sourceViewController.viewIfLoaded else { return nil }
             if card.superview !== host {
@@ -399,7 +406,7 @@ public final class FloatingWindowController: NSObject {
                 card.frame = host.convert(frame, from: overlay)
                 card.layoutIfNeeded()
             }
-            return card
+            return expansionSource ?? card
         }
         card.isUserInteractionEnabled = false
         if restoring {
@@ -408,6 +415,7 @@ public final class FloatingWindowController: NSObject {
             nav.popViewController(animated: animated)
         }
         let finish = { [self] in
+            defer { expansionSource?.removeFromSuperview() }
             guard self.card === card, state == (restoring ? .restoring : .minimizing) else { return }
             page.preferredTransition = original
             // UIKit 可能取消可交互转场，以最终导航栈为准。
