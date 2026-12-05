@@ -554,6 +554,10 @@ floatingWindow.minimize(page, in: navigationController, contentView: coverView,
                         configuration: .init(cornerRadius: 24))
 ```
 
+导航重载默认恢复到原栈。语音房通过 `resolveRestoreNavigationController` 在点开浮窗时选择当前可见的页面。从视频详情恢复房间，再次最小化或离开房间时会回到同一个视频详情。
+
+语音房启用 `FloatingWindowController(window:positionStorageKey:usesSeparateWindow:)` 的独立窗口模式。停靠卡片位于同一场景的透明窗口中，后来展示的业务弹层仍可接收卡片以外的触摸和键盘输入。点卡片时，组件将缩放端点移回业务窗口。如果当前有弹层，语音房在其上方全屏展开，再次最小化后回到原弹层，保留未提交的内容。
+
 在 Demo 的「示例 → 浮窗转场对照」中，用同一张封面对比默认 Push、系统 Zoom 和浮窗。用圆角滑块在 0–54 pt 间调整，初始值为 14 pt。切换模式会保留选值，已最小化的卡片也会实时更新。点封面展开，点「最小化」收回。在浮窗模式下，还可以拖动卡片再展开。
 
 自定义页面容器可以使用下面的回调重载。收起前先捕获页面，然后在回调里同步移出页面。恢复回调把**同一个控制器**装回可见的导航层级，返回成功后，组件从浮窗当前位置向实际目标区域放大。

@@ -20,13 +20,12 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         return false
     }
 
-    /// 将位于导航栈顶的房间页面收起为浮窗，并记住恢复时使用的标签页和导航控制器。
+    /// 将位于导航栈顶的房间收起为浮窗，点开时从当前窗口的可见页面恢复。
     func minimize(_ stage: VoiceRoomViewController, room: RoomListing) {
         guard let window = stage.viewIfLoaded?.window, let nav = stage.navigationController,
               nav.topViewController === stage, floatingWindow == nil else { return }
-        let tabs = nav.tabBarController as? AppTabBarController
-        let origin = tabs?.selectedFeature
-        let controller = FloatingWindowController(window: window, positionStorageKey: "voiceRoom.floatingWindow.position")
+        let controller = FloatingWindowController(window: window, positionStorageKey: "voiceRoom.floatingWindow.position",
+                                                  usesSeparateWindow: true)
         let title = Localization.text(room.information.titleKey)
         let card = RoomFloatingWindowContentView(room: room, title: title)
         stage.view.endEditing(true)
@@ -35,13 +34,9 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         let started = controller.minimize(stage, in: nav, contentView: card, configuration: .init(
             contentSizeProvider: { card.sizeThatFits($0.maximumContentSize) },
             restoreAccessibilityLabel: Localization.text("liveRoom.floatingWindow.restore", title)
-        ), prepareToRestore: { [weak nav, weak tabs] in
-            guard let nav else { return false }
-            // 浮窗可能在其他标签页的面板上方被点按。先收起面板，再切回原标签页。
-            let root: UIViewController = tabs ?? nav
-            if root.presentedViewController != nil { root.dismiss(animated: false) }
-            if let origin { tabs?.select(origin) }
-            return true
+        ), resolveRestoreNavigationController: { [weak window] restore in
+            guard let window, let root = window.rootViewController else { return restore(nil) }
+            Self.prepareRestore(from: root, in: window, restore: restore)
         }) { [weak self] page in
             if let stage = page as? VoiceRoomViewController {
                 stage.isMinimized = false
@@ -57,6 +52,37 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         }
     }
 
+    private static func prepareRestore(from controller: UIViewController, in window: UIWindow,
+                                       restore: @escaping @MainActor (UINavigationController?) -> Void) {
+        if var presenter = controller.presentedViewController {
+            while let next = presenter.presentedViewController { presenter = next }
+            if let transition = presenter.transitionCoordinator, presenter.isBeingPresented || presenter.isBeingDismissed {
+                let scheduled = transition.animate(alongsideTransition: nil) { _ in
+                    DispatchQueue.main.async { prepareRestore(from: controller, in: window, restore: restore) }
+                }
+                if !scheduled { restore(nil) }
+                return
+            }
+            guard presenter.viewIfLoaded?.window === window, !presenter.isBeingDismissed,
+                  !presenter.isBeingPresented, presenter.transitionCoordinator == nil else { return restore(nil) }
+            let host = RoomOverlayNavigationController()
+            presenter.present(host, animated: false) {
+                // UIKit 在 present 的完成回调返回后才释放本次转场的 coordinator。
+                DispatchQueue.main.async {
+                    restore(host)
+                    if host.viewControllers.count == 1 { host.dismiss(animated: false) }
+                }
+            }
+        } else if let tabs = controller as? UITabBarController, let selected = tabs.selectedViewController {
+            prepareRestore(from: selected, in: window, restore: restore)
+        } else if let split = controller as? UISplitViewController,
+                  let column = split.viewControllers.last(where: { $0.viewIfLoaded?.window === window }) {
+            prepareRestore(from: column, in: window, restore: restore)
+        } else {
+            restore(controller as? UINavigationController)
+        }
+    }
+
     func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController) {
         (page as? VoiceRoomViewController)?.isMinimized = false
         clear()
@@ -65,6 +91,35 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     private func clear() {
         floatingWindow = nil
         roomID = nil
+    }
+}
+
+/// 保留原弹层，在它上方用全屏导航执行房间的 Zoom。弹出最后一个业务页面后撤下透明容器。
+private final class RoomOverlayNavigationController: UINavigationController, UINavigationControllerDelegate {
+    private let backdrop = UIViewController()
+    private var hasShownRoom = false
+
+    init() {
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        backdrop.view.backgroundColor = .clear
+        setViewControllers([backdrop], animated: false)
+        setNavigationBarHidden(true, animated: false)
+        delegate = self
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        setNavigationBarHidden(viewController === backdrop, animated: animated)
+    }
+
+    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        if viewController === backdrop {
+            if hasShownRoom { dismiss(animated: false) }
+        } else {
+            hasShownRoom = true
+        }
     }
 }
 

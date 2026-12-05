@@ -89,10 +89,77 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["liveRoom.room.avatar.button"].waitForExistence(timeout: 5))
         XCTAssertEqual(follow.label, "已关注")
         minimize(app)
-        app.buttons.matching(identifier: "app.tab.video").element(boundBy: 0).tap()
+        XCTAssertTrue(app.collectionViews["video.shelf.featured"].waitForExistence(timeout: 5))
         app.buttons["floatingWindow.close"].tap()
         XCTAssertFalse(restore.exists)
         XCTAssertTrue(app.buttons.matching(identifier: "app.tab.video").element(boundBy: 0).isSelected)
+    }
+
+    func testLeavingRestoredRoomReturnsToCurrentVideoDetail() {
+        let app = enterRoom()
+        minimize(app)
+        app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let sections = app.segmentedControls["video.sections"].firstMatch
+        XCTAssertTrue(sections.waitForExistence(timeout: 5))
+        app.buttons["floatingWindow.restore"].tap()
+        let exit = app.buttons["liveRoom.exit.menu"]
+        XCTAssertTrue(exit.waitForExistence(timeout: 5))
+        exit.tap()
+        app.buttons["离开房间"].tap()
+        XCTAssertTrue(sections.waitForExistence(timeout: 5))
+        XCTAssertTrue(sections.isHittable)
+    }
+
+    func testRestoringFromExamplesSplitKeepsSelectedTab() {
+        let app = enterRoom()
+        minimize(app)
+        let examples = app.buttons.matching(identifier: "app.tab.examples").firstMatch
+        examples.tap()
+        app.buttons["floatingWindow.restore"].tap()
+        XCTAssertTrue(app.buttons["liveRoom.exit.menu"].waitForExistence(timeout: 5))
+        minimize(app)
+        XCTAssertTrue(examples.isSelected)
+    }
+
+    func testRestoreAbovePresentedCommentEditorAndMinimizeBackToDraft() {
+        let app = enterRoom()
+        minimize(app)
+        let restore = app.buttons["floatingWindow.restore"]
+        app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        app.buttons["video.action.comment"].tap()
+        let editor = app.textViews["video.comment.editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let draft = "Duo comment draft"
+        editor.tap()
+        editor.typeText(draft)
+        XCTAssertTrue(restore.isHittable)
+        captureDisplays("评论弹层和已输入的草稿上方的浮窗")
+        restore.tap()
+        XCTAssertTrue(app.buttons["liveRoom.exit.menu"].waitForExistence(timeout: 5))
+        captureDisplays("从评论弹层恢复的房间")
+        minimize(app)
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, draft)
+        XCTAssertTrue(restore.isHittable)
+        editor.tap()
+        editor.typeText(" saved")
+        XCTAssertEqual(editor.value as? String, draft + " saved")
+        captureDisplays("再次最小化后在原评论弹层继续编辑")
+    }
+
+    private func captureDisplays(_ name: String) {
+        var screens: [XCUIScreen] = [.main]
+        #if targetEnvironment(simulator)
+        if #available(iOS 27.1, *) { screens = XCUIScreen.screens }
+        #endif
+        for (index, screen) in screens.enumerated() {
+            let attachment = XCTAttachment(screenshot: screen.screenshot())
+            attachment.name = "\(name)-display\(index)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
     }
 
     func testReleaseNearTopAndBottomReturnsCardToSafeEdges() {

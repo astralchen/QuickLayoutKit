@@ -1,5 +1,16 @@
 import UIKit
 
+/// 停靠卡片所在的场景窗口。键盘焦点保留在业务窗口，空白区域的触摸继续向下传递。
+final class FloatingWindowDockingWindow: UIWindow {
+    weak var overlay: FloatingWindowOverlay?
+    override var canBecomeKey: Bool { false }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard let overlay, overlay.window === self else { return nil }
+        return overlay.hitTest(convert(point, to: overlay), with: event)
+    }
+}
+
 /// 承载浮窗卡片和转场快照的窗口覆盖视图。
 ///
 /// 最小化完成后，卡片以外的触摸交给下方页面处理。

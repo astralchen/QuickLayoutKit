@@ -197,6 +197,8 @@ public final class FloatingWindowController: NSObject {
     public private(set) var state: State = .idle
     private weak var window: UIWindow?
     private let overlay = FloatingWindowOverlay()
+    private let usesSeparateWindow: Bool
+    private var dockingWindow: FloatingWindowDockingWindow?
     private var card: FloatingWindowCardView?
     private var session: Session?
     private var configuration = Configuration()
@@ -209,8 +211,13 @@ public final class FloatingWindowController: NSObject {
     private var dragOrigin = CGPoint.zero
     private var measurements: [(maximum: CGSize, preferred: CGSize)] = []
 
-    private struct NavigationHost {
+    /// 点开浮窗时选择导航栈。宿主可在弹层展示完成后回传目标，传入 nil 会保留浮窗。
+    public typealias RestoreNavigationController = @MainActor (@escaping @MainActor (UINavigationController?) -> Void) -> Void
+
+    @MainActor private struct NavigationHost {
         weak var controller: UINavigationController?
+        let prepare: () -> Bool
+        let destination: RestoreNavigationController?
     }
 
     private var navigationHost: NavigationHost?
@@ -229,8 +236,10 @@ public final class FloatingWindowController: NSObject {
     ///
     /// - Parameter window: 承载浮窗和转场的窗口。控制器弱引用此窗口。
     /// - Parameter positionStorageKey: 指定后跨控制器和应用启动保存手动停靠位置。
-    public init(window: UIWindow, positionStorageKey: String? = nil) {
+    /// - Parameter usesSeparateWindow: 停靠时在同一场景的透明窗口显示卡片，覆盖后来展示的业务弹层。
+    public init(window: UIWindow, positionStorageKey: String? = nil, usesSeparateWindow: Bool = false) {
         self.positionStorageKey = positionStorageKey
+        self.usesSeparateWindow = usesSeparateWindow
         self.window = window
         super.init()
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -309,40 +318,52 @@ public final class FloatingWindowController: NSObject {
     }
 
     /// 将导航栈顶页面收起为浮窗。iOS 18 起由 UINavigationController 执行系统 Zoom 转场。
-    /// 恢复时将同一个页面推回原导航栈。跨标签页时，可在 prepareToRestore 中切回该栈。
+    /// 恢复时将同一个页面推回原导航栈，或推入 restoreNavigationController 当时返回的导航栈。
+    /// 该闭包返回 nil 时保留浮窗，用户可稍后再试。
     /// 返回 false 可暂缓恢复。iOS 15–17 使用组件的快照转场。
     @discardableResult
     public func minimize(_ page: UIViewController, in navigationController: UINavigationController,
                          contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
                          prepareToRestore: @escaping () -> Bool = { true },
+                         restoreNavigationController: (() -> UINavigationController?)? = nil,
+                         onClose: @escaping (UIViewController) -> Void = { _ in }) -> Bool {
+        let resolve: RestoreNavigationController?
+        if let target = restoreNavigationController {
+            resolve = { completion in completion(target()) }
+        } else {
+            resolve = nil
+        }
+        return minimize(page, in: navigationController, contentView: contentView, configuration: configuration,
+                        animated: animated, prepareToRestore: prepareToRestore, resolveRestoreNavigationController: resolve,
+                        onClose: onClose)
+    }
+
+    /// 宿主需要先展示导航容器时，待展示完成后调用 resolveRestoreNavigationController 收到的回调。
+    @discardableResult
+    public func minimize(_ page: UIViewController, in navigationController: UINavigationController,
+                         contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
+                         prepareToRestore: @escaping () -> Bool = { true },
+                         resolveRestoreNavigationController: RestoreNavigationController?,
                          onClose: @escaping (UIViewController) -> Void = { _ in }) -> Bool {
         guard state == .idle, let window, let source = page.viewIfLoaded, source.window === window,
               !source.bounds.isEmpty, navigationController.topViewController === page,
               navigationController.viewControllers.count > 1, navigationController.transitionCoordinator == nil else { return false }
 
-        let prepare = { [weak navigationController, weak window] in
-            guard prepareToRestore(), let nav = navigationController, let window,
-                  nav.viewIfLoaded?.window === window, nav.transitionCoordinator == nil,
-                  !nav.viewControllers.contains(page), page.parent == nil else { return false }
-            return true
-        }
+        let host = NavigationHost(controller: navigationController, prepare: prepareToRestore, destination: resolveRestoreNavigationController)
         if #available(iOS 18.0, *) {
-            let session = Session(page: page, source: nil, hasCustomSource: false, attach: { _ in prepare() }, close: onClose)
+            let session = Session(page: page, source: nil, hasCustomSource: false, attach: { _ in true }, close: onClose)
             let compact = contentView ?? Self.imageView(Self.snapshot(source), mode: .scaleAspectFit)
             let card = prepareCard(in: window, source: source, compactContent: compact,
                                    configuration: configuration, session: session)
-            navigationHost = NavigationHost(controller: navigationController)
+            navigationHost = host
             delegate?.floatingWindowController(self, willShow: page)
             navigate(page, in: navigationController, card: card, restoring: false, animated: animated)
             return true
         }
         return minimize(page, contentView: contentView, configuration: configuration, animated: animated) {
+            navigationHost = host
             navigationController.popViewController(animated: false)
-        } onRestore: { [weak navigationController] original in
-            guard prepare() else { return false }
-            navigationController?.pushViewController(original, animated: false)
-            return true
-        } onClose: { original in onClose(original) }
+        } onRestore: { _ in true } onClose: { original in onClose(original) }
     }
 
     private func prepareCard(in window: UIWindow, source: UIView, compactContent: UIView,
@@ -391,6 +412,20 @@ public final class FloatingWindowController: NSObject {
     }
 
     private func showCard(_ card: FloatingWindowCardView) {
+        if usesSeparateWindow, let window, let scene = window.windowScene {
+            let dock = FloatingWindowDockingWindow(windowScene: scene)
+            dock.windowLevel = .init(rawValue: window.windowLevel.rawValue + 1)
+            dock.backgroundColor = .clear
+            let root = UIViewController()
+            root.view.backgroundColor = .clear
+            dock.rootViewController = root
+            dock.overlay = overlay
+            dockingWindow = dock
+            dock.isHidden = false
+            root.view.addSubview(overlay)
+            overlay.frame = root.view.bounds
+            overlay.layoutIfNeeded()
+        }
         if card.superview !== overlay { overlay.addSubview(card) }
         card.isHidden = false
         card.frame = dockedFrame
@@ -398,6 +433,16 @@ public final class FloatingWindowController: NSObject {
         state = .minimized
         overlay.blocksBackground = false
         UIAccessibility.post(notification: .layoutChanged, argument: card.restoreButton)
+    }
+
+    /// 恢复前将端点放回执行转场的业务窗口，保留停靠位置。
+    private func moveOverlayBack(to window: UIWindow) {
+        guard let dock = dockingWindow else { return }
+        let frame = dock.convert(overlay.convert(overlay.bounds, to: dock), to: window)
+        window.addSubview(overlay)
+        overlay.frame = frame
+        dock.isHidden = true
+        dockingWindow = nil
     }
 
     @available(iOS 18.0, *)
@@ -497,22 +542,50 @@ public final class FloatingWindowController: NSObject {
         state = .restoring
         endDragging(reason: .cancelled)
         overlay.blocksBackground = true
-        if #available(iOS 18.0, *), let navigationHost, let card {
-            delegate?.floatingWindowController(self, willRestore: session.page)
-            guard let nav = navigationHost.controller else {
-                endFailedRestore(session, reason: .targetNotInWindow)
-                return
-            }
-            guard session.attach(session.page) else {
-                state = .minimized
-                overlay.blocksBackground = false
-                settle()
-                delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: .hostDeclined)
-                return
-            }
-            navigate(session.page, in: nav, card: card, restoring: true, animated: animated)
+        delegate?.floatingWindowController(self, willRestore: session.page)
+        guard let host = navigationHost, let card else {
+            restoreWithSnapshot(session, in: window, animated: animated, attach: session.attach)
             return
         }
+        if host.destination == nil, host.controller == nil {
+            endFailedRestore(session, reason: .targetNotInWindow)
+            return
+        }
+        guard host.prepare() else {
+            declineRestore(session)
+            return
+        }
+        var resolved = false
+        let restoreTo: @MainActor (UINavigationController?) -> Void = { [weak self] nav in
+            guard !resolved, let self, state == .restoring, self.card === card else { return }
+            resolved = true
+            guard session.page.parent == nil, let nav, nav.viewIfLoaded?.window === window, nav.transitionCoordinator == nil,
+                  !nav.viewControllers.contains(session.page) else {
+                declineRestore(session)
+                return
+            }
+            if #available(iOS 18.0, *) {
+                moveOverlayBack(to: window)
+                navigate(session.page, in: nav, card: card, restoring: true, animated: animated)
+            } else {
+                restoreWithSnapshot(session, in: window, animated: animated) { page in
+                    nav.pushViewController(page, animated: false)
+                    return true
+                }
+            }
+        }
+        if let destination = host.destination { destination(restoreTo) } else { restoreTo(host.controller) }
+    }
+
+    private func declineRestore(_ session: Session) {
+        state = .minimized
+        overlay.blocksBackground = false
+        settle()
+        delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: .hostDeclined)
+    }
+
+    private func restoreWithSnapshot(_ session: Session, in window: UIWindow, animated: Bool,
+                                     attach: (UIViewController) -> Bool) {
         // 保留当前窗口的背景快照，让宿主先完成目标页面、标签栏和分栏的布局。
         overlay.isHidden = true
         let background = window.snapshotView(afterScreenUpdates: true)
@@ -522,16 +595,13 @@ public final class FloatingWindowController: NSObject {
             background.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             overlay.insertSubview(background, at: 0)
         }
-        delegate?.floatingWindowController(self, willRestore: session.page)
-        guard session.attach(session.page) else {
+        guard attach(session.page) else {
             background?.removeFromSuperview()
-            state = .minimized
-            overlay.blocksBackground = false
-            settle()
-            delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: .hostDeclined)
+            declineRestore(session)
             return
         }
         window.layoutIfNeeded()
+        moveOverlayBack(to: window)
         window.bringSubviewToFront(overlay)
         if session.page.viewIfLoaded?.window !== window {
             // UIKit 有时会在下一个主运行循环才挂载推入的页面，待目标视图进入窗口后再计算终点。
@@ -619,7 +689,7 @@ public final class FloatingWindowController: NSObject {
     ///
     /// - Parameter animated: 是否使用关闭动画。传入 `false` 也可立即结束正在进行的关闭动画。
     public func close(animated: Bool = true) {
-        if state == .minimizing, navigationHost != nil {
+        if #available(iOS 18.0, *), state == .minimizing, navigationHost != nil {
             pendingCloseAnimated = (pendingCloseAnimated ?? true) && animated
             return
         }
@@ -645,6 +715,8 @@ public final class FloatingWindowController: NSObject {
     private func reset() {
         isDragging = false
         overlay.removeFromSuperview()
+        dockingWindow?.isHidden = true
+        dockingWindow = nil
         overlay.subviews.forEach { $0.removeFromSuperview() }
         session = nil
         navigationHost = nil

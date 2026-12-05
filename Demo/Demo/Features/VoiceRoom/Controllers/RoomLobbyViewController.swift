@@ -87,7 +87,10 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
         }
         stage.hidesBottomBarWhenPushed = true
         if #available(iOS 18.0, *) {
-            stage.preferredTransition = .zoom { _ in sourceView() }
+            stage.preferredTransition = .zoom { [weak self] context in
+                guard context.sourceViewController === self else { return nil }
+                return sourceView()
+            }
         }
         navigationController.pushViewController(stage, animated: true)
     }

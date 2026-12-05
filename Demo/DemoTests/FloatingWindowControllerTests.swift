@@ -101,6 +101,79 @@ struct FloatingWindowControllerTests {
         #expect(window.child("floatingWindow.card") == nil)
     }
 
+    @Test func navigationRestoreWaitsForCurrentStack() async throws {
+        let origin = UINavigationController(rootViewController: UIViewController())
+        let detail = UIViewController()
+        let current = UINavigationController(rootViewController: detail)
+        let tabs = UITabBarController()
+        tabs.viewControllers = [origin, current]
+        let window = try makeVisibleTestWindow(rootViewController: tabs)
+        defer { window.isHidden = true }
+        let room = UIViewController()
+        origin.pushViewController(room, animated: false)
+        try #require(await waitForCondition { room.viewIfLoaded?.window === window })
+
+        var destination: UINavigationController?
+        let floating = FloatingWindowController(window: window)
+        let started = floating.minimize(room, in: origin, animated: false, restoreNavigationController: { destination })
+        try #require(started)
+        try #require(await waitForCondition { floating.state == .minimized })
+        floating.restore(animated: false)
+        #expect(floating.state == .minimized)
+        #expect(room.parent == nil)
+        tabs.selectedViewController = current
+        try #require(await waitForCondition { detail.viewIfLoaded?.window === window })
+        destination = current
+        floating.restore(animated: false)
+        try #require(await waitForCondition { floating.state == .idle })
+        #expect(current.viewControllers == [detail, room])
+        #expect(origin.viewControllers.count == 1)
+    }
+
+    @Test(arguments: [UIModalPresentationStyle.pageSheet, .fullScreen])
+    func roomRestoresAbovePresentedPageAndLeavesItsPresenterIntact(_ style: UIModalPresentationStyle) async throws {
+        let root = UIViewController()
+        let nav = UINavigationController(rootViewController: root)
+        let window = try makeVisibleTestWindow(rootViewController: nav)
+        defer { window.isHidden = true }
+        let scene = try #require(window.windowScene)
+        let originalKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let coordinator = RoomFloatingWindowCoordinator()
+        let room = try #require(RoomListing.catalog.first)
+        let stage = VoiceRoomViewController()
+        nav.pushViewController(stage, animated: false)
+        try #require(await waitForCondition { stage.viewIfLoaded?.window === window })
+        coordinator.minimize(stage, room: room)
+        func dock() -> UIWindow? {
+            scene.windows.first { $0 is FloatingWindowDockingWindow && !$0.isHidden }
+        }
+        try #require(await waitForCondition { dock() != nil })
+        let cardWindow = try #require(dock())
+        #expect(cardWindow.windowLevel > window.windowLevel)
+        #expect(cardWindow.canBecomeKey == false)
+        #expect(scene.windows.first(where: \.isKeyWindow) === originalKeyWindow)
+        #expect(cardWindow.hitTest(.zero, with: nil) == nil)
+        let sheet = UIViewController()
+        sheet.modalPresentationStyle = style
+        nav.present(sheet, animated: false)
+        try #require(await waitForCondition { sheet.viewIfLoaded?.window === window })
+        let restore = try #require(cardWindow.child("floatingWindow.restore") as? UIButton)
+        let center = restore.convert(CGPoint(x: restore.bounds.midX, y: restore.bounds.midY), to: cardWindow)
+        #expect(cardWindow.hitTest(center, with: nil) === restore)
+        #expect(coordinator.handleSelection(room))
+        try #require(await waitForCondition { !stage.isMinimized && stage.viewIfLoaded?.window === window })
+        #expect(stage.view.bounds.size == window.bounds.size)
+        #expect(cardWindow.isHidden)
+        #expect(sheet.presentedViewController === stage.navigationController)
+        coordinator.minimize(stage, room: room)
+        try #require(await waitForCondition { dock() != nil && sheet.presentedViewController == nil })
+        #expect(nav.presentedViewController === sheet)
+        #expect(sheet.view.window === window)
+        let close = try #require(dock()?.child("floatingWindow.close") as? UIButton)
+        close.sendActions(for: .touchUpInside)
+        try #require(await waitForCondition { dock() == nil })
+    }
+
     @Test func minimizedCornerRadiusUsesEachSessionsConfiguration() throws {
         let page = UIViewController()
         let window = try makeVisibleTestWindow(rootViewController: page)
