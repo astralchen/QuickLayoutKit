@@ -4,7 +4,7 @@ import UIKit
 /// 短评写入当前影片的本机记录。取消编辑不会创建空记录。
 final class VideoCommentEditorViewController: QuickLayoutHostingController, UITextViewDelegate {
     private let film = JournalLabel(.headline)
-    private let editor = UITextView()
+    private let editor = QuickLayoutTextField()
     private let post: (String) -> Void
     init(title: String, post: @escaping (String) -> Void) {
         self.post = post
@@ -18,8 +18,10 @@ final class VideoCommentEditorViewController: QuickLayoutHostingController, UITe
         quickLayoutKeyboardSafeAreaBehavior = .followsDockedKeyboard()
         view.backgroundColor = .systemBackground
         title = Localization.text("video.comment")
+        editor.placeholder = Localization.text("video.comment.placeholder")
         editor.font = .preferredFont(forTextStyle: .body)
-        editor.adjustsFontForContentSizeCategory = true
+        editor.scrollsWhenHeightConstrained = true
+        editor.animateHeightChange = false
         editor.backgroundColor = .secondarySystemBackground
         editor.layer.cornerRadius = 12
         editor.delegate = self

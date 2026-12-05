@@ -176,6 +176,28 @@ struct QuickLayoutTextFieldTests {
         #expect(view.intrinsicContentSize.height == empty)
     }
 
+    @Test func constrainedViewportScrollsWithoutALineLimit() {
+        let view = editor()
+        view.text = "One\nTwo\nThree\nFour"
+        let fittedHeight = view.intrinsicContentSize.height
+        #expect(!view.isScrollEnabled)
+
+        view.scrollsWhenHeightConstrained = true
+        #expect(view.isScrollEnabled)
+        #expect(view.intrinsicContentSize.height == fittedHeight)
+
+        view.bounds.size.height = fittedHeight
+        view.layoutIfNeeded()
+        #expect(!view.isScrollEnabled)
+
+        view.bounds.size.height = fittedHeight / 2
+        view.layoutIfNeeded()
+        #expect(view.isScrollEnabled)
+
+        view.scrollsWhenHeightConstrained = false
+        #expect(!view.isScrollEnabled)
+    }
+
     @available(iOS 16.0, *)
     @Test func defaultLineLimitsMatchVerticalSwiftUITextField() {
         let proposal = CGSize(width: 240, height: 1000)
@@ -261,6 +283,49 @@ struct QuickLayoutTextFieldTests {
         view.bounds.size.width = 320
         view.layoutIfNeeded()
         #expect(view.intrinsicContentSize.height == wide)
+        #expect(!view.isScrollEnabled)
+    }
+
+    @Test(arguments: [11.25, 15.5, 17.25, 19.75, 23.5, 31.25, 42.5] as [CGFloat])
+    func lineLimitFitsTheLastVisibleLine(fontSize: CGFloat) {
+        let view = editor()
+        view.font = .systemFont(ofSize: fontSize)
+        view.textContainerInset = UIEdgeInsets(top: 4.25, left: 0, bottom: 5.5, right: 0)
+        view.text = "x\nx\nx"
+        let threeLines = view.intrinsicContentSize.height
+
+        view.lineLimit(3)
+        #expect(view.intrinsicContentSize.height == threeLines)
+        #expect(!view.isScrollEnabled)
+
+        view.text.append("\nx")
+        #expect(view.intrinsicContentSize.height == threeLines)
+        #expect(view.isScrollEnabled)
+
+        view.text = ""
+        view.lineLimit(3, reservesSpace: true)
+        #expect(view.intrinsicContentSize.height == threeLines)
+        #expect(!view.isScrollEnabled)
+    }
+
+    @Test func lineFragmentPaddingUpdatesHeightWithoutChangingBoundsWidth() {
+        let view = editor(width: 160).lineLimit(2)
+        view.text = "width width width"
+        let initial = view.intrinsicContentSize.height
+        #expect(!view.isScrollEnabled)
+
+        view.textContainer.lineFragmentPadding = 40
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        let wrapped = view.sizeThatFits(view.bounds.size).height
+        #expect(wrapped > initial)
+        #expect(view.intrinsicContentSize.height == wrapped)
+        #expect(view.isScrollEnabled)
+
+        view.textContainer.lineFragmentPadding = 5
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        #expect(view.intrinsicContentSize.height == initial)
         #expect(!view.isScrollEnabled)
     }
 

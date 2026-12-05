@@ -110,13 +110,20 @@ open class QuickLayoutTextField: UITextView {
     /// 高度动画的时长，单位为秒。默认 0.2 秒，设为 0 时立即应用新高度。
     public var animationDuration: TimeInterval = 0.2
 
+    /// 父布局分配的高度不足以显示正文时，允许在输入框内滚动。默认仅在超出行数上限时滚动。
+    public var scrollsWhenHeightConstrained = false {
+        didSet { refreshHeight() }
+    }
+
     private var isConfigured = false
     private var measuredContentHeight: CGFloat = 0
     private var measuredWidth: CGFloat = 0
+    private var measuredLineFragmentPadding: CGFloat = 0
     private var displayedHeight: CGFloat?
     private var isRefreshing = false
     private var heightAnimator: UIViewPropertyAnimator?
-    private var lineMetrics: (font: UIFont, first: CGFloat, advance: CGFloat)?
+    private var lineHeightFont: UIFont?
+    private var lineHeights: [Int: CGFloat] = [:]
     private let placeholderLabel = UILabel()
 
     public override init(frame: CGRect, textContainer: NSTextContainer?) {
@@ -160,12 +167,21 @@ open class QuickLayoutTextField: UITextView {
         didSet { updatePlaceholderAppearance() }
     }
     public override var textContainerInset: UIEdgeInsets {
-        didSet { refreshHeight() }
+        didSet {
+            if textContainerInset.top != oldValue.top || textContainerInset.bottom != oldValue.bottom {
+                lineHeights.removeAll(keepingCapacity: true)
+            }
+            refreshHeight()
+        }
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds.width != measuredWidth { refreshHeight() }
+        if !hasCurrentMeasurement {
+            refreshHeight()
+        } else if scrollsWhenHeightConstrained, let displayedHeight {
+            updateScrolling(fittedHeight: displayedHeight)
+        }
         if textFieldStyle != .plain { updateBorderRadius() }
         updatePlaceholderVisibility()
         guard !placeholderLabel.isHidden else { return }
@@ -193,7 +209,7 @@ open class QuickLayoutTextField: UITextView {
             layer.cornerRadius = 0
             return
         }
-        let contentHeight = measuredWidth == bounds.width
+        let contentHeight = hasCurrentMeasurement
             ? measuredContentHeight : measurement(width: bounds.width).contentHeight
         let context = TextFieldStyle.ResolutionContext(
             size: bounds.size, singleLineHeight: heightForLines(1),
@@ -224,30 +240,42 @@ open class QuickLayoutTextField: UITextView {
 
     private func heightForLines(_ count: Int) -> CGFloat {
         let font = font ?? .preferredFont(forTextStyle: .body)
-        // 用 UITextView 实测首行高度和后续每行的平均增量，将系统行距和像素取整计入行数上限。
-        // 字体变化时才重新测量样本。
-        if lineMetrics?.font != font {
-            let sample = UITextView()
-            sample.font = font
-            sample.textContainerInset = .zero
-            let proposal = CGSize(width: 1024, height: CGFloat.greatestFiniteMagnitude)
-            sample.text = "x"
-            let first = sample.sizeThatFits(proposal).height
-            sample.text = Array(repeating: "x", count: 17).joined(separator: "\n")
-            let advance = (sample.sizeThatFits(proposal).height - first) / 16
-            lineMetrics = (font, first, advance)
+        if lineHeightFont != font {
+            lineHeightFont = font
+            lineHeights.removeAll(keepingCapacity: true)
         }
-        let metrics = lineMetrics!
-        let padding = textContainerInset.top + textContainerInset.bottom
-        return ceil(metrics.first + CGFloat(max(1, count) - 1) * metrics.advance + padding)
+
+        // 将内边距交给 UIKit 一起取整，让预留和上限与同样行数的正文对齐。
+        let lines = max(1, count)
+        let sampledLines = min(lines, 64)
+        let sampledHeight = measuredHeight(for: sampledLines, font: font)
+        guard lines > sampledLines else { return sampledHeight }
+
+        // 上限可以任意大，避免为极大的行数创建整段测量文本。
+        let firstHeight = measuredHeight(for: 1, font: font)
+        let lineAdvance = (sampledHeight - firstHeight) / CGFloat(sampledLines - 1)
+        return ceil(firstHeight + CGFloat(lines - 1) * lineAdvance)
     }
 
-    private func measurement(width: CGFloat) -> (height: CGFloat, contentHeight: CGFloat, overflows: Bool) {
+    private func measuredHeight(for lines: Int, font: UIFont) -> CGFloat {
+        if let height = lineHeights[lines] { return height }
+        let sample = UITextView()
+        sample.font = font
+        sample.textContainerInset = UIEdgeInsets(top: textContainerInset.top, left: 0,
+                                                bottom: textContainerInset.bottom, right: 0)
+        sample.text = String(repeating: "x\n", count: lines - 1) + "x"
+        let proposal = CGSize(width: 1024, height: CGFloat.greatestFiniteMagnitude)
+        let height = ceil(sample.sizeThatFits(proposal).height)
+        lineHeights[lines] = height
+        return height
+    }
+
+    private func measurement(width: CGFloat) -> (height: CGFloat, contentHeight: CGFloat) {
         let minimum = heightForLines(visibleLines.minimum)
-        guard width > 0 else { return (minimum, 0, false) }
+        guard width > 0 else { return (minimum, 0) }
         let maximum = visibleLines.maximum.map(heightForLines) ?? .infinity
-        let natural = super.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height
-        return (min(max(ceil(natural), minimum), maximum), ceil(natural), natural > maximum)
+        let natural = ceil(super.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height)
+        return (min(max(natural, minimum), maximum), natural)
     }
 
     public override func sizeThatFits(_ size: CGSize) -> CGSize {
@@ -257,8 +285,24 @@ open class QuickLayoutTextField: UITextView {
     }
 
     public override var intrinsicContentSize: CGSize {
-        let height = bounds.width == measuredWidth ? displayedHeight : nil
+        let height = hasCurrentMeasurement ? displayedHeight : nil
         return CGSize(width: UIView.noIntrinsicMetric, height: height ?? measurement(width: bounds.width).height)
+    }
+
+    private var hasCurrentMeasurement: Bool {
+        measuredWidth == bounds.width && measuredLineFragmentPadding == textContainer.lineFragmentPadding
+    }
+
+    private func updateScrolling(fittedHeight: CGFloat) {
+        var availableHeight = fittedHeight
+        if scrollsWhenHeightConstrained, bounds.height > 0 {
+            let visibleHeight = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
+            availableHeight = min(fittedHeight, visibleHeight)
+        }
+        let shouldScroll = measuredContentHeight > availableHeight
+        guard isScrollEnabled != shouldScroll else { return }
+        isScrollEnabled = shouldScroll
+        if shouldScroll, isFirstResponder { scrollRangeToVisible(selectedRange) }
     }
 
     private func refreshHeight(animated: Bool = false) {
@@ -269,15 +313,13 @@ open class QuickLayoutTextField: UITextView {
         defer { isRefreshing = false }
         let widthChanged = measuredWidth != bounds.width
         measuredWidth = bounds.width
+        measuredLineFragmentPadding = textContainer.lineFragmentPadding
         let result = measurement(width: measuredWidth)
         if result.contentHeight != measuredContentHeight {
             measuredContentHeight = result.contentHeight
             if textFieldStyle != .plain { setNeedsLayout() }
         }
-        if isScrollEnabled != result.overflows {
-            isScrollEnabled = result.overflows
-            if result.overflows, isFirstResponder { scrollRangeToVisible(selectedRange) }
-        }
+        updateScrolling(fittedHeight: result.height)
         guard widthChanged || result.height != displayedHeight else { return }
         let shouldAnimate = animated && animateHeightChange && animationDuration.isFinite && animationDuration > 0
             && displayedHeight != nil && !widthChanged && window != nil

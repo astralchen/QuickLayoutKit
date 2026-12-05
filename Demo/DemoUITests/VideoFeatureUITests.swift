@@ -378,6 +378,7 @@ final class VideoFeatureUITests: XCTestCase {
     func testCommentEditorKeepsLongInputAboveKeyboard() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
         app.buttons["app.tab.video"].firstMatch.tap()
         let card = app.cells["video.card.sintel"].firstMatch
@@ -392,6 +393,8 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY)
+        XCTAssertFalse(app.buttons["video.comment.post"].isEnabled)
+        capture("短评占位文字")
 
         let note = String(repeating: "Line\n", count: 24) + "Last line"
         editor.typeText(note)

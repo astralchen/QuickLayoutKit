@@ -2163,6 +2163,29 @@
         }
       }
     },
+    "video.comment.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write down your thoughts…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写下你的观影感受…"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتب رأيك في هذا الفيديو…"
+          }
+        }
+      }
+    },
     "video.post": {
       "extractionState": "manual",
       "localizations": {
