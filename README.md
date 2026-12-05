@@ -575,7 +575,7 @@ configuration.contentSizeProvider = { context in
 
 文字卡片可以在闭包里调用 `contentView.sizeThatFits(context.maximumContentSize)` 或用 Auto Layout 测量。内容变化后调用 `floatingWindow.invalidateContentSize()`，同一布局周期的请求会合并。窗口、折叠区域或 trait 变化会自动重新测量，普通拖动沿用当前卡片尺寸。闭包返回非正数或非有限值时使用首选尺寸。可用空间足够时，每个维度至少为 44 pt。
 
-iOS 27.1 起，浮窗会避开系统报告的活动折叠带和摄像头遮挡。拖过折痕可将卡片移到另一侧，松手后贴窗口边缘。姿态变化时优先保留卡片尺寸和停靠侧，超出单侧可用空间的自定义卡片会随之缩小。
+iOS 27.1 起，浮窗可跟随手指经过摄像头区域，拖过活动折叠带可将卡片移到另一侧。松手后卡片贴窗口边缘停靠，并避开摄像头遮挡。姿态变化时优先保留卡片尺寸和停靠侧，超出单侧可用空间的自定义卡片会随之缩小。
 
 ## 宿主视图与按钮
 

@@ -11,7 +11,7 @@ final class FloatingWindowOverlay: UIView {
     private var occlusions: [CGRect] = []
     private var reservedRegionsChanged = false
     private var needsContentMeasurement = false
-    /// 拖动时按整个窗口计算的可用区域，包含安全区外可到达的位置。
+    /// 拖动时允许经过摄像头，避免卡片在遮挡两侧跳动。活动折叠带仍将窗口分区。
     private(set) var dragArea = FloatingWindowArea(bounds: .zero)
     /// 松手后用于停靠的区域，位于安全区内，并与其边界保持 4 点间距。
     private(set) var dockingArea = FloatingWindowArea(bounds: .zero)
@@ -57,7 +57,7 @@ final class FloatingWindowOverlay: UIView {
         let interruptsTransition = !previousBounds.isNull && (previousBounds.size != bounds.size || reservedRegionsChanged)
         reservedRegionsChanged = false
         if needsDragArea {
-            dragArea = FloatingWindowArea(bounds: bounds, divisions: divisions, occlusions: occlusions)
+            dragArea = FloatingWindowArea(bounds: bounds, divisions: divisions)
         }
         previousBounds = bounds
         dockingArea = FloatingWindowArea(bounds: safeBounds, divisions: divisions, occlusions: occlusions)

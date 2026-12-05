@@ -5,6 +5,46 @@ import XCTest
 
 @MainActor
 final class DuoFloatingWindowPoseTests: XCTestCase {
+    func testVerticalDragThroughCameraKeepsHorizontalPosition() throws {
+        #if compiler(>=6.4)
+        guard #available(iOS 27.1, *) else { throw XCTSkip("Requires hardware reserved regions") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = try XCTUnwrap(scene.windows.first(where: \.isKeyWindow))
+        let page = try XCTUnwrap(window.rootViewController)
+        let controller = FloatingWindowController(window: window)
+        let content = UIView()
+        XCTAssertTrue(controller.minimize(page, contentView: content, animated: false,
+                                          onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
+        defer { controller.close(animated: false) }
+        let card = try XCTUnwrap(content.superview)
+        let overlay = try XCTUnwrap(card.superview)
+        overlay.layoutIfNeeded()
+        guard let camera = overlay.reservedRegions(kind: .occlusion).first?.frame else {
+            throw XCTSkip("Requires a visible camera occlusion")
+        }
+        let origin = card.frame.origin
+        let size = card.bounds.size
+        let x = min(max(overlay.bounds.minX, camera.midX - size.width / 2), overlay.bounds.maxX - size.width)
+        let pan = CardTestPan()
+        pan.state = .began
+        controller.drag(pan)
+        pan.state = .changed
+        let startY = min(camera.maxY, overlay.bounds.maxY - size.height)
+        let endY = max(overlay.bounds.minY, camera.minY - size.height)
+        for y in stride(from: startY, through: endY, by: -1) {
+            pan.movement = CGPoint(x: x - origin.x, y: y - origin.y)
+            controller.drag(pan)
+            XCTAssertEqual(card.frame.minX, x, accuracy: 0.01)
+            XCTAssertEqual(card.frame.minY, y, accuracy: 0.01)
+        }
+        pan.state = .ended
+        controller.drag(pan)
+        XCTAssertTrue(card.frame.intersection(camera).isEmpty)
+        #else
+        throw XCTSkip("Requires the iOS 27.1 SDK")
+        #endif
+    }
+
     /// 按测试输出的标记在 Device Hub 中半折叠、旋转和展开设备，验证两个折叠方向的实际保留区域。
     func testFloatingWindowAcrossBothPartialPoses() async throws {
         #if compiler(>=6.4)

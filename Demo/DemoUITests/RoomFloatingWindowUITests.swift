@@ -142,12 +142,15 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let window = app.windows.firstMatch
         let initialWidth = window.frame.width
         device.orientation = .landscapeLeft
+        // Duo 的窗口与浮窗可能在相邻布局周期更新，等待两者到达旋转后的最终位置。
         let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            abs(window.frame.width - initialWidth) > 5
+            let bounds = window.frame
+            let card = restore.frame
+            return abs(bounds.width - initialWidth) > 5 && bounds.contains(card)
+                && card.midX > bounds.midX && restore.isHittable
         }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 6), .completed)
-        XCTAssertTrue(window.frame.contains(restore.frame))
-        XCTAssertGreaterThan(restore.frame.midX, window.frame.midX)
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 8), .completed,
+                       "Initial width \(initialWidth), window \(window.frame), restore button \(restore.frame)")
         restore.tap()
         XCTAssertTrue(app.buttons["liveRoom.room.avatar.button"].waitForExistence(timeout: 5))
     }

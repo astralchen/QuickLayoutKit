@@ -48,9 +48,11 @@ struct FloatingWindowArea: Equatable {
             let candidate = CGRect(x: x, y: y, width: width, height: height)
             let dx = desired.midX - candidate.midX
             let dy = desired.midY - candidate.midY
-            // 展开时优先减少尺寸裁剪，半隐藏时优先让把手贴近用户选定的窗口外边缘。
+            // 各区域会分别测量自适应内容。停靠时优先保留最大的实际显示面积，避免选中遮挡旁的窄条。
+            // 半隐藏时仍优先贴外边缘，拖动时则按手指位置选择可容纳内容的分区。
             let clippedArea = desired.width * desired.height - width * height
-            let score = (hidden ? edgeDistance : clippedArea, hidden ? clippedArea : edgeDistance, dx * dx + dy * dy)
+            let sizeScore = sideIsLeft == nil ? clippedArea : -(width * height)
+            let score = (hidden ? edgeDistance : sizeScore, hidden ? sizeScore : edgeDistance, dx * dx + dy * dy)
             if score < bestScore {
                 best = candidate
                 bestScore = score

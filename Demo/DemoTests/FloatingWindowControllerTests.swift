@@ -192,6 +192,20 @@ struct FloatingWindowControllerTests {
         #expect(tuckedLarge.intersection(bounds).width == 44)
     }
 
+    @Test func adaptiveVideoDocksBelowCameraWhenTheSideStripWouldShrinkIt() {
+        let bounds = CGRect(x: 0, y: 0, width: 500, height: 500)
+        let camera = CGRect(x: 400, y: 80, width: 44, height: 44)
+        let area = FloatingWindowArea(bounds: bounds, occlusions: [camera])
+        let placement = FloatingWindowPlacement()
+        let frame = area.resolve(sideIsLeft: false, docking: .visible, hidden: false) { maximum in
+            let width = min(360, maximum.width, maximum.height * 16 / 9)
+            return placement.frame(in: bounds, preferredSize: CGSize(width: width, height: width * 9 / 16))
+        }
+        #expect(frame.size == CGSize(width: 360, height: 202.5))
+        #expect(frame.maxX == bounds.maxX)
+        #expect(frame.minY >= camera.maxY)
+    }
+
     @Test func hiddenHandleRevealsTheCardBeforeRestoring() throws {
         let page = UIViewController()
         let window = try makeVisibleTestWindow(rootViewController: page)
@@ -258,11 +272,16 @@ struct FloatingWindowControllerTests {
                                     onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
         let card = try #require(video.superview)
         let original = card.bounds.size
+        #expect(original == CGSize(width: 360, height: 202.5))
         window.frame.size.width = 240
         window.layoutIfNeeded()
         card.superview?.layoutIfNeeded()
         #expect(card.bounds.width < original.width)
         #expect(abs(card.bounds.width * 9 / 16 - card.bounds.height) < 0.01)
+        window.frame.size.width = 580
+        window.layoutIfNeeded()
+        card.superview?.layoutIfNeeded()
+        #expect(card.bounds.size == original)
         controller.close(animated: false)
 
         let thumbnail = UIView()
@@ -353,7 +372,7 @@ struct FloatingWindowControllerTests {
     }
 }
 
-private final class CardTestPan: UIPanGestureRecognizer {
+final class CardTestPan: UIPanGestureRecognizer {
     private var phase: UIGestureRecognizer.State = .possible
     var movement = CGPoint.zero
 
