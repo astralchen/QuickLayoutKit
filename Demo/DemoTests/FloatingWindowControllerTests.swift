@@ -130,6 +130,37 @@ struct FloatingWindowControllerTests {
         #expect(origin.viewControllers.count == 1)
     }
 
+    @Test(arguments: [false, true])
+    func roomReusesOriginalStackOnlyWhilePreviousPageIsVisible(replacePreviousPage: Bool) async throws {
+        let previous = UIViewController()
+        let nav = UINavigationController(rootViewController: previous)
+        let window = try makeVisibleTestWindow(rootViewController: nav)
+        defer { window.isHidden = true }
+        let coordinator = RoomFloatingWindowCoordinator()
+        let stage = VoiceRoomViewController()
+        nav.pushViewController(stage, animated: false)
+        try #require(await waitForCondition { stage.viewIfLoaded?.window === window })
+        coordinator.minimize(stage, room: RoomListing.catalog[0])
+        let floating = try #require(coordinator.floatingWindow)
+        try #require(await waitForCondition { floating.state == .expanded })
+
+        let current = replacePreviousPage ? UIViewController() : previous
+        if replacePreviousPage {
+            nav.setViewControllers([current], animated: false)
+            try #require(await waitForCondition { current.viewIfLoaded?.window === window })
+        }
+        floating.restore(animated: false)
+        try #require(await waitForCondition { !stage.isMinimized && stage.viewIfLoaded?.window === window })
+        if replacePreviousPage {
+            #expect(nav.viewControllers == [current])
+            #expect(stage.navigationController === nav.presentedViewController)
+            #expect(stage.navigationController?.modalPresentationStyle == .overFullScreen)
+        } else {
+            #expect(nav.viewControllers == [previous, stage])
+            #expect(nav.presentedViewController == nil)
+        }
+    }
+
     @Test(arguments: [UIModalPresentationStyle.pageSheet, .fullScreen])
     func roomRestoresAbovePresentedPageAndLeavesItsPresenterIntact(_ style: UIModalPresentationStyle) async throws {
         let root = UIViewController()

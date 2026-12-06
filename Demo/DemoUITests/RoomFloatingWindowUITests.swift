@@ -146,6 +146,68 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
     }
 
+    func testRestoredRoomMinimizesAndExitsBackToChatList() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
+        let app = enterRoom()
+        let avatar = app.buttons["liveRoom.room.avatar.button"]
+        let originalHeaderY = avatar.frame.midY
+        let microphone = app.buttons["liveRoom.microphone.button"]
+        let originalActionBarY = microphone.frame.midY
+        captureDisplays("从大厅进入的语音房")
+        minimize(app)
+        let chatTab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
+        chatTab.tap()
+        let alex = app.cells["chats.row.demo.chat"]
+        XCTAssertTrue(alex.waitForExistence(timeout: 5))
+
+        app.buttons["floatingWindow.restore"].tap()
+        XCTAssertTrue(avatar.waitForExistence(timeout: 5))
+        captureDisplays("从聊天列表全屏恢复语音房")
+        XCTAssertFalse(chatTab.isHittable)
+        let roomWindow = app.windows.containing(.button, identifier: "liveRoom.room.avatar.button").firstMatch
+        let title = app.navigationBars.staticTexts["语音房"].firstMatch
+        XCTAssertEqual(title.frame.midX, roomWindow.frame.midX, accuracy: 2)
+        // iPad 的 Tab 位于顶部，大厅导航栈与独立全屏容器的顶部起点可以不同。
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertEqual(avatar.frame.midY, originalHeaderY, accuracy: 2)
+        }
+        XCTAssertEqual(microphone.frame.midY, originalActionBarY, accuracy: 2)
+        minimize(app)
+        XCTAssertTrue(chatTab.isSelected)
+        XCTAssertTrue(alex.isHittable)
+
+        app.buttons["floatingWindow.restore"].tap()
+        app.buttons["liveRoom.exit.menu"].tap()
+        app.buttons["离开房间"].tap()
+        XCTAssertTrue(chatTab.isSelected)
+        XCTAssertTrue(alex.isHittable)
+        XCTAssertFalse(app.buttons["floatingWindow.restore"].exists)
+    }
+
+    func testRestoredRoomMinimizesAndExitsBackToChatDraft() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
+        let app = enterRoom(arguments: ["-imessage-basic-history", "-chat-draft-session", UUID().uuidString])
+        minimize(app)
+        app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
+        app.openAlexFromInbox()
+        let editor = app.textViews["imessage.composer.text"]
+        let draft = "Return to Alex"
+        editor.tap()
+        editor.typeText(draft)
+        let restore = app.buttons["floatingWindow.restore"]
+        restore.tap()
+        minimize(app)
+        XCTAssertTrue(editor.isHittable)
+        XCTAssertEqual(editor.value as? String, draft)
+
+        restore.tap()
+        app.buttons["liveRoom.exit.menu"].tap()
+        app.buttons["离开房间"].tap()
+        XCTAssertTrue(editor.isHittable)
+        XCTAssertEqual(editor.value as? String, draft)
+        XCTAssertFalse(restore.exists)
+    }
+
     func testLeavingRestoredRoomReturnsToCurrentVideoDetail() {
         let app = enterRoom()
         minimize(app)

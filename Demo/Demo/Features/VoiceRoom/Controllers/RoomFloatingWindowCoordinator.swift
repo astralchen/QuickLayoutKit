@@ -90,9 +90,9 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
             contentSizeProvider: { card.sizeThatFits($0.maximumContentSize) },
             docking: .allowsHiding,
             restoreAccessibilityLabel: Localization.text("liveRoom.floatingWindow.restore", title)
-        ), resolveRestoreNavigationController: { [weak window] restore in
-            guard let window, let root = window.rootViewController else { return restore(nil) }
-            Self.prepareRestore(from: root, in: window, restore: restore)
+        ), resolveRestoreNavigationController: { [weak window, weak nav, weak previous = nav.viewControllers.dropLast().last] restore in
+            guard let window else { return restore(nil) }
+            Self.prepareRestore(in: window, originalNavigation: nav, previousPage: previous, restore: restore)
         }) { [weak self] page in
             if let stage = page as? VoiceRoomViewController {
                 stage.isMinimized = false
@@ -107,34 +107,48 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         }
     }
 
-    private static func prepareRestore(from controller: UIViewController, in window: UIWindow,
+    private static func prepareRestore(in window: UIWindow, originalNavigation: UINavigationController?,
+                                       previousPage: UIViewController?,
                                        restore: @escaping @MainActor (UINavigationController?) -> Void) {
-        if var presenter = controller.presentedViewController {
-            while let next = presenter.presentedViewController { presenter = next }
-            if let transition = presenter.transitionCoordinator, presenter.isBeingPresented || presenter.isBeingDismissed {
+        guard var visible = window.rootViewController else { return restore(nil) }
+        var presenter = visible
+        // 从业务窗口沿可见层级判断页面身份。跨页面时由窗口根容器或最上层弹层承载全屏房间。
+        while true {
+            if let transition = visible.transitionCoordinator {
                 let scheduled = transition.animate(alongsideTransition: nil) { _ in
-                    DispatchQueue.main.async { prepareRestore(from: controller, in: window, restore: restore) }
+                    DispatchQueue.main.async {
+                        prepareRestore(in: window, originalNavigation: originalNavigation, previousPage: previousPage, restore: restore)
+                    }
                 }
                 if !scheduled { restore(nil) }
                 return
             }
-            guard presenter.viewIfLoaded?.window === window, !presenter.isBeingDismissed,
-                  !presenter.isBeingPresented, presenter.transitionCoordinator == nil else { return restore(nil) }
-            let host = RoomOverlayNavigationController()
-            presenter.present(host, animated: false) {
-                // UIKit 在 present 的完成回调返回后才释放本次转场的 coordinator。
-                DispatchQueue.main.async {
-                    restore(host)
-                    if host.viewControllers.count == 1 { host.dismiss(animated: false) }
-                }
+            if let presented = visible.presentedViewController {
+                presenter = presented
+                visible = presented
+            } else if let tabs = visible as? UITabBarController, let selected = tabs.selectedViewController {
+                visible = selected
+            } else if let nav = visible as? UINavigationController, let top = nav.topViewController {
+                visible = top
+            } else if let split = visible as? UISplitViewController,
+                      let column = split.viewControllers.last(where: { $0.viewIfLoaded?.window === window }) {
+                visible = column
+            } else {
+                break
             }
-        } else if let tabs = controller as? UITabBarController, let selected = tabs.selectedViewController {
-            prepareRestore(from: selected, in: window, restore: restore)
-        } else if let split = controller as? UISplitViewController,
-                  let column = split.viewControllers.last(where: { $0.viewIfLoaded?.window === window }) {
-            prepareRestore(from: column, in: window, restore: restore)
-        } else {
-            restore(controller as? UINavigationController)
+        }
+        guard visible.viewIfLoaded?.window === window, !presenter.isBeingDismissed,
+              !presenter.isBeingPresented else { return restore(nil) }
+        if visible === previousPage, let originalNavigation, originalNavigation.topViewController === visible {
+            return restore(originalNavigation)
+        }
+        let host = RoomOverlayNavigationController()
+        presenter.present(host, animated: false) {
+            // UIKit 在 present 的完成回调返回后才释放本次转场的 coordinator。
+            DispatchQueue.main.async {
+                restore(host)
+                if host.viewControllers.count == 1 { host.dismiss(animated: false) }
+            }
         }
     }
 
@@ -151,7 +165,7 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     }
 }
 
-/// 保留原弹层，在它上方用全屏导航执行房间的 Zoom。弹出最后一个业务页面后撤下透明容器。
+/// 在当前页面或弹层上方用全屏导航执行房间的 Zoom，返回或最小化后撤下透明容器。
 private final class RoomOverlayNavigationController: UINavigationController, UINavigationControllerDelegate {
     private let backdrop = UIViewController()
     private var hasShownRoom = false
