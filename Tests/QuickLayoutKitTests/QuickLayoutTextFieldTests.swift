@@ -11,6 +11,67 @@ struct QuickLayoutTextFieldTests {
         return view
     }
 
+    @Test func quickLayoutMeasuresAtProposedWidthBeforePlacement() {
+        let field = editor(width: 0).lineLimit(3)
+        field.text = String(repeating: "word ", count: 10)
+        let narrow = CGSize(width: 70, height: 400)
+        let wide = CGSize(width: 500, height: 400)
+        let narrowSize = field.quick_layoutThatFits(narrow).size
+        let wideSize = field.quick_layoutThatFits(wide).size
+        #expect(field.quick_flexibility(for: .horizontal) == .fullyFlexible)
+        #expect(field.quick_flexibility(for: .vertical) == .partial)
+        #expect(narrowSize.width == narrow.width && wideSize.width == wide.width)
+        #expect(narrowSize.height > wideSize.height)
+        #expect(field.bounds.width == 0)
+        for size in [narrowSize, wideSize, narrowSize] {
+            field.bounds.size = size
+            #expect(field.intrinsicContentSize == CGSize(width: UIView.noIntrinsicMetric, height: size.height))
+        }
+    }
+
+    @available(iOS 16.0, *)
+    @Test func proposedViewportMatchesVerticalSwiftUITextField() {
+        let text = "The quick brown fox jumps over a lazy dog."
+        let system = UIHostingController(rootView: SwiftUI.TextField("", text: .constant(text), axis: .vertical)
+            .textFieldStyle(.plain))
+        system.loadViewIfNeeded()
+        let field = editor(width: 80)
+        field.textContainerInset = .zero
+        field.textContainer.lineFragmentPadding = 0
+        field.text = text
+        let intrinsic = field.intrinsicContentSize
+        for width: CGFloat in [80, 240] {
+            for height: CGFloat in [8, 400] {
+                let proposal = CGSize(width: width, height: height)
+                let actual = field.quick_layoutThatFits(proposal).size
+                let reference = system.sizeThatFits(in: proposal)
+                #expect(actual.width == reference.width)
+                #expect(abs(actual.height - reference.height) <= 1)
+            }
+        }
+        #expect(field.intrinsicContentSize == intrinsic)
+    }
+
+    @available(iOS 16.0, *)
+    @Test(arguments: [UIFont.preferredFont(forTextStyle: .body), .systemFont(ofSize: 15.5), .systemFont(ofSize: 32)])
+    func threeLineViewportMatchesSwiftUI(font: UIFont) {
+        let proposal = CGSize(width: 120, height: 1000)
+        let field = editor(width: proposal.width)
+        field.textContainerInset = .zero
+        field.textContainer.lineFragmentPadding = 0
+        field.font = font
+        for (text, reserved) in [("x\nx\nx", false), ("x\nx\nx\nx", false),
+                                 (String(repeating: "word ", count: 40), false), ("", true)] {
+            field.text = text
+            field.lineLimit(3, reservesSpace: reserved)
+            let system = UIHostingController(rootView: SwiftUI.TextField("", text: .constant(text), axis: .vertical)
+                .textFieldStyle(.plain).font(Font(font)).lineLimit(3, reservesSpace: reserved))
+            let expected = system.sizeThatFits(in: proposal).height
+            #expect(abs(field.quick_layoutThatFits(proposal).size.height - expected) < 0.001)
+            #expect(abs(field.intrinsicContentSize.height - expected) < 0.001)
+        }
+    }
+
     @Test func textFieldStylesPreserveEditorGeometry() {
         let view = editor()
         let height = view.intrinsicContentSize.height
@@ -167,8 +228,13 @@ struct QuickLayoutTextFieldTests {
         #expect(!view.isScrollEnabled)
 
         #expect(view.lineLimit(2...5) === view)
-        #expect(view.intrinsicContentSize.height == five)
+        let capped = view.intrinsicContentSize.height
+        #expect(capped <= five)
         #expect(view.isScrollEnabled)
+        view.text = "1\n2\n3\n4\n5"
+        #expect(view.intrinsicContentSize.height == capped)
+        #expect(!view.isScrollEnabled)
+        view.text.append("\n6")
         view.lineLimit(nil)
         #expect(view.intrinsicContentSize.height == six)
         #expect(!view.isScrollEnabled)
@@ -246,10 +312,11 @@ struct QuickLayoutTextFieldTests {
         let view = editor()
         let one = view.intrinsicContentSize.height
         view.text = "1\n2\n3"
-        let three = view.intrinsicContentSize.height
+        let natural = view.intrinsicContentSize.height
         view.text = ""
         view.lineLimit(3...)
-        #expect(view.intrinsicContentSize.height == three)
+        let three = view.intrinsicContentSize.height
+        #expect(three > one && three <= natural)
         view.text = "1\n2\n3\n4"
         #expect(view.intrinsicContentSize.height > three)
         #expect(!view.isScrollEnabled)
@@ -265,7 +332,10 @@ struct QuickLayoutTextFieldTests {
         #expect(view.intrinsicContentSize.height == three)
         #expect(view.isScrollEnabled)
         view.lineLimit(-2...0)
-        #expect(view.intrinsicContentSize.height == one)
+        let cappedOne = view.intrinsicContentSize.height
+        view.lineLimit(1)
+        #expect(cappedOne == view.intrinsicContentSize.height)
+        #expect(cappedOne <= one)
     }
 
     @Test func upperLineLimitRespondsToWrappingAndInsets() {
@@ -292,10 +362,8 @@ struct QuickLayoutTextFieldTests {
         view.font = .systemFont(ofSize: fontSize)
         view.textContainerInset = UIEdgeInsets(top: 4.25, left: 0, bottom: 5.5, right: 0)
         view.text = "x\nx\nx"
-        let threeLines = view.intrinsicContentSize.height
-
         view.lineLimit(3)
-        #expect(view.intrinsicContentSize.height == threeLines)
+        let threeLines = view.intrinsicContentSize.height
         #expect(!view.isScrollEnabled)
 
         view.text.append("\nx")
@@ -317,7 +385,7 @@ struct QuickLayoutTextFieldTests {
         view.textContainer.lineFragmentPadding = 40
         view.setNeedsLayout()
         view.layoutIfNeeded()
-        let wrapped = view.sizeThatFits(view.bounds.size).height
+        let wrapped = view.sizeThatFits(CGSize(width: view.bounds.width, height: CGFloat.infinity)).height
         #expect(wrapped > initial)
         #expect(view.intrinsicContentSize.height == wrapped)
         #expect(view.isScrollEnabled)

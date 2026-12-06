@@ -1,7 +1,16 @@
+import QuickLayout
 import UIKit
 
-/// 沿垂直方向随内容增高的多行文本框，默认从一行开始，无行数上限。
-/// 容器提供宽度，Auto Layout 或 QuickLayout 根据换行后的内容测量高度。
+/// 采用 SwiftUI `TextField(axis: .vertical)` 布局方式的 UIKit 多行输入框。
+///
+/// 宽度由父布局分配。默认从一行开始，输入换行符或正文自动折行时，输入框沿垂直方向增高。
+/// 使用 `lineLimit` 可以预留行高或限制可见行数。超过上限后仍可继续输入，并在框内滚动。
+///
+/// 例如，`QuickLayoutTextField().lineLimit(3)` 从一行增长到三行。
+/// `QuickLayoutTextField().lineLimit(3, reservesSpace: true)` 在空文本时就预留三行。
+///
+/// 与 SwiftUI 对照尺寸时，应使用相同的字体和可用文本宽度。UIKit 的
+/// `textContainerInset` 计入外框尺寸，`textContainer.lineFragmentPadding` 影响自动折行的位置。
 @MainActor
 open class QuickLayoutTextField: UITextView {
     /// 文本框自身的边框。所有样式均保留调用方配置的文本内边距。
@@ -24,7 +33,7 @@ open class QuickLayoutTextField: UITextView {
         public static let plain = TextFieldStyle(resolver: nil)
         /// 适合多行编辑区，半径取短边的四分之一，最多 16 点。
         public static let roundedBorder = custom { min($0.maximumCornerRadius / 2, 16) }
-        /// 单行呈胶囊形；增加行数或预留更大的最小高度时，两侧直边延长。
+        /// 以单行自然高度的一半作为圆角半径。输入框增高时，两侧直边随之延长。
         public static let message = custom { $0.singleLineHeight / 2 }
 
         /// 在主线程根据当前布局返回圆角半径。负值和非有限值按零处理。
@@ -37,7 +46,7 @@ open class QuickLayoutTextField: UITextView {
             self.resolver = resolver
         }
 
-        /// 预设样式可直接比较；每次调用 custom 都创建独立的样式。
+        /// 按实例比较样式。预设样式共享实例，每次调用 `custom(resolver:)` 都会创建新实例。
         public static func == (lhs: TextFieldStyle, rhs: TextFieldStyle) -> Bool { lhs === rhs }
     }
 
@@ -53,7 +62,8 @@ open class QuickLayoutTextField: UITextView {
         return self
     }
 
-    /// 编辑器为空时显示的提示文字。设置普通文本会替换原有的富文本样式。
+    /// 正文为空时显示的提示文字。提示与正文共用内边距，输入框高度只按正文和行数设置计算。
+    /// 赋值会替换已有的富文本提示。
     open var placeholder: String? {
         get { attributedPlaceholder?.string }
         set { attributedPlaceholder = newValue.map { NSAttributedString(string: $0) } }
@@ -68,36 +78,38 @@ open class QuickLayoutTextField: UITextView {
         didSet { refreshHeight() }
     }
 
-    /// 设置最大可见行数。默认值为 nil，文本框按内容增高。仅指定上限时，空文本占一行。
-    /// 超出上限后在文本框内滚动。传入 nil 可清除已有的行数限制和预留空间。
-    /// 行数小于一时按一行计算。每次调用都会替换之前的行数限制。
+    /// 从一行开始随正文增高，直到指定的最大可见行数。
+    ///
+    /// 传入 `nil` 可恢复默认行为，清除上限和预留空间。所有 `lineLimit` 重载都会替换
+    /// 上一次的行数设置，小于一的行数按一行计算。
     @discardableResult
     public func lineLimit(_ number: Int?) -> Self {
         visibleLines = (minimum: 1, maximum: number)
         return self
     }
 
-    /// 至少预留指定行数，随后按内容继续增高。
+    /// 预留起始行数，随后随正文继续增高。例如 `lineLimit(2...)` 在空文本时预留两行。
     @discardableResult
     public func lineLimit(_ limit: PartialRangeFrom<Int>) -> Self {
         visibleLines = (minimum: limit.lowerBound, maximum: nil)
         return self
     }
 
-    /// 从一行随内容增高，最多显示指定行数。
+    /// 从一行增长到区间上限。例如 `lineLimit(...3)` 等效于 `lineLimit(3)`。
     @discardableResult
     public func lineLimit(_ limit: PartialRangeThrough<Int>) -> Self {
         lineLimit(limit.upperBound)
     }
 
-    /// 将可见行数限制在闭区间内，空文本也预留下限行数的高度。
+    /// 同时设置预留行数和最大可见行数。例如 `lineLimit(2...5)` 从两行开始，超过五行后滚动。
     @discardableResult
     public func lineLimit(_ limit: ClosedRange<Int>) -> Self {
         visibleLines = (minimum: limit.lowerBound, maximum: limit.upperBound)
         return self
     }
 
-    /// 设置最大行数。reservesSpace 为 true 时始终预留该行数的高度。
+    /// 设置最大可见行数。`reservesSpace` 为 `true` 时，即使正文为空也请求上限行数的高度。
+    /// 为 `false` 时等效于 `lineLimit(limit)`。
     @discardableResult
     public func lineLimit(_ limit: Int, reservesSpace: Bool) -> Self {
         visibleLines = (minimum: reservesSpace ? limit : 1, maximum: limit)
@@ -110,7 +122,8 @@ open class QuickLayoutTextField: UITextView {
     /// 高度动画的时长，单位为秒。默认 0.2 秒，设为 0 时立即应用新高度。
     public var animationDuration: TimeInterval = 0.2
 
-    /// 父布局分配的高度不足以显示正文时，允许在输入框内滚动。默认仅在超出行数上限时滚动。
+    /// 允许在父布局进一步压缩输入框高度时滚动查看正文，默认为 `false`。
+    /// 行数限制本身会在内容溢出时启用滚动。编辑时，光标也可以滚入最后一行的可见区域。
     public var scrollsWhenHeightConstrained = false {
         didSet { refreshHeight() }
     }
@@ -123,7 +136,13 @@ open class QuickLayoutTextField: UITextView {
     private var isRefreshing = false
     private var heightAnimator: UIViewPropertyAnimator?
     private var lineHeightFont: UIFont?
-    private var lineHeights: [Int: CGFloat] = [:]
+    private struct LineHeights {
+        /// 指定行数的排版高度，含上下内边距，用于设置预留高度和高度上限。
+        let limit: CGFloat
+        /// 编辑器容纳相同行数所需的自然高度，用于判断正文是否已达上限或溢出。
+        let editor: CGFloat
+    }
+    private var lineHeights: [Int: LineHeights] = [:]
     private let placeholderLabel = UILabel()
 
     public override init(frame: CGRect, textContainer: NSTextContainer?) {
@@ -148,6 +167,13 @@ open class QuickLayoutTextField: UITextView {
         updatePlaceholderAppearance()
         NotificationCenter.default.addObserver(self, selector: #selector(editingChanged),
                                                name: UITextView.textDidChangeNotification, object: self)
+        for event in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(editingFocusChanged), name: event, object: self)
+        }
+        refreshHeight()
+    }
+
+    @objc private func editingFocusChanged() {
         refreshHeight()
     }
 
@@ -212,7 +238,7 @@ open class QuickLayoutTextField: UITextView {
         let contentHeight = hasCurrentMeasurement
             ? measuredContentHeight : measurement(width: bounds.width).contentHeight
         let context = TextFieldStyle.ResolutionContext(
-            size: bounds.size, singleLineHeight: heightForLines(1),
+            size: bounds.size, singleLineHeight: heightsForLines(1).editor,
             contentHeight: contentHeight, traitCollection: traitCollection
         )
         let value = resolver(context)
@@ -238,77 +264,106 @@ open class QuickLayoutTextField: UITextView {
         refreshHeight(animated: true)
     }
 
-    private func heightForLines(_ count: Int) -> CGFloat {
+    private func heightsForLines(_ count: Int) -> LineHeights {
         let font = font ?? .preferredFont(forTextStyle: .body)
         if lineHeightFont != font {
             lineHeightFont = font
             lineHeights.removeAll(keepingCapacity: true)
         }
 
-        // 将内边距交给 UIKit 一起取整，让预留和上限与同样行数的正文对齐。
         let lines = max(1, count)
         let sampledLines = min(lines, 64)
-        let sampledHeight = measuredHeight(for: sampledLines, font: font)
-        guard lines > sampledLines else { return sampledHeight }
+        let sample = measuredHeights(for: sampledLines, font: font)
+        guard lines > sampledLines else { return sample }
 
-        // 上限可以任意大，避免为极大的行数创建整段测量文本。
-        let firstHeight = measuredHeight(for: 1, font: font)
-        let lineAdvance = (sampledHeight - firstHeight) / CGFloat(sampledLines - 1)
-        return ceil(firstHeight + CGFloat(lines - 1) * lineAdvance)
+        // 极大的行数按行距外推，避免创建与上限等长的样本文字。
+        let first = measuredHeights(for: 1, font: font)
+        let intervals = CGFloat(lines - 1) / CGFloat(sampledLines - 1)
+        return LineHeights(limit: first.limit + (sample.limit - first.limit) * intervals,
+                           editor: ceil(first.editor + (sample.editor - first.editor) * intervals))
     }
 
-    private func measuredHeight(for lines: Int, font: UIFont) -> CGFloat {
-        if let height = lineHeights[lines] { return height }
+    private func measuredHeights(for lines: Int, font: UIFont) -> LineHeights {
+        if let heights = lineHeights[lines] { return heights }
+        let text = String(repeating: "x\n", count: lines - 1) + "x"
+        let proposal = CGSize(width: 1024, height: CGFloat.greatestFiniteMagnitude)
+        let label = UILabel()
+        label.font = font
+        label.numberOfLines = 0
+        label.text = text
+        // UILabel 的首末行度量对应 SwiftUI 的行数上限，保留屏幕像素精度。
+        let limit = label.sizeThatFits(proposal).height + textContainerInset.top + textContainerInset.bottom
+
         let sample = UITextView()
         sample.font = font
         sample.textContainerInset = UIEdgeInsets(top: textContainerInset.top, left: 0,
                                                 bottom: textContainerInset.bottom, right: 0)
-        sample.text = String(repeating: "x\n", count: lines - 1) + "x"
-        let proposal = CGSize(width: 1024, height: CGFloat.greatestFiniteMagnitude)
-        let height = ceil(sample.sizeThatFits(proposal).height)
-        lineHeights[lines] = height
-        return height
+        sample.text = text
+        let heights = LineHeights(limit: limit, editor: ceil(sample.sizeThatFits(proposal).height))
+        lineHeights[lines] = heights
+        return heights
     }
 
+    /// 在给定宽度下测量正文。`height` 已应用行数限制，`contentHeight` 保留编辑器的自然高度。
+    /// 尚未获得正宽度时无法确定换行位置，先返回起始高度。
     private func measurement(width: CGFloat) -> (height: CGFloat, contentHeight: CGFloat) {
-        let minimum = heightForLines(visibleLines.minimum)
-        guard width > 0 else { return (minimum, 0) }
-        let maximum = visibleLines.maximum.map(heightForLines) ?? .infinity
+        let minimum = heightsForLines(visibleLines.minimum)
+        let maximum = visibleLines.maximum.map(heightsForLines)
+        guard width > 0 else {
+            return (min(visibleLines.minimum > 1 ? minimum.limit : minimum.editor, maximum?.limit ?? .infinity), 0)
+        }
         let natural = ceil(super.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height)
-        return (min(max(natural, minimum), maximum), natural)
+        // 分数内边距可能使两种测量在像素边界两侧取整。正文达到上限行数
+        // 时直接采用上限，追加下一行不会再改变外框。
+        if let maximum, natural >= maximum.editor { return (maximum.limit, natural) }
+        return (min(max(natural, minimum.limit), maximum?.limit ?? .infinity), natural)
     }
 
-    public override func sizeThatFits(_ size: CGSize) -> CGSize {
+    /// 按父布局给出的宽度计算换行，并返回该宽度下输入框需要的尺寸。QuickLayout 测量此视图时调用该方法。
+    ///
+    /// 宽度无上限时采用当前 `bounds.width`。高度先按正文与 `lineLimit` 计算，
+    /// 再受传入的有限高度约束。传入无限高度可取得应用行数限制后的完整高度。
+    open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let width = size.width.isFinite && size.width < .greatestFiniteMagnitude
             ? max(0, size.width) : max(0, bounds.width)
-        return CGSize(width: width, height: measurement(width: width).height)
+        let contentHeight = measurement(width: width).height
+        let height = size.height.isFinite ? min(contentHeight, max(0, size.height)) : contentHeight
+        return CGSize(width: width, height: height)
     }
 
-    public override var intrinsicContentSize: CGSize {
-        let height = hasCurrentMeasurement ? displayedHeight : nil
-        return CGSize(width: UIView.noIntrinsicMetric, height: height ?? measurement(width: bounds.width).height)
+    /// 宽度返回 `UIView.noIntrinsicMetric`，交由 Auto Layout 约束决定。
+    /// 高度由 `sizeThatFits(_:)` 按当前宽度和无限提议高度测量，因此会反映换行和行数限制。
+    open override var intrinsicContentSize: CGSize {
+        let proposal = CGSize(width: bounds.width, height: CGFloat.infinity)
+        return CGSize(width: UIView.noIntrinsicMetric, height: sizeThatFits(proposal).height)
+    }
+
+    /// 横向接受父布局的宽度，纵向在内容所需高度以内参与栈的空间分配。
+    open override func quick_flexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fullyFlexible : .partial
     }
 
     private var hasCurrentMeasurement: Bool {
         measuredWidth == bounds.width && measuredLineFragmentPadding == textContainer.lineFragmentPadding
     }
 
+    /// 编辑时，最后一行的光标可能超出按行数计算的可见高度。让 UITextView
+    /// 在这段高度差内跟随选区，回删到上限行时也能保留末行光标。
     private func updateScrolling(fittedHeight: CGFloat) {
-        var availableHeight = fittedHeight
+        let editorLimit = visibleLines.maximum.map { heightsForLines($0).editor } ?? .infinity
+        var shouldScroll = measuredContentHeight > (isFirstResponder ? fittedHeight : editorLimit)
         if scrollsWhenHeightConstrained, bounds.height > 0 {
             let visibleHeight = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
-            availableHeight = min(fittedHeight, visibleHeight)
+            shouldScroll = shouldScroll || min(measuredContentHeight, fittedHeight) > visibleHeight
         }
-        let shouldScroll = measuredContentHeight > availableHeight
         guard isScrollEnabled != shouldScroll else { return }
         isScrollEnabled = shouldScroll
-        if shouldScroll, isFirstResponder { scrollRangeToVisible(selectedRange) }
     }
 
     private func refreshHeight(animated: Bool = false) {
         guard isConfigured else { return }
         updatePlaceholderVisibility()
-        guard !isRefreshing, bounds.width > 0 else { return }
+        guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         let widthChanged = measuredWidth != bounds.width

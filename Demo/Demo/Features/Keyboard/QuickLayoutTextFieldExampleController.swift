@@ -1,6 +1,7 @@
 import AppLocalization
 import QuickLayoutKit
 import UIKit
+import class SwiftUI.UIHostingController
 
 /// 在短信式输入栏中对比关闭动画和两种动画时长的伸缩效果。
 final class QuickLayoutTextFieldExampleController: LocalizedQuickLayoutHostingController, UITextViewDelegate {
@@ -29,6 +30,14 @@ final class QuickLayoutTextFieldExampleController: LocalizedQuickLayoutHostingCo
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if #available(iOS 16.0, *) {
+            navigationItem.leftItemsSupplementBackButton = true
+            let comparison = UIBarButtonItem(image: UIImage(systemName: "ruler"), primaryAction: UIAction { [weak self] _ in
+                self?.navigationController?.pushViewController(UIHostingController(rootView: TextFieldSizingComparison()), animated: true)
+            })
+            comparison.accessibilityLabel = "QuickLayout / SwiftUI"
+            navigationItem.leftBarButtonItem = comparison
+        }
         quickLayoutKeyboardSafeAreaBehavior = .followsDockedKeyboard()
         durationControl.selectedSegmentIndex = 1
         durationControl.addTarget(self, action: #selector(changeAnimation), for: .valueChanged)
@@ -60,7 +69,7 @@ final class QuickLayoutTextFieldExampleController: LocalizedQuickLayoutHostingCo
                 .resizable()
                 .padding(.bottom, 8)
             HStack(alignment: .bottom, spacing: 0) {
-                editor.resizable(axis: .horizontal)
+                editor
                 sendButton.resizable().frame(width: 44, height: 44)
             }
             .padding(.leading, 14)

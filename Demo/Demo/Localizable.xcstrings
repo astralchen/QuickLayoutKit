@@ -17012,6 +17012,29 @@
         }
       }
     },
+    "quickLayoutTextField.width" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض حقل النص"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Field width"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输入框宽度"
+          }
+        }
+      }
+    },
     "imessage.composer.placeholder" : {
       "extractionState" : "manual",
       "localizations" : {

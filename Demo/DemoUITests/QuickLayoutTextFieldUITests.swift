@@ -1,7 +1,7 @@
 import XCTest
 
 final class QuickLayoutTextFieldUITests: XCTestCase {
-    @MainActor func testKeyboardAnchoredGrowthAndSend() throws {
+    @MainActor private func openTextFieldExample() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
@@ -12,6 +12,56 @@ final class QuickLayoutTextFieldUITests: XCTestCase {
         search.typeText("QuickLayout Text Field")
         app.cells["demo.quickLayoutTextField.title"].tap()
 
+        return app
+    }
+
+    @MainActor func testSwitchingLineLimitsUpdatesBothMeasuredFields() {
+        guard #available(iOS 16.0, *) else { return }
+        let app = openTextFieldExample()
+        app.buttons["QuickLayout / SwiftUI"].tap()
+        let menu = app.buttons["textFieldSizing.lineLimit"]
+        let editor = app.textViews["textFieldSizing.editor"]
+        let quickSize = app.staticTexts["QuickLayoutTextField.size"]
+        let nativeSize = app.staticTexts["SwiftUI.TextField.size"]
+
+        func select(_ signature: String) {
+            menu.tap()
+            app.buttons[signature].tap()
+        }
+
+        XCTAssertTrue(quickSize.waitForExistence(timeout: 5))
+        let single = quickSize.label
+        select("lineLimit(2...)")
+        let two = quickSize.label
+        XCTAssertNotEqual(two, single)
+        XCTAssertEqual(two, nativeSize.label)
+        select("lineLimit(2...5)")
+        XCTAssertEqual(quickSize.label, two)
+        select("lineLimit(3, reservesSpace: true)")
+        let three = quickSize.label
+        XCTAssertNotEqual(three, two)
+        XCTAssertEqual(three, nativeSize.label)
+
+        let draft = "1\n2\n3\n4\n5\n6"
+        editor.tap()
+        editor.typeText(draft)
+        for signature in ["lineLimit(3)", "lineLimit(...3)"] {
+            select(signature)
+            XCTAssertEqual(quickSize.label, three)
+            XCTAssertEqual(quickSize.label, nativeSize.label)
+        }
+        select("lineLimit(2...5)")
+        let five = quickSize.label
+        XCTAssertNotEqual(five, three)
+        XCTAssertEqual(five, nativeSize.label)
+        select("lineLimit(nil)")
+        XCTAssertNotEqual(quickSize.label, five)
+        XCTAssertEqual(quickSize.label, nativeSize.label)
+        XCTAssertEqual(editor.value as? String, draft)
+    }
+
+    @MainActor func testKeyboardAnchoredGrowthAndSend() throws {
+        let app = openTextFieldExample()
         let editor = app.textViews["quickLayoutTextField.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
