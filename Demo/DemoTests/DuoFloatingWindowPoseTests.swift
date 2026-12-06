@@ -58,7 +58,9 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         let content = UIView()
         // 宽度超过半屏，使竖向折叠带也必定与原停靠位置相交。
         let size = CGSize(width: window.bounds.width * 0.6, height: window.bounds.height * 0.35)
-        XCTAssertTrue(controller.collapseToFloatingWindow(page, contentView: content, configuration: .init(preferredContentSize: size),
+        var config = FloatingWindowController.Configuration()
+        config.preferredContentSize = size
+        XCTAssertTrue(controller.collapseToFloatingWindow(page, contentView: content, configuration: config,
                                           animated: false, onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
         defer { controller.close(animated: false) }
         let card = try XCTUnwrap(content.superview)
@@ -106,10 +108,12 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         let content = UIView()
         let extent = floor(min(window.bounds.width, window.bounds.height) * 0.84)
         let size = CGSize(width: extent, height: extent)
-        let config = FloatingWindowController.Configuration(contentSizeProvider: { context in
+        var config = FloatingWindowController.Configuration()
+        config.contentSizeProvider = { context in
             let side = min(extent, context.maximumContentSize.width, context.maximumContentSize.height)
             return CGSize(width: side, height: side)
-        }, docking: .allowsEdgeCollapse)
+        }
+        config.docking = .allowsEdgeCollapse
         var restored = false
         XCTAssertTrue(floatingWindow.collapseToFloatingWindow(page, contentView: content, configuration: config, animated: false,
                                              onCollapse: {}, onRestore: { original in

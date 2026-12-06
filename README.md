@@ -550,8 +550,17 @@ iOS 18 起，使用原生 `UITab`、`UITabGroup` 或 `UISearchTab` 的页面还�
 缩放端点仍在同一窗口时，即使已滚出屏幕或设置了 `isHidden`，转场仍使用它的实际位置。导航转场的端点是浮窗卡片，原列表封面滚走不影响浮窗恢复。卡片已移除时，组件向 UIKit 返回 `nil`。回调重载中，卡片或显式指定的 `sourceView` 脱离窗口时，快照会在页面中心缩放并淡入淡出。
 
 ```swift
+var configuration = FloatingWindowController.Configuration()
+configuration.cornerRadius = 24
 floatingWindow.collapseToFloatingWindow(page, in: navigationController, contentView: coverView,
-                        configuration: .init(cornerRadius: 24))
+                                        configuration: configuration)
+```
+
+卡片也可以接收一个独立的 `UIViewController`。三个收起入口都支持 `contentViewController:`。浮窗持有传入的控制器并将它挂为卡片容器的子控制器，贴边、展开和恢复重试复用同一实例。关闭、成功恢复或取消收起时会解除挂载。传入原页面或已挂载的控制器时，调用返回 `false`。
+
+```swift
+floatingWindow.collapseToFloatingWindow(page, in: navigationController,
+                                        contentViewController: miniRoomController)
 ```
 
 导航重载默认恢复到原栈。语音房通过 `resolveRestoreNavigationController` 检查收起为浮窗后露出的页面。该页面仍是当前可见的原栈栈顶时，房间回到原栈。在其他位置点开浮窗时，房间在临时全屏导航容器中展开。再次收起为浮窗或离开房间会撤下容器，回到刚才的聊天、视频详情或弹层。
@@ -575,7 +584,7 @@ floatingWindow.collapseToFloatingWindow(page) {
 }
 ```
 
-默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration: .init(preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsEdgeCollapse)` 开启向窗口左右边缘外拖动贴边收起，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开浮窗，点浮窗返回页面，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
+默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration.docking = .allowsEdgeCollapse` 开启向窗口左右边缘外拖动贴边收起，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开浮窗，点浮窗返回页面，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
 
 业务可随时对已显示的小窗调用 `collapseToEdge(animated:)` 和 `expandFromEdge(animated:)`。默认的 `.visible` 也支持主动调用。收起后只显示边缘把手，展开会回到小窗；`restore(animated:)` 会恢复原页面。
 
@@ -587,7 +596,7 @@ floatingWindow.collapseToFloatingWindow(page) {
 
 返回和关闭按钮默认读作「返回页面」和「关闭浮窗」。宿主可以通过 `restoreAccessibilityLabel` 和 `closeAccessibilityLabel` 描述具体业务动作，语音房使用「返回房间」和「离开房间」。
 
-浮窗默认首选尺寸为 104 × 144 pt。固定尺寸用 `Configuration(preferredContentSize:)`，包括 64 × 64 pt 的头像卡片。自适应尺寸用 `contentSizeProvider`，在主线程按候选停靠区域测量。比如一个最长 200 pt 宽的 16:9 视频预览可以这样配置。
+浮窗默认首选尺寸为 104 × 144 pt。通过 `Configuration()` 创建默认配置后，固定尺寸可设置 `configuration.preferredContentSize`，包括 64 × 64 pt 的头像卡片。自适应尺寸用 `contentSizeProvider`，在主线程按候选停靠区域测量。比如一个最长 200 pt 宽的 16:9 视频预览可以这样配置。
 
 ```swift
 var configuration = FloatingWindowController.Configuration()

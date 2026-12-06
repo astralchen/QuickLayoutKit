@@ -4,9 +4,100 @@ import Testing
 import UIKit
 @testable import Demo
 
+private final class CardAppearanceProbe: UIViewController {
+    private(set) var isAppeared = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        isAppeared = true
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        isAppeared = false
+    }
+}
+
 @MainActor
 @Suite(.serialized)
 struct FloatingWindowControllerTests {
+    @Test func roomCoverFitsAvailableSpaceAndKeepsTitleOverGradient() throws {
+        let content = RoomFloatingWindowContentView(room: RoomListing.catalog[0], title: "一个需要分成两行显示的房间标题")
+        for (available, expected) in [(CGSize(width: 300, height: 300), CGSize(width: 108, height: 144)),
+                                      (CGSize(width: 72, height: 200), CGSize(width: 72, height: 96)),
+                                      (CGSize(width: 108, height: 80), CGSize(width: 60, height: 80))] {
+            let size = content.sizeThatFits(available)
+            #expect(size == expected)
+            content.frame.size = size
+            content.layoutIfNeeded()
+            let cover = try #require(content.subviews.compactMap { $0 as? UIImageView }.first)
+            let shade = try #require(content.subviews.compactMap { $0 as? QuickLayoutLinearGradientView }.first)
+            let title = try #require(content.subviews.compactMap { $0 as? UILabel }.first)
+            #expect(cover.frame == content.bounds)
+            #expect(shade.frame == CGRect(x: 0, y: size.height / 2, width: size.width, height: size.height / 2))
+            #expect(title.frame.minX == 8 && title.frame.width == size.width - 16)
+            #expect(title.frame.maxY == size.height - 8 && title.frame.height > 0 && title.frame.height <= size.height / 2)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func contentControllerSurvivesDockingAndRestoreRetry(separateWindow: Bool) throws {
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let floating = FloatingWindowController(window: window, usesSeparateWindow: separateWindow)
+        let mini = CardAppearanceProbe()
+        let button = UIButton(frame: CGRect(x: 4, y: 50, width: 40, height: 40))
+        mini.view.addSubview(button)
+        var allowRestore = false
+        try #require(floating.collapseToFloatingWindow(page, contentViewController: mini, animated: false,
+                                                       onCollapse: {}, onRestore: { _ in allowRestore }, onClose: { _ in }))
+        let host = try #require(mini.parent)
+        let card = try #require(mini.view.superview as? FloatingWindowCardView)
+        let cardWindow = try #require(card.window)
+        #expect((cardWindow !== window) == separateWindow)
+        #expect(mini.isAppeared)
+        card.layoutIfNeeded()
+        #expect(mini.view.frame == card.bounds)
+        #expect(card.hitTest(button.center, with: nil) === button)
+        floating.collapseToEdge(animated: false)
+        #expect(mini.parent === host && !mini.isAppeared)
+        floating.expandFromEdge(animated: false)
+        floating.restore(animated: false)
+        #expect(floating.state == .floating && mini.parent === host && mini.isAppeared)
+        allowRestore = true
+        floating.restore(animated: false)
+        #expect(floating.state == .idle)
+        #expect(mini.parent == nil && mini.view.superview == nil)
+        #expect(!mini.isAppeared)
+    }
+
+    @Test func rejectsMountedContentAndReleasesChildOnClose() async throws {
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let floating = FloatingWindowController(window: window)
+        let mounted = UIViewController()
+        page.addChild(mounted)
+        mounted.didMove(toParent: page)
+        for invalid in [page, mounted] {
+            #expect(!floating.collapseToFloatingWindow(page, contentViewController: invalid, animated: false,
+                                                       onCollapse: { Issue.record("Unexpected collapse") },
+                                                       onRestore: { _ in false }, onClose: { _ in }))
+        }
+        #expect(floating.state == .idle && mounted.parent === page)
+        weak var retained: UIViewController?
+        do {
+            let mini = UIViewController()
+            retained = mini
+            try #require(floating.collapseToFloatingWindow(page, contentViewController: mini, animated: false,
+                                                           onCollapse: {}, onRestore: { _ in false }, onClose: { _ in }))
+        }
+        #expect(retained?.parent != nil)
+        floating.close(animated: false)
+        #expect(await waitForCondition { retained == nil })
+    }
+
     @Test func snapshotPreservesAsymmetricCornersAndCardFollowsContainer() async throws {
         guard #available(iOS 26, *) else { return }
         let example = FloatingWindowExampleViewController()
@@ -70,7 +161,9 @@ struct FloatingWindowControllerTests {
         controller.delegate = delegate
         var canRestore = false
         let content = UIView()
-        try #require(controller.collapseToFloatingWindow(page, in: nav, contentView: content, configuration: .init(cornerRadius: 24),
+        var config = FloatingWindowController.Configuration()
+        config.cornerRadius = 24
+        try #require(controller.collapseToFloatingWindow(page, in: nav, contentView: content, configuration: config,
                                          prepareToRestore: { canRestore }))
         try #require(await waitForCondition { controller.state == .floating })
         let card = try #require(content.superview)
@@ -117,7 +210,8 @@ struct FloatingWindowControllerTests {
         controller.delegate = delegate
         let pop = InteractivePop()
         nav.delegate = pop
-        try #require(controller.collapseToFloatingWindow(page, in: nav) { _ in
+        let mini = UIViewController()
+        try #require(controller.collapseToFloatingWindow(page, in: nav, contentViewController: mini) { _ in
             Issue.record("Cancelling a collapse must keep the page open")
         })
         try #require(await waitForCondition { nav.transitionCoordinator?.isInteractive == true })
@@ -128,6 +222,7 @@ struct FloatingWindowControllerTests {
         #expect(nav.topViewController === page)
         #expect(page.preferredTransition === originalTransition)
         #expect(window.child("floatingWindow.card") == nil)
+        #expect(mini.parent == nil && mini.view.superview == nil)
         #expect(delegate.states == [.collapsingToFloatingWindow, .idle])
         #expect(delegate.showRequests == [page])
         #expect(delegate.cancelledCollapses == [page])
@@ -135,7 +230,9 @@ struct FloatingWindowControllerTests {
         #expect(delegate.restoreRequests.isEmpty && delegate.failures.isEmpty)
 
         nav.delegate = nil
-        try #require(controller.collapseToFloatingWindow(page, in: nav, animated: false))
+        let restarted = controller.collapseToFloatingWindow(page, in: nav, contentViewController: mini, animated: false,
+                                                            resolveRestoreNavigationController: { resolve in resolve(nav) })
+        try #require(restarted)
         #expect(controller.state == .floating)
         controller.restore(animated: false)
         #expect(delegate.restored == [page])
@@ -282,7 +379,9 @@ struct FloatingWindowControllerTests {
         func present(_ position: FloatingWindowController.DockingPosition? = nil) throws -> (FloatingWindowController, UIView) {
             let controller = FloatingWindowController(window: window, positionStorageKey: key)
             let content = UIView()
-            try #require(controller.collapseToFloatingWindow(page, contentView: content, configuration: .init(initialDockingPosition: position), animated: false,
+            var config = FloatingWindowController.Configuration()
+            config.initialDockingPosition = position
+            try #require(controller.collapseToFloatingWindow(page, contentView: content, configuration: config, animated: false,
                                              onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
             return (controller, try #require(content.superview))
         }
@@ -752,8 +851,10 @@ struct FloatingWindowControllerTests {
             let delegate = CompletionDelegate()
             controller.delegate = delegate
             let content = UIView()
+            var config = FloatingWindowController.Configuration()
+            config.initialDockingPosition = .init(edge: edge)
             try #require(controller.collapseToFloatingWindow(page, contentView: content,
-                                             configuration: .init(initialDockingPosition: .init(edge: edge)),
+                                             configuration: config,
                                              animated: false, onCollapse: {}, onRestore: { _ in false }, onClose: { _ in }))
             let card = try #require(content.superview as? FloatingWindowCardView)
             let frame = card.frame
@@ -803,7 +904,9 @@ struct FloatingWindowControllerTests {
         let delegate = CompletionDelegate()
         controller.delegate = delegate
         var restores = 0
-        #expect(controller.collapseToFloatingWindow(page, configuration: .init(docking: .allowsEdgeCollapse), animated: false) {
+        var config = FloatingWindowController.Configuration()
+        config.docking = .allowsEdgeCollapse
+        #expect(controller.collapseToFloatingWindow(page, configuration: config, animated: false) {
         } onRestore: { _ in restores += 1; return true } onClose: { _ in })
         let restore = try #require(window.child("floatingWindow.restore") as? UIButton)
         let action = try #require(restore.accessibilityCustomActions?.first)
@@ -836,7 +939,9 @@ struct FloatingWindowControllerTests {
         let controller = FloatingWindowController(window: window)
         let content = UIView()
         let size = CGSize(width: 64, height: 64)
-        #expect(controller.collapseToFloatingWindow(page, contentView: content, configuration: .init(preferredContentSize: size),
+        var config = FloatingWindowController.Configuration()
+        config.preferredContentSize = size
+        #expect(controller.collapseToFloatingWindow(page, contentView: content, configuration: config,
                                     animated: false, onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
         let card = try #require(content.superview as? FloatingWindowCardView)
         card.layoutIfNeeded()
@@ -902,14 +1007,15 @@ struct FloatingWindowControllerTests {
         label.text = "Initial"
         var measurements = 0
         var traits: UIContentSizeCategory?
-        let config = FloatingWindowController.Configuration(preferredContentSize: CGSize(width: 90, height: 60),
-                                                            contentSizeProvider: { context in
+        var config = FloatingWindowController.Configuration()
+        config.preferredContentSize = CGSize(width: 90, height: 60)
+        config.contentSizeProvider = { context in
             measurements += 1
             traits = context.traitCollection.preferredContentSizeCategory
             if label.text == nil { return .zero }
             let width = min(110, context.maximumContentSize.width)
             return CGSize(width: width, height: max(44, label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
-        })
+        }
         #expect(controller.collapseToFloatingWindow(page, contentView: label, configuration: config, animated: false,
                                     onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
         let card = try #require(label.superview as? FloatingWindowCardView)
@@ -956,7 +1062,9 @@ struct FloatingWindowControllerTests {
         let window = try makeVisibleTestWindow(rootViewController: page, size: CGSize(width: 700, height: 600))
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
-        #expect(controller.collapseToFloatingWindow(page, configuration: .init(preferredContentSize: CGSize(width: 110, height: 120))) {
+        var config = FloatingWindowController.Configuration()
+        config.preferredContentSize = CGSize(width: 110, height: 120)
+        #expect(controller.collapseToFloatingWindow(page, configuration: config) {
         } onRestore: { _ in true } onClose: { _ in })
         let card = try #require(window.child("floatingWindow.card"))
         let overlay = try #require(card.superview)

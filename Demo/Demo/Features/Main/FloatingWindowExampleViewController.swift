@@ -12,10 +12,13 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
     private let controlsScroll = UIScrollView()
     private let cover = UIButton(type: .custom)
     private let image = UIImage(named: "RoomCoverJazz")
-    private var cardConfiguration = FloatingWindowController.Configuration(
-        preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsEdgeCollapse,
-        initialDockingPosition: .init(verticalFraction: 0.5)
-    )
+    private var cardConfiguration: FloatingWindowController.Configuration = {
+        var configuration = FloatingWindowController.Configuration()
+        configuration.preferredContentSize = CGSize(width: 108, height: 144)
+        configuration.docking = .allowsEdgeCollapse
+        configuration.initialDockingPosition = .init(verticalFraction: 0.5)
+        return configuration
+    }()
     private var floatingWindow: FloatingWindowController?
     private var isFloatingMode: Bool { modes.selectedSegmentIndex == modes.numberOfSegments - 1 }
 
@@ -139,7 +142,9 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
                 controller.delegate = self
                 floatingWindow = controller
                 cover.isHidden = true
-                if !controller.collapseToFloatingWindow(detail, in: nav, contentView: makeCover(), configuration: cardConfiguration,
+                let card = UIViewController()
+                card.view = makeCover()
+                if !controller.collapseToFloatingWindow(detail, in: nav, contentViewController: card, configuration: cardConfiguration,
                                        prepareToRestore: { [weak self, weak nav] in
                     guard let self else { return false }
                     guard nav?.topViewController === self else { return false }

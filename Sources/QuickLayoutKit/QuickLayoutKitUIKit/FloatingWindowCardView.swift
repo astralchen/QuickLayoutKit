@@ -86,6 +86,35 @@ final class FloatingWindowOverlay: UIView {
     }
 }
 
+/// 卡片在业务窗口、Zoom 来源页面和停靠窗口之间移动，按实际显示的卡面转发外观事件。
+final class FloatingWindowCardHost: UIViewController {
+    private var contentVisible = false
+    override var shouldAutomaticallyForwardAppearanceMethods: Bool { false }
+
+    func mount(_ child: UIViewController, configuration: FloatingWindowController.Configuration) -> FloatingWindowCardView {
+        addChild(child)
+        let card = FloatingWindowCardView(content: child.view, configuration: configuration)
+        view = card
+        child.didMove(toParent: self)
+        return card
+    }
+
+    func setContentVisible(_ visible: Bool) {
+        guard visible != contentVisible, let child = children.first else { return }
+        contentVisible = visible
+        child.beginAppearanceTransition(visible, animated: false)
+        child.endAppearanceTransition()
+    }
+
+    func unmount() {
+        guard let child = children.first else { return }
+        child.willMove(toParent: nil)
+        setContentVisible(false)
+        child.viewIfLoaded?.removeFromSuperview()
+        child.removeFromParent()
+    }
+}
+
 /// 显示自定义内容或页面快照，并提供恢复、关闭和展开把手的交互。
 final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     let restoreButton = UIButton(type: .custom)
@@ -98,20 +127,20 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     private let grip = UIView()
     private var handleOnLeft = false
 
-    init(content: UIView, restoreLabel: String?, closeLabel: String?, cornerRadius: CGFloat) {
+    init(content: UIView, configuration: FloatingWindowController.Configuration) {
         self.content = content
         super.init(frame: .zero)
         backgroundColor = .secondarySystemBackground
-        setCornerRadius(cornerRadius)
+        setCornerRadius(configuration.cornerRadius)
         clipsToBounds = true
         accessibilityIdentifier = "floatingWindow.card"
         addSubview(restoreButton)
         addSubview(content)
         addSubview(closeButton)
         addSubview(revealButton)
-        restoreButton.accessibilityLabel = restoreLabel ?? Self.text("Return to page")
+        restoreButton.accessibilityLabel = configuration.restoreAccessibilityLabel ?? Self.text("Return to page")
         restoreButton.accessibilityIdentifier = "floatingWindow.restore"
-        closeButton.accessibilityLabel = closeLabel ?? Self.text("Close floating window")
+        closeButton.accessibilityLabel = configuration.closeAccessibilityLabel ?? Self.text("Close floating window")
         closeButton.accessibilityIdentifier = "floatingWindow.close"
         closeIcon.preferredSymbolConfiguration = .init(pointSize: 19, weight: .semibold)
         closeIcon.tintColor = .white

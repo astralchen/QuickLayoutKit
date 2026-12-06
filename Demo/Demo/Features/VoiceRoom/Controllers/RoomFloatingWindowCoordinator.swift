@@ -86,12 +86,13 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         stage.isRetainedForFloatingWindow = true
         floatingWindow = controller
         roomID = room.id
-        let started = controller.collapseToFloatingWindow(stage, in: nav, contentView: card, configuration: .init(
-            contentSizeProvider: { card.sizeThatFits($0.maximumContentSize) },
-            docking: .allowsEdgeCollapse,
-            restoreAccessibilityLabel: Localization.text("liveRoom.floatingWindow.restore", title),
-            closeAccessibilityLabel: Localization.text("liveRoom.leave")
-        ), resolveRestoreNavigationController: { [weak window, weak nav, weak previous = nav.viewControllers.dropLast().last] restore in
+        var configuration = FloatingWindowController.Configuration()
+        configuration.contentSizeProvider = { card.sizeThatFits($0.maximumContentSize) }
+        configuration.docking = .allowsEdgeCollapse
+        configuration.restoreAccessibilityLabel = Localization.text("liveRoom.floatingWindow.restore", title)
+        configuration.closeAccessibilityLabel = Localization.text("liveRoom.leave")
+        let started = controller.collapseToFloatingWindow(stage, in: nav, contentView: card, configuration: configuration,
+                                                         resolveRestoreNavigationController: { [weak window, weak nav, weak previous = nav.viewControllers.dropLast().last] restore in
             guard let window else { return restore(nil) }
             Self.prepareRestore(in: window, originalNavigation: nav, previousPage: previous, restore: restore)
         }) { [weak self] page in
