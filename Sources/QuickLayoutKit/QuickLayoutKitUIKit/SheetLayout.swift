@@ -157,7 +157,8 @@ struct SheetLayout {
         stops = resolved
         let chosen = resolved.first { $0.id == sheet.selectedDetentIdentifier } ?? resolved[0]
         // 键盘临时展开页式 Sheet。保留调用方选择的档位及其材质、遮罩，收键盘时重新按该档位布局。
-        if traits.userInterfaceIdiom == .phone, !compactHeight, !form,
+        if sheet.expandsToMaximumHeightWhenKeyboardAppears,
+           traits.userInterfaceIdiom == .phone, !compactHeight, !form,
            sheet.keyboardOverlaps(region, in: container) {
             var expanded = stop(chosen.detent, height: maximum)
             expanded.dimming = chosen.dimming

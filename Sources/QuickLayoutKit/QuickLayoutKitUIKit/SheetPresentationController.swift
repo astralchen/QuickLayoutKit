@@ -26,6 +26,8 @@ open class SheetPresentationController: UIPresentationController {
     /// 保持背景透亮的最高档位。默认值 nil 在每一档都遮暗背景。
     open var largestUndimmedDetentIdentifier: Detent.Identifier? { didSet { invalidateDetents() } }
     open var prefersScrollingExpandsWhenScrolledToEdge = true
+    /// 竖屏手机上的页式 Sheet 默认随停靠键盘临时展开。关闭时保留选中的档位，由内容负责键盘避让。
+    open var expandsToMaximumHeightWhenKeyboardAppears = true { didSet { invalidateDetents() } }
     open var preferredCornerRadius: CGFloat? { didSet { invalidateDetents() } }
 
     /// 页式卡片相对所选区域的单侧间距。普通 iPhone 竖屏在中档及以下使用此值，展开到大档时贴边。

@@ -164,6 +164,9 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
             let layout = VideoPlayerLayoutMode.resolve(in: proxy)
             VStack(spacing: layout.spacing) {
                 playback.frame(height: layout.playerHeight)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { [weak self] _ in
+                        self?.presentedViewController?.customSheetPresentationController?.invalidateDetents()
+                    }
                 details.resizable()
             }
         }
@@ -179,10 +182,24 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     private func showCommentEditor() {
         let editor = VideoCommentEditorViewController(title: viewModel.video.title) { [weak self] in self?.viewModel.post($0) }
         let navigation = UINavigationController(rootViewController: editor)
-        navigation.modalPresentationStyle = .pageSheet
-        navigation.sheetPresentationController?.detents = [.medium(), .large()]
-        navigation.sheetPresentationController?.prefersGrabberVisible = true
-        present(navigation, animated: true)
+        presentSheet(navigation) { [weak playerHost] sheet in
+            sheet.prefersPageSizing = true
+            sheet.prefersEdgeAttachedInCompactHeight = true
+            sheet.prefersGrabberVisible = true
+            sheet.expandsToMaximumHeightWhenKeyboardAppears = false
+            sheet.horizontalInset = 0
+            sheet.bottomInset = 0
+            sheet.presentedView?.accessibilityIdentifier = "video.comment.sheet"
+            sheet.detents = [.custom(identifier: "video.comment") { [weak sheet] context in
+                guard let playerHost, let container = sheet?.containerView,
+                      let window = container.window, playerHost.window === window else {
+                    return context.maximumDetentValue
+                }
+                let videoBottom = playerHost.convert(playerHost.bounds, to: container).maxY
+                let safeBottom = container.convert(window.safeAreaLayoutGuide.layoutFrame, from: window).maxY
+                return max(1, min(container.bounds.maxY, safeBottom) - videoBottom)
+            }]
+        }
     }
 
     private func exportVideo() {

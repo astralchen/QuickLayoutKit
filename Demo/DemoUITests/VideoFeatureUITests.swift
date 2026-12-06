@@ -404,6 +404,58 @@ final class VideoFeatureUITests: XCTestCase {
         capture("长短评与键盘")
     }
 
+    func testCommentEditorStaysUsableAfterCancelledPullDown() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let orientation = device.orientation
+        defer { if orientation.isPortrait || orientation.isLandscape { device.orientation = orientation } }
+        device.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        let card = app.cells["video.card.sintel"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8))
+        card.tap()
+        let comment = app.buttons["video.action.comment"].firstMatch
+        XCTAssertTrue(comment.waitForExistence(timeout: 8))
+        let playerBottom = app.otherElements["video.player"].firstMatch.frame.maxY
+        comment.tap()
+
+        let sheet = app.otherElements["video.comment.sheet"].firstMatch
+        let editor = app.textViews["video.comment.editor"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(playerBottom, 0)
+        XCTAssertEqual(sheet.frame.minY, playerBottom, accuracy: 1)
+        // 点击软件键盘的按键，避免合成硬件输入影响键盘可见性。
+        keyboard.keys.matching(NSPredicate(format: "label ==[c] 'n'")).firstMatch.tap()
+        let draft = editor.value as? String
+        XCTAssertEqual(draft?.lowercased(), "n")
+
+        let header = app.navigationBars.firstMatch
+        let dragStart = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        for _ in 0..<3 {
+            dragStart.press(forDuration: 0.12, thenDragTo: dragStart.withOffset(CGVector(dx: 0, dy: 55)),
+                            withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertTrue(editor.isHittable)
+            XCTAssertTrue(keyboard.exists)
+            XCTAssertEqual(sheet.frame.minY, playerBottom, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(editor.frame.height, 44)
+            XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1)
+            XCTAssertEqual(editor.value as? String, draft)
+        }
+        keyboard.keys.matching(NSPredicate(format: "label ==[c] 'o'")).firstMatch.tap()
+        XCTAssertEqual((editor.value as? String)?.lowercased(), "no")
+
+        let dismissTarget = dragStart.withOffset(CGVector(dx: 0, dy: sheet.frame.height * 0.55))
+        dragStart.press(forDuration: 0.12, thenDragTo: dismissTarget, withVelocity: .fast, thenHoldForDuration: 0.2)
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    }
+
     private func capture(_ title: String) {
         // 真机取当前主屏，避免 XCTest 枚举出的离线显示器导致截图失败。
         let screens: [XCUIScreen]
