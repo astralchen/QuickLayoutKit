@@ -13,7 +13,7 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
     private let cover = UIButton(type: .custom)
     private let image = UIImage(named: "RoomCoverJazz")
     private var cardConfiguration = FloatingWindowController.Configuration(
-        preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsHiding,
+        preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsEdgeCollapse,
         initialDockingPosition: .init(verticalFraction: 0.5)
     )
     private var floatingWindow: FloatingWindowController?
@@ -130,28 +130,30 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
         detail.view = makeCover()
         detail.view.isUserInteractionEnabled = true
         detail.hidesBottomBarWhenPushed = true
-        let minimize = UIAction(title: Localization.text("liveRoom.minimize")) { [weak self, weak nav, weak detail] _ in
+        let actionTitle = Localization.text(isFloatingMode ? "floatingWindow.collapsePage" : "floatingExample.back")
+        let detailAction = UIAction(title: actionTitle) { [weak self, weak nav, weak detail] _ in
             guard let self, let nav, let detail, nav.topViewController === detail,
                   nav.transitionCoordinator == nil, let window = detail.view.window else { return }
             if isFloatingMode {
                 let controller = FloatingWindowController(window: window)
                 controller.delegate = self
-                if controller.minimize(detail, in: nav, contentView: makeCover(), configuration: cardConfiguration,
+                floatingWindow = controller
+                cover.isHidden = true
+                if !controller.collapseToFloatingWindow(detail, in: nav, contentView: makeCover(), configuration: cardConfiguration,
                                        prepareToRestore: { [weak self, weak nav] in
                     guard let self else { return false }
                     guard nav?.topViewController === self else { return false }
                     (tabBarController as? AppTabBarController)?.select(.examples)
                     return true
                 }) {
-                    floatingWindow = controller
-                    cover.isHidden = true
+                    showCover()
                 }
             } else {
                 nav.popViewController(animated: true)
             }
         }
-        detail.navigationItem.rightBarButtonItem = UIBarButtonItem(primaryAction: minimize)
-        detail.navigationItem.rightBarButtonItem?.accessibilityIdentifier = "floatingExample.minimize"
+        detail.navigationItem.rightBarButtonItem = UIBarButtonItem(primaryAction: detailAction)
+        detail.navigationItem.rightBarButtonItem?.accessibilityIdentifier = "floatingExample.detailAction"
         if #available(iOS 18.0, *), modes.selectedSegmentIndex != 0 {
             detail.preferredTransition = .zoom { [weak self] _ in self?.cover }
         }
@@ -166,11 +168,18 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
     }
 
     func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController) {
-        floatingWindow = nil
-        cover.isHidden = false
+        showCover()
     }
 
     func floatingWindowController(_ controller: FloatingWindowController, didClose page: UIViewController) {
+        showCover()
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didCancelCollapseOf page: UIViewController) {
+        showCover()
+    }
+
+    private func showCover() {
         floatingWindow = nil
         cover.isHidden = false
     }

@@ -28,7 +28,7 @@ final class RoomHeaderView: TranslucentCardView {
         image: UIImage(systemName: "ellipsis")
     )
 
-    /// 打开房间选项菜单的按钮，提供最小化和离开房间操作。
+    /// 打开房间选项菜单的按钮，提供收起为浮窗和离开房间操作。
     private let exitButton = RoomExitMenuButton(type: .system)
 
     /// 用户点击在线人数入口时调用的回调。

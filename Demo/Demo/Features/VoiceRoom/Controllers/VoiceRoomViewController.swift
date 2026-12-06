@@ -17,10 +17,10 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
     /// 导航标题使用的本地化资源键。
     override var localizedTitleKey: String? { "demo.liveRoom.title" }
 
-    /// 宿主提供的最小化操作。配置此回调后，页头可显示房间选项菜单。
-    var minimizeRoom: (() -> Void)?
-    /// 页面是否仍由浮窗持有。最小化时移出导航栈会保留房间会话。
-    var isMinimized = false
+    /// 宿主提供的收起为浮窗操作。配置此回调后，页头可显示房间选项菜单。
+    var collapseRoomToFloatingWindow: (() -> Void)?
+    /// 页面是否仍由浮窗持有。收起为浮窗时移出导航栈会保留房间会话。
+    var isRetainedForFloatingWindow = false
 
     /// 提供当前页面业务状态并处理用户操作的视图模型。
     let viewModel: VoiceRoomViewModel
@@ -276,12 +276,12 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
 
     /// 页面不可见时停止接收和播放排队主特效。
     ///
-    /// 普通退出或关闭导航容器时清理房间资源。最小化也会移出页面，此时保留资源供恢复使用。
+    /// 普通退出或关闭导航容器时清理房间资源。收起为浮窗也会移出页面，此时保留资源供恢复使用。
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         isGiftEffectPageVisible = false
         giftMainEffectCoordinator.deactivate()
-        guard !isMinimized, isMovingFromParent || navigationController?.isBeingDismissed == true
+        guard !isRetainedForFloatingWindow, isMovingFromParent || navigationController?.isBeingDismissed == true
         else { return }
         endRoomPresentation()
     }

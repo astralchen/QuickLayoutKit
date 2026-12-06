@@ -13,8 +13,8 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         let page = try XCTUnwrap(window.rootViewController)
         let controller = FloatingWindowController(window: window)
         let content = UIView()
-        XCTAssertTrue(controller.minimize(page, contentView: content, animated: false,
-                                          onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
+        XCTAssertTrue(controller.collapseToFloatingWindow(page, contentView: content, animated: false,
+                                          onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
         defer { controller.close(animated: false) }
         let card = try XCTUnwrap(content.superview)
         let overlay = try XCTUnwrap(card.superview)
@@ -58,8 +58,8 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         let content = UIView()
         // 宽度超过半屏，使竖向折叠带也必定与原停靠位置相交。
         let size = CGSize(width: window.bounds.width * 0.6, height: window.bounds.height * 0.35)
-        XCTAssertTrue(controller.minimize(page, contentView: content, configuration: .init(preferredContentSize: size),
-                                          animated: false, onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
+        XCTAssertTrue(controller.collapseToFloatingWindow(page, contentView: content, configuration: .init(preferredContentSize: size),
+                                          animated: false, onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
         defer { controller.close(animated: false) }
         let card = try XCTUnwrap(content.superview)
         let overlay = try XCTUnwrap(card.superview)
@@ -109,10 +109,10 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         let config = FloatingWindowController.Configuration(contentSizeProvider: { context in
             let side = min(extent, context.maximumContentSize.width, context.maximumContentSize.height)
             return CGSize(width: side, height: side)
-        }, docking: .allowsHiding)
+        }, docking: .allowsEdgeCollapse)
         var restored = false
-        XCTAssertTrue(floatingWindow.minimize(page, contentView: content, configuration: config, animated: false,
-                                             onMinimize: {}, onRestore: { original in
+        XCTAssertTrue(floatingWindow.collapseToFloatingWindow(page, contentView: content, configuration: config, animated: false,
+                                             onCollapse: {}, onRestore: { original in
             restored = original === page
             return restored
         }, onClose: { _ in }))

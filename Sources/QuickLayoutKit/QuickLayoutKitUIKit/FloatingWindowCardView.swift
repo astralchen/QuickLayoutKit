@@ -13,7 +13,7 @@ final class FloatingWindowDockingWindow: UIWindow {
 
 /// 承载浮窗卡片和转场快照的窗口覆盖视图。
 ///
-/// 最小化完成后，卡片以外的触摸交给下方页面处理。
+/// 收起为浮窗完成后，卡片以外的触摸交给下方页面处理。
 final class FloatingWindowOverlay: UIView {
     var geometryDidChange: ((_ interruptsTransition: Bool) -> Void)?
     var blocksBackground = false
@@ -98,7 +98,7 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     private let grip = UIView()
     private var handleOnLeft = false
 
-    init(content: UIView, label: String?, cornerRadius: CGFloat) {
+    init(content: UIView, restoreLabel: String?, closeLabel: String?, cornerRadius: CGFloat) {
         self.content = content
         super.init(frame: .zero)
         backgroundColor = .secondarySystemBackground
@@ -109,9 +109,9 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
         addSubview(content)
         addSubview(closeButton)
         addSubview(revealButton)
-        restoreButton.accessibilityLabel = label ?? Self.text("Restore")
+        restoreButton.accessibilityLabel = restoreLabel ?? Self.text("Return to page")
         restoreButton.accessibilityIdentifier = "floatingWindow.restore"
-        closeButton.accessibilityLabel = Self.text("Close")
+        closeButton.accessibilityLabel = closeLabel ?? Self.text("Close floating window")
         closeButton.accessibilityIdentifier = "floatingWindow.close"
         closeIcon.preferredSymbolConfiguration = .init(pointSize: 19, weight: .semibold)
         closeIcon.tintColor = .white
@@ -120,7 +120,7 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
         closeIcon.clipsToBounds = true
         closeIcon.contentMode = .center
         closeButton.addSubview(closeIcon)
-        revealButton.accessibilityLabel = Self.text("Show floating window")
+        revealButton.accessibilityLabel = Self.text("Expand floating window")
         revealButton.accessibilityIdentifier = "floatingWindow.reveal"
         handle.isUserInteractionEnabled = false
         handle.backgroundColor = .systemGray
@@ -150,14 +150,14 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// 根据停靠侧切换卡片与边缘把手。点按把手会先展开卡片。
-    func showHandle(_ hiddenAtEdge: Bool, onLeft: Bool) {
+    func showHandle(_ collapsedAtEdge: Bool, onLeft: Bool) {
         handleOnLeft = onLeft
-        backgroundColor = hiddenAtEdge ? .clear : .secondarySystemBackground
-        revealButton.isHidden = !hiddenAtEdge
-        restoreButton.isHidden = hiddenAtEdge
-        closeButton.isHidden = hiddenAtEdge
-        content.isHidden = hiddenAtEdge
-        clipsToBounds = !hiddenAtEdge
+        backgroundColor = collapsedAtEdge ? .clear : .secondarySystemBackground
+        revealButton.isHidden = !collapsedAtEdge
+        restoreButton.isHidden = collapsedAtEdge
+        closeButton.isHidden = collapsedAtEdge
+        content.isHidden = collapsedAtEdge
+        clipsToBounds = !collapsedAtEdge
         handle.layer.maskedCorners = onLeft ? [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
                                             : [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         setNeedsLayout()
@@ -223,14 +223,14 @@ struct FloatingWindowPlacement {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    mutating func dock(_ frame: CGRect, in area: CGRect, windowBounds: CGRect, allowsHiding: Bool,
+    mutating func dock(_ frame: CGRect, in area: CGRect, windowBounds: CGRect, allowsEdgeCollapse: Bool,
                       draggedOriginX: CGFloat? = nil) -> Bool {
         left = frame.midX < area.midX
         // 小卡片可能已到达 44 点把手的移动边界，仍需按手指松开的位置判断向外拖动的距离。
         let x = draggedOriginX ?? frame.minX
         let overhang = left ? windowBounds.minX - x : x + frame.width - windowBounds.maxX
         rememberHeight(of: frame, in: area)
-        return allowsHiding && overhang > min(24, frame.width / 4)
+        return allowsEdgeCollapse && overhang > min(24, frame.width / 4)
     }
 
     mutating func rememberHeight(of frame: CGRect, in area: CGRect) {

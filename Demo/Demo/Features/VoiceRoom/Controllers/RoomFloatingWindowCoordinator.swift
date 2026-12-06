@@ -33,7 +33,7 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     private func beginMedia(_ id: UUID) {
         let first = mediaSources.isEmpty
         mediaSources.insert(id)
-        guard first, let floatingWindow, floatingWindow.state == .expanded || floatingWindow.state == .expandingFromEdge else { return }
+        guard first, let floatingWindow, floatingWindow.state == .floating || floatingWindow.state == .expandingFromEdge else { return }
         collapsedForMedia = true
         floatingWindow.collapseToEdge()
     }
@@ -53,8 +53,8 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         }
     }
 
-    func floatingWindowController(_ controller: FloatingWindowController, didShow page: UIViewController) {
-        if controller === floatingWindow, !mediaSources.isEmpty, controller.state == .expanded {
+    func floatingWindowController(_ controller: FloatingWindowController, didShowFloatingWindowFor page: UIViewController) {
+        if controller === floatingWindow, !mediaSources.isEmpty, controller.state == .floating {
             collapsedForMedia = true
             controller.collapseToEdge()
         }
@@ -74,7 +74,7 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     }
 
     /// 将位于导航栈顶的房间收起为浮窗，点开时从当前窗口的可见页面恢复。
-    func minimize(_ stage: VoiceRoomViewController, room: RoomListing) {
+    func collapseToFloatingWindow(_ stage: VoiceRoomViewController, room: RoomListing) {
         guard let window = stage.viewIfLoaded?.window, let nav = stage.navigationController,
               nav.topViewController === stage, floatingWindow == nil else { return }
         let controller = FloatingWindowController(window: window, positionStorageKey: "voiceRoom.floatingWindow.position",
@@ -83,25 +83,26 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         let card = RoomFloatingWindowContentView(room: room, title: title)
         stage.view.endEditing(true)
         controller.delegate = self
-        stage.isMinimized = true
+        stage.isRetainedForFloatingWindow = true
         floatingWindow = controller
         roomID = room.id
-        let started = controller.minimize(stage, in: nav, contentView: card, configuration: .init(
+        let started = controller.collapseToFloatingWindow(stage, in: nav, contentView: card, configuration: .init(
             contentSizeProvider: { card.sizeThatFits($0.maximumContentSize) },
-            docking: .allowsHiding,
-            restoreAccessibilityLabel: Localization.text("liveRoom.floatingWindow.restore", title)
+            docking: .allowsEdgeCollapse,
+            restoreAccessibilityLabel: Localization.text("liveRoom.floatingWindow.restore", title),
+            closeAccessibilityLabel: Localization.text("liveRoom.leave")
         ), resolveRestoreNavigationController: { [weak window, weak nav, weak previous = nav.viewControllers.dropLast().last] restore in
             guard let window else { return restore(nil) }
             Self.prepareRestore(in: window, originalNavigation: nav, previousPage: previous, restore: restore)
         }) { [weak self] page in
             if let stage = page as? VoiceRoomViewController {
-                stage.isMinimized = false
+                stage.isRetainedForFloatingWindow = false
                 stage.endRoomPresentation()
             }
             self?.clear()
         }
         if !started {
-            stage.isMinimized = false
+            stage.isRetainedForFloatingWindow = false
             floatingWindow = nil
             roomID = nil
         }
@@ -153,7 +154,15 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     }
 
     func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController) {
-        (page as? VoiceRoomViewController)?.isMinimized = false
+        releaseFloatingPage(page)
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didCancelCollapseOf page: UIViewController) {
+        releaseFloatingPage(page)
+    }
+
+    private func releaseFloatingPage(_ page: UIViewController) {
+        (page as? VoiceRoomViewController)?.isRetainedForFloatingWindow = false
         clear()
     }
 
@@ -165,7 +174,7 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     }
 }
 
-/// 在当前页面或弹层上方用全屏导航执行房间的 Zoom，返回或最小化后撤下透明容器。
+/// 在当前页面或弹层上方用全屏导航执行房间的 Zoom，返回或收起为浮窗后撤下透明容器。
 private final class RoomOverlayNavigationController: UINavigationController, UINavigationControllerDelegate {
     private let backdrop = UIViewController()
     private var hasShownRoom = false

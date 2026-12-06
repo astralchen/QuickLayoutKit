@@ -33,7 +33,7 @@ struct FloatingWindowArea: Equatable {
             let desired = desiredFrame(region.size)
             let width = min(desired.width, region.width)
             let height = min(desired.height, region.height)
-            let overhang = docking == .allowsHiding ? max(0, width - 44) : 0
+            let overhang = docking == .allowsEdgeCollapse ? max(0, width - 44) : 0
             let leftLimit = region.minX - (region.minX == bounds.minX ? overhang : 0)
             let rightLimit = region.maxX - width + (region.maxX == bounds.maxX ? overhang : 0)
             let x: CGFloat

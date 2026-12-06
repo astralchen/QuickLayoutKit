@@ -1,82 +1,82 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Restore": {
+    "Return to page": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restore"
+            "value": "Return to page"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "恢复"
+            "value": "返回页面"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "استعادة"
+            "value": "العودة إلى الصفحة"
           }
         }
       }
     },
-    "Close": {
+    "Close floating window": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Close"
+            "value": "Close floating window"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭"
+            "value": "关闭浮窗"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إغلاق"
+            "value": "إغلاق النافذة العائمة"
           }
         }
       }
     },
-    "Show floating window": {
+    "Expand floating window": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show floating window"
+            "value": "Expand floating window"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "展开为小窗"
+            "value": "展开浮窗"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إظهار النافذة العائمة"
+            "value": "توسيع النافذة العائمة"
           }
         }
       }
     },
-    "Hide at edge": {
+    "Collapse to edge": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide at edge"
+            "value": "Collapse to edge"
           }
         },
         "zh-Hans": {
@@ -88,7 +88,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إخفاء عند الحافة"
+            "value": "طيّ عند الحافة"
           }
         }
       }

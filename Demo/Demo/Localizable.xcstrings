@@ -99,19 +99,19 @@
             "en": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "Tap the cover, then tap Minimize. In floating window mode, drag the window past the left or right edge to tuck it away. Tap the handle to show the window again."
+                    "value": "Tap the cover to open the page. In Push and Zoom modes, tap Back. In floating window mode, tap Collapse to Floating Window, then drag past either edge to collapse it at the edge. Tap the handle to expand the floating window."
                 }
             },
             "zh-Hans": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "点封面，再点右上角的“最小化”。浮窗模式下，把小窗拖出左边缘或右边缘即可收起，点边缘把手可展开为小窗。"
+                    "value": "点封面打开页面。Push 和 Zoom 模式下，点「返回」回到上页。浮窗模式下，点「收起为浮窗」，把浮窗拖出左右边缘可贴边收起，点把手可展开浮窗。"
                 }
             },
             "ar": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "اضغط على الغلاف ثم على تصغير. في وضع النافذة العائمة، اسحب النافذة خارج الحافة اليمنى أو اليسرى لطيّها. اضغط على المقبض لإظهار النافذة مجددًا."
+                    "value": "اضغط على الغلاف لفتح الصفحة. في وضعي Push وZoom، اضغط على رجوع. في وضع النافذة العائمة، اضغط على طيّ إلى نافذة عائمة، ثم اسحب النافذة خارج إحدى الحافتين لطيّها. اضغط على المقبض لتوسيع النافذة العائمة."
                 }
             }
         }
@@ -162,25 +162,48 @@
             }
         }
     },
-    "liveRoom.minimize": {
+    "floatingExample.back": {
         "extractionState": "manual",
         "localizations": {
             "en": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "Minimize"
+                    "value": "Back"
                 }
             },
             "zh-Hans": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "最小化"
+                    "value": "返回"
                 }
             },
             "ar": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "تصغير"
+                    "value": "رجوع"
+                }
+            }
+        }
+    },
+    "floatingWindow.collapsePage": {
+        "extractionState": "manual",
+        "localizations": {
+            "en": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "Collapse to Floating Window"
+                }
+            },
+            "zh-Hans": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "收起为浮窗"
+                }
+            },
+            "ar": {
+                "stringUnit": {
+                    "state": "translated",
+                    "value": "طيّ إلى نافذة عائمة"
                 }
             }
         }
@@ -214,19 +237,19 @@
             "en": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "Restore %@"
+                    "value": "Return to room: %@"
                 }
             },
             "zh-Hans": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "恢复%@"
+                    "value": "返回房间：%@"
                 }
             },
             "ar": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "استعادة %@"
+                    "value": "العودة إلى الغرفة: %@"
                 }
             }
         }

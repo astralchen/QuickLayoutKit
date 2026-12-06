@@ -11,18 +11,18 @@ import UIKit
 
 extension VoiceRoomViewController {
 
-    /// 为支持浮窗的房间配置选项菜单。选择最小化时，先收起菜单和已展示的礼物面板。
+    /// 为支持浮窗的房间配置选项菜单。选择收起为浮窗时，先收起菜单和已展示的礼物面板。
     func configureExitMenu() {
-        guard minimizeRoom != nil else { return }
+        guard collapseRoomToFloatingWindow != nil else { return }
         let menu = UIMenu(children: [
-            UIAction(title: Localization.text("liveRoom.minimize"), image: UIImage(systemName: "pip.enter")) {
+            UIAction(title: Localization.text("floatingWindow.collapsePage"), image: UIImage(systemName: "pip.enter")) {
                 [weak self] _ in
                 self?.roomHeaderView.afterExitMenuDismisses { [weak self] in
                     guard let self else { return }
                     if let sheet = giftSheetViewController {
-                        closeGiftSheet(sheet) { [weak self] in self?.minimizeRoom?() }
+                        closeGiftSheet(sheet) { [weak self] in self?.collapseRoomToFloatingWindow?() }
                     } else {
-                        minimizeRoom?()
+                        collapseRoomToFloatingWindow?()
                     }
                 }
             },

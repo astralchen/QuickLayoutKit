@@ -7,8 +7,11 @@ public protocol FloatingWindowControllerDelegate: AnyObject {
     func floatingWindowController(_ controller: FloatingWindowController, didChangeStateFrom oldState: FloatingWindowController.State,
                                   to newState: FloatingWindowController.State)
 
-    /// 已接受显示请求，状态为 `.minimizing`，即将移出原页面。
-    func floatingWindowController(_ controller: FloatingWindowController, willShow page: UIViewController)
+    /// 已接受显示请求，状态为 `.collapsingToFloatingWindow`，即将移出原页面。
+    func floatingWindowController(_ controller: FloatingWindowController, willShowFloatingWindowFor page: UIViewController)
+
+    /// 导航收起已取消，原页面仍在栈中。控制器已回到 `.idle`。
+    func floatingWindowController(_ controller: FloatingWindowController, didCancelCollapseOf page: UIViewController)
 
     /// 即将尝试重新挂载原页面，状态为 `.restoring`。宿主仍可拒绝本次恢复。
     func floatingWindowController(_ controller: FloatingWindowController, willRestore page: UIViewController)
@@ -23,12 +26,12 @@ public protocol FloatingWindowControllerDelegate: AnyObject {
     func floatingWindowController(_ controller: FloatingWindowController, didEndDragging page: UIViewController,
                                   frameInWindow: CGRect, reason: FloatingWindowController.DragEndReason)
 
-    /// 停靠完成后发送整张卡片在窗口中的最终矩形，以及是否已贴边收起。
+    /// 停靠完成后发送当前形态在绑定窗口中的矩形。贴边收起时为把手的范围，展开时为完整浮窗的范围。
     func floatingWindowController(_ controller: FloatingWindowController, didDock page: UIViewController,
-                                  frameInWindow: CGRect, isHiddenAtEdge: Bool)
+                                  frameInWindow: CGRect, isCollapsedToEdge: Bool)
 
-    /// 浮窗已显示并可交互，控制器状态为 `.expanded`。
-    func floatingWindowController(_ controller: FloatingWindowController, didShow page: UIViewController)
+    /// 浮窗已显示并可交互，控制器状态为 `.floating`。
+    func floatingWindowController(_ controller: FloatingWindowController, didShowFloatingWindowFor page: UIViewController)
 
     /// 原页面已恢复，浮窗已移除，控制器状态为 `.idle`。
     func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController)
@@ -36,7 +39,7 @@ public protocol FloatingWindowControllerDelegate: AnyObject {
     /// 浮窗已移除，状态为 `.idle`。此事件在宿主的 onClose 闭包之前发送。
     func floatingWindowController(_ controller: FloatingWindowController, didClose page: UIViewController)
 
-    /// 本次恢复失败。宿主拒绝或导航转场取消时可重试，其余原因表示控制器已清理浮窗。
+    /// 本次恢复失败。宿主拒绝、导航条件暂未满足或导航取消时可重试，其余原因表示控制器已清理浮窗。
     func floatingWindowController(_ controller: FloatingWindowController, didFailToRestore page: UIViewController,
                                   reason: FloatingWindowController.RestoreFailureReason)
 }
@@ -45,7 +48,9 @@ public extension FloatingWindowControllerDelegate {
     func floatingWindowController(_ controller: FloatingWindowController, didChangeStateFrom oldState: FloatingWindowController.State,
                                   to newState: FloatingWindowController.State) {}
 
-    func floatingWindowController(_ controller: FloatingWindowController, willShow page: UIViewController) {}
+    func floatingWindowController(_ controller: FloatingWindowController, willShowFloatingWindowFor page: UIViewController) {}
+
+    func floatingWindowController(_ controller: FloatingWindowController, didCancelCollapseOf page: UIViewController) {}
 
     func floatingWindowController(_ controller: FloatingWindowController, willRestore page: UIViewController) {}
 
@@ -57,9 +62,9 @@ public extension FloatingWindowControllerDelegate {
                                   frameInWindow: CGRect, reason: FloatingWindowController.DragEndReason) {}
 
     func floatingWindowController(_ controller: FloatingWindowController, didDock page: UIViewController,
-                                  frameInWindow: CGRect, isHiddenAtEdge: Bool) {}
+                                  frameInWindow: CGRect, isCollapsedToEdge: Bool) {}
 
-    func floatingWindowController(_ controller: FloatingWindowController, didShow page: UIViewController) {}
+    func floatingWindowController(_ controller: FloatingWindowController, didShowFloatingWindowFor page: UIViewController) {}
     func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController) {}
 
     func floatingWindowController(_ controller: FloatingWindowController, didClose page: UIViewController) {}
@@ -84,8 +89,10 @@ public final class FloatingWindowController: NSObject {
 
     /// 已显示的浮窗无法恢复原页面的原因。
     public enum RestoreFailureReason: Equatable, Sendable {
-        /// 宿主的 onRestore 返回 false，浮窗继续显示。
+        /// 宿主的恢复或准备回调返回 false，浮窗继续显示。
         case hostDeclined
+        /// 当前没有可用的导航栈，或页面暂时无法推入目标栈。浮窗保留，可稍后重试。
+        case navigationUnavailable
         /// UIKit 取消了恢复转场，浮窗继续显示。
         case navigationCancelled
         /// 控制器绑定的窗口已经释放。
@@ -100,12 +107,12 @@ public final class FloatingWindowController: NSObject {
 
     /// 浮窗当前所处的展示阶段。
     public enum State: Sendable {
-        /// 控制器当前没有展示页面，可以开始最小化。
+        /// 控制器空闲，可以接收页面收起请求。
         case idle
         /// 正在从来源页面过渡到浮窗。
-        case minimizing
+        case collapsingToFloatingWindow
         /// 完整小窗已显示。
-        case expanded
+        case floating
         /// 正在向当前停靠侧收起。
         case collapsingToEdge
         /// 仅显示可点按的边缘把手。
@@ -123,7 +130,7 @@ public final class FloatingWindowController: NSObject {
         /// 将整张卡片停靠在安全区内的可用边缘。
         case visible
         /// 允许向窗口左右边缘外拖动，将卡片收起为可点按的把手。
-        case allowsHiding
+        case allowsEdgeCollapse
     }
 
     /// 控制器测量浮窗内容时提供的布局环境。
@@ -163,7 +170,7 @@ public final class FloatingWindowController: NSObject {
         /// 若首选尺寸的任一维度无效，则使用默认尺寸。
         public var preferredContentSize: CGSize
 
-        /// 最小化后的卡片圆角，单位为点，默认 14。iOS 26 起用作各角的同心圆角最小值，
+        /// 浮窗卡片圆角，单位为点，默认 14。iOS 26 起用作各角的同心圆角最小值，
         /// 更早系统用作固定半径。支持 0。负数和非有限值在展示时回退到默认值。
         public var cornerRadius: CGFloat
 
@@ -179,8 +186,11 @@ public final class FloatingWindowController: NSObject {
         /// 松手后浮窗的停靠方式。默认值为 `.visible`。
         public var docking: Docking
 
-        /// 辅助技术用于描述恢复按钮的本地化标签。值为 `nil` 时使用组件提供的“恢复”文案。
+        /// 辅助技术用于描述恢复按钮的本地化标签。值为 `nil` 时使用组件提供的“返回页面”文案。
         public var restoreAccessibilityLabel: String?
+
+        /// 关闭按钮的本地化标签。默认使用“关闭浮窗”。宿主可提供具体动作，例如“离开房间”。
+        public var closeAccessibilityLabel: String?
 
         /// 创建一次浮窗展示的配置。
         ///
@@ -188,11 +198,14 @@ public final class FloatingWindowController: NSObject {
         ///   - preferredContentSize: 卡片的首选尺寸。宽和高应为有限的正数。
         ///   - contentSizeProvider: 自适应尺寸的测量闭包。有效的测量结果优先于首选尺寸。
         ///   - docking: 卡片松手后是否允许贴边收起。
-        ///   - restoreAccessibilityLabel: 恢复按钮的辅助功能标签，例如“恢复音乐房间”。
-        ///   - cornerRadius: 最小化后的卡片圆角，默认 14 pt。
+        ///   - restoreAccessibilityLabel: 恢复按钮的辅助功能标签，例如“返回音乐房间”。
+        ///   - closeAccessibilityLabel: 关闭按钮的辅助功能标签，例如“离开房间”。
+        ///   - initialDockingPosition: 没有手动停靠记录时使用的初始位置。
+        ///   - cornerRadius: 浮窗卡片圆角，默认 14 pt。
         public init(preferredContentSize: CGSize = CGSize(width: 104, height: 144),
                     contentSizeProvider: ContentSizeProvider? = nil, docking: Docking = .visible,
-                    restoreAccessibilityLabel: String? = nil, initialDockingPosition: DockingPosition? = nil,
+                    restoreAccessibilityLabel: String? = nil, closeAccessibilityLabel: String? = nil,
+                    initialDockingPosition: DockingPosition? = nil,
                     cornerRadius: CGFloat = 14) {
             self.cornerRadius = cornerRadius
             self.initialDockingPosition = initialDockingPosition
@@ -200,6 +213,7 @@ public final class FloatingWindowController: NSObject {
             self.contentSizeProvider = contentSizeProvider
             self.docking = docking
             self.restoreAccessibilityLabel = restoreAccessibilityLabel
+            self.closeAccessibilityLabel = closeAccessibilityLabel
         }
     }
 
@@ -215,7 +229,7 @@ public final class FloatingWindowController: NSObject {
 
     private var isDockedOrDocking: Bool {
         switch state {
-        case .expanded, .collapsedToEdge, .collapsingToEdge, .expandingFromEdge: true
+        case .floating, .collapsedToEdge, .collapsingToEdge, .expandingFromEdge: true
         default: false
         }
     }
@@ -285,27 +299,27 @@ public final class FloatingWindowController: NSObject {
 
     /// 将页面收起为浮窗，并在恢复或关闭时将原页面交回宿主。
     ///
-    /// 控制器先捕获来源视图的快照，再调用 `onMinimize`。宿主应在最小化和恢复回调中
+    /// 控制器先捕获来源视图的快照，再调用 `onCollapse`。宿主应在收起为浮窗和恢复回调中
     /// 同步更新导航层级，并关闭宿主自身的导航动画，由浮窗控制器完成视觉转场。
     ///
     /// - Parameters:
-    ///   - page: 要最小化的页面。控制器在展示期间持有此实例。
+    ///   - page: 要收起为浮窗的页面。控制器在展示期间持有此实例。
     ///   - sourceView: 快照和缩放转场使用的视图。传入 `nil` 时使用页面已加载的根视图。
     ///     已滚出屏幕或隐藏的视图仍提供缩放位置。指定的视图脱离窗口后，改用页面快照在中心缩放并淡入淡出。
     ///   - contentView: 显示在浮窗中的自定义视图。传入 `nil` 时显示来源视图的静态快照。
     ///   - configuration: 本次展示的尺寸、停靠方式和辅助功能设置。
     ///   - animated: 是否使用动画收起页面。默认值为 `true`。
-    ///   - onMinimize: 快照完成后、收起转场开始前调用。宿主在此处从可见层级移出页面。
+    ///   - onCollapse: 快照完成后、收起转场开始前调用。宿主在此处从可见层级移出页面。
     ///   - onRestore: 恢复转场前调用。宿主将传入的原页面装回窗口后返回 `true`。
     ///     返回 `false` 时，浮窗继续显示。
     ///   - onClose: 关闭浮窗并清理展示状态后调用，参数为原页面。宿主可在此结束关联的会话。
     /// - Returns: 控制器接受展示请求时返回 `true`。控制器正忙、窗口已释放、
     ///   来源视图尚未加载、位于其他窗口或没有可用尺寸时返回 `false`。
     @discardableResult
-    public func minimize(_ page: UIViewController, sourceView: UIView? = nil, contentView: UIView? = nil,
-                         configuration: Configuration = .init(), animated: Bool = true,
-                         onMinimize: () -> Void, onRestore: @escaping (UIViewController) -> Bool,
-                         onClose: @escaping (UIViewController) -> Void) -> Bool {
+    public func collapseToFloatingWindow(_ page: UIViewController, sourceView: UIView? = nil, contentView: UIView? = nil,
+                                         configuration: Configuration = .init(), animated: Bool = true,
+                                         onCollapse: () -> Void, onRestore: @escaping (UIViewController) -> Bool,
+                                         onClose: @escaping (UIViewController) -> Void) -> Bool {
         guard state == .idle, let window else { return false }
         let missingSource = sourceView != nil && sourceView?.window == nil
         guard let source = (missingSource ? nil : sourceView) ?? page.viewIfLoaded,
@@ -321,8 +335,8 @@ public final class FloatingWindowController: NSObject {
         preview.frame = source.convert(source.bounds, to: overlay)
         overlay.addSubview(preview)
         Self.matchSnapshotCorners(preview, to: source)
-        delegate?.floatingWindowController(self, willShow: page)
-        onMinimize()
+        delegate?.floatingWindowController(self, willShowFloatingWindowFor: page)
+        onCollapse()
         window.bringSubviewToFront(overlay)
         let reduce = UIAccessibility.isReduceMotionEnabled
         let fallback = missingSource || card.window !== window
@@ -343,7 +357,7 @@ public final class FloatingWindowController: NSObject {
         } completion: {
             preview.removeFromSuperview()
             self.showCard(card)
-            self.delegate?.floatingWindowController(self, didShow: page)
+            self.delegate?.floatingWindowController(self, didShowFloatingWindowFor: page)
         }
         return true
     }
@@ -351,31 +365,31 @@ public final class FloatingWindowController: NSObject {
     /// 将导航栈顶页面收起为浮窗。iOS 18 起由 UINavigationController 执行系统 Zoom 转场。
     /// 恢复时将同一个页面推回原导航栈，或推入 restoreNavigationController 当时返回的导航栈。
     /// 该闭包返回 nil 时保留浮窗，用户可稍后再试。
-    /// 返回 false 可暂缓恢复。iOS 15–17 使用组件的快照转场。
+    /// prepareToRestore 返回 false 可暂缓恢复。iOS 15–17 使用组件的快照转场。
     @discardableResult
-    public func minimize(_ page: UIViewController, in navigationController: UINavigationController,
-                         contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
-                         prepareToRestore: @escaping () -> Bool = { true },
-                         restoreNavigationController: (() -> UINavigationController?)? = nil,
-                         onClose: @escaping (UIViewController) -> Void = { _ in }) -> Bool {
+    public func collapseToFloatingWindow(_ page: UIViewController, in navigationController: UINavigationController,
+                                         contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
+                                         prepareToRestore: @escaping () -> Bool = { true },
+                                         restoreNavigationController: (() -> UINavigationController?)? = nil,
+                                         onClose: @escaping (UIViewController) -> Void = { _ in }) -> Bool {
         let resolve: RestoreNavigationController?
         if let target = restoreNavigationController {
             resolve = { completion in completion(target()) }
         } else {
             resolve = nil
         }
-        return minimize(page, in: navigationController, contentView: contentView, configuration: configuration,
-                        animated: animated, prepareToRestore: prepareToRestore, resolveRestoreNavigationController: resolve,
-                        onClose: onClose)
+        return collapseToFloatingWindow(page, in: navigationController, contentView: contentView, configuration: configuration,
+                                        animated: animated, prepareToRestore: prepareToRestore, resolveRestoreNavigationController: resolve,
+                                        onClose: onClose)
     }
 
     /// 宿主需要先展示导航容器时，待展示完成后调用 resolveRestoreNavigationController 收到的回调。
     @discardableResult
-    public func minimize(_ page: UIViewController, in navigationController: UINavigationController,
-                         contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
-                         prepareToRestore: @escaping () -> Bool = { true },
-                         resolveRestoreNavigationController: RestoreNavigationController?,
-                         onClose: @escaping (UIViewController) -> Void = { _ in }) -> Bool {
+    public func collapseToFloatingWindow(_ page: UIViewController, in navigationController: UINavigationController,
+                                         contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
+                                         prepareToRestore: @escaping () -> Bool = { true },
+                                         resolveRestoreNavigationController: RestoreNavigationController?,
+                                         onClose: @escaping (UIViewController) -> Void = { _ in }) -> Bool {
         guard state == .idle, let window, let source = page.viewIfLoaded, source.window === window,
               !source.bounds.isEmpty, navigationController.topViewController === page,
               navigationController.viewControllers.count > 1, navigationController.transitionCoordinator == nil else { return false }
@@ -387,11 +401,11 @@ public final class FloatingWindowController: NSObject {
             let card = prepareCard(in: window, source: source, compactContent: compact,
                                    configuration: configuration, session: session)
             navigationHost = host
-            delegate?.floatingWindowController(self, willShow: page)
+            delegate?.floatingWindowController(self, willShowFloatingWindowFor: page)
             navigate(page, in: navigationController, card: card, restoring: false, animated: animated)
             return true
         }
-        return minimize(page, contentView: contentView, configuration: configuration, animated: animated) {
+        return collapseToFloatingWindow(page, contentView: contentView, configuration: configuration, animated: animated) {
             navigationHost = host
             navigationController.popViewController(animated: false)
         } onRestore: { _ in true } onClose: { original in onClose(original) }
@@ -399,13 +413,14 @@ public final class FloatingWindowController: NSObject {
 
     private func prepareCard(in window: UIWindow, source: UIView, compactContent: UIView,
                              configuration: Configuration, session: Session) -> FloatingWindowCardView {
-        let card = FloatingWindowCardView(content: compactContent, label: configuration.restoreAccessibilityLabel,
+        let card = FloatingWindowCardView(content: compactContent, restoreLabel: configuration.restoreAccessibilityLabel,
+                                          closeLabel: configuration.closeAccessibilityLabel,
                                           cornerRadius: configuration.cornerRadius)
         self.configuration = configuration
         measurements.removeAll()
         self.card = card
         self.session = session
-        state = .minimizing
+        state = .collapsingToFloatingWindow
         if let positionStorageKey,
            let saved = UserDefaults.standard.dictionary(forKey: positionStorageKey),
            let left = saved["left"] as? Bool, let height = saved["height"] as? Double,
@@ -428,10 +443,10 @@ public final class FloatingWindowController: NSObject {
         card.restoreButton.addTarget(self, action: #selector(restoreTapped), for: .touchUpInside)
         card.closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         card.revealButton.addTarget(self, action: #selector(revealTapped), for: .touchUpInside)
-        if configuration.docking == .allowsHiding {
+        if configuration.docking == .allowsEdgeCollapse {
             card.restoreButton.accessibilityCustomActions = [
-                UIAccessibilityCustomAction(name: FloatingWindowCardView.text("Hide at edge")) { [weak self] _ in
-                    guard let self, state == .expanded else { return false }
+                UIAccessibilityCustomAction(name: FloatingWindowCardView.text("Collapse to edge")) { [weak self] _ in
+                    guard let self, state == .floating else { return false }
                     collapseToEdge()
                     return true
                 }
@@ -463,7 +478,7 @@ public final class FloatingWindowController: NSObject {
         overlay.blocksBackground = false
         card.showHandle(showsEdgeHandle, onLeft: placement.left)
         UIAccessibility.post(notification: .layoutChanged, argument: showsEdgeHandle ? card.revealButton : card.restoreButton)
-        state = showsEdgeHandle ? .collapsedToEdge : .expanded
+        state = showsEdgeHandle ? .collapsedToEdge : .floating
     }
 
     /// 恢复前将端点放回执行转场的业务窗口，保留停靠位置。
@@ -507,14 +522,18 @@ public final class FloatingWindowController: NSObject {
         }
         let finish = { [self] in
             defer { expansionSource?.removeFromSuperview() }
-            guard self.card === card, state == (restoring ? .restoring : .minimizing) else { return }
+            guard self.card === card, state == (restoring ? .restoring : .collapsingToFloatingWindow) else { return }
             page.preferredTransition = original
             // UIKit 可能取消可交互转场，以最终导航栈为准。
             if nav.viewControllers.contains(page) {
                 card.removeFromSuperview()
                 reset()
                 UIAccessibility.post(notification: .screenChanged, argument: page.viewIfLoaded)
-                delegate?.floatingWindowController(self, didRestore: page)
+                if restoring {
+                    delegate?.floatingWindowController(self, didRestore: page)
+                } else {
+                    delegate?.floatingWindowController(self, didCancelCollapseOf: page)
+                }
             } else {
                 let closeRequest = pendingCloseAnimated
                 pendingCloseAnimated = nil
@@ -522,7 +541,7 @@ public final class FloatingWindowController: NSObject {
                 if restoring {
                     delegate?.floatingWindowController(self, didFailToRestore: page, reason: .navigationCancelled)
                 } else {
-                    delegate?.floatingWindowController(self, didShow: page)
+                    delegate?.floatingWindowController(self, didShowFloatingWindowFor: page)
                 }
                 if let closeRequest, self.card === card { close(animated: closeRequest) }
             }
@@ -532,7 +551,7 @@ public final class FloatingWindowController: NSObject {
         finish()
     }
 
-    /// 更新已最小化卡片的圆角，保留当前停靠位置。取值规则与 ``Configuration/cornerRadius`` 相同。
+    /// 更新浮窗卡片的圆角，保留当前停靠位置。取值规则与 ``Configuration/cornerRadius`` 相同。
     public func updateCornerRadius(_ radius: CGFloat) {
         guard isDockedOrDocking else { return }
         configuration.cornerRadius = radius
@@ -543,9 +562,9 @@ public final class FloatingWindowController: NSObject {
     ///
     /// 字幕、标题等测量输入发生变化时调用此方法。同一布局周期内的多次请求会合并。
     /// 窗口几何、活动保留区域或视图特征变化时，控制器会自动重新测量。
-    /// 此方法在正在最小化和已最小化状态下生效。
+    /// 可在页面收起转场中或浮窗停靠期间调用。
     public func invalidateContentSize() {
-        guard state == .minimizing || isDockedOrDocking else { return }
+        guard state == .collapsingToFloatingWindow || isDockedOrDocking else { return }
         overlay.invalidateContentSize()
     }
 
@@ -555,11 +574,11 @@ public final class FloatingWindowController: NSObject {
 
     /// 将小窗收起到当前停靠侧。主动调用适用于所有拖动停靠配置。
     public func collapseToEdge(animated: Bool = true) {
-        guard state == .expanded || state == .expandingFromEdge else { return }
+        guard state == .floating || state == .expandingFromEdge else { return }
         setEdgeCollapsed(true, animated: animated)
     }
 
-    /// 从当前停靠侧展开完整小窗。宿主页面仍位于后台。
+    /// 从当前停靠侧展开完整小窗。原页面继续由浮窗控制器持有。
     public func expandFromEdge(animated: Bool = true) {
         guard state == .collapsedToEdge || state == .collapsingToEdge else { return }
         setEdgeCollapsed(false, animated: animated)
@@ -581,7 +600,7 @@ public final class FloatingWindowController: NSObject {
     /// 浮窗显示或贴边切换时，控制器先调用展示时传入的恢复回调。回调成功后，
     /// 控制器使用窗口中目标视图的实际位置完成转场。
     ///
-    /// - Parameter animated: 是否使用动画展开浮窗。默认值为 `true`。
+    /// - Parameter animated: 是否使用动画从浮窗返回原页面。默认值为 `true`。
     public func restore(animated: Bool = true) {
         guard isDockedOrDocking, let session else { return }
         guard let window else {
@@ -603,7 +622,7 @@ public final class FloatingWindowController: NSObject {
             return
         }
         guard host.prepare() else {
-            declineRestore(session)
+            keepFloatingWindowAfterRestoreFailure(session, reason: .hostDeclined)
             return
         }
         var resolved = false
@@ -612,7 +631,7 @@ public final class FloatingWindowController: NSObject {
             resolved = true
             guard session.page.parent == nil, let nav, nav.viewIfLoaded?.window === window, nav.transitionCoordinator == nil,
                   !nav.viewControllers.contains(session.page) else {
-                declineRestore(session)
+                keepFloatingWindowAfterRestoreFailure(session, reason: .navigationUnavailable)
                 return
             }
             if #available(iOS 18.0, *) {
@@ -628,12 +647,12 @@ public final class FloatingWindowController: NSObject {
         if let destination = host.destination { destination(restoreTo) } else { restoreTo(host.controller) }
     }
 
-    private func declineRestore(_ session: Session) {
+    private func keepFloatingWindowAfterRestoreFailure(_ session: Session, reason: RestoreFailureReason) {
         overlay.blocksBackground = false
         card?.showHandle(showsEdgeHandle, onLeft: placement.left)
         card?.frame = dockedFrame
-        state = showsEdgeHandle ? .collapsedToEdge : .expanded
-        delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: .hostDeclined)
+        state = showsEdgeHandle ? .collapsedToEdge : .floating
+        delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: reason)
     }
 
     private func restoreWithSnapshot(_ session: Session, in window: UIWindow, animated: Bool,
@@ -649,7 +668,7 @@ public final class FloatingWindowController: NSObject {
         }
         guard attach(session.page) else {
             background?.removeFromSuperview()
-            declineRestore(session)
+            keepFloatingWindowAfterRestoreFailure(session, reason: .hostDeclined)
             return
         }
         window.layoutIfNeeded()
@@ -736,16 +755,16 @@ public final class FloatingWindowController: NSObject {
 
     /// 关闭当前浮窗，并在移除浮窗后调用展示时传入的关闭回调。
     ///
-    /// 如果收起动画正在进行，控制器先完成该动画，再开始关闭。
+    /// 页面正在收起时，在浮窗显示后关闭。导航收起取消时丢弃此次关闭请求。
     /// 关闭完成后，控制器回到 `.idle`，可以用于展示另一个页面。
     ///
     /// - Parameter animated: 是否使用关闭动画。传入 `false` 也可立即结束正在进行的关闭动画。
     public func close(animated: Bool = true) {
-        if #available(iOS 18.0, *), state == .minimizing, navigationHost != nil {
+        if #available(iOS 18.0, *), state == .collapsingToFloatingWindow, navigationHost != nil {
             pendingCloseAnimated = (pendingCloseAnimated ?? true) && animated
             return
         }
-        if state == .minimizing || (state == .closing && !animated) { finishTransition() }
+        if state == .collapsingToFloatingWindow || (state == .closing && !animated) { finishTransition() }
         guard isDockedOrDocking, let card, let session else { return }
         stopSnapAtCurrentPosition()
         state = .closing
@@ -939,7 +958,7 @@ public final class FloatingWindowController: NSObject {
     }
 
     @objc func drag(_ gesture: UIPanGestureRecognizer) {
-        guard state == .expanded, let card else { return }
+        guard state == .floating, let card else { return }
         func updateDragPosition() {
             let movement = gesture.translation(in: overlay)
             card.frame = draggedFrame(at: CGPoint(x: dragOrigin.x + movement.x, y: dragOrigin.y + movement.y))
@@ -963,7 +982,7 @@ public final class FloatingWindowController: NSObject {
             guard isDragging else { return }
             updateDragPosition()
             let shouldCollapse = placement.dock(card.frame, in: overlay.dockingArea.bounds, windowBounds: overlay.bounds,
-                           allowsHiding: configuration.docking == .allowsHiding,
+                           allowsEdgeCollapse: configuration.docking == .allowsEdgeCollapse,
                            draggedOriginX: dragOrigin.x + gesture.translation(in: overlay).x)
             placement.rememberHeight(of: dockedFrame, in: overlay.dockingArea.bounds)
             manualPlacement = FloatingWindowPlacement(left: placement.left, verticalFraction: placement.verticalFraction)
@@ -972,25 +991,25 @@ public final class FloatingWindowController: NSObject {
                                           forKey: positionStorageKey)
             }
             endDragging(reason: .released)
-            guard state == .expanded, self.card === card else { return }
+            guard state == .floating, self.card === card else { return }
             if shouldCollapse { collapseToEdge() } else { settle() }
         case .cancelled, .failed:
             guard isDragging else { return }
             endDragging(reason: .cancelled)
-            if state == .expanded && self.card === card { settle() }
+            if state == .floating && self.card === card { settle() }
         default: break
         }
     }
 
     private func notifyDidDock() {
-        guard state == .expanded || state == .collapsedToEdge, let delegate, let card, let session, let window else { return }
+        guard state == .floating || state == .collapsedToEdge, let delegate, let card, let session, let window else { return }
         delegate.floatingWindowController(self, didDock: session.page, frameInWindow: card.convert(card.bounds, to: window),
-                                          isHiddenAtEdge: showsEdgeHandle)
+                                          isCollapsedToEdge: showsEdgeHandle)
     }
 
     private func finishDocking() {
         guard let card, isDockedOrDocking else { return }
-        let target: State = showsEdgeHandle ? .collapsedToEdge : .expanded
+        let target: State = showsEdgeHandle ? .collapsedToEdge : .floating
         if state != target {
             state = target
             guard self.card === card, state == target else { return }

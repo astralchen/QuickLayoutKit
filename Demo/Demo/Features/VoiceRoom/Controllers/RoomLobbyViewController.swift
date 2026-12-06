@@ -81,9 +81,9 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
         if coordinator.handleSelection(room) { return }
         let session = model.session(for: room)
         let stage = VoiceRoomViewController(viewModel: session, initialGiftBalance: session.giftBalance)
-        stage.minimizeRoom = { [weak coordinator, weak stage] in
+        stage.collapseRoomToFloatingWindow = { [weak coordinator, weak stage] in
             guard let stage else { return }
-            coordinator?.minimize(stage, room: room)
+            coordinator?.collapseToFloatingWindow(stage, room: room)
         }
         stage.hidesBottomBarWhenPushed = true
         if #available(iOS 18.0, *) {

@@ -545,26 +545,26 @@ iOS 18 起，使用原生 `UITab`、`UITabGroup` 或 `UISearchTab` 的页面还�
 
 ## 页面浮窗
 
-宿主持有一个绑定到当前 `UIWindow` 的 `FloatingWindowController`。栈顶页面可直接使用导航重载。iOS 18 起，收起和恢复分别由 `UINavigationController` 的 pop 和 push 执行系统 Zoom，以可拖动卡片的当前位置为缩放端点。iOS 15–17 使用快照转场。通过 `Configuration.cornerRadius` 设置最小化后的卡片圆角，默认 14 pt。iOS 26 起，UIKit 用这个值作为同心圆角的最小值，分别计算四个角。更早系统使用此值作为固定半径。自定义转场快照会读取端点各角的实际半径。
+宿主持有一个绑定到当前 `UIWindow` 的 `FloatingWindowController`。栈顶页面可直接使用导航重载。iOS 18 起，收起和恢复分别由 `UINavigationController` 的 pop 和 push 执行系统 Zoom，以可拖动卡片的当前位置为缩放端点。iOS 15–17 使用快照转场。通过 `Configuration.cornerRadius` 设置收起为浮窗后的卡片圆角，默认 14 pt。iOS 26 起，UIKit 用这个值作为同心圆角的最小值，分别计算四个角。更早系统使用此值作为固定半径。自定义转场快照会读取端点各角的实际半径。
 
 缩放端点仍在同一窗口时，即使已滚出屏幕或设置了 `isHidden`，转场仍使用它的实际位置。导航转场的端点是浮窗卡片，原列表封面滚走不影响浮窗恢复。卡片已移除时，组件向 UIKit 返回 `nil`。回调重载中，卡片或显式指定的 `sourceView` 脱离窗口时，快照会在页面中心缩放并淡入淡出。
 
 ```swift
-floatingWindow.minimize(page, in: navigationController, contentView: coverView,
+floatingWindow.collapseToFloatingWindow(page, in: navigationController, contentView: coverView,
                         configuration: .init(cornerRadius: 24))
 ```
 
-导航重载默认恢复到原栈。语音房通过 `resolveRestoreNavigationController` 检查最小化后露出的页面。该页面仍是当前可见的原栈栈顶时，房间回到原栈。在其他位置点开浮窗时，房间在临时全屏导航容器中展开。再次最小化或离开房间会撤下容器，回到刚才的聊天、视频详情或弹层。
+导航重载默认恢复到原栈。语音房通过 `resolveRestoreNavigationController` 检查收起为浮窗后露出的页面。该页面仍是当前可见的原栈栈顶时，房间回到原栈。在其他位置点开浮窗时，房间在临时全屏导航容器中展开。再次收起为浮窗或离开房间会撤下容器，回到刚才的聊天、视频详情或弹层。
 
-语音房启用 `FloatingWindowController(window:positionStorageKey:usesSeparateWindow:)` 的独立窗口模式。停靠卡片位于同一场景的透明窗口中，后来展示的业务弹层仍可接收卡片以外的触摸和键盘输入。点卡片时，组件将缩放端点移回业务窗口。如果当前有弹层，语音房在其上方全屏展开，再次最小化后回到原弹层，保留未提交的内容。
+语音房启用 `FloatingWindowController(window:positionStorageKey:usesSeparateWindow:)` 的独立窗口模式。停靠卡片位于同一场景的透明窗口中，后来展示的业务弹层仍可接收卡片以外的触摸和键盘输入。点卡片时，组件将缩放端点移回业务窗口。如果当前有弹层，语音房在其上方全屏展开，再次收起为浮窗后回到原弹层，保留未提交的内容。
 
-在 Demo 的「示例 → 浮窗转场对照」中，用同一张封面对比默认 Push、系统 Zoom 和浮窗。用圆角滑块在 0–54 pt 间调整，初始值为 14 pt。切换模式会保留选值，已最小化的卡片也会实时更新。点封面展开，点「最小化」收回。在浮窗模式下，还可以拖动卡片再展开。
+在 Demo 的「示例 → 浮窗转场对照」中，用同一张封面对比默认 Push、系统 Zoom 和浮窗。用圆角滑块在 0–54 pt 间调整，初始值为 14 pt。切换模式会保留选值，浮窗卡片也会实时更新。点封面打开详情。Push 和 Zoom 模式用「返回」回到上页。浮窗模式用「收起为浮窗」保留一张可拖动的卡片，点卡片可返回详情。
 
 自定义页面容器可以使用下面的回调重载。收起前先捕获页面，然后在回调里同步移出页面。恢复回调把**同一个控制器**装回可见的导航层级，返回成功后，组件从浮窗当前位置向实际目标区域放大。
 
 ```swift
 // floatingWindow 是窗口宿主持有的属性
-floatingWindow.minimize(page) {
+floatingWindow.collapseToFloatingWindow(page) {
     navigationController.popViewController(animated: false)
 } onRestore: { [weak navigationController] original in
     guard let navigationController else { return false }
@@ -575,13 +575,17 @@ floatingWindow.minimize(page) {
 }
 ```
 
-默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration: .init(preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsHiding)` 开启向窗口左右边缘外拖动贴边收起，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开卡片，点卡片恢复，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
+默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration: .init(preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsEdgeCollapse)` 开启向窗口左右边缘外拖动贴边收起，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开浮窗，点浮窗返回页面，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
 
 业务可随时对已显示的小窗调用 `collapseToEdge(animated:)` 和 `expandFromEdge(animated:)`。默认的 `.visible` 也支持主动调用。收起后只显示边缘把手，展开会回到小窗；`restore(animated:)` 会恢复原页面。
 
-`state` 和 `floatingWindowController(_:didChangeStateFrom:to:)` 描述整个 UI 生命周期。首次显示为 `.idle → .minimizing → .expanded`，贴边收起为 `.collapsingToEdge → .collapsedToEdge`，从边缘展开为 `.expandingFromEdge → .expanded`。恢复和关闭分别经过 `.restoring` 和 `.closing`。状态变化代理内可以同步读取新值。
+`state` 和 `floatingWindowController(_:didChangeStateFrom:to:)` 描述整个 UI 生命周期。首次显示为 `.idle → .collapsingToFloatingWindow → .floating`，贴边收起为 `.collapsingToEdge → .collapsedToEdge`，从边缘展开为 `.expandingFromEdge → .floating`。恢复和关闭分别经过 `.restoring` 和 `.closing`。状态变化代理内可以同步读取新值。
 
-**源码迁移**　原 `.minimized` 已拆分。需要判断完整小窗时使用 `.expanded`；需要覆盖整个停靠期间时，同时处理 `.expanded`、`.collapsingToEdge`、`.collapsedToEdge` 和 `.expandingFromEdge`。
+导航收起取消时，控制器回到 `.idle`，通过 `didCancelCollapseOf` 告知宿主原页面仍在栈中。`didRestore` 只在浮窗成功返回原页面后发送。宿主拒绝恢复会收到 `.hostDeclined`，目标导航栈暂不可用会收到 `.navigationUnavailable`。两种情况都保留浮窗供重试。
+
+**源码迁移**　页面收起入口由 `minimize` 改为 `collapseToFloatingWindow`，自定义容器回调由 `onMinimize` 改为 `onCollapse`。早期版本的 `.minimized` 涵盖完整浮窗和贴边形态。原 `.minimizing`、`.expanded` 分别对应 `.collapsingToFloatingWindow`、`.floating`。原 `.allowsHiding` 改为 `.allowsEdgeCollapse`。代理实现请将 `willShow`、`didShow` 更新为 `willShowFloatingWindowFor`、`didShowFloatingWindowFor`，将 `didDock` 的 `isHiddenAtEdge` 更新为 `isCollapsedToEdge`。停靠矩形随当前形态给出完整浮窗或边缘把手的范围。
+
+返回和关闭按钮默认读作「返回页面」和「关闭浮窗」。宿主可以通过 `restoreAccessibilityLabel` 和 `closeAccessibilityLabel` 描述具体业务动作，语音房使用「返回房间」和「离开房间」。
 
 浮窗默认首选尺寸为 104 × 144 pt。固定尺寸用 `Configuration(preferredContentSize:)`，包括 64 × 64 pt 的头像卡片。自适应尺寸用 `contentSizeProvider`，在主线程按候选停靠区域测量。比如一个最长 200 pt 宽的 16:9 视频预览可以这样配置。
 
