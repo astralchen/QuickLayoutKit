@@ -2,10 +2,10 @@ import XCTest
 
 @MainActor
 final class RoomFloatingWindowUITests: XCTestCase {
-    private func enterRoom() -> XCUIApplication {
+    private func enterRoom(arguments: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"] + arguments
         app.launch()
         app.buttons.matching(identifier: "app.tab.voiceRoom").element(boundBy: 0).tap()
         app.buttons["liveRoom.lobby.join.9527"].tap()
@@ -18,7 +18,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["floatingWindow.restore"].waitForExistence(timeout: 5))
     }
 
-    func testCompareSystemAndFloatingWindowTransitions() {
+    private func openFloatingExample() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
@@ -29,6 +29,11 @@ final class RoomFloatingWindowUITests: XCTestCase {
         search.tap()
         search.typeText("Floating Window Transitions")
         app.cells["demo.floatingWindow.title"].tap()
+        return app
+    }
+
+    func testCompareSystemAndFloatingWindowTransitions() {
+        let app = openFloatingExample()
         let modes = app.segmentedControls["floatingExample.mode"]
         let open = app.buttons["floatingExample.open"]
         let minimize = app.buttons["floatingExample.minimize"]
@@ -53,6 +58,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
                 radius.adjust(toNormalizedSliderPosition: 0.25)
                 XCTAssertNotEqual(radius.value as? String, selectedRadius)
                 XCTAssertEqual(restore.frame, docked)
+                verifyEdgeGestures(in: app)
                 restore.tap()
                 XCTAssertTrue(minimize.waitForExistence(timeout: 5))
                 minimize.tap()
@@ -70,6 +76,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let followed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '已关注'"), object: follow)
         XCTAssertEqual(XCTWaiter.wait(for: [followed], timeout: 5), .completed)
         minimize(app)
+        verifyEdgeGestures(in: app)
         let restore = app.buttons["floatingWindow.restore"]
         let frame = app.windows.firstMatch.frame
         let start = restore.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
@@ -95,6 +102,50 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(app.buttons.matching(identifier: "app.tab.video").element(boundBy: 0).isSelected)
     }
 
+    private func verifyEdgeGestures(in app: XCUIApplication) {
+        let card = app.buttons["floatingWindow.restore"]
+        let handle = app.buttons["floatingWindow.reveal"]
+        let bounds = app.frame
+        for left in [true, false] {
+            let start = card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
+            let edgeX = left ? bounds.minX + 1 : bounds.maxX - 1
+            let end = start.withOffset(.init(dx: edgeX - start.screenPoint.x, dy: 0))
+            start.press(forDuration: 0.12, thenDragTo: end)
+            XCTAssertTrue(handle.waitForExistence(timeout: 5))
+            XCTAssertEqual(left ? handle.frame.minX : handle.frame.maxX,
+                           left ? bounds.minX : bounds.maxX, accuracy: 2)
+            XCTAssertFalse(card.exists)
+            handle.tap()
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            XCTAssertFalse(handle.exists)
+        }
+    }
+
+    func testRecordingAndPlayingVoiceManageTheRoomHandle() throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
+        let app = enterRoom(arguments: ["-imessage-basic-history", "-chat-draft-session", UUID().uuidString])
+        minimize(app)
+        app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
+        app.openAlexFromInbox()
+        app.buttons["imessage.composer.attachment"].tap()
+        app.buttons["音频"].tap()
+        let handle = app.buttons["floatingWindow.reveal"]
+        let card = app.buttons["floatingWindow.restore"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        // 留出足够的录音时长，使预览和消息播放期间都可命中把手。
+        let stop = app.buttons["imessage.composer.recording.stop"]
+        stop.press(forDuration: 4)
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let preview = app.buttons["imessage.composer.audio.play"]
+        preview.tap()
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        app.buttons["imessage.composer.audio.send"].tap()
+        app.buttons.matching(identifier: "imessage.audio.play").firstMatch.tap()
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+    }
+
     func testLeavingRestoredRoomReturnsToCurrentVideoDetail() {
         let app = enterRoom()
         minimize(app)
@@ -102,7 +153,21 @@ final class RoomFloatingWindowUITests: XCTestCase {
         app.cells["video.card.sintel"].firstMatch.tap()
         let sections = app.segmentedControls["video.sections"].firstMatch
         XCTAssertTrue(sections.waitForExistence(timeout: 5))
-        app.buttons["floatingWindow.restore"].tap()
+        let handle = app.buttons["floatingWindow.reveal"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        XCTAssertEqual(handle.frame.width, 44, accuracy: 1)
+        let toggle = app.buttons["playback.play"].firstMatch
+        if !toggle.isHittable {
+            app.otherElements["video.player"].firstMatch.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+        }
+        toggle.tap()
+        XCTAssertTrue(app.buttons["floatingWindow.restore"].waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        handle.tap()
+        let restore = app.buttons["floatingWindow.restore"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
         let exit = app.buttons["liveRoom.exit.menu"]
         XCTAssertTrue(exit.waitForExistence(timeout: 5))
         exit.tap()
@@ -128,6 +193,9 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let restore = app.buttons["floatingWindow.restore"]
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
         app.cells["video.card.sintel"].firstMatch.tap()
+        let handle = app.buttons["floatingWindow.reveal"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        handle.tap()
         app.buttons["video.action.comment"].tap()
         let editor = app.textViews["video.comment.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -199,22 +267,146 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts["liveRoom.information.roomID"].label, "1038")
     }
 
+    private enum FloatingEntry {
+        case room, example
+    }
+
+    private func verifyCollapsedWindow(_ entry: FloatingEntry, onLeft: Bool,
+                                       changeWindow: (XCUIElement) -> Void) {
+        let app: XCUIApplication
+        let window: XCUIElement
+        let page: XCUIElement
+        switch entry {
+        case .room:
+            app = enterRoom()
+            minimize(app)
+            window = app.windows.containing(.button, identifier: "liveRoom.lobby.join.9527").firstMatch
+            page = app.buttons["liveRoom.room.avatar.button"]
+        case .example:
+            app = openFloatingExample()
+            app.buttons["floatingExample.open"].tap()
+            page = app.buttons["floatingExample.minimize"]
+            page.tap()
+            window = app.windows.containing(.segmentedControl, identifier: "floatingExample.mode").firstMatch
+        }
+        let card = app.buttons["floatingWindow.restore"]
+        let handle = app.buttons["floatingWindow.reveal"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        let before = window.frame
+        let start = card.coordinate(withNormalizedOffset: .init(dx: onLeft ? 0.8 : 0.2, dy: 0.65))
+        // Duo 的内外屏可能有不同的物理坐标方向。用同一窗口的归一化坐标指定落点。
+        let y = card.frame.minY + card.frame.height * 0.65
+        let end = window.coordinate(withNormalizedOffset: .init(
+            dx: onLeft ? 1 / before.width : 1 - 1 / before.width,
+            dy: (y - before.minY) / before.height
+        ))
+        start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        XCTAssertFalse(card.exists)
+        XCTAssertEqual(onLeft ? handle.frame.minX : handle.frame.maxX,
+                       onLeft ? before.minX : before.maxX, accuracy: 2)
+        changeWindow(window)
+        let bounds = window.frame
+        print("FLOATING_GEOMETRY", entry, before, bounds, handle.frame)
+        XCTAssertTrue(bounds.contains(handle.frame))
+        XCTAssertEqual(onLeft ? handle.frame.minX : handle.frame.maxX,
+                       onLeft ? bounds.minX : bounds.maxX, accuracy: 2)
+        XCTAssertTrue(handle.isHittable)
+        XCTAssertFalse(card.exists)
+        captureDisplays("\(entry)-调整后的贴边把手")
+        handle.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertTrue(bounds.contains(card.frame))
+        XCTAssertEqual(card.frame.midX < bounds.midX, onLeft)
+        XCTAssertTrue(card.isHittable)
+        XCTAssertFalse(handle.exists)
+        captureDisplays("\(entry)-同侧展开的小窗")
+        card.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertFalse(card.exists)
+        if entry == .room {
+            page.tap()
+            XCTAssertEqual(app.staticTexts["liveRoom.information.roomID"].label, "9527")
+        }
+        captureDisplays("\(entry)-返回原页面")
+    }
+
+    func testCollapsedHandlesAcrossPadWindowResize() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad window") }
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        var original = CGRect.zero
+        for entry in [FloatingEntry.room, .example] {
+            verifyCollapsedWindow(entry, onLeft: entry == .room) { window in
+                let before = window.frame
+                let target: CGPoint
+                if entry == .room {
+                    original = before
+                    target = CGPoint(x: before.maxX + (before.width < 650 ? 150 : -180),
+                                     y: before.maxY + (before.height < 600 ? 100 : -145))
+                } else {
+                    target = CGPoint(x: original.maxX - 8, y: original.maxY - 8)
+                }
+                let origin = system.coordinate(withNormalizedOffset: .zero)
+                origin.withOffset(.init(dx: before.maxX - 8, dy: before.maxY - 8))
+                    .press(forDuration: 0.2, thenDragTo: origin.withOffset(.init(dx: target.x, dy: target.y)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+                let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    abs(window.frame.width - before.width) + abs(window.frame.height - before.height) > 40
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            }
+        }
+    }
+
+    func testCollapsedHandlesAcrossDuoDisplays() throws {
+        guard ProcessInfo.processInfo.environment["VERIFY_FLOATING_WINDOW_DUO_FOLD"] == "1" else {
+            throw XCTSkip("Requires Device Hub to change the Duo hinge angle while the handle is visible")
+        }
+        for entry in [FloatingEntry.room, .example] {
+            verifyCollapsedWindow(entry, onLeft: entry == .room) { window in
+                let before = window.frame
+                let closing = min(before.width, before.height) > 550
+                print("FLOATING_HANDLE_DUO_REQUEST", entry, closing ? "close" : "open")
+                let target: CGFloat = closing ? 466 : 669
+                let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    abs(min(window.frame.width, window.frame.height) - target) < 2
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 60), .completed)
+            }
+        }
+    }
+
     func testResizePadWindowWhileMinimized() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("Requires an iPad window") }
         let app = enterRoom()
         minimize(app)
-        let window = app.windows.firstMatch
+        app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let handle = app.buttons["floatingWindow.reveal"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        let window = app.windows.containing(.segmentedControl, identifier: "video.sections").firstMatch
         let original = window.frame
-        let delta = CGVector(dx: original.width < 650 ? 150 : -180, dy: original.height < 600 ? 100 : -145)
-        func resize(_ offset: CGVector) {
-            let corner = window.coordinate(withNormalizedOffset: .init(dx: 1, dy: 1)).withOffset(.init(dx: -9, dy: -10))
-            corner.press(forDuration: 0.5, thenDragTo: corner.withOffset(offset))
+        XCTAssertFalse(original.isEmpty)
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let origin = system.coordinate(withNormalizedOffset: .zero)
+        func resize(to target: CGPoint) {
+            let frame = window.frame
+            origin.withOffset(.init(dx: frame.maxX - 8, dy: frame.maxY - 8))
+                .press(forDuration: 0.2, thenDragTo: origin.withOffset(.init(dx: target.x, dy: target.y)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        resize(delta)
-        XCTAssertGreaterThan(abs(window.frame.width - original.width) + abs(window.frame.height - original.height), 40)
-        defer { resize(.init(dx: -delta.dx, dy: -delta.dy)) }
+        resize(to: CGPoint(x: original.maxX + (original.width < 650 ? 150 : -180),
+                           y: original.maxY + (original.height < 600 ? 100 : -145)))
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            abs(window.frame.width - original.width) + abs(window.frame.height - original.height) > 40
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        XCTAssertTrue(window.frame.contains(handle.frame))
+        XCTAssertTrue(handle.isHittable)
+        handle.tap()
         let restore = app.buttons["floatingWindow.restore"]
         XCTAssertTrue(window.frame.contains(restore.frame))
+        resize(to: CGPoint(x: original.maxX - 8, y: original.maxY - 8))
         restore.tap()
         XCTAssertTrue(app.buttons["liveRoom.room.avatar.button"].waitForExistence(timeout: 5))
     }
