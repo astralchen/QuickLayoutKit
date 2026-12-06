@@ -22,6 +22,8 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     private lazy var shareItem = UIBarButtonItem(image: UIImage(systemName: "square.and.arrow.up"), primaryAction: UIAction { [weak self] _ in
         self?.shareVideo()
     })
+    private let roomMediaActivity = RoomFloatingWindowCoordinator.MediaActivity()
+    private var statusObservation: NSKeyValueObservation?
     private var initialPlay = true
     private var portraitReadingPosition: (collection: UICollectionView, anchor: CollectionReadingAnchor, width: CGFloat)?
     private var preparePlayback: Task<Void, Never>?
@@ -40,6 +42,16 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
         playerNavigation.goBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         view.backgroundColor = .black
         screen.inlineControlsOverlay = playerNavigation
+        statusObservation = viewModel.player.observe(\.timeControlStatus) { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                switch self.viewModel.player.timeControlStatus {
+                case .playing: self.roomMediaActivity.update(active: true, from: self)
+                case .paused: self.roomMediaActivity.update(active: false, from: self)
+                default: break // 短暂缓冲保留已经开始的播放请求。
+                }
+            }
+        }
         screen.pictureInPictureDelegate = self
         screen.allowsPictureInPicturePlayback = true
         playerHost.accessibilityIdentifier = "video.player"

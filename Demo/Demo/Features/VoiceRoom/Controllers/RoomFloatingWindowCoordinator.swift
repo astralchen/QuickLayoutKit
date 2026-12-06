@@ -4,8 +4,61 @@ import UIKit
 /// 管理当前窗口的语音房浮窗，并在房间列表与原房间页面之间协调导航。
 @MainActor
 final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
-    private var floatingWindow: FloatingWindowController?
+    private(set) var floatingWindow: FloatingWindowController?
     private var roomID: String?
+    private var mediaSources = Set<UUID>()
+    private var collapsedForMedia = false
+
+    /// 每个独立的媒体来源持有一个实例。释放请求时仍指向开始播放时的窗口。
+    @MainActor
+    final class MediaActivity {
+        private let id = UUID()
+        private weak var coordinator: RoomFloatingWindowCoordinator?
+
+        func update(active: Bool, from page: UIViewController) {
+            if active {
+                guard coordinator == nil,
+                      let tabs = page.tabBarController as? AppTabBarController else { return }
+                coordinator = tabs.roomFloatingWindowCoordinator
+                coordinator?.beginMedia(id)
+            } else {
+                coordinator?.endMedia(id)
+                coordinator = nil
+            }
+        }
+
+        isolated deinit { coordinator?.endMedia(id) }
+    }
+
+    private func beginMedia(_ id: UUID) {
+        let first = mediaSources.isEmpty
+        mediaSources.insert(id)
+        guard first, let floatingWindow, floatingWindow.state == .expanded || floatingWindow.state == .expandingFromEdge else { return }
+        collapsedForMedia = true
+        floatingWindow.collapseToEdge()
+    }
+
+    private func endMedia(_ id: UUID) {
+        guard mediaSources.remove(id) != nil, mediaSources.isEmpty, collapsedForMedia else { return }
+        floatingWindow?.expandFromEdge()
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didChangeStateFrom oldState: FloatingWindowController.State,
+                                  to newState: FloatingWindowController.State) {
+        guard controller === floatingWindow else { return }
+        if newState == .expandingFromEdge {
+            collapsedForMedia = false
+        } else if newState == .collapsedToEdge, mediaSources.isEmpty, collapsedForMedia {
+            controller.expandFromEdge()
+        }
+    }
+
+    func floatingWindowController(_ controller: FloatingWindowController, didShow page: UIViewController) {
+        if controller === floatingWindow, !mediaSources.isEmpty, controller.state == .expanded {
+            collapsedForMedia = true
+            controller.collapseToEdge()
+        }
+    }
 
     /// 处理用户在列表中选择房间时已有的浮窗。
     ///
@@ -31,8 +84,11 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         stage.view.endEditing(true)
         controller.delegate = self
         stage.isMinimized = true
+        floatingWindow = controller
+        roomID = room.id
         let started = controller.minimize(stage, in: nav, contentView: card, configuration: .init(
             contentSizeProvider: { card.sizeThatFits($0.maximumContentSize) },
+            docking: .allowsHiding,
             restoreAccessibilityLabel: Localization.text("liveRoom.floatingWindow.restore", title)
         ), resolveRestoreNavigationController: { [weak window] restore in
             guard let window, let root = window.rootViewController else { return restore(nil) }
@@ -44,11 +100,10 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
             }
             self?.clear()
         }
-        if started {
-            floatingWindow = controller
-            roomID = room.id
-        } else {
+        if !started {
             stage.isMinimized = false
+            floatingWindow = nil
+            roomID = nil
         }
     }
 
@@ -89,6 +144,8 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
     }
 
     private func clear() {
+        mediaSources.removeAll()
+        collapsedForMedia = false
         floatingWindow = nil
         roomID = nil
     }

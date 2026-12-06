@@ -618,6 +618,56 @@ struct FloatingWindowControllerTests {
         #expect(frame.minY >= camera.maxY)
     }
 
+    @Test func mediaRequestsAreScopedToTheirRoomWindowAndRespectManualExpansion() async throws {
+        func presentRoom(in tabs: AppTabBarController) async throws -> (UIViewController, FloatingWindowController) {
+            tabs.select(.voiceRoom)
+            let nav = try #require(tabs.selectedViewController as? UINavigationController)
+            let page = VoiceRoomViewController()
+            nav.pushViewController(page, animated: false)
+            try #require(await waitForCondition { page.viewIfLoaded?.window != nil && nav.transitionCoordinator == nil })
+            tabs.roomFloatingWindowCoordinator.minimize(page, room: RoomListing.catalog[0])
+            let floating = try #require(tabs.roomFloatingWindowCoordinator.floatingWindow)
+            try #require(await waitForCondition { floating.state == .expanded })
+            return (try #require(nav.topViewController), floating)
+        }
+
+        let firstTabs = AppTabBarController()
+        let firstWindow = try makeVisibleTestWindow(rootViewController: firstTabs)
+        defer { firstWindow.isHidden = true }
+        let (page, first) = try await presentRoom(in: firstTabs)
+        let secondTabs = AppTabBarController()
+        let secondWindow = try makeVisibleTestWindow(rootViewController: secondTabs)
+        defer { secondWindow.isHidden = true }
+        let (_, second) = try await presentRoom(in: secondTabs)
+        defer { second.close(animated: false) }
+        let video = RoomFloatingWindowCoordinator.MediaActivity()
+        let audio = RoomFloatingWindowCoordinator.MediaActivity()
+        video.update(active: true, from: page)
+        audio.update(active: true, from: page)
+        video.update(active: false, from: page)
+        try #require(await waitForCondition { first.state == .collapsedToEdge })
+        #expect(second.state == .expanded)
+        audio.update(active: false, from: page)
+        try #require(await waitForCondition { first.state == .expanded })
+
+        first.collapseToEdge(animated: false)
+        video.update(active: true, from: page)
+        video.update(active: false, from: page)
+        #expect(first.state == .collapsedToEdge)
+        first.expandFromEdge(animated: false)
+        audio.update(active: true, from: page)
+        first.expandFromEdge(animated: false)
+        video.update(active: true, from: page)
+        #expect(first.state == .expanded)
+        first.close(animated: false)
+        let (_, replacement) = try await presentRoom(in: firstTabs)
+        replacement.collapseToEdge(animated: false)
+        video.update(active: false, from: page)
+        audio.update(active: false, from: page)
+        #expect(replacement.state == .collapsedToEdge)
+        replacement.close(animated: false)
+    }
+
     @Test func publicEdgeAPIReportsLifecycleAndRestoresItsPreviousShape() throws {
         for edge in [FloatingWindowController.DockingPosition.Edge.leading, .trailing] {
             let page = UIViewController()

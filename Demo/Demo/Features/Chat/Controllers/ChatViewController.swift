@@ -57,6 +57,8 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 导航栏中显示联系人头像和副标题的视图。
     let contactTitleView = ContactTitleView(frame: .zero)
     /// 协调页面录音、音频播放和实时听写的控制器。
+    let roomComposerActivity = RoomFloatingWindowCoordinator.MediaActivity()
+    let roomMessagePlayback = RoomFloatingWindowCoordinator.MediaActivity()
     let audioController: AudioController
     /// 负责内联文件、链接及混合粘贴草稿的控制器。
     let documentController: DocumentController

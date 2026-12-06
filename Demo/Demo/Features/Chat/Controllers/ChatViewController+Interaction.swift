@@ -38,6 +38,12 @@ extension ChatViewController {
         audioController.stateDidChange = { [weak self] state in
             guard let self else { return }
             let previous = composerView.composerState
+            switch state {
+            case .recording, .dictating, .audioPreview(_, true, _):
+                roomComposerActivity.update(active: true, from: self)
+            default:
+                roomComposerActivity.update(active: false, from: self)
+            }
             applyAudioComposerState(state)
             // 录音计时和同一预览的播放进度不改变草稿；听写只保存已经进入编辑器的文字。
             switch (previous, state) {
@@ -48,7 +54,9 @@ extension ChatViewController {
             }
         }
         audioController.playbackDidChange = { [weak self] playback in
-            self?.conversationView.updateAudioPlayback(playback)
+            guard let self else { return }
+            roomMessagePlayback.update(active: playback.isPlaying, from: self)
+            conversationView.updateAudioPlayback(playback)
         }
         audioController.failureDidOccur = { [weak self] failure in
             self?.presentMediaFailure(failure)

@@ -99,19 +99,19 @@
             "en": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "Tap the cover to open it, then tap Minimize. In floating window mode, drag the cover and open it again."
+                    "value": "Tap the cover, then tap Minimize. In floating window mode, drag the window past the left or right edge to tuck it away. Tap the handle to show the window again."
                 }
             },
             "zh-Hans": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "点封面展开，再点右上角的“最小化”。选择“浮窗”时，可以拖动封面后再展开。"
+                    "value": "点封面，再点右上角的“最小化”。浮窗模式下，把小窗拖出左边缘或右边缘即可收起，点边缘把手可展开为小窗。"
                 }
             },
             "ar": {
                 "stringUnit": {
                     "state": "translated",
-                    "value": "اضغط على الغلاف لفتحه ثم اضغط على تصغير. في وضع النافذة العائمة، اسحب الغلاف وافتحه مجددًا."
+                    "value": "اضغط على الغلاف ثم على تصغير. في وضع النافذة العائمة، اسحب النافذة خارج الحافة اليمنى أو اليسرى لطيّها. اضغط على المقبض لإظهار النافذة مجددًا."
                 }
             }
         }

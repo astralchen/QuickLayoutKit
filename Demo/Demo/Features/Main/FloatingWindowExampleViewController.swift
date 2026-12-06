@@ -13,7 +13,8 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
     private let cover = UIButton(type: .custom)
     private let image = UIImage(named: "RoomCoverJazz")
     private var cardConfiguration = FloatingWindowController.Configuration(
-        preferredContentSize: CGSize(width: 108, height: 144), initialDockingPosition: .init(verticalFraction: 0.5)
+        preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsHiding,
+        initialDockingPosition: .init(verticalFraction: 0.5)
     )
     private var floatingWindow: FloatingWindowController?
     private var isFloatingMode: Bool { modes.selectedSegmentIndex == modes.numberOfSegments - 1 }
