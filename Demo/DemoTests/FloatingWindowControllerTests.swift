@@ -72,7 +72,7 @@ struct FloatingWindowControllerTests {
         let content = UIView()
         try #require(controller.minimize(page, in: nav, contentView: content, configuration: .init(cornerRadius: 24),
                                          prepareToRestore: { canRestore }))
-        try #require(await waitForCondition { controller.state == .minimized })
+        try #require(await waitForCondition { controller.state == .expanded })
         let card = try #require(content.superview)
         if #available(iOS 26, *) {
             #expect(card.cornerConfiguration == .corners(radius: .containerConcentric(minimum: 24)))
@@ -117,9 +117,9 @@ struct FloatingWindowControllerTests {
         let floating = FloatingWindowController(window: window)
         let started = floating.minimize(room, in: origin, animated: false, restoreNavigationController: { destination })
         try #require(started)
-        try #require(await waitForCondition { floating.state == .minimized })
+        try #require(await waitForCondition { floating.state == .expanded })
         floating.restore(animated: false)
-        #expect(floating.state == .minimized)
+        #expect(floating.state == .expanded)
         #expect(room.parent == nil)
         tabs.selectedViewController = current
         try #require(await waitForCondition { detail.viewIfLoaded?.window === window })
@@ -260,7 +260,7 @@ struct FloatingWindowControllerTests {
             return true
         } onClose: { _ in Issue.record("Unexpected close") }
         #expect(started)
-        #expect(controller.state == .minimized)
+        #expect(controller.state == .expanded)
         let button = try #require(window.child("floatingWindow.restore") as? UIButton)
         let card = try #require(button.superview)
         let thumbnail = try #require(card.subviews.compactMap { $0 as? UIImageView }.first)
@@ -268,7 +268,7 @@ struct FloatingWindowControllerTests {
         let point = CGPoint(x: window.bounds.midX, y: window.bounds.midY)
         #expect(window.hitTest(point, with: nil)?.isDescendant(of: nav.view) == true)
         controller.restore(animated: false)
-        #expect(controller.state == .minimized)
+        #expect(controller.state == .expanded)
         #expect(delegate.shown == [page])
         #expect(delegate.restored.isEmpty)
         #expect(delegate.failures == [.hostDeclined])
@@ -387,7 +387,7 @@ struct FloatingWindowControllerTests {
         let delegate = CompletionDelegate()
         controller.delegate = delegate
         try #require(controller.minimize(page, in: nav, contentView: content))
-        try #require(await waitForCondition { controller.state == .minimized && nav.transitionCoordinator == nil })
+        try #require(await waitForCondition { controller.state == .expanded && nav.transitionCoordinator == nil })
         let card = try #require(content.superview)
         let scroll = UIScrollView(frame: window.bounds)
         scroll.contentInsetAdjustmentBehavior = .never
@@ -482,16 +482,15 @@ struct FloatingWindowControllerTests {
             let visible = layout.resolve(desired, docking: .visible)
             #expect(area.contains(visible))
             let tucked = layout.resolve(desired, docking: .allowsHiding)
-            placement.dock(tucked, in: area, windowBounds: area, allowsHiding: true)
-            #expect(placement.hiddenAtEdge)
+            let collapses = placement.dock(tucked, in: area, windowBounds: area, allowsHiding: true)
+            #expect(collapses)
             let resized = CGRect(x: 40, y: 22, width: 650, height: 340)
-            let hidden = placement.frame(in: resized, preferredSize: size)
+            let hidden = placement.frame(in: resized, preferredSize: FloatingWindowCardView.handleHitSize)
             #expect(hidden.intersection(resized).width == 44)
             #expect(placement.left == left)
-            placement.hiddenAtEdge = false
             let revealed = placement.frame(in: resized, preferredSize: size)
             #expect(resized.contains(revealed))
-            #expect(hidden.minY == revealed.minY)
+            #expect((hidden.midX < resized.midX) == left)
         }
     }
 
@@ -557,12 +556,12 @@ struct FloatingWindowControllerTests {
         for left in [true, false] {
             var placement = FloatingWindowPlacement()
             var card = CGRect(x: left ? window.minX : window.maxX - 108, y: 90, width: 108, height: 144)
-            placement.dock(card, in: safe, windowBounds: window, allowsHiding: true)
-            #expect(!placement.hiddenAtEdge)
+            let staysVisible = !placement.dock(card, in: safe, windowBounds: window, allowsHiding: true)
+            #expect(staysVisible)
             #expect(safe.contains(placement.frame(in: safe, preferredSize: card.size)))
             card.origin.x += left ? -30 : 30
-            placement.dock(card, in: safe, windowBounds: window, allowsHiding: true)
-            #expect(placement.hiddenAtEdge)
+            let collapses = placement.dock(card, in: safe, windowBounds: window, allowsHiding: true)
+            #expect(collapses)
         }
     }
 
@@ -575,7 +574,8 @@ struct FloatingWindowControllerTests {
             let desired = CGRect(x: x, y: 370, width: 108, height: 144)
             let card = layout.resolve(desired, sideIsLeft: left, docking: .visible)
             #expect(card == desired.offsetBy(dx: 0, dy: division.minY - desired.maxY))
-            let hidden = layout.resolve(desired, sideIsLeft: left, docking: .allowsHiding, hidden: true)
+            let handle = CGRect(x: x, y: desired.midY - 36, width: 44, height: 72)
+            let hidden = layout.resolve(handle, sideIsLeft: left, docking: .visible, hidden: true)
             #expect(hidden.intersection(bounds).width == 44)
             #expect(hidden.maxY == division.minY)
             let lower = layout.resolve(desired.offsetBy(dx: 0, dy: 70), docking: .visible)
@@ -593,18 +593,15 @@ struct FloatingWindowControllerTests {
         let desired = CGRect(x: 792, y: 120, width: 108, height: 144)
         let docked = layout.resolve(desired, sideIsLeft: false, docking: .visible)
         #expect(docked == CGRect(x: 792, y: 185, width: 108, height: 144))
-        let hidden = layout.resolve(desired, sideIsLeft: false, docking: .allowsHiding, hidden: true)
-        #expect(hidden.intersection(bounds) == CGRect(x: 856, y: 185, width: 44, height: 144))
+        let handle = CGRect(x: bounds.maxX - 44, y: desired.midY - 36, width: 44, height: 72)
+        let hidden = layout.resolve(handle, sideIsLeft: false, docking: .visible, hidden: true)
+        #expect(hidden.intersection(bounds) == CGRect(x: 856, y: 185, width: 44, height: 72))
         let left = layout.resolve(CGRect(x: 380, y: 10, width: 108, height: 144), docking: .allowsHiding)
         let right = layout.resolve(CGRect(x: 425, y: 10, width: 108, height: 144), docking: .allowsHiding)
         #expect(left.maxX == fold.minX)
         #expect(right.minX == fold.maxX)
         let large = layout.resolve(CGRect(x: 0, y: 0, width: 600, height: 500), sideIsLeft: true, docking: .visible)
         #expect(large == CGRect(x: 0, y: 0, width: 430, height: 500))
-        let tuckedLarge = layout.resolve(CGRect(x: 0, y: 0, width: 600, height: 500), sideIsLeft: false,
-                                        docking: .allowsHiding, hidden: true)
-        #expect(tuckedLarge.minX == bounds.maxX - 44)
-        #expect(tuckedLarge.intersection(bounds).width == 44)
     }
 
     @Test func adaptiveVideoDocksBelowCameraWhenTheSideStripWouldShrinkIt() {
@@ -619,6 +616,58 @@ struct FloatingWindowControllerTests {
         #expect(frame.size == CGSize(width: 360, height: 202.5))
         #expect(frame.maxX == bounds.maxX)
         #expect(frame.minY >= camera.maxY)
+    }
+
+    @Test func publicEdgeAPIReportsLifecycleAndRestoresItsPreviousShape() throws {
+        for edge in [FloatingWindowController.DockingPosition.Edge.leading, .trailing] {
+            let page = UIViewController()
+            let window = try makeVisibleTestWindow(rootViewController: page)
+            defer { window.isHidden = true }
+            let controller = FloatingWindowController(window: window)
+            let delegate = CompletionDelegate()
+            controller.delegate = delegate
+            let content = UIView()
+            try #require(controller.minimize(page, contentView: content,
+                                             configuration: .init(initialDockingPosition: .init(edge: edge)),
+                                             animated: false, onMinimize: {}, onRestore: { _ in false }, onClose: { _ in }))
+            let card = try #require(content.superview as? FloatingWindowCardView)
+            let frame = card.frame
+            controller.collapseToEdge(animated: false)
+            controller.collapseToEdge(animated: false)
+            card.layoutIfNeeded()
+            #expect(card.frame.size == CGSize(width: 44, height: 72))
+            #expect(card.frame.minX == 0 || card.frame.maxX == window.bounds.maxX)
+            #expect(card.hitTest(CGPoint(x: 1, y: 36), with: nil) === card.revealButton)
+            controller.restore(animated: false)
+            #expect(controller.state == .collapsedToEdge)
+            controller.expandFromEdge(animated: false)
+            controller.expandFromEdge(animated: false)
+            #expect(card.frame == frame)
+            controller.close(animated: false)
+            #expect(delegate.states == [.minimizing, .expanded, .collapsingToEdge, .collapsedToEdge,
+                                        .restoring, .collapsedToEdge, .expandingFromEdge, .expanded, .closing, .idle])
+        }
+    }
+
+    @Test func reversingAndClosingInterruptAnEdgeTransition() async throws {
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let controller = FloatingWindowController(window: window)
+        let delegate = CompletionDelegate()
+        controller.delegate = delegate
+        try #require(controller.minimize(page, animated: false, onMinimize: {}, onRestore: { _ in true }, onClose: { _ in }))
+        controller.collapseToEdge()
+        let interrupted = controller.state == .collapsingToEdge
+        controller.expandFromEdge(animated: false)
+        #expect(controller.state == .expanded)
+        if interrupted { #expect(!delegate.states.contains(.collapsedToEdge)) }
+        controller.collapseToEdge()
+        controller.close(animated: false)
+        let completed = delegate.states
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(delegate.states == completed)
+        #expect(controller.state == .idle)
     }
 
     @Test func hiddenHandleRevealsTheCardBeforeRestoring() async throws {
@@ -678,9 +727,9 @@ struct FloatingWindowControllerTests {
             let desired = CGRect(x: -width / 2, y: 60, width: width, height: width)
             let dragged = FloatingWindowArea(bounds: window).resolve(desired, docking: .allowsHiding)
             var placement = FloatingWindowPlacement()
-            placement.dock(dragged, in: safe, windowBounds: window, allowsHiding: true, draggedOriginX: desired.minX)
-            #expect(placement.hiddenAtEdge)
-            #expect(placement.frame(in: safe, preferredSize: desired.size).intersection(safe).width == 44)
+            let collapses = placement.dock(dragged, in: safe, windowBounds: window, allowsHiding: true, draggedOriginX: desired.minX)
+            #expect(collapses)
+            #expect(placement.left)
         }
     }
 
@@ -792,7 +841,7 @@ struct FloatingWindowControllerTests {
         window.layoutIfNeeded()
         overlay.layoutIfNeeded()
         let area = overlay.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 4, dy: 4)
-        #expect(controller.state == .minimized)
+        #expect(controller.state == .expanded)
         #expect(abs(card.frame.maxX - area.maxX) < 1)
         #expect(abs(card.frame.minY - area.minY - (area.height - card.bounds.height) * fraction) < 1)
         controller.close(animated: false)
@@ -833,12 +882,21 @@ private final class CardTrackingView: UIView {
 
 @MainActor
 private final class CompletionDelegate: FloatingWindowControllerDelegate {
+    var states: [FloatingWindowController.State] = []
+
+    func floatingWindowController(_ controller: FloatingWindowController, didChangeStateFrom oldState: FloatingWindowController.State,
+                                  to newState: FloatingWindowController.State) {
+        #expect(controller.state == newState)
+        #expect(oldState == (states.last ?? .idle))
+        states.append(newState)
+    }
+
     var dockFrames: [CGRect] = []
     var hiddenAtEdge: [Bool] = []
 
     func floatingWindowController(_ controller: FloatingWindowController, didDock page: UIViewController,
                                   frameInWindow: CGRect, isHiddenAtEdge: Bool) {
-        #expect(controller.state == .minimized)
+        #expect(controller.state == (isHiddenAtEdge ? .collapsedToEdge : .expanded))
         #expect(shown.last === page)
         dockFrames.append(frameInWindow)
         hiddenAtEdge.append(isHiddenAtEdge)
@@ -875,7 +933,7 @@ private final class CompletionDelegate: FloatingWindowControllerDelegate {
     }
 
     func floatingWindowController(_ controller: FloatingWindowController, didDrag page: UIViewController, frameInWindow: CGRect) {
-        #expect(controller.state == .minimized)
+        #expect(controller.state == .expanded)
         draggedPages.append(page)
         dragFrames.append(frameInWindow)
     }
@@ -893,13 +951,17 @@ private final class CompletionDelegate: FloatingWindowControllerDelegate {
 
     func floatingWindowController(_ controller: FloatingWindowController, didFailToRestore page: UIViewController,
                                   reason: FloatingWindowController.RestoreFailureReason) {
-        #expect(controller.state == (reason == .hostDeclined ? .minimized : .idle))
+        if reason == .hostDeclined || reason == .navigationCancelled {
+            #expect(controller.state == .expanded || controller.state == .collapsedToEdge)
+        } else {
+            #expect(controller.state == .idle)
+        }
         failures.append(reason)
         failedPages.append(page)
     }
 
     func floatingWindowController(_ controller: FloatingWindowController, didShow page: UIViewController) {
-        #expect(controller.state == .minimized)
+        #expect(controller.state == .expanded)
         shown.append(page)
     }
 

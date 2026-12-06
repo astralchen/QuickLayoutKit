@@ -27,6 +27,9 @@ final class FloatingWindowOverlay: UIView {
     /// 松手后用于停靠的区域，位于安全区内，并与其边界保持 4 点间距。
     private(set) var dockingArea = FloatingWindowArea(bounds: .zero)
 
+    /// 贴边把手使用窗口的实际左右边缘，但仍避开上下安全区和硬件遮挡。
+    private(set) var handleArea = FloatingWindowArea(bounds: .zero)
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         setNeedsUpdateConstraints()
@@ -72,6 +75,8 @@ final class FloatingWindowOverlay: UIView {
         }
         previousBounds = bounds
         dockingArea = FloatingWindowArea(bounds: safeBounds, divisions: divisions, occlusions: occlusions)
+        let handleBounds = CGRect(x: bounds.minX, y: safeBounds.minY, width: bounds.width, height: safeBounds.height)
+        handleArea = FloatingWindowArea(bounds: handleBounds, divisions: divisions, occlusions: occlusions)
         geometryDidChange?(interruptsTransition)
     }
 
@@ -88,6 +93,9 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     let revealButton = UIButton(type: .system)
     private let content: UIView
     private let closeIcon = UIImageView(image: UIImage(systemName: "xmark.circle.fill"))
+    static let handleHitSize = CGSize(width: 44, height: 72)
+    private let handle = UIView()
+    private let grip = UIView()
     private var handleOnLeft = false
 
     init(content: UIView, label: String?, cornerRadius: CGFloat) {
@@ -114,7 +122,14 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
         closeButton.addSubview(closeIcon)
         revealButton.accessibilityLabel = Self.text("Show floating window")
         revealButton.accessibilityIdentifier = "floatingWindow.reveal"
-        revealButton.backgroundColor = .secondarySystemBackground
+        handle.isUserInteractionEnabled = false
+        handle.backgroundColor = .systemGray
+        handle.layer.cornerRadius = 8
+        handle.layer.cornerCurve = .continuous
+        grip.backgroundColor = .white
+        grip.layer.cornerRadius = 1.5
+        revealButton.addSubview(handle)
+        handle.addSubview(grip)
         revealButton.isHidden = true
     }
 
@@ -142,7 +157,9 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
         restoreButton.isHidden = hiddenAtEdge
         closeButton.isHidden = hiddenAtEdge
         content.isHidden = hiddenAtEdge
-        revealButton.setImage(UIImage(systemName: onLeft ? "chevron.right" : "chevron.left"), for: .normal)
+        clipsToBounds = !hiddenAtEdge
+        handle.layer.maskedCorners = onLeft ? [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+                                            : [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         setNeedsLayout()
     }
 
@@ -152,7 +169,12 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
         restoreButton.frame = bounds
         closeButton.frame = CGRect(x: bounds.maxX - 44, y: 0, width: 44, height: 44)
         closeIcon.frame = CGRect(x: 16, y: 6, width: 22, height: 22)
-        revealButton.frame = CGRect(x: handleOnLeft ? bounds.maxX - 44 : 0, y: 0, width: 44, height: bounds.height)
+        revealButton.frame = bounds
+        let width = min(16, bounds.width)
+        let height = min(Self.handleHitSize.height, bounds.height)
+        handle.frame = CGRect(x: handleOnLeft ? 0 : bounds.width - width, y: (bounds.height - height) / 2,
+                              width: width, height: height)
+        grip.frame = CGRect(x: (width - 3) / 2, y: (height - 16) / 2, width: 3, height: 16)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -187,7 +209,6 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
 struct FloatingWindowPlacement {
     private(set) var left = false
     private(set) var verticalFraction: CGFloat = 0.2
-    var hiddenAtEdge = false
 
     init(left: Bool = false, verticalFraction: CGFloat = 0.2) {
         self.left = left
@@ -197,20 +218,19 @@ struct FloatingWindowPlacement {
     func frame(in area: CGRect, preferredSize: CGSize) -> CGRect {
         let width = min(max(44, preferredSize.width), max(1, area.width))
         let height = min(max(44, preferredSize.height), max(1, area.height))
-        var x = left ? area.minX : area.maxX - width
-        if hiddenAtEdge { x = left ? area.minX - width + 44 : area.maxX - 44 }
+        let x = left ? area.minX : area.maxX - width
         let y = area.minY + max(0, area.height - height) * verticalFraction
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
     mutating func dock(_ frame: CGRect, in area: CGRect, windowBounds: CGRect, allowsHiding: Bool,
-                      draggedOriginX: CGFloat? = nil) {
+                      draggedOriginX: CGFloat? = nil) -> Bool {
         left = frame.midX < area.midX
         // 小卡片可能已到达 44 点把手的移动边界，仍需按手指松开的位置判断向外拖动的距离。
         let x = draggedOriginX ?? frame.minX
         let overhang = left ? windowBounds.minX - x : x + frame.width - windowBounds.maxX
-        hiddenAtEdge = allowsHiding && overhang > min(24, frame.width / 4)
         rememberHeight(of: frame, in: area)
+        return allowsHiding && overhang > min(24, frame.width / 4)
     }
 
     mutating func rememberHeight(of frame: CGRect, in area: CGRect) {

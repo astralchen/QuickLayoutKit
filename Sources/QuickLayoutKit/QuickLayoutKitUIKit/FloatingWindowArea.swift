@@ -40,7 +40,7 @@ struct FloatingWindowArea: Equatable {
             var edgeDistance: CGFloat = 0
             if let sideIsLeft {
                 edgeDistance = sideIsLeft ? region.minX - bounds.minX : bounds.maxX - region.maxX
-                x = sideIsLeft ? (hidden ? leftLimit : region.minX) : (hidden ? rightLimit : region.maxX - width)
+                x = sideIsLeft ? region.minX : region.maxX - width
             } else {
                 x = min(max(desired.minX, leftLimit), rightLimit)
             }
@@ -49,7 +49,7 @@ struct FloatingWindowArea: Equatable {
             let dx = desired.midX - candidate.midX
             let dy = desired.midY - candidate.midY
             // 各区域会分别测量自适应内容。停靠时优先保留最大的实际显示面积，避免选中遮挡旁的窄条。
-            // 半隐藏时仍优先贴外边缘，拖动时则按手指位置选择可容纳内容的分区。
+            // 贴边收起时仍优先贴外边缘，拖动时则按手指位置选择可容纳内容的分区。
             let clippedArea = desired.width * desired.height - width * height
             let sizeScore = sideIsLeft == nil ? clippedArea : -(width * height)
             let score = (hidden ? edgeDistance : sizeScore, hidden ? sizeScore : edgeDistance, dx * dx + dy * dy)

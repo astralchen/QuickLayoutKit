@@ -575,7 +575,13 @@ floatingWindow.minimize(page) {
 }
 ```
 
-默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration: .init(preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsHiding)` 开启向窗口左右边缘外拖动半隐藏，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开卡片，点卡片恢复，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
+默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration: .init(preferredContentSize: CGSize(width: 108, height: 144), docking: .allowsHiding)` 开启向窗口左右边缘外拖动贴边收起，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开卡片，点卡片恢复，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
+
+业务可随时对已显示的小窗调用 `collapseToEdge(animated:)` 和 `expandFromEdge(animated:)`。默认的 `.visible` 也支持主动调用。收起后只显示边缘把手，展开会回到小窗；`restore(animated:)` 会恢复原页面。
+
+`state` 和 `floatingWindowController(_:didChangeStateFrom:to:)` 描述整个 UI 生命周期。首次显示为 `.idle → .minimizing → .expanded`，贴边收起为 `.collapsingToEdge → .collapsedToEdge`，从边缘展开为 `.expandingFromEdge → .expanded`。恢复和关闭分别经过 `.restoring` 和 `.closing`。状态变化代理内可以同步读取新值。
+
+**源码迁移**　原 `.minimized` 已拆分。需要判断完整小窗时使用 `.expanded`；需要覆盖整个停靠期间时，同时处理 `.expanded`、`.collapsingToEdge`、`.collapsedToEdge` 和 `.expandingFromEdge`。
 
 浮窗默认首选尺寸为 104 × 144 pt。固定尺寸用 `Configuration(preferredContentSize:)`，包括 64 × 64 pt 的头像卡片。自适应尺寸用 `contentSizeProvider`，在主线程按候选停靠区域测量。比如一个最长 200 pt 宽的 16:9 视频预览可以这样配置。
 

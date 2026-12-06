@@ -140,7 +140,7 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         XCTAssertEqual(tuck.actionHandler?(tuck), true)
         let tucked = await waitForCondition {
             let handle = card.revealButton.convert(card.revealButton.bounds, to: overlay)
-            return handle.width == 44 && handle.maxX == overlay.safeAreaLayoutGuide.layoutFrame.maxX - 4
+            return handle.width == 44 && handle.maxX == overlay.bounds.maxX
                 && clearOfFold(first)
         }
         XCTAssertTrue(tucked)
@@ -156,7 +156,7 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
             print("FLOATING_WINDOW_POSE_ROTATION", turn, overlay.bounds, String(describing: fold()), card.frame, handle)
             if rotated { break }
         }
-        XCTAssertEqual(card.bounds.width, card.bounds.height)
+        XCTAssertEqual(card.bounds.size, FloatingWindowCardView.handleHitSize)
         XCTAssertTrue(rotated, "Window \(overlay.bounds), division \(String(describing: fold())), card \(card.frame), handle \(card.revealButton.frame)")
         print("FLOATING_WINDOW_POSE_SECOND", overlay.bounds, try XCTUnwrap(fold()), card.frame)
         card.revealButton.sendActions(for: .touchUpInside)
