@@ -124,13 +124,13 @@ final class FloatingWindowOverlay: UIView {
 }
 
 /// 卡片在业务窗口、Zoom 来源页面和停靠窗口之间移动，按实际显示的卡面转发外观事件。
-final class FloatingWindowCardHost: UIViewController {
+final class FloatingCardHostViewController: UIViewController {
     private var contentVisible = false
     override var shouldAutomaticallyForwardAppearanceMethods: Bool { false }
 
-    func mount(_ child: UIViewController, configuration: FloatingWindowController.Configuration) -> FloatingWindowCardView {
+    func mount(_ child: UIViewController, configuration: FloatingWindowController.Configuration) -> FloatingCardView {
         addChild(child)
-        let card = FloatingWindowCardView(content: child.view, configuration: configuration)
+        let card = FloatingCardView(content: child.view, configuration: configuration)
         view = card
         child.didMove(toParent: self)
         return card
@@ -153,7 +153,7 @@ final class FloatingWindowCardHost: UIViewController {
 }
 
 /// 显示自定义内容或页面快照，并提供恢复、关闭和展开把手的交互。
-final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
+final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
     let restoreButton = UIButton(type: .custom)
     let closeButton = UIButton(type: .system)
     let revealButton = UIButton(type: .system)
@@ -216,7 +216,7 @@ final class FloatingWindowCardView: UIView, UIGestureRecognizerDelegate {
     }
 
     /// 根据停靠侧切换卡片与边缘把手。点按把手会先展开卡片。
-    func showHandle(_ collapsedAtEdge: Bool, onLeft: Bool) {
+    func setCollapsedToEdge(_ collapsedAtEdge: Bool, onLeft: Bool) {
         handleOnLeft = onLeft
         backgroundColor = collapsedAtEdge ? .clear : .secondarySystemBackground
         revealButton.isHidden = !collapsedAtEdge
@@ -295,11 +295,11 @@ struct FloatingWindowPlacement {
         // 小卡片可能已到达 44 点把手的移动边界，仍需按手指松开的位置判断向外拖动的距离。
         let x = draggedOriginX ?? frame.minX
         let overhang = left ? windowBounds.minX - x : x + frame.width - windowBounds.maxX
-        rememberHeight(of: frame, in: area)
+        updateVerticalFraction(of: frame, in: area)
         return allowsEdgeCollapse && overhang > min(24, frame.width / 4)
     }
 
-    mutating func rememberHeight(of frame: CGRect, in area: CGRect) {
+    mutating func updateVerticalFraction(of frame: CGRect, in area: CGRect) {
         verticalFraction = min(1, max(0, (frame.minY - area.minY) / max(1, area.height - frame.height)))
     }
 }

@@ -120,7 +120,7 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
             restored = original === page
             return restored
         }, onClose: { _ in }))
-        let card = try XCTUnwrap(content.superview as? FloatingWindowCardView)
+        let card = try XCTUnwrap(content.superview as? FloatingCardView)
         let overlay = try XCTUnwrap(card.superview)
         func fold() -> CGRect? { overlay.reservedRegions(kind: .division).first?.frame }
         func clearOfFold(_ fold: CGRect) -> Bool {
@@ -160,7 +160,7 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
             print("FLOATING_WINDOW_POSE_ROTATION", turn, overlay.bounds, String(describing: fold()), card.frame, handle)
             if rotated { break }
         }
-        XCTAssertEqual(card.bounds.size, FloatingWindowCardView.handleHitSize)
+        XCTAssertEqual(card.bounds.size, FloatingCardView.handleHitSize)
         XCTAssertTrue(rotated, "Window \(overlay.bounds), division \(String(describing: fold())), card \(card.frame), handle \(card.revealButton.frame)")
         print("FLOATING_WINDOW_POSE_SECOND", overlay.bounds, try XCTUnwrap(fold()), card.frame)
         card.revealButton.sendActions(for: .touchUpInside)

@@ -17,15 +17,15 @@ struct FloatingWindowArea: Equatable {
     ///
     /// 拖动时将 `sideIsLeft` 设为 `nil`，松手后传入选定的停靠侧。
     func resolve(_ desired: CGRect, sideIsLeft: Bool? = nil, docking: FloatingWindowController.Docking,
-                 hidden: Bool = false) -> CGRect {
-        resolve(sideIsLeft: sideIsLeft, docking: docking, hidden: hidden) { _ in desired }
+                 prefersOuterEdge: Bool = false) -> CGRect {
+        resolve(sideIsLeft: sideIsLeft, docking: docking, prefersOuterEdge: prefersOuterEdge) { _ in desired }
     }
 
     /// 按各候选区域的尺寸分别测量卡片，并选出符合当前停靠方式的矩形。
     ///
     /// - Parameter desiredFrame: 接收候选区域的最大尺寸，返回覆盖视图坐标系内的期望矩形。
     /// - Returns: 实际放置的矩形。没有可用区域时返回 `.zero`。
-    func resolve(sideIsLeft: Bool?, docking: FloatingWindowController.Docking, hidden: Bool,
+    func resolve(sideIsLeft: Bool?, docking: FloatingWindowController.Docking, prefersOuterEdge: Bool,
                  desiredFrame: (CGSize) -> CGRect) -> CGRect {
         var best = CGRect.null
         var bestScore = (CGFloat.infinity, CGFloat.infinity, CGFloat.infinity)
@@ -52,7 +52,7 @@ struct FloatingWindowArea: Equatable {
             // 贴边收起时仍优先贴外边缘，拖动时则按手指位置选择可容纳内容的分区。
             let clippedArea = desired.width * desired.height - width * height
             let sizeScore = sideIsLeft == nil ? clippedArea : -(width * height)
-            let score = (hidden ? edgeDistance : sizeScore, hidden ? sizeScore : edgeDistance, dx * dx + dy * dy)
+            let score = (prefersOuterEdge ? edgeDistance : sizeScore, prefersOuterEdge ? sizeScore : edgeDistance, dx * dx + dy * dy)
             if score < bestScore {
                 best = candidate
                 bestScore = score

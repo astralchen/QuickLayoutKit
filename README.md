@@ -605,13 +605,13 @@ floatingWindow.collapseToFloatingWindow(page) {
 
 默认浮窗显示页面快照。拖动时可进入窗口四周的安全区外，松手后整张卡片吸附到安全区内较近的左边缘或右边缘。指定 `sourceView` 可选择要缩放的页面区域，传入 `contentView` 可显示自定义内容并保留其中的按钮交互。`configuration.docking = .allowsEdgeCollapse` 开启向窗口左右边缘外拖动贴边收起，仅进入侧边安全区外仍按普通浮窗停靠。点边缘把手展开浮窗，点浮窗返回页面，点关闭按钮结束展示。宿主也可以直接调用 `restore()` 或 `close()`。
 
-业务可随时对已显示的小窗调用 `collapseToEdge(animated:)` 和 `expandFromEdge(animated:)`。默认的 `.visible` 也支持主动调用。收起后只显示边缘把手，展开会回到小窗；`restore(animated:)` 会恢复原页面。
+业务可随时对已显示的小窗调用 `collapseToEdge(animated:)` 和 `expandFromEdge(animated:)`。默认的 `.keepsCardVisible` 也支持主动调用。收起后只显示边缘把手，展开会回到小窗；`restore(animated:)` 会恢复原页面。
 
 `state` 和 `floatingWindowController(_:didChangeStateFrom:to:)` 描述整个 UI 生命周期。首次显示为 `.idle → .collapsingToFloatingWindow → .floating`，贴边收起为 `.collapsingToEdge → .collapsedToEdge`，从边缘展开为 `.expandingFromEdge → .floating`。恢复和关闭分别经过 `.restoring` 和 `.closing`。状态变化代理内可以同步读取新值。
 
 导航收起取消时，控制器回到 `.idle`，通过 `didCancelCollapseOf` 告知宿主原页面仍在栈中。`didRestore` 只在浮窗成功返回原页面后发送。宿主拒绝恢复会收到 `.hostDeclined`，目标导航栈暂不可用会收到 `.navigationUnavailable`。两种情况都保留浮窗供重试。
 
-**源码迁移**　页面收起入口由 `minimize` 改为 `collapseToFloatingWindow`，自定义容器回调由 `onMinimize` 改为 `onCollapse`。早期版本的 `.minimized` 涵盖完整浮窗和贴边形态。原 `.minimizing`、`.expanded` 分别对应 `.collapsingToFloatingWindow`、`.floating`。原 `.allowsHiding` 改为 `.allowsEdgeCollapse`。代理实现请将 `willShow`、`didShow` 更新为 `willShowFloatingWindowFor`、`didShowFloatingWindowFor`，将 `didDock` 的 `isHiddenAtEdge` 更新为 `isCollapsedToEdge`。停靠矩形随当前形态给出完整浮窗或边缘把手的范围。
+**源码迁移**　页面收起入口由 `minimize` 改为 `collapseToFloatingWindow`，自定义容器回调由 `onMinimize` 改为 `onCollapse`。早期版本的 `.minimized` 涵盖完整浮窗和贴边形态。原 `.minimizing`、`.expanded` 分别对应 `.collapsingToFloatingWindow`、`.floating`。停靠策略 `.visible` 改为 `.keepsCardVisible`，`.allowsHiding` 改为 `.allowsEdgeCollapse`。显式使用恢复导航闭包类型的调用方，请将 `FloatingWindowController.RestoreNavigationController` 改为 `FloatingWindowController.RestoreNavigationControllerResolver`。代理实现请将 `willShow`、`didShow` 更新为 `willShowFloatingWindowFor`、`didShowFloatingWindowFor`，将 `didDock` 的 `isHiddenAtEdge` 更新为 `isCollapsedToEdge`。停靠矩形随当前形态给出完整浮窗或边缘把手的范围。
 
 返回和关闭按钮默认读作「返回页面」和「关闭浮窗」。宿主可以通过 `restoreAccessibilityLabel` 和 `closeAccessibilityLabel` 描述具体业务动作，语音房使用「返回房间」和「离开房间」。
 

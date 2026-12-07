@@ -94,7 +94,7 @@ struct FloatingWindowControllerTests {
                                                        onCollapse: {}, onRestore: { _ in allowRestore }, onClose: { _ in }))
         try #require(await waitForCondition { floating.state == .floating })
         let host = try #require(mini.parent)
-        let card = try #require(mini.view.superview as? FloatingWindowCardView)
+        let card = try #require(mini.view.superview as? FloatingCardView)
         let cardWindow = try #require(card.window)
         #expect((cardWindow !== window) == separateWindow)
         #expect(mini.takeEvents() == [.willAppear(animated), .didAppear(animated)])
@@ -746,13 +746,13 @@ struct FloatingWindowControllerTests {
             let initial = placement.frame(in: area, preferredSize: size)
             let desired = initial.offsetBy(dx: translation.x, dy: translation.y)
             let layout = FloatingWindowArea(bounds: area)
-            let visible = layout.resolve(desired, docking: .visible)
+            let visible = layout.resolve(desired, docking: .keepsCardVisible)
             #expect(area.contains(visible))
             let tucked = layout.resolve(desired, docking: .allowsEdgeCollapse)
             let collapses = placement.dock(tucked, in: area, windowBounds: area, allowsEdgeCollapse: true)
             #expect(collapses)
             let resized = CGRect(x: 40, y: 22, width: 650, height: 340)
-            let hidden = placement.frame(in: resized, preferredSize: FloatingWindowCardView.handleHitSize)
+            let hidden = placement.frame(in: resized, preferredSize: FloatingCardView.handleHitSize)
             #expect(hidden.intersection(resized).width == 44)
             #expect(placement.left == left)
             let revealed = placement.frame(in: resized, preferredSize: size)
@@ -772,7 +772,7 @@ struct FloatingWindowControllerTests {
             let content = UIView()
             #expect(controller.collapseToFloatingWindow(page, contentView: content, animated: false,
                                         onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
-            let card = try #require(content.superview as? FloatingWindowCardView)
+            let card = try #require(content.superview as? FloatingCardView)
             let overlay = try #require(card.superview as? FloatingWindowOverlay)
             let size = card.bounds.size
             let initialFrame = card.frame
@@ -791,7 +791,7 @@ struct FloatingWindowControllerTests {
             pan.state = .changed
             controller.drag(pan)
             let desired = CGRect(origin: target, size: size)
-            #expect(card.frame == overlay.dragArea.resolve(desired, docking: .visible))
+            #expect(card.frame == overlay.dragArea.resolve(desired, docking: .keepsCardVisible))
             let safe = overlay.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 4, dy: 4)
             #expect(!safe.contains(card.frame))
 
@@ -807,7 +807,7 @@ struct FloatingWindowControllerTests {
             if pan.state == .cancelled {
                 #expect(card.frame == initialFrame)
             } else {
-                #expect(card.frame == overlay.dockingArea.resolve(desired, sideIsLeft: topLeft, docking: .visible))
+                #expect(card.frame == overlay.dockingArea.resolve(desired, sideIsLeft: topLeft, docking: .keepsCardVisible))
             }
             try #require(await waitForCondition { delegate.dockFrames.count == 1 })
             #expect(delegate.dockFrames == [card.convert(card.bounds, to: window)])
@@ -839,16 +839,16 @@ struct FloatingWindowControllerTests {
         for left in [true, false] {
             let x = left ? bounds.minX : bounds.maxX - 108
             let desired = CGRect(x: x, y: 370, width: 108, height: 144)
-            let card = layout.resolve(desired, sideIsLeft: left, docking: .visible)
+            let card = layout.resolve(desired, sideIsLeft: left, docking: .keepsCardVisible)
             #expect(card == desired.offsetBy(dx: 0, dy: division.minY - desired.maxY))
             let handle = CGRect(x: x, y: desired.midY - 36, width: 44, height: 72)
-            let hidden = layout.resolve(handle, sideIsLeft: left, docking: .visible, hidden: true)
+            let hidden = layout.resolve(handle, sideIsLeft: left, docking: .keepsCardVisible, prefersOuterEdge: true)
             #expect(hidden.intersection(bounds).width == 44)
             #expect(hidden.maxY == division.minY)
-            let lower = layout.resolve(desired.offsetBy(dx: 0, dy: 70), docking: .visible)
+            let lower = layout.resolve(desired.offsetBy(dx: 0, dy: 70), docking: .keepsCardVisible)
             #expect(lower.minY == division.maxY)
             #expect(!layout.canAnimate(from: card, to: lower))
-            #expect(layout.resolve(lower, docking: .visible) == lower)
+            #expect(layout.resolve(lower, docking: .keepsCardVisible) == lower)
         }
     }
 
@@ -858,16 +858,16 @@ struct FloatingWindowControllerTests {
         let camera = CGRect(x: 800, y: 130, width: 100, height: 55)
         let layout = FloatingWindowArea(bounds: bounds, divisions: [fold], occlusions: [camera])
         let desired = CGRect(x: 792, y: 120, width: 108, height: 144)
-        let docked = layout.resolve(desired, sideIsLeft: false, docking: .visible)
+        let docked = layout.resolve(desired, sideIsLeft: false, docking: .keepsCardVisible)
         #expect(docked == CGRect(x: 792, y: 185, width: 108, height: 144))
         let handle = CGRect(x: bounds.maxX - 44, y: desired.midY - 36, width: 44, height: 72)
-        let hidden = layout.resolve(handle, sideIsLeft: false, docking: .visible, hidden: true)
+        let hidden = layout.resolve(handle, sideIsLeft: false, docking: .keepsCardVisible, prefersOuterEdge: true)
         #expect(hidden.intersection(bounds) == CGRect(x: 856, y: 185, width: 44, height: 72))
         let left = layout.resolve(CGRect(x: 380, y: 10, width: 108, height: 144), docking: .allowsEdgeCollapse)
         let right = layout.resolve(CGRect(x: 425, y: 10, width: 108, height: 144), docking: .allowsEdgeCollapse)
         #expect(left.maxX == fold.minX)
         #expect(right.minX == fold.maxX)
-        let large = layout.resolve(CGRect(x: 0, y: 0, width: 600, height: 500), sideIsLeft: true, docking: .visible)
+        let large = layout.resolve(CGRect(x: 0, y: 0, width: 600, height: 500), sideIsLeft: true, docking: .keepsCardVisible)
         #expect(large == CGRect(x: 0, y: 0, width: 430, height: 500))
     }
 
@@ -876,7 +876,7 @@ struct FloatingWindowControllerTests {
         let camera = CGRect(x: 400, y: 80, width: 44, height: 44)
         let area = FloatingWindowArea(bounds: bounds, occlusions: [camera])
         let placement = FloatingWindowPlacement()
-        let frame = area.resolve(sideIsLeft: false, docking: .visible, hidden: false) { maximum in
+        let frame = area.resolve(sideIsLeft: false, docking: .keepsCardVisible, prefersOuterEdge: false) { maximum in
             let width = min(360, maximum.width, maximum.height * 16 / 9)
             return placement.frame(in: bounds, preferredSize: CGSize(width: width, height: width * 9 / 16))
         }
@@ -949,7 +949,7 @@ struct FloatingWindowControllerTests {
             try #require(controller.collapseToFloatingWindow(page, contentView: content,
                                              configuration: config,
                                              animated: false, onCollapse: {}, onRestore: { _ in false }, onClose: { _ in }))
-            let card = try #require(content.superview as? FloatingWindowCardView)
+            let card = try #require(content.superview as? FloatingCardView)
             let frame = card.frame
             controller.collapseToEdge(animated: false)
             controller.collapseToEdge(animated: false)
@@ -1036,7 +1036,7 @@ struct FloatingWindowControllerTests {
         config.preferredContentSize = size
         #expect(controller.collapseToFloatingWindow(page, contentView: content, configuration: config,
                                     animated: false, onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
-        let card = try #require(content.superview as? FloatingWindowCardView)
+        let card = try #require(content.superview as? FloatingCardView)
         card.layoutIfNeeded()
         #expect(card.bounds.size == size)
         #expect(card.hitTest(CGPoint(x: 32, y: 32), with: nil) === card.restoreButton)
@@ -1111,7 +1111,7 @@ struct FloatingWindowControllerTests {
         }
         #expect(controller.collapseToFloatingWindow(page, contentView: label, configuration: config, animated: false,
                                     onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
-        let card = try #require(label.superview as? FloatingWindowCardView)
+        let card = try #require(label.superview as? FloatingCardView)
         let overlay = try #require(card.superview as? FloatingWindowOverlay)
         overlay.layoutIfNeeded()
         let initialPass = measurements
