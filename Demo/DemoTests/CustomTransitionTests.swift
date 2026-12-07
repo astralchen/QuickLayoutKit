@@ -42,9 +42,11 @@ struct CustomTransitionTests {
         b.customPreferredTransition = .custom(first)
         c.customPreferredTransition = .custom(second)
         nav.pushViewController(b, animated: false)
+        // iOS 17 上窗口首次显示尚未结束时，连续 push 可能按非动画方式显示 C。
+        try #require(await waitForCondition { delegate.shown.last === b && b.viewIfLoaded?.window === window })
         #expect(first.operations.isEmpty)
         nav.pushViewController(c, animated: true)
-        #expect(await waitForCondition { second.outcomes.count == 1 && delegate.shown.last === c })
+        try #require(await waitForCondition { second.outcomes.count == 1 && delegate.shown.last === c })
         nav.popToRootViewController(animated: true)
         #expect(await waitForCondition { second.outcomes.count == 2 && delegate.shown.last === root })
         #expect(second.operations == [.push, .pop])
