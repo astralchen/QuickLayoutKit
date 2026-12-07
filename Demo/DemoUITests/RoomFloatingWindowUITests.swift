@@ -293,6 +293,63 @@ final class RoomFloatingWindowUITests: XCTestCase {
         captureDisplays("再次收起为浮窗后在原评论弹层继续编辑")
     }
 
+    func testDraggingFloatingKeyboardAvoidsRoomCardAndHidingRestoresDock() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires the iPad floating keyboard")
+        let app = enterRoom()
+        collapseToFloatingWindow(app)
+        let card = app.buttons["floatingWindow.restore"]
+        let window = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
+        card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
+            .press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: .init(dx: 0.85, dy: 0.33)))
+        app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        app.buttons["floatingWindow.reveal"].tap()
+        let original = card.frame
+        captureDisplays("浮动键盘出现前的停靠位置")
+        app.buttons["video.action.comment"].tap()
+        let editor = app.textViews["video.comment.editor"]
+        editor.tap()
+        editor.typeText("Floating keyboard")
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        if keyboard.frame.width > window.frame.width * 0.7 {
+            keyboard.pinch(withScale: 0.3, velocity: -1)
+        }
+        let tutorial = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+        if tutorial.exists, tutorial.isHittable { tutorial.tap() }
+        func moveKeyboard(to center: CGPoint) {
+            let frame = keyboard.frame
+            // 键盘的辅助功能边界止于最后一排按键，系统拖动把手在边界下方。
+            let start = keyboard.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 1)).withOffset(.init(dx: 0, dy: 13))
+            let end = start.withOffset(.init(dx: center.x - frame.midX, dy: center.y - frame.midY))
+            start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        if keyboard.frame.intersects(original) {
+            moveKeyboard(to: .init(x: window.frame.minX + window.frame.width * 0.25, y: original.midY))
+        }
+        print("PAD_KEYBOARD before drag", original, card.frame, keyboard.frame, window.frame)
+        captureDisplays("拖动前的系统浮动键盘")
+        XCTAssertLessThan(keyboard.frame.width, window.frame.width * 0.7)
+        XCTAssertFalse(keyboard.frame.intersects(original))
+        XCTAssertEqual(card.frame, original)
+        moveKeyboard(to: .init(x: original.midX, y: original.midY))
+        print("PAD_KEYBOARD after drag", original, card.frame, keyboard.frame)
+        captureDisplays("浮动键盘覆盖原停靠位置")
+        XCTAssertTrue(keyboard.frame.contains(.init(x: original.midX, y: original.midY)))
+        XCTAssertFalse(keyboard.frame.intersects(card.frame))
+        XCTAssertTrue(card.isHittable)
+        let cancel = app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in card.frame == original }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed,
+                       "停靠位置应从 \(card.frame) 回到 \(original)")
+        print("PAD_KEYBOARD after dismiss", card.frame)
+        captureDisplays("收起浮动键盘后回到原停靠位置")
+    }
+
     private func captureDisplays(_ name: String) {
         var screens: [XCUIScreen] = [.main]
         #if targetEnvironment(simulator)

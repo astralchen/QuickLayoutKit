@@ -60,11 +60,17 @@ final class FloatingWindowOverlay: UIView {
     private weak var sourceWindow: UIWindow?
     private var keyboardContext: QuickLayoutKeyboardContext?
     private var previousKeyboardFrame = CGRect.null
+    private let keyboardTrackingView = UIView()
 
     init(sourceWindow: UIWindow) {
         self.sourceWindow = sourceWindow
         super.init(frame: .zero)
-        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+        keyboardLayoutGuide.followsUndockedKeyboard = true
+        if #available(iOS 17.0, *) { keyboardLayoutGuide.usesBottomSafeArea = false }
+        keyboardTrackingView.translatesAutoresizingMaskIntoConstraints = false
+        keyboardTrackingView.isHidden = true
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification,
+                     UIResponder.keyboardWillHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
         }
     }
@@ -79,6 +85,10 @@ final class FloatingWindowOverlay: UIView {
         keyboardContext = context
         guard window != nil else { return }
         setNeedsLayout()
+        if context.event == .didChangeFrame {
+            layoutIfNeeded()
+            return
+        }
         UIView.animate(withDuration: context.animationDuration, delay: 0,
                        options: [context.animationOptions, .beginFromCurrentState, .allowUserInteraction]) {
             self.layoutIfNeeded()
@@ -86,6 +96,14 @@ final class FloatingWindowOverlay: UIView {
     }
 
     private var keyboardFrame: CGRect {
+        // iPad 拖动开始和收起都可能发送空的 willChangeFrame。结束通知确认键盘
+        // 已离屏后，独立浮窗上的布局指南仍可能暂存最后一次浮动键盘的位置。
+        if let keyboardContext, !keyboardContext.isVisible, keyboardContext.event != .willChangeFrame { return .null }
+        // 拖动期间布局指南逐帧更新，通知只提供起止位置。
+        let guide = keyboardLayoutGuide.layoutFrame
+        if !guide.isEmpty, guide.width < bounds.width - 1, guide.minY < safeAreaLayoutGuide.layoutFrame.maxY {
+            return bounds.intersection(guide)
+        }
         if let keyboardContext { return keyboardContext.resolved(in: self).intersection }
         // 创建浮窗时键盘可能已经显示；输入焦点仍在原业务窗口。
         guard let host = sourceWindow?.rootViewController?.viewIfLoaded else { return .null }
@@ -115,6 +133,17 @@ final class FloatingWindowOverlay: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window != nil, keyboardTrackingView.superview == nil {
+            // 让键盘的移动触发覆盖视图布局，包括键盘尺寸不变的水平拖动。
+            insertSubview(keyboardTrackingView, at: 0)
+            let guide = keyboardLayoutGuide
+            NSLayoutConstraint.activate([
+                keyboardTrackingView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+                keyboardTrackingView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+                keyboardTrackingView.topAnchor.constraint(equalTo: guide.topAnchor),
+                keyboardTrackingView.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+            ])
+        }
         setNeedsUpdateConstraints()
         setNeedsLayout()
     }
