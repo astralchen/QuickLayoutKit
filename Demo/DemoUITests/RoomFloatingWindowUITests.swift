@@ -294,17 +294,47 @@ final class RoomFloatingWindowUITests: XCTestCase {
     }
 
     func testDraggingFloatingKeyboardAvoidsRoomCardAndHidingRestoresDock() throws {
+        try verifyFloatingKeyboardAvoidance(.card)
+    }
+
+    func testDraggingFloatingKeyboardAvoidsEdgeHandleAndHidingRestoresDock() throws {
+        try verifyFloatingKeyboardAvoidance(.handle)
+    }
+
+    func testAvoidingEdgeHandleExpandsWhileFloatingKeyboardIsVisibleAndReturnsToDock() throws {
+        try verifyFloatingKeyboardAvoidance(.expandHandle)
+    }
+
+    private enum FloatingKeyboardScenario { case card, handle, expandHandle }
+
+    private func verifyFloatingKeyboardAvoidance(_ scenario: FloatingKeyboardScenario) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires the iPad floating keyboard")
         let app = enterRoom()
         collapseToFloatingWindow(app)
         let card = app.buttons["floatingWindow.restore"]
         let window = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
+        let windowBounds = window.frame
         card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
             .press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: .init(dx: 0.85, dy: 0.33)))
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
+        let originalCard = card.frame
+        let handle = app.buttons["floatingWindow.reveal"]
+        if scenario != .card {
+            // 主动贴边，避免视频播放结束时自动展开临时把手。
+            let start = card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
+            let end = start.withOffset(.init(dx: windowBounds.maxX - 1 - start.screenPoint.x, dy: 0))
+            start.press(forDuration: 0.2, thenDragTo: end)
+            XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        }
         app.cells["video.card.sintel"].firstMatch.tap()
-        app.buttons["floatingWindow.reveal"].tap()
-        let original = card.frame
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        if scenario == .card { handle.tap() }
+        let target = scenario == .card ? card : handle
+        let original = target.frame
+        if scenario != .card {
+            XCTAssertFalse(card.exists)
+            XCTAssertEqual(original.maxX, windowBounds.maxX, accuracy: 1)
+        }
         captureDisplays("浮动键盘出现前的停靠位置")
         app.buttons["video.action.comment"].tap()
         let editor = app.textViews["video.comment.editor"]
@@ -312,7 +342,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         editor.typeText("Floating keyboard")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-        if keyboard.frame.width > window.frame.width * 0.7 {
+        if keyboard.frame.width > windowBounds.width * 0.7 {
             keyboard.pinch(withScale: 0.3, velocity: -1)
         }
         let tutorial = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
@@ -325,28 +355,45 @@ final class RoomFloatingWindowUITests: XCTestCase {
             start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         if keyboard.frame.intersects(original) {
-            moveKeyboard(to: .init(x: window.frame.minX + window.frame.width * 0.25, y: original.midY))
+            moveKeyboard(to: .init(x: windowBounds.minX + windowBounds.width * 0.25, y: original.midY))
         }
-        print("PAD_KEYBOARD before drag", original, card.frame, keyboard.frame, window.frame)
+        print("PAD_KEYBOARD before drag", scenario, original, originalCard, keyboard.frame)
         captureDisplays("拖动前的系统浮动键盘")
-        XCTAssertLessThan(keyboard.frame.width, window.frame.width * 0.7)
+        XCTAssertLessThan(keyboard.frame.width, windowBounds.width * 0.7)
         XCTAssertFalse(keyboard.frame.intersects(original))
-        XCTAssertEqual(card.frame, original)
+        XCTAssertEqual(target.frame, original)
         moveKeyboard(to: .init(x: original.midX, y: original.midY))
-        print("PAD_KEYBOARD after drag", original, card.frame, keyboard.frame)
+        print("PAD_KEYBOARD after drag", scenario, target.frame, keyboard.frame)
         captureDisplays("浮动键盘覆盖原停靠位置")
         XCTAssertTrue(keyboard.frame.contains(.init(x: original.midX, y: original.midY)))
-        XCTAssertFalse(keyboard.frame.intersects(card.frame))
-        XCTAssertTrue(card.isHittable)
+        XCTAssertFalse(keyboard.frame.intersects(target.frame))
+        XCTAssertTrue(target.isHittable)
+        if scenario != .card {
+            XCTAssertFalse(card.exists)
+            XCTAssertEqual(handle.frame.maxX, original.maxX, accuracy: 1)
+        }
+        if scenario == .expandHandle {
+            handle.tap()
+            XCTAssertTrue(card.waitForExistence(timeout: 5))
+            XCTAssertFalse(handle.exists)
+            XCTAssertTrue(keyboard.exists)
+            XCTAssertFalse(keyboard.frame.intersects(card.frame))
+            XCTAssertTrue(card.isHittable)
+            print("PAD_KEYBOARD expanded", card.frame, keyboard.frame)
+            captureDisplays("键盘仍可见时点开把手后的浮窗")
+        }
         let cancel = app.navigationBars.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "取消"])).firstMatch
         XCTAssertTrue(cancel.isHittable)
         cancel.tap()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
-        let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in card.frame == original }, object: nil)
+        let finalTarget = scenario == .expandHandle ? card : target
+        let expectedFrame = scenario == .expandHandle ? originalCard : original
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in finalTarget.frame == expectedFrame }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed,
-                       "停靠位置应从 \(card.frame) 回到 \(original)")
-        print("PAD_KEYBOARD after dismiss", card.frame)
+                       "停靠位置应从 \(finalTarget.frame) 回到 \(expectedFrame)")
+        XCTAssertTrue(finalTarget.isHittable)
+        print("PAD_KEYBOARD after dismiss", scenario, finalTarget.frame)
         captureDisplays("收起浮动键盘后回到原停靠位置")
     }
 
