@@ -13,7 +13,7 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         let page = try XCTUnwrap(window.rootViewController)
         let controller = FloatingWindowController(window: window)
         let content = UIView()
-        XCTAssertTrue(controller.collapseToFloatingWindow(page, contentView: content, animated: false,
+        XCTAssertTrue(controller.collapse(page, contentView: content, animated: false,
                                           onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
         defer { controller.close(animated: false) }
         let card = try XCTUnwrap(content.superview)
@@ -60,7 +60,7 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         let size = CGSize(width: window.bounds.width * 0.6, height: window.bounds.height * 0.35)
         var config = FloatingWindowController.Configuration()
         config.preferredContentSize = size
-        XCTAssertTrue(controller.collapseToFloatingWindow(page, contentView: content, configuration: config,
+        XCTAssertTrue(controller.collapse(page, contentView: content, configuration: config,
                                           animated: false, onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
         defer { controller.close(animated: false) }
         let card = try XCTUnwrap(content.superview)
@@ -115,8 +115,8 @@ final class DuoFloatingWindowPoseTests: XCTestCase {
         }
         config.docking = .allowsEdgeCollapse
         var restored = false
-        XCTAssertTrue(floatingWindow.collapseToFloatingWindow(page, contentView: content, configuration: config, animated: false,
-                                             onCollapse: {}, onRestore: { original in
+        XCTAssertTrue(floatingWindow.collapse(page, contentView: content, configuration: config, animated: false,
+                                              onCollapse: {}, onRestore: { original in
             restored = original === page
             return restored
         }, onClose: { _ in }))

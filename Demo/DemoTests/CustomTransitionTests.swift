@@ -113,7 +113,7 @@ struct CustomTransitionTests {
         nav.pushViewController(page, animated: false)
         let floating = FloatingWindowController(window: window)
         try #require(await waitForCondition { page.view.window === window })
-        try #require(floating.collapseToFloatingWindow(page, in: nav, contentView: UIView()))
+        try #require(floating.collapse(page, in: nav, contentView: UIView()))
         try #require(await waitForCondition { floating.state == .floating })
         floating.restore()
         try #require(await waitForCondition { floating.state == .idle })

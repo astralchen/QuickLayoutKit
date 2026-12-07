@@ -124,7 +124,7 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
             cover.layer.cornerRadius = cardConfiguration.cornerRadius
             cover.layer.cornerCurve = .continuous
         }
-        floatingWindow?.updateCornerRadius(cardConfiguration.cornerRadius)
+        floatingWindow?.setCornerRadius(cardConfiguration.cornerRadius)
     }
 
     private func openCover() {
@@ -144,8 +144,8 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
                 cover.isHidden = true
                 let card = UIViewController()
                 card.view = makeCover()
-                if !controller.collapseToFloatingWindow(detail, in: nav, contentViewController: card, configuration: cardConfiguration,
-                                       prepareToRestore: { [weak self, weak nav] in
+                if !controller.collapse(detail, in: nav, contentViewController: card, configuration: cardConfiguration,
+                                        prepareToRestore: { [weak self, weak nav] in
                     guard let self else { return false }
                     guard nav?.topViewController === self else { return false }
                     (tabBarController as? AppTabBarController)?.select(.examples)

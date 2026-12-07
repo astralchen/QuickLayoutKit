@@ -53,7 +53,7 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         }
     }
 
-    func floatingWindowController(_ controller: FloatingWindowController, didShowFloatingWindowFor page: UIViewController) {
+    func floatingWindowController(_ controller: FloatingWindowController, didCollapse page: UIViewController) {
         if controller === floatingWindow, !mediaSources.isEmpty, controller.state == .floating {
             collapsedForMedia = true
             controller.collapseToEdge()
@@ -91,8 +91,8 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         configuration.docking = .allowsEdgeCollapse
         configuration.restoreAccessibilityLabel = Localization.text("liveRoom.floatingWindow.restore", title)
         configuration.closeAccessibilityLabel = Localization.text("liveRoom.leave")
-        let started = controller.collapseToFloatingWindow(stage, in: nav, contentView: card, configuration: configuration,
-                                                         resolveRestoreNavigationController: { [weak window, weak nav, weak previous = nav.viewControllers.dropLast().last] restore in
+        let started = controller.collapse(stage, in: nav, contentView: card, configuration: configuration,
+                                          resolveRestoreDestination: { [weak window, weak nav, weak previous = nav.viewControllers.dropLast().last] restore in
             guard let window else { return restore(nil) }
             Self.prepareRestore(in: window, originalNavigation: nav, previousPage: previous, restore: restore)
         }) { [weak self] page in

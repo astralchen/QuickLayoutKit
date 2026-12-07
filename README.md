@@ -571,18 +571,18 @@ navigationController.pushViewController(player, animated: true)
 ```swift
 var configuration = FloatingWindowController.Configuration()
 configuration.cornerRadius = 24
-floatingWindow.collapseToFloatingWindow(page, in: navigationController, contentView: coverView,
-                                        configuration: configuration)
+floatingWindow.collapse(page, in: navigationController, contentView: coverView,
+                        configuration: configuration)
 ```
 
 卡片也可以接收一个独立的 `UIViewController`。三个收起入口都支持 `contentViewController:`。浮窗持有传入的控制器并将它挂为卡片容器的子控制器，贴边、展开和恢复重试复用同一实例。关闭、成功恢复或取消收起时会解除挂载。传入原页面或已挂载的控制器时，调用返回 `false`。
 
 ```swift
-floatingWindow.collapseToFloatingWindow(page, in: navigationController,
-                                        contentViewController: miniRoomController)
+floatingWindow.collapse(page, in: navigationController,
+                        contentViewController: miniRoomController)
 ```
 
-导航重载默认恢复到原栈。语音房通过 `resolveRestoreNavigationController` 检查收起为浮窗后露出的页面。该页面仍是当前可见的原栈栈顶时，房间回到原栈。在其他位置点开浮窗时，房间在临时全屏导航容器中展开。再次收起为浮窗或离开房间会撤下容器，回到刚才的聊天、视频详情或弹层。
+导航重载默认恢复到原栈。语音房通过 `resolveRestoreDestination` 检查收起为浮窗后露出的页面。该页面仍是当前可见的原栈栈顶时，房间回到原栈。在其他位置点开浮窗时，房间在临时全屏导航容器中展开。再次收起为浮窗或离开房间会撤下容器，回到刚才的聊天、视频详情或弹层。
 
 语音房启用 `FloatingWindowController(window:positionStorageKey:usesSeparateWindow:)` 的独立窗口模式。停靠卡片位于同一场景的透明窗口中，后来展示的业务弹层仍可接收卡片以外的触摸和键盘输入。点卡片时，组件将缩放端点移回业务窗口。如果当前有弹层，语音房在其上方全屏展开，再次收起为浮窗后回到原弹层，保留未提交的内容。
 
@@ -592,7 +592,7 @@ floatingWindow.collapseToFloatingWindow(page, in: navigationController,
 
 ```swift
 // floatingWindow 是窗口宿主持有的属性
-floatingWindow.collapseToFloatingWindow(page) {
+floatingWindow.collapse(page) {
     navigationController.popViewController(animated: false)
 } onRestore: { [weak navigationController] original in
     guard let navigationController else { return false }
@@ -611,7 +611,13 @@ floatingWindow.collapseToFloatingWindow(page) {
 
 导航收起取消时，控制器回到 `.idle`，通过 `didCancelCollapseOf` 告知宿主原页面仍在栈中。`didRestore` 只在浮窗成功返回原页面后发送。宿主拒绝恢复会收到 `.hostDeclined`，目标导航栈暂不可用会收到 `.navigationUnavailable`。两种情况都保留浮窗供重试。
 
-**源码迁移**　页面收起入口由 `minimize` 改为 `collapseToFloatingWindow`，自定义容器回调由 `onMinimize` 改为 `onCollapse`。早期版本的 `.minimized` 涵盖完整浮窗和贴边形态。原 `.minimizing`、`.expanded` 分别对应 `.collapsingToFloatingWindow`、`.floating`。停靠策略 `.visible` 改为 `.keepsCardVisible`，`.allowsHiding` 改为 `.allowsEdgeCollapse`。显式使用恢复导航闭包类型的调用方，请将 `FloatingWindowController.RestoreNavigationController` 改为 `FloatingWindowController.RestoreNavigationControllerResolver`。代理实现请将 `willShow`、`didShow` 更新为 `willShowFloatingWindowFor`、`didShowFloatingWindowFor`，将 `didDock` 的 `isHiddenAtEdge` 更新为 `isCollapsedToEdge`。停靠矩形随当前形态给出完整浮窗或边缘把手的范围。
+**源码迁移**
+
+- 页面收起入口 `collapseToFloatingWindow`（早期为 `minimize`）改为 `collapse`，早期的自定义容器回调 `onMinimize` 改为 `onCollapse`。
+- 代理方法的参数标签 `willShowFloatingWindowFor:` 和 `didShowFloatingWindowFor:`（早期为 `willShow:` 和 `didShow:`）改为 `willCollapse:` 和 `didCollapse:`。协议为两者提供了默认空实现，沿用旧签名可能仍能编译，但收起页面时会调用默认实现。停靠回调 `didDock` 的 `isHiddenAtEdge:` 改为 `isCollapsedToEdge:`，矩形参数对应当前的完整卡片或边缘把手。
+- 导航重载中，同步返回目标导航栈的 `restoreNavigationController:` 改为 `restoreDestination:`，通过回调交回目标栈的 `resolveRestoreNavigationController:` 改为 `resolveRestoreDestination:`。显式引用闭包类型时，将 `FloatingWindowController.RestoreNavigationController` 更新为 `FloatingWindowController.RestoreNavigationControllerResolver`。
+- 圆角更新方法 `updateCornerRadius(_:)` 改为 `setCornerRadius(_:)`。停靠策略 `.visible` 改为 `.keepsCardVisible`，`.allowsHiding` 改为 `.allowsEdgeCollapse`。
+- 早期状态 `.minimized` 涵盖完整浮窗和贴边形态。原 `.minimizing`、`.expanded` 分别对应 `.collapsingToFloatingWindow`、`.floating`。
 
 返回和关闭按钮默认读作「返回页面」和「关闭浮窗」。宿主可以通过 `restoreAccessibilityLabel` 和 `closeAccessibilityLabel` 描述具体业务动作，语音房使用「返回房间」和「离开房间」。
 
