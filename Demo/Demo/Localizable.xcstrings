@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "QuickLayout / SwiftUI" : {
+
+    },
     "demo.customTransition.title": {
       "extractionState": "manual",
       "localizations": {
