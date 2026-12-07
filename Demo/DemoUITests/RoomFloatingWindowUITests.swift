@@ -305,24 +305,35 @@ final class RoomFloatingWindowUITests: XCTestCase {
         try verifyFloatingKeyboardAvoidance(.expandHandle)
     }
 
+    func testLeftEdgeHandleAvoidsFloatingKeyboardAndReturnsToDock() throws {
+        try verifyFloatingKeyboardAvoidance(.handle, onLeft: true)
+    }
+
+    func testLeftEdgeHandleExpandsBesideFloatingKeyboardAndReturnsToDock() throws {
+        try verifyFloatingKeyboardAvoidance(.expandHandle, onLeft: true)
+    }
+
     private enum FloatingKeyboardScenario { case card, handle, expandHandle }
 
-    private func verifyFloatingKeyboardAvoidance(_ scenario: FloatingKeyboardScenario) throws {
+    private func verifyFloatingKeyboardAvoidance(_ scenario: FloatingKeyboardScenario, onLeft: Bool = false) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires the iPad floating keyboard")
         let app = enterRoom()
         collapseToFloatingWindow(app)
         let card = app.buttons["floatingWindow.restore"]
         let window = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
         let windowBounds = window.frame
+        // 左侧起点略高，键盘覆盖把手后仍能点击评论弹层左侧的取消按钮。
+        let dock = window.coordinate(withNormalizedOffset: onLeft ? .init(dx: 0.15, dy: 0.18) : .init(dx: 0.85, dy: 0.33))
         card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
-            .press(forDuration: 0.2, thenDragTo: window.coordinate(withNormalizedOffset: .init(dx: 0.85, dy: 0.33)))
+            .press(forDuration: 0.2, thenDragTo: dock)
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
         let originalCard = card.frame
         let handle = app.buttons["floatingWindow.reveal"]
         if scenario != .card {
             // 主动贴边，避免视频播放结束时自动展开临时把手。
             let start = card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
-            let end = start.withOffset(.init(dx: windowBounds.maxX - 1 - start.screenPoint.x, dy: 0))
+            let edgeX = onLeft ? windowBounds.minX + 1 : windowBounds.maxX - 1
+            let end = start.withOffset(.init(dx: edgeX - start.screenPoint.x, dy: 0))
             start.press(forDuration: 0.2, thenDragTo: end)
             XCTAssertTrue(handle.waitForExistence(timeout: 5))
         }
@@ -333,7 +344,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let original = target.frame
         if scenario != .card {
             XCTAssertFalse(card.exists)
-            XCTAssertEqual(original.maxX, windowBounds.maxX, accuracy: 1)
+            XCTAssertEqual(onLeft ? original.minX : original.maxX, onLeft ? windowBounds.minX : windowBounds.maxX, accuracy: 1)
         }
         captureDisplays("浮动键盘出现前的停靠位置")
         app.buttons["video.action.comment"].tap()
@@ -355,7 +366,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
             start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         if keyboard.frame.intersects(original) {
-            moveKeyboard(to: .init(x: windowBounds.minX + windowBounds.width * 0.25, y: original.midY))
+            moveKeyboard(to: .init(x: windowBounds.minX + windowBounds.width * (onLeft ? 0.75 : 0.25), y: original.midY))
         }
         print("PAD_KEYBOARD before drag", scenario, original, originalCard, keyboard.frame)
         captureDisplays("拖动前的系统浮动键盘")
@@ -370,7 +381,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(target.isHittable)
         if scenario != .card {
             XCTAssertFalse(card.exists)
-            XCTAssertEqual(handle.frame.maxX, original.maxX, accuracy: 1)
+            XCTAssertEqual(onLeft ? handle.frame.minX : handle.frame.maxX, onLeft ? original.minX : original.maxX, accuracy: 1)
         }
         if scenario == .expandHandle {
             handle.tap()
