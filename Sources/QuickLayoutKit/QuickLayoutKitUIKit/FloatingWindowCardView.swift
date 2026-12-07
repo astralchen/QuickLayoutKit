@@ -6,16 +6,16 @@ final class FloatingWindowDockingWindow: UIWindow {
     override var canBecomeKey: Bool { false }
 
     func show(overlay: FloatingWindowOverlay) {
-        let root = RootViewController()
-        root.view.backgroundColor = .clear
+        let host = OverlayHostViewController()
+        host.view.backgroundColor = .clear
         self.overlay = overlay
-        root.show(in: self)
-        root.view.addSubview(overlay)
-        overlay.frame = root.view.bounds
+        host.show(in: self)
+        host.view.addSubview(overlay)
+        overlay.frame = host.view.bounds
         overlay.layoutIfNeeded()
     }
 
-    private final class RootViewController: UIViewController {
+    private final class OverlayHostViewController: UIViewController {
         // 同一轮就关闭或恢复时，UIKit 仍需完成已开始的首次外观转场。
         private var appearingWindow: UIWindow?
 
