@@ -77,6 +77,8 @@ public extension FloatingWindowControllerDelegate {
 ///
 /// 浮窗显示期间，宿主应持有此控制器。控制器保留原页面，宿主负责在回调中更新导航层级，
 /// 并在关闭浮窗时清理页面关联的资源。
+/// 卡片内容控制器的外观回调使用本次可见性切换实际执行的动画标记。贴边后直接恢复原页面时，
+/// 内容已经消失，因此不会重复发送消失回调。
 @MainActor
 public final class FloatingWindowController: NSObject {
     /// 拖动手势的结束方式。
@@ -275,9 +277,10 @@ public final class FloatingWindowController: NSObject {
     }
 
     isolated deinit {
-        cardHost?.unmount()
+        cardHost?.unmount(animated: false)
         card?.removeFromSuperview()
         overlay.removeFromSuperview()
+        dockingWindow?.isHidden = true
     }
 
     private enum CardContent {
@@ -366,9 +369,9 @@ public final class FloatingWindowController: NSObject {
         } fade: {
             preview.alpha = 0
             card.alpha = 1
-        } completion: {
+        } completion: { wasAnimated in
             preview.removeFromSuperview()
-            self.showCard(card)
+            self.showCard(card, animated: wasAnimated)
             self.delegate?.floatingWindowController(self, didShowFloatingWindowFor: page)
         }
         return true
@@ -508,32 +511,25 @@ public final class FloatingWindowController: NSObject {
         return card
     }
 
-    private func updateCardFace(_ card: FloatingWindowCardView) {
+    private func updateCardFace(_ card: FloatingWindowCardView, animated: Bool) {
         card.showHandle(showsEdgeHandle, onLeft: placement.left)
-        cardHost?.setContentVisible(!showsEdgeHandle)
+        cardHost?.setContentVisible(!showsEdgeHandle, animated: animated)
     }
 
-    private func showCard(_ card: FloatingWindowCardView) {
+    private func showCard(_ card: FloatingWindowCardView, animated: Bool) {
         if usesSeparateWindow, let window, let scene = window.windowScene {
             let dock = FloatingWindowDockingWindow(windowScene: scene)
             dock.windowLevel = .init(rawValue: window.windowLevel.rawValue + 1)
             dock.backgroundColor = .clear
-            let root = UIViewController()
-            root.view.backgroundColor = .clear
-            dock.rootViewController = root
-            dock.overlay = overlay
             dockingWindow = dock
-            dock.isHidden = false
-            root.view.addSubview(overlay)
-            overlay.frame = root.view.bounds
-            overlay.layoutIfNeeded()
+            dock.show(overlay: overlay)
         }
         if card.superview !== overlay { overlay.addSubview(card) }
         card.isHidden = false
         card.frame = dockedFrame
         card.isUserInteractionEnabled = true
         overlay.blocksBackground = false
-        updateCardFace(card)
+        updateCardFace(card, animated: animated)
         UIAccessibility.post(notification: .layoutChanged, argument: showsEdgeHandle ? card.revealButton : card.restoreButton)
         state = showsEdgeHandle ? .collapsedToEdge : .floating
     }
@@ -552,9 +548,10 @@ public final class FloatingWindowController: NSObject {
     private func navigate(_ page: UIViewController, in nav: UINavigationController, card: FloatingWindowCardView,
                           restoring: Bool, animated: Bool) {
         // UIKit 在缩小的一端取源视图。把同一张卡片临时交给该页面，并保留用户拖动后的窗口坐标。
+        let shouldAnimate = animated && UIView.areAnimationsEnabled
         let original = page.preferredTransition
         // 展开时由卡片保留起点的圆角，透明子视图为 UIKit 提供同一位置的页面缩放端点。
-        let expansionSource = restoring && animated ? UIView(frame: card.bounds) : nil
+        let expansionSource = restoring && shouldAnimate ? UIView(frame: card.bounds) : nil
         if let expansionSource {
             expansionSource.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             expansionSource.isUserInteractionEnabled = false
@@ -573,18 +570,18 @@ public final class FloatingWindowController: NSObject {
         }
         card.isUserInteractionEnabled = false
         if restoring {
-            nav.pushViewController(page, animated: animated)
+            nav.pushViewController(page, animated: shouldAnimate)
         } else {
-            nav.popViewController(animated: animated)
+            nav.popViewController(animated: shouldAnimate)
         }
-        let finish = { [self] in
+        let finish = { [self] (wasAnimated: Bool) in
             defer { expansionSource?.removeFromSuperview() }
             guard self.card === card, state == (restoring ? .restoring : .collapsingToFloatingWindow) else { return }
             page.preferredTransition = original
             // UIKit 可能取消可交互转场，以最终导航栈为准。
             if nav.viewControllers.contains(page) {
                 card.removeFromSuperview()
-                reset()
+                reset(animated: wasAnimated)
                 UIAccessibility.post(notification: .screenChanged, argument: page.viewIfLoaded)
                 if restoring {
                     delegate?.floatingWindowController(self, didRestore: page)
@@ -594,7 +591,7 @@ public final class FloatingWindowController: NSObject {
             } else {
                 let closeRequest = pendingCloseAnimated
                 pendingCloseAnimated = nil
-                showCard(card)
+                showCard(card, animated: wasAnimated)
                 if restoring {
                     delegate?.floatingWindowController(self, didFailToRestore: page, reason: .navigationCancelled)
                 } else {
@@ -603,9 +600,10 @@ public final class FloatingWindowController: NSObject {
                 if let closeRequest, self.card === card { close(animated: closeRequest) }
             }
         }
-        if let coordinator = nav.transitionCoordinator,
-           coordinator.animate(alongsideTransition: nil, completion: { _ in finish() }) { return }
-        finish()
+        let coordinator = nav.transitionCoordinator
+        let wasAnimated = shouldAnimate && coordinator?.isAnimated == true
+        if let coordinator, coordinator.animate(alongsideTransition: nil, completion: { _ in finish(wasAnimated) }) { return }
+        finish(wasAnimated)
     }
 
     /// 更新浮窗卡片的圆角，保留当前停靠位置。取值规则与 ``Configuration/cornerRadius`` 相同。
@@ -706,7 +704,7 @@ public final class FloatingWindowController: NSObject {
 
     private func keepFloatingWindowAfterRestoreFailure(_ session: Session, reason: RestoreFailureReason) {
         overlay.blocksBackground = false
-        if let card { updateCardFace(card) }
+        if let card { updateCardFace(card, animated: false) }
         card?.frame = dockedFrame
         state = showsEdgeHandle ? .collapsedToEdge : .floating
         delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: reason)
@@ -743,7 +741,7 @@ public final class FloatingWindowController: NSObject {
     }
 
     private func endFailedRestore(_ session: Session, reason: RestoreFailureReason) {
-        reset()
+        reset(animated: false)
         delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: reason)
     }
 
@@ -803,8 +801,8 @@ public final class FloatingWindowController: NSObject {
             card.alpha = 0
         } fade: {
             background?.alpha = 0
-        } completion: {
-            self.reset()
+        } completion: { wasAnimated in
+            self.reset(animated: wasAnimated)
             UIAccessibility.post(notification: .screenChanged, argument: target)
             self.delegate?.floatingWindowController(self, didRestore: session.page)
         }
@@ -832,16 +830,16 @@ public final class FloatingWindowController: NSObject {
             if !UIAccessibility.isReduceMotionEnabled {
                 card.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
             }
-        } completion: {
-            self.reset()
+        } completion: { wasAnimated in
+            self.reset(animated: wasAnimated)
             self.delegate?.floatingWindowController(self, didClose: session.page)
             session.close(session.page)
             UIAccessibility.post(notification: .layoutChanged, argument: nil)
         }
     }
 
-    private func reset() {
-        cardHost?.unmount()
+    private func reset(animated: Bool) {
+        cardHost?.unmount(animated: animated)
         cardHost = nil
         isDragging = false
         overlay.removeFromSuperview()
@@ -922,10 +920,10 @@ public final class FloatingWindowController: NSObject {
 
     private func animate(_ animated: Bool, with animator: UIViewPropertyAnimator, fadeDelay: CGFloat = 0,
                          changes: @escaping () -> Void, fade: (() -> Void)? = nil,
-                         completion: @escaping () -> Void) {
+                         completion: @escaping (Bool) -> Void) {
         guard animated && UIView.areAnimationsEnabled else {
             UIView.performWithoutAnimation { changes(); fade?() }
-            completion()
+            completion(false)
             return
         }
         animator.addAnimations(changes)
@@ -933,7 +931,7 @@ public final class FloatingWindowController: NSObject {
         transition = animator
         animator.addCompletion { [weak self] _ in
             self?.transition = nil
-            completion()
+            completion(true)
         }
         animator.startAnimation()
     }
@@ -1091,7 +1089,7 @@ public final class FloatingWindowController: NSObject {
             overlay.addSubview(face)
             outgoingFace = face
         }
-        updateCardFace(card)
+        updateCardFace(card, animated: shouldAnimate)
         guard shouldAnimate else {
             card.frame = goal
             finishDocking()

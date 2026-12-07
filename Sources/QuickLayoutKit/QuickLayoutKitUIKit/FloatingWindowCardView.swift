@@ -5,6 +5,43 @@ final class FloatingWindowDockingWindow: UIWindow {
     weak var overlay: FloatingWindowOverlay?
     override var canBecomeKey: Bool { false }
 
+    func show(overlay: FloatingWindowOverlay) {
+        let root = RootViewController()
+        root.view.backgroundColor = .clear
+        self.overlay = overlay
+        root.show(in: self)
+        root.view.addSubview(overlay)
+        overlay.frame = root.view.bounds
+        overlay.layoutIfNeeded()
+    }
+
+    private final class RootViewController: UIViewController {
+        // 同一轮就关闭或恢复时，UIKit 仍需完成已开始的首次外观转场。
+        private var appearingWindow: UIWindow?
+
+        func show(in window: UIWindow) {
+            appearingWindow = window
+            NotificationCenter.default.addObserver(self, selector: #selector(sceneDidDisconnect(_:)),
+                                                   name: UIScene.didDisconnectNotification, object: window.windowScene)
+            window.rootViewController = self
+            window.isHidden = false
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            finishAppearance()
+        }
+
+        @objc private func sceneDidDisconnect(_ notification: Notification) {
+            finishAppearance()
+        }
+
+        private func finishAppearance() {
+            NotificationCenter.default.removeObserver(self, name: UIScene.didDisconnectNotification, object: nil)
+            appearingWindow = nil
+        }
+    }
+
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let overlay, overlay.window === self else { return nil }
         return overlay.hitTest(convert(point, to: overlay), with: event)
@@ -99,17 +136,17 @@ final class FloatingWindowCardHost: UIViewController {
         return card
     }
 
-    func setContentVisible(_ visible: Bool) {
+    func setContentVisible(_ visible: Bool, animated: Bool) {
         guard visible != contentVisible, let child = children.first else { return }
         contentVisible = visible
-        child.beginAppearanceTransition(visible, animated: false)
+        child.beginAppearanceTransition(visible, animated: animated)
         child.endAppearanceTransition()
     }
 
-    func unmount() {
+    func unmount(animated: Bool) {
         guard let child = children.first else { return }
         child.willMove(toParent: nil)
-        setContentVisible(false)
+        setContentVisible(false, animated: animated)
         child.viewIfLoaded?.removeFromSuperview()
         child.removeFromParent()
     }

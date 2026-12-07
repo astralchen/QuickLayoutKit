@@ -5,17 +5,57 @@ import UIKit
 @testable import Demo
 
 private final class CardAppearanceProbe: UIViewController {
-    private(set) var isAppeared = false
+    enum Event: Equatable {
+        case willAppear(Bool), didAppear(Bool), willDisappear(Bool), didDisappear(Bool)
+    }
+
+    private var events: [Event] = []
+    private(set) var hasAppeared = false
+
+    func takeEvents() -> [Event] {
+        defer { events.removeAll() }
+        return events
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        events.append(.willAppear(animated))
+    }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        isAppeared = true
+        hasAppeared = true
+        events.append(.didAppear(animated))
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        events.append(.willDisappear(animated))
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        isAppeared = false
+        events.append(.didDisappear(animated))
     }
+}
+
+/// 同步收起、恢复、关闭的用例从已经显示的页面开始，避免测试窗口先于首次外观转场释放。
+@MainActor
+private func makeAppearedTestWindow(rootViewController: UIViewController, size: CGSize? = nil) async throws -> UIWindow {
+    let page = (rootViewController as? UINavigationController)?.topViewController ?? rootViewController
+    let probe = CardAppearanceProbe()
+    page.addChild(probe)
+    probe.view.frame = .zero
+    page.view.addSubview(probe.view)
+    probe.didMove(toParent: page)
+    defer {
+        probe.willMove(toParent: nil)
+        probe.view.removeFromSuperview()
+        probe.removeFromParent()
+    }
+    let window = try makeVisibleTestWindow(rootViewController: rootViewController, size: size)
+    try #require(await waitForCondition { probe.hasAppeared })
+    return window
 }
 
 @MainActor
@@ -40,41 +80,88 @@ struct FloatingWindowControllerTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func contentControllerSurvivesDockingAndRestoreRetry(separateWindow: Bool) throws {
+    @Test(arguments: [false, true], [false, true])
+    func contentControllerSurvivesDockingAndRestoreRetry(separateWindow: Bool, animated: Bool) async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let floating = FloatingWindowController(window: window, usesSeparateWindow: separateWindow)
         let mini = CardAppearanceProbe()
         let button = UIButton(frame: CGRect(x: 4, y: 50, width: 40, height: 40))
         mini.view.addSubview(button)
         var allowRestore = false
-        try #require(floating.collapseToFloatingWindow(page, contentViewController: mini, animated: false,
+        try #require(floating.collapseToFloatingWindow(page, contentViewController: mini, animated: animated,
                                                        onCollapse: {}, onRestore: { _ in allowRestore }, onClose: { _ in }))
+        try #require(await waitForCondition { floating.state == .floating })
         let host = try #require(mini.parent)
         let card = try #require(mini.view.superview as? FloatingWindowCardView)
         let cardWindow = try #require(card.window)
         #expect((cardWindow !== window) == separateWindow)
-        #expect(mini.isAppeared)
+        #expect(mini.takeEvents() == [.willAppear(animated), .didAppear(animated)])
         card.layoutIfNeeded()
         #expect(mini.view.frame == card.bounds)
         #expect(card.hitTest(button.center, with: nil) === button)
-        floating.collapseToEdge(animated: false)
-        #expect(mini.parent === host && !mini.isAppeared)
-        floating.expandFromEdge(animated: false)
-        floating.restore(animated: false)
-        #expect(floating.state == .floating && mini.parent === host && mini.isAppeared)
+        floating.collapseToEdge(animated: animated)
+        let hideAnimated = floating.state == .collapsingToEdge
+        try #require(await waitForCondition { floating.state == .collapsedToEdge })
+        #expect(mini.parent === host)
+        #expect(mini.takeEvents() == [.willDisappear(hideAnimated), .didDisappear(hideAnimated)])
+        floating.expandFromEdge(animated: animated)
+        let revealAnimated = floating.state == .expandingFromEdge
+        try #require(await waitForCondition { floating.state == .floating })
+        #expect(mini.takeEvents() == [.willAppear(revealAnimated), .didAppear(revealAnimated)])
+        floating.restore(animated: animated)
+        #expect(floating.state == .floating && mini.parent === host)
+        #expect(mini.takeEvents().isEmpty)
         allowRestore = true
-        floating.restore(animated: false)
-        #expect(floating.state == .idle)
+        floating.restore(animated: animated)
+        try #require(await waitForCondition { floating.state == .idle })
         #expect(mini.parent == nil && mini.view.superview == nil)
-        #expect(!mini.isAppeared)
+        #expect(mini.takeEvents() == [.willDisappear(animated), .didDisappear(animated)])
+    }
+
+    @Test func globallyDisabledAnimationsAndAnimatedCloseReportTheirOwnFlags() async throws {
+        let page = UIViewController()
+        let window = try await makeAppearedTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let floating = FloatingWindowController(window: window)
+        let mini = CardAppearanceProbe()
+        UIView.performWithoutAnimation {
+            #expect(floating.collapseToFloatingWindow(page, contentViewController: mini, animated: true,
+                                                      onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
+            floating.collapseToEdge(animated: true)
+            floating.expandFromEdge(animated: true)
+        }
+        #expect(mini.takeEvents() == [.willAppear(false), .didAppear(false), .willDisappear(false),
+                                      .didDisappear(false), .willAppear(false), .didAppear(false)])
+        floating.close(animated: true)
+        try #require(await waitForCondition { floating.state == .idle })
+        #expect(mini.takeEvents() == [.willDisappear(true), .didDisappear(true)])
+    }
+
+    @Test func closingNewDockingWindowBeforeItsFirstAppearance() async throws {
+        let page = UIViewController()
+        let window = try await makeAppearedTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let floating = FloatingWindowController(window: window, usesSeparateWindow: true)
+        let mini = CardAppearanceProbe()
+        weak var dock: UIWindow?
+        UIView.performWithoutAnimation {
+            #expect(floating.collapseToFloatingWindow(page, contentViewController: mini, animated: false,
+                                                      onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
+            dock = mini.view.window
+            #expect(dock is FloatingWindowDockingWindow)
+            floating.close(animated: false)
+            #expect(dock?.isHidden == true)
+            #expect(mini.parent == nil && mini.view.window == nil)
+        }
+        #expect(mini.takeEvents() == [.willAppear(false), .didAppear(false), .willDisappear(false), .didDisappear(false)])
+        #expect(await waitForCondition { dock == nil })
     }
 
     @Test func rejectsMountedContentAndReleasesChildOnClose() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let floating = FloatingWindowController(window: window)
         let mounted = UIViewController()
@@ -101,7 +188,7 @@ struct FloatingWindowControllerTests {
     @Test func snapshotPreservesAsymmetricCornersAndCardFollowsContainer() async throws {
         guard #available(iOS 26, *) else { return }
         let example = FloatingWindowExampleViewController()
-        let window = try makeVisibleTestWindow(rootViewController: example)
+        let window = try await makeAppearedTestWindow(rootViewController: example)
         defer { window.isHidden = true }
         let source = UIView(frame: CGRect(x: 40, y: 120, width: 100, height: 140))
         source.cornerConfiguration = .corners(topLeftRadius: 4, topRightRadius: 12, bottomLeftRadius: 22, bottomRightRadius: 31)
@@ -149,7 +236,7 @@ struct FloatingWindowControllerTests {
         let root = UIViewController()
         let page = UIViewController()
         let nav = UINavigationController(rootViewController: root)
-        let window = try makeVisibleTestWindow(rootViewController: nav)
+        let window = try await makeAppearedTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         let transition = UIViewController.Transition.zoom { _ in root.view }
         page.preferredTransition = transition
@@ -160,13 +247,14 @@ struct FloatingWindowControllerTests {
         let delegate = CompletionDelegate()
         controller.delegate = delegate
         var canRestore = false
-        let content = UIView()
+        let mini = CardAppearanceProbe()
         var config = FloatingWindowController.Configuration()
         config.cornerRadius = 24
-        try #require(controller.collapseToFloatingWindow(page, in: nav, contentView: content, configuration: config,
+        try #require(controller.collapseToFloatingWindow(page, in: nav, contentViewController: mini, configuration: config,
                                          prepareToRestore: { canRestore }))
         try #require(await waitForCondition { controller.state == .floating })
-        let card = try #require(content.superview)
+        #expect(mini.takeEvents() == [.willAppear(true), .didAppear(true)])
+        let card = try #require(mini.view.superview)
         if #available(iOS 26, *) {
             #expect(card.cornerConfiguration == .corners(radius: .containerConcentric(minimum: 24)))
         } else {
@@ -184,9 +272,11 @@ struct FloatingWindowControllerTests {
         #expect(page.preferredTransition === transition)
         controller.restore()
         #expect(delegate.failures == [.hostDeclined])
+        #expect(mini.takeEvents().isEmpty)
         canRestore = true
         controller.restore()
         try #require(await waitForCondition { controller.state == .idle })
+        #expect(mini.takeEvents() == [.willDisappear(true), .didDisappear(true)])
         #expect(nav.topViewController === page)
         #expect(page.preferredTransition === transition)
         #expect(delegate.shown == [page])
@@ -198,7 +288,7 @@ struct FloatingWindowControllerTests {
         guard #available(iOS 18, *) else { return }
         let page = UIViewController()
         let nav = InteractivePopNavigationController(rootViewController: UIViewController())
-        let window = try makeVisibleTestWindow(rootViewController: nav)
+        let window = try await makeAppearedTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         let originalTransition = UIViewController.Transition.zoom { _ in nil }
         page.preferredTransition = originalTransition
@@ -210,7 +300,7 @@ struct FloatingWindowControllerTests {
         controller.delegate = delegate
         let pop = InteractivePop()
         nav.delegate = pop
-        let mini = UIViewController()
+        let mini = CardAppearanceProbe()
         try #require(controller.collapseToFloatingWindow(page, in: nav, contentViewController: mini) { _ in
             Issue.record("Cancelling a collapse must keep the page open")
         })
@@ -222,6 +312,7 @@ struct FloatingWindowControllerTests {
         #expect(nav.topViewController === page)
         #expect(page.preferredTransition === originalTransition)
         #expect(window.child("floatingWindow.card") == nil)
+        #expect(mini.takeEvents().isEmpty)
         #expect(mini.parent == nil && mini.view.superview == nil)
         #expect(delegate.states == [.collapsingToFloatingWindow, .idle])
         #expect(delegate.showRequests == [page])
@@ -234,7 +325,9 @@ struct FloatingWindowControllerTests {
                                                             resolveRestoreNavigationController: { resolve in resolve(nav) })
         try #require(restarted)
         #expect(controller.state == .floating)
+        #expect(mini.takeEvents() == [.willAppear(false), .didAppear(false)])
         controller.restore(animated: false)
+        #expect(mini.takeEvents() == [.willDisappear(false), .didDisappear(false)])
         #expect(delegate.restored == [page])
         #expect(delegate.cancelledCollapses == [page])
     }
@@ -275,7 +368,7 @@ struct FloatingWindowControllerTests {
     func roomReusesOriginalStackOnlyWhilePreviousPageIsVisible(replacePreviousPage: Bool) async throws {
         let previous = UIViewController()
         let nav = UINavigationController(rootViewController: previous)
-        let window = try makeVisibleTestWindow(rootViewController: nav)
+        let window = try await makeAppearedTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         let coordinator = RoomFloatingWindowCoordinator()
         let stage = VoiceRoomViewController()
@@ -306,7 +399,7 @@ struct FloatingWindowControllerTests {
     func roomRestoresAbovePresentedPageAndLeavesItsPresenterIntact(_ style: UIModalPresentationStyle) async throws {
         let root = UIViewController()
         let nav = UINavigationController(rootViewController: root)
-        let window = try makeVisibleTestWindow(rootViewController: nav)
+        let window = try await makeAppearedTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         let scene = try #require(window.windowScene)
         let originalKeyWindow = scene.windows.first(where: \.isKeyWindow)
@@ -346,9 +439,9 @@ struct FloatingWindowControllerTests {
         try #require(await waitForCondition { dock() == nil })
     }
 
-    @Test func minimizedCornerRadiusUsesEachSessionsConfiguration() throws {
+    @Test func minimizedCornerRadiusUsesEachSessionsConfiguration() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
         var config = FloatingWindowController.Configuration()
@@ -368,9 +461,9 @@ struct FloatingWindowControllerTests {
         }
     }
 
-    @Test func manualDockSurvivesControllerAndDirectionChanges() throws {
+    @Test func manualDockSurvivesControllerAndDirectionChanges() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         let key = UUID().uuidString
         defer {
             window.isHidden = true
@@ -410,7 +503,7 @@ struct FloatingWindowControllerTests {
     @Test func thumbnailUsesSourceAndRestoresTheOriginalPage() async throws {
         let page = UIViewController()
         let nav = UINavigationController(rootViewController: UIViewController())
-        let window = try makeVisibleTestWindow(rootViewController: nav)
+        let window = try await makeAppearedTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         nav.pushViewController(page, animated: false)
         let source = UIView(frame: CGRect(x: 20, y: 100, width: 180, height: 100))
@@ -483,9 +576,9 @@ struct FloatingWindowControllerTests {
         #expect(delegate.closed.isEmpty && delegate.restored.isEmpty)
     }
 
-    @Test func hiddenCustomSourceStillSuppliesItsSnapshot() throws {
+    @Test func hiddenCustomSourceStillSuppliesItsSnapshot() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let source = UIView(frame: CGRect(x: 16, y: 48, width: 88, height: 112))
         source.backgroundColor = .systemOrange
@@ -508,7 +601,7 @@ struct FloatingWindowControllerTests {
 
     @Test func releasedCustomSourceRestoresFromPageCenter() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         var source: UIView? = UIView(frame: CGRect(x: 18, y: 70, width: 64, height: 90))
         page.view.addSubview(try #require(source))
@@ -551,7 +644,7 @@ struct FloatingWindowControllerTests {
         let host = CardTrackingView()
         root.view = host
         let nav = UINavigationController(rootViewController: root)
-        let window = try makeVisibleTestWindow(rootViewController: nav)
+        let window = try await makeAppearedTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         let page = UIViewController()
         nav.pushViewController(page, animated: false)
@@ -587,7 +680,7 @@ struct FloatingWindowControllerTests {
     @Test(arguments: [FloatingWindowController.RestoreFailureReason.targetViewUnavailable, .targetNotInWindow, .targetBoundsEmpty])
     func invalidRestoreTargetReportsReason(_ reason: FloatingWindowController.RestoreFailureReason) async throws {
         let root = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: root)
+        let window = try await makeAppearedTestWindow(rootViewController: root)
         defer { window.isHidden = true }
         let page = UIViewController()
         let source = UIView(frame: CGRect(x: 0, y: 0, width: 80, height: 80))
@@ -613,10 +706,10 @@ struct FloatingWindowControllerTests {
         #expect(delegate.restored.isEmpty && delegate.closed.isEmpty)
     }
 
-    @Test func customContentAndCloseAreIndependentAndScopedToOneWindow() throws {
+    @Test func customContentAndCloseAreIndependentAndScopedToOneWindow() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
-        let other = try makeVisibleTestWindow(rootViewController: UIViewController())
+        let window = try await makeAppearedTestWindow(rootViewController: page)
+        let other = try await makeAppearedTestWindow(rootViewController: UIViewController())
         defer { window.isHidden = true; other.isHidden = true }
         let controller = FloatingWindowController(window: window)
         let content = UIView()
@@ -671,7 +764,7 @@ struct FloatingWindowControllerTests {
     @Test func dragCanReachWindowCornersAndSettlesInsideSafeAreaOnReleaseOrCancellation() async throws {
         for topLeft in [true, false] {
             let page = UIViewController()
-            let window = try makeVisibleTestWindow(rootViewController: page)
+            let window = try await makeAppearedTestWindow(rootViewController: page)
             defer { window.isHidden = true }
             let controller = FloatingWindowController(window: window)
             let delegate = CompletionDelegate()
@@ -842,10 +935,10 @@ struct FloatingWindowControllerTests {
         replacement.close(animated: false)
     }
 
-    @Test func publicEdgeAPIReportsLifecycleAndRestoresItsPreviousShape() throws {
+    @Test func publicEdgeAPIReportsLifecycleAndRestoresItsPreviousShape() async throws {
         for edge in [FloatingWindowController.DockingPosition.Edge.leading, .trailing] {
             let page = UIViewController()
-            let window = try makeVisibleTestWindow(rootViewController: page)
+            let window = try await makeAppearedTestWindow(rootViewController: page)
             defer { window.isHidden = true }
             let controller = FloatingWindowController(window: window)
             let delegate = CompletionDelegate()
@@ -877,7 +970,7 @@ struct FloatingWindowControllerTests {
 
     @Test func reversingAndClosingInterruptAnEdgeTransition() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
         let delegate = CompletionDelegate()
@@ -898,7 +991,7 @@ struct FloatingWindowControllerTests {
 
     @Test func hiddenHandleRevealsTheCardBeforeRestoring() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
         let delegate = CompletionDelegate()
@@ -932,9 +1025,9 @@ struct FloatingWindowControllerTests {
         #expect(restores == 1)
     }
 
-    @Test func smallFixedCardHasDistinctRestoreAndCloseTargets() throws {
+    @Test func smallFixedCardHasDistinctRestoreAndCloseTargets() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
         let content = UIView()
@@ -963,9 +1056,9 @@ struct FloatingWindowControllerTests {
         }
     }
 
-    @Test func adaptiveVideoPreservesAspectRatioOnResizeAndReleasesSizingPolicyOnClose() throws {
+    @Test func adaptiveVideoPreservesAspectRatioOnResizeAndReleasesSizingPolicyOnClose() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page, size: CGSize(width: 580, height: 500))
+        let window = try await makeAppearedTestWindow(rootViewController: page, size: CGSize(width: 580, height: 500))
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
         let video = UIView()
@@ -997,9 +1090,9 @@ struct FloatingWindowControllerTests {
         controller.close(animated: false)
     }
 
-    @Test func contentSizeProviderRemeasuresOnInvalidationAndTraitsButNotOnDrag() throws {
+    @Test func contentSizeProviderRemeasuresOnInvalidationAndTraitsButNotOnDrag() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page)
+        let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
         let label = UILabel()
@@ -1057,9 +1150,9 @@ struct FloatingWindowControllerTests {
         controller.close(animated: false)
     }
 
-    @Test func changingWindowSizeConvergesAnInFlightMinimize() throws {
+    @Test func changingWindowSizeConvergesAnInFlightMinimize() async throws {
         let page = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: page, size: CGSize(width: 700, height: 600))
+        let window = try await makeAppearedTestWindow(rootViewController: page, size: CGSize(width: 700, height: 600))
         defer { window.isHidden = true }
         let controller = FloatingWindowController(window: window)
         var config = FloatingWindowController.Configuration()
