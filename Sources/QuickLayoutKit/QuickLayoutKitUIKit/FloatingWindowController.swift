@@ -303,7 +303,7 @@ public final class FloatingWindowController: NSObject {
     }
 
     private weak var window: UIWindow?
-    private let overlay = FloatingWindowOverlay()
+    private let overlay: FloatingWindowOverlay
     private let usesSeparateWindow: Bool
     private var dockingWindow: FloatingCardWindow?
     // 卡片是容器的根视图，在系统 Zoom 和独立窗口之间移动时，内容控制器始终属于同一个容器。
@@ -363,6 +363,7 @@ public final class FloatingWindowController: NSObject {
         self.positionStorageKey = positionStorageKey
         self.usesSeparateWindow = usesSeparateWindow
         self.window = window
+        overlay = FloatingWindowOverlay(sourceWindow: window)
         super.init()
         overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.geometryDidChange = { [weak self] interruptsTransition in

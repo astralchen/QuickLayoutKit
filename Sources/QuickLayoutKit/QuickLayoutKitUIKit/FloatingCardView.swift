@@ -57,6 +57,43 @@ final class FloatingCardWindow: UIWindow {
 ///
 /// 收起转场完成后，卡片以外的区域允许触摸传递给下方视图。
 final class FloatingWindowOverlay: UIView {
+    private weak var sourceWindow: UIWindow?
+    private var keyboardContext: QuickLayoutKeyboardContext?
+    private var previousKeyboardFrame = CGRect.null
+
+    init(sourceWindow: UIWindow) {
+        self.sourceWindow = sourceWindow
+        super.init(frame: .zero)
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func keyboardChanged(_ notification: Notification) {
+        guard let sourceWindow else { return }
+        if let screen = notification.object as? UIScreen, screen !== sourceWindow.screen { return }
+        let parsed = QuickLayoutKeyboardContext(notification: notification)
+        guard let context = parsed ?? (notification.name == UIResponder.keyboardWillHideNotification ? .hidden : nil) else { return }
+        keyboardContext = context
+        guard window != nil else { return }
+        setNeedsLayout()
+        UIView.animate(withDuration: context.animationDuration, delay: 0,
+                       options: [context.animationOptions, .beginFromCurrentState, .allowUserInteraction]) {
+            self.layoutIfNeeded()
+        }
+    }
+
+    private var keyboardFrame: CGRect {
+        if let keyboardContext { return keyboardContext.resolved(in: self).intersection }
+        // 创建浮窗时键盘可能已经显示；输入焦点仍在原业务窗口。
+        guard let host = sourceWindow?.rootViewController?.viewIfLoaded else { return .null }
+        let frame = host.keyboardLayoutGuide.layoutFrame
+        guard !frame.isEmpty, frame.minY < host.safeAreaLayoutGuide.layoutFrame.maxY else { return .null }
+        return bounds.intersection(convert(frame, from: host))
+    }
+
     /// 可用区域或内容测量失效后，在布局期间调用的闭包。
     ///
     /// 参数为 `true` 表示窗口尺寸或保留区域已改变，进行中的转场需要重新定位。
@@ -68,9 +105,9 @@ final class FloatingWindowOverlay: UIView {
     private var occlusions: [CGRect] = []
     private var reservedRegionsChanged = false
     private var needsContentMeasurement = false
-    /// 拖动时卡片可使用的区域。折叠带划分可用区域，卡片可经过摄像头遮挡。
+    /// 拖动时卡片可使用的区域。避开键盘和折叠带，允许经过摄像头遮挡。
     private(set) var dragArea = FloatingWindowArea(bounds: .zero)
-    /// 卡片停靠时可使用的区域。此区域从安全区各边向内缩进 4 点。
+    /// 卡片停靠时可使用的区域。与安全区边缘和键盘均保留 4 点间距。
     private(set) var dockingArea = FloatingWindowArea(bounds: .zero)
 
     /// 放置边缘把手的区域。左右边界与窗口齐平，垂直范围与卡片停靠区域一致。
@@ -79,6 +116,7 @@ final class FloatingWindowOverlay: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         setNeedsUpdateConstraints()
+        setNeedsLayout()
     }
 
     override func updateConstraints() {
@@ -112,18 +150,22 @@ final class FloatingWindowOverlay: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let safeBounds = safeAreaLayoutGuide.layoutFrame.insetBy(dx: 4, dy: 4)
-        let needsDragArea = bounds != previousBounds || reservedRegionsChanged
+        let keyboard = keyboardFrame
+        let needsDragArea = bounds != previousBounds || reservedRegionsChanged || keyboard != previousKeyboardFrame
         guard needsDragArea || dockingArea.bounds != safeBounds || needsContentMeasurement else { return }
         needsContentMeasurement = false
         let interruptsTransition = !previousBounds.isNull && (previousBounds.size != bounds.size || reservedRegionsChanged)
         reservedRegionsChanged = false
         if needsDragArea {
-            dragArea = FloatingWindowArea(bounds: bounds, divisions: divisions)
+            dragArea = FloatingWindowArea(bounds: bounds, divisions: divisions, occlusions: keyboard.isEmpty ? [] : [keyboard])
         }
         previousBounds = bounds
-        dockingArea = FloatingWindowArea(bounds: safeBounds, divisions: divisions, occlusions: occlusions)
+        previousKeyboardFrame = keyboard
+        // 只排除键盘占据的矩形；浮动键盘周围的空间仍可停靠。
+        let obstacles = keyboard.isEmpty ? occlusions : occlusions + [keyboard.insetBy(dx: -4, dy: -4)]
+        dockingArea = FloatingWindowArea(bounds: safeBounds, divisions: divisions, occlusions: obstacles)
         let handleBounds = CGRect(x: bounds.minX, y: safeBounds.minY, width: bounds.width, height: safeBounds.height)
-        handleArea = FloatingWindowArea(bounds: handleBounds, divisions: divisions, occlusions: occlusions)
+        handleArea = FloatingWindowArea(bounds: handleBounds, divisions: divisions, occlusions: obstacles)
         geometryDidChange?(interruptsTransition)
     }
 

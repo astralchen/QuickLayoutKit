@@ -817,6 +817,47 @@ struct FloatingWindowControllerTests {
         }
     }
 
+    @Test func keyboardMovementKeepsCardAndHandleReachableAndRestoresPlacement() async throws {
+        let page = UIViewController()
+        let window = try await makeAppearedTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let floating = FloatingWindowController(window: window, usesSeparateWindow: true)
+        let content = UIView()
+        var config = FloatingWindowController.Configuration()
+        config.initialDockingPosition = .init(edge: .trailing, verticalFraction: 1)
+        try #require(floating.collapse(page, contentView: content, configuration: config, animated: false,
+                                      onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
+        defer { floating.close(animated: false) }
+        let card = try #require(content.superview as? FloatingCardView)
+        let overlay = try #require(card.superview as? FloatingWindowOverlay)
+        let original = card.frame
+        func keyboard(_ name: Notification.Name, frame: CGRect) {
+            NotificationCenter.default.post(name: name, object: window.screen, userInfo: [
+                UIResponder.keyboardFrameEndUserInfoKey: overlay.convert(frame, to: window.screen.coordinateSpace),
+                UIResponder.keyboardAnimationDurationUserInfoKey: 0.0,
+            ])
+        }
+
+        let docked = CGRect(x: 0, y: original.midY, width: overlay.bounds.width,
+                            height: overlay.bounds.maxY - original.midY)
+        keyboard(UIResponder.keyboardWillChangeFrameNotification, frame: docked)
+        #expect(card.frame.maxY <= docked.minY - 4)
+        #expect(overlay.dragArea.resolve(original, docking: .keepsCardVisible).maxY <= docked.minY)
+        floating.collapseToEdge(animated: false)
+        #expect(card.frame.maxY <= docked.minY - 4)
+        #expect(card.frame.maxX == overlay.bounds.maxX)
+
+        // 浮动键盘移到另一侧时，右侧原来的停靠空间应能立即使用。
+        let undocked = CGRect(x: 12, y: original.minY, width: original.width, height: original.height / 2)
+        keyboard(UIResponder.keyboardWillChangeFrameNotification, frame: undocked)
+        floating.expandFromEdge(animated: false)
+        #expect(card.frame == original)
+        keyboard(UIResponder.keyboardWillChangeFrameNotification, frame: original)
+        #expect(!card.frame.intersects(original))
+        keyboard(UIResponder.keyboardWillHideNotification, frame: .zero)
+        #expect(card.frame == original)
+    }
+
     @Test func draggingIntoASideInsetDoesNotHideTheCard() {
         let window = CGRect(x: 0, y: 0, width: 800, height: 400)
         let safe = window.insetBy(dx: 60, dy: 20)

@@ -256,6 +256,11 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let app = enterRoom()
         collapseToFloatingWindow(app)
         let restore = app.buttons["floatingWindow.restore"]
+        // 从底部停靠位置开始，使键盘遮挡场景不依赖上一次拖动留下的偏好。
+        let window = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
+        restore.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
+            .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: .init(dx: 0.8, dy: 0.98)))
+        let dockedFrame = restore.frame
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
         app.cells["video.card.sintel"].firstMatch.tap()
         let handle = app.buttons["floatingWindow.reveal"]
@@ -264,9 +269,15 @@ final class RoomFloatingWindowUITests: XCTestCase {
         app.buttons["video.action.comment"].tap()
         let editor = app.textViews["video.comment.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        let draft = "Duo comment draft"
+        let draft = "Video comment draft"
         editor.tap()
         editor.typeText(draft)
+        XCTAssertEqual(editor.value as? String, draft)
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists, keyboard.frame.intersects(dockedFrame) {
+            XCTAssertFalse(keyboard.frame.intersects(restore.frame),
+                           "浮窗 \(restore.frame) 应避开键盘 \(keyboard.frame)，初始位置 \(dockedFrame)")
+        }
         XCTAssertTrue(restore.isHittable)
         captureDisplays("评论弹层和已输入的草稿上方的浮窗")
         restore.tap()
