@@ -150,7 +150,7 @@ struct FloatingWindowControllerTests {
             #expect(floating.collapseToFloatingWindow(page, contentViewController: mini, animated: false,
                                                       onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
             dock = mini.view.window
-            #expect(dock is FloatingWindowDockingWindow)
+            #expect(dock is FloatingCardWindow)
             floating.close(animated: false)
             #expect(dock?.isHidden == true)
             #expect(mini.parent == nil && mini.view.window == nil)
@@ -410,7 +410,7 @@ struct FloatingWindowControllerTests {
         try #require(await waitForCondition { stage.viewIfLoaded?.window === window })
         coordinator.collapseToFloatingWindow(stage, room: room)
         func dock() -> UIWindow? {
-            scene.windows.first { $0 is FloatingWindowDockingWindow && !$0.isHidden }
+            scene.windows.first { $0 is FloatingCardWindow && !$0.isHidden }
         }
         try #require(await waitForCondition { dock() != nil })
         let cardWindow = try #require(dock())

@@ -1,7 +1,7 @@
 import UIKit
 
 /// 停靠卡片所在的场景窗口。键盘焦点保留在业务窗口，空白区域的触摸继续向下传递。
-final class FloatingWindowDockingWindow: UIWindow {
+final class FloatingCardWindow: UIWindow {
     weak var overlay: FloatingWindowOverlay?
     override var canBecomeKey: Bool { false }
 
