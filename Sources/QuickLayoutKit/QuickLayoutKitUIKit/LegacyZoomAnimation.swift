@@ -1,6 +1,6 @@
 import UIKit
 
-/// 旧系统使用详情快照对齐两个端点。来源离屏或开启减少动态效果时使用淡变。
+/// 旧系统使用详情快照对齐两个端点。来源不可见或开启减少动态效果时使用淡变。
 @MainActor
 struct LegacyZoomAnimation: CustomTransitionAnimation {
     let options: CustomTransition.ZoomOptions
@@ -17,38 +17,61 @@ struct LegacyZoomAnimation: CustomTransitionAnimation {
         let other = entering ? context.fromViewController : context.toViewController
         let endpoint = source(.init(sourceViewController: other, zoomedViewController: zoomed))
         context.addCompletion { _ in page.alpha = originalAlpha }
-        guard !UIAccessibility.isReduceMotionEnabled, let endpoint, endpoint.window != nil,
-              endpoint.window === container.window, !endpoint.isHidden, endpoint.alpha > 0.01,
-              container.bounds.intersects(endpoint.convert(endpoint.bounds, to: container)), !page.bounds.isEmpty else {
+        let full = page.convert(page.bounds, to: container)
+        guard !UIAccessibility.isReduceMotionEnabled, let endpoint, !full.isEmpty,
+              let target = sourceFrames(for: endpoint, in: container) else {
             if entering { page.alpha = 0 }
             return UIViewPropertyAnimator(duration: transitionDuration, curve: .easeInOut) { page.alpha = entering ? originalAlpha : 0 }
         }
 
-        let full = page.convert(page.bounds, to: container)
         let region = options.alignmentRectProvider?(.init(sourceView: endpoint, zoomedViewController: zoomed))
-        let aligned = region.flatMap { $0.isEmpty || $0.isInfinite ? nil : zoomed.view.convert($0, to: container) } ?? full
-        let target = endpoint.convert(endpoint.bounds, to: container)
-        let sx = target.width / max(aligned.width, 1)
-        let sy = target.height / max(aligned.height, 1)
-        let small = CGRect(x: target.minX + (full.minX - aligned.minX) * sx,
-                           y: target.minY + (full.minY - aligned.minY) * sy,
-                           width: full.width * sx, height: full.height * sy)
-        // 裁剪窗口从封面变到整页，快照在窗口内单独对齐播放器等局部区域。
-        let clip = UIView(frame: entering ? target : full)
-        clip.clipsToBounds = true
-        let copy = UIImageView(image: TransitionSnapshot.image(page))
-        let smallContent = small.offsetBy(dx: -target.minX, dy: -target.minY)
+        let aligned = region.flatMap { rect -> CGRect? in
+            guard !rect.isEmpty, !rect.isInfinite else { return nil }
+            let frame = zoomed.view.convert(rect, to: container)
+            return frame.isEmpty ? nil : frame
+        } ?? full
+        // 以完整来源的中心做 aspect fill，滚动裁剪只改变可见范围。
+        let scale = max(target.frame.width / aligned.width, target.frame.height / aligned.height)
+        let smallContent = CGRect(x: target.frame.width / 2 + (full.minX - aligned.midX) * scale,
+                                  y: target.frame.height / 2 + (full.minY - aligned.midY) * scale,
+                                  width: full.width * scale, height: full.height * scale)
         let fullContent = CGRect(origin: .zero, size: full.size)
+        let smallCover = target.frame.offsetBy(dx: -target.visible.minX, dy: -target.visible.minY)
+
+        // 外层裁掉祖先遮住的部分，内层保留原封面的圆角和取景位置。
+        let viewport = UIView(frame: entering ? target.visible : full)
+        viewport.clipsToBounds = true
+        let cover = UIView(frame: entering ? smallCover : fullContent)
+        cover.clipsToBounds = true
+        let copy = UIImageView(image: TransitionSnapshot.image(page))
         copy.frame = entering ? smallContent : fullContent
-        clip.addSubview(copy)
-        container.addSubview(clip)
-        TransitionSnapshot.matchCorners(clip, to: entering ? endpoint : page)
+        cover.addSubview(copy)
+        viewport.addSubview(cover)
+        container.addSubview(viewport)
+        TransitionSnapshot.matchCorners(cover, to: entering ? endpoint : page)
         page.alpha = 0
-        context.addCompletion { _ in clip.removeFromSuperview() }
+        context.addCompletion { _ in viewport.removeFromSuperview() }
         return UIViewPropertyAnimator(duration: transitionDuration, dampingRatio: 1) {
-            clip.frame = entering ? full : target
+            viewport.frame = entering ? full : target.visible
+            cover.frame = entering ? fullContent : smallCover
             copy.frame = entering ? fullContent : smallContent
-            TransitionSnapshot.matchCorners(clip, to: entering ? page : endpoint)
+            TransitionSnapshot.matchCorners(cover, to: entering ? page : endpoint)
         }
+    }
+
+    private func sourceFrames(for source: UIView, in container: UIView) -> (frame: CGRect, visible: CGRect)? {
+        guard let window = container.window, source.window === window else { return nil }
+        let frame = source.convert(source.bounds, to: container)
+        var visible = container.bounds.intersection(frame)
+        var ancestor: UIView? = source
+        while let view = ancestor {
+            guard !view.isHidden, view.alpha > 0.01 else { return nil }
+            if view.clipsToBounds || view === window {
+                visible = visible.intersection(view.convert(view.bounds, to: container))
+            }
+            guard !visible.isEmpty else { return nil }
+            ancestor = view.superview
+        }
+        return (frame, visible)
     }
 }
