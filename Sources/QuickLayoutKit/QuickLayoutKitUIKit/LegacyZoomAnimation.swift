@@ -19,7 +19,7 @@ struct LegacyZoomAnimation: CustomTransitionAnimation {
         context.addCompletion { _ in page.alpha = originalAlpha }
         let full = page.convert(page.bounds, to: container)
         guard !UIAccessibility.isReduceMotionEnabled, let endpoint, !full.isEmpty,
-              let target = sourceFrames(for: endpoint, in: container) else {
+              let target = Self.sourceFrames(for: endpoint, in: container) else {
             if entering { page.alpha = 0 }
             return UIViewPropertyAnimator(duration: transitionDuration, curve: .easeInOut) { page.alpha = entering ? originalAlpha : 0 }
         }
@@ -39,39 +39,133 @@ struct LegacyZoomAnimation: CustomTransitionAnimation {
         let smallCover = target.frame.offsetBy(dx: -target.visible.minX, dy: -target.visible.minY)
 
         // 外层裁掉祖先遮住的部分，内层保留原封面的圆角和取景位置。
-        let viewport = UIView(frame: entering ? target.visible : full)
-        viewport.clipsToBounds = true
-        let cover = UIView(frame: entering ? smallCover : fullContent)
-        cover.clipsToBounds = true
-        let copy = UIImageView(image: TransitionSnapshot.image(page))
-        copy.frame = entering ? smallContent : fullContent
-        cover.addSubview(copy)
-        viewport.addSubview(cover)
-        container.addSubview(viewport)
-        TransitionSnapshot.matchCorners(cover, to: entering ? endpoint : page)
+        let snapshot = ZoomSnapshot(image: TransitionSnapshot.image(page))
+        snapshot.frame = entering ? target.visible : full
+        snapshot.cover.frame = entering ? smallCover : fullContent
+        snapshot.imageView.frame = entering ? smallContent : fullContent
+        container.addSubview(snapshot)
+        TransitionSnapshot.matchCorners(snapshot.cover, to: entering ? endpoint : page)
         page.alpha = 0
-        context.addCompletion { _ in viewport.removeFromSuperview() }
-        return UIViewPropertyAnimator(duration: transitionDuration, dampingRatio: 1) {
-            viewport.frame = entering ? full : target.visible
-            cover.frame = entering ? fullContent : smallCover
-            copy.frame = entering ? fullContent : smallContent
-            TransitionSnapshot.matchCorners(cover, to: entering ? page : endpoint)
+        let animator = UIViewPropertyAnimator(duration: transitionDuration, dampingRatio: 1) {
+            snapshot.frame = entering ? full : target.visible
+            snapshot.cover.frame = entering ? fullContent : smallCover
+            snapshot.imageView.frame = entering ? fullContent : smallContent
+            TransitionSnapshot.matchCorners(snapshot.cover, to: entering ? page : endpoint)
         }
+        if !entering {
+            let monitor = ReturnMonitor(source: endpoint, landing: target.visible, snapshot: snapshot)
+            let duration = animator.duration
+            animator.addAnimations { monitor.start(duration: duration) }
+            context.addCompletion { _ in monitor.finish() }
+        }
+        context.addCompletion { _ in snapshot.removeFromSuperview() }
+        return animator
     }
 
-    private func sourceFrames(for source: UIView, in container: UIView) -> (frame: CGRect, visible: CGRect)? {
+    private static func sourceFrames(for source: UIView, in container: UIView, displayed: Bool = false)
+        -> (frame: CGRect, visible: CGRect)? {
         guard let window = container.window, source.window === window else { return nil }
-        let frame = source.convert(source.bounds, to: container)
-        var visible = container.bounds.intersection(frame)
+        let destination = displayed ? container.layer.presentation() : nil
+        func boundsInContainer(of view: UIView) -> CGRect {
+            if let destination, let layer = view.layer.presentation() {
+                return layer.convert(layer.bounds, to: destination)
+            }
+            return view.convert(view.bounds, to: container)
+        }
+        let frame = boundsInContainer(of: source)
+        var visible = (destination?.bounds ?? container.bounds).intersection(frame)
         var ancestor: UIView? = source
         while let view = ancestor {
-            guard !view.isHidden, view.alpha > 0.01 else { return nil }
+            let opacity = displayed ? view.layer.presentation()?.opacity : nil
+            guard !view.isHidden, (opacity ?? Float(view.alpha)) > 0.01 else { return nil }
             if view.clipsToBounds || view === window {
-                visible = visible.intersection(view.convert(view.bounds, to: container))
+                visible = visible.intersection(boundsInContainer(of: view))
             }
             guard !visible.isEmpty else { return nil }
             ancestor = view.superview
         }
         return (frame, visible)
+    }
+
+    @MainActor
+    private final class ZoomSnapshot: UIView {
+        let cover = UIView()
+        let imageView: UIImageView
+
+        init(image: UIImage?) {
+            imageView = UIImageView(image: image)
+            super.init(frame: .zero)
+            clipsToBounds = true
+            isUserInteractionEnabled = false
+            cover.clipsToBounds = true
+            addSubview(cover)
+            cover.addSubview(imageView)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        // 三层分别在做动画。复用同一张图，固定当前帧的裁剪、圆角和取景。
+        func displayedCopy() -> ZoomSnapshot? {
+            guard let outer = layer.presentation(), let inner = cover.layer.presentation(),
+                  let content = imageView.layer.presentation() else { return nil }
+            let copy = ZoomSnapshot(image: imageView.image)
+            copy.frame = outer.frame
+            copy.cover.frame = inner.frame
+            copy.cover.layer.cornerRadius = inner.cornerRadius
+            copy.cover.layer.cornerCurve = inner.cornerCurve
+            copy.cover.layer.maskedCorners = inner.maskedCorners
+            copy.imageView.frame = content.frame
+            return copy
+        }
+    }
+
+    @MainActor
+    private final class ReturnMonitor {
+        weak var source: UIView?
+        let landing: CGRect
+        let snapshot: ZoomSnapshot
+        var displayLink: CADisplayLink?
+        var deadline: CFTimeInterval = 0
+        var fading: ZoomSnapshot?
+
+        init(source: UIView, landing: CGRect, snapshot: ZoomSnapshot) {
+            self.source = source
+            self.landing = landing
+            self.snapshot = snapshot
+        }
+
+        func start(duration: TimeInterval) {
+            deadline = CACurrentMediaTime() + duration
+            let link = CADisplayLink(target: self, selector: #selector(checkSource))
+            displayLink = link
+            link.add(to: .main, forMode: .common)
+        }
+
+        @objc private func checkSource() {
+            guard let container = snapshot.superview else {
+                finish()
+                return
+            }
+            if let source, let current = LegacyZoomAnimation.sourceFrames(for: source, in: container, displayed: true),
+               !landing.intersection(current.visible).isEmpty { return }
+            guard let copy = snapshot.displayedCopy() else { return }
+            displayLink?.invalidate()
+            displayLink = nil
+            fading = copy
+            UIView.performWithoutAnimation {
+                container.insertSubview(copy, aboveSubview: snapshot)
+                snapshot.isHidden = true
+            }
+            // 导航仍由原动画收尾，淡出只占用这次返回的剩余时间。
+            UIView.animate(withDuration: min(0.1, max(0, deadline - CACurrentMediaTime())),
+                           delay: 0, options: .curveEaseOut) { copy.alpha = 0 }
+        }
+
+        func finish() {
+            displayLink?.invalidate()
+            displayLink = nil
+            fading?.removeFromSuperview()
+            fading = nil
+        }
     }
 }

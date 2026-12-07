@@ -42,8 +42,8 @@ final class LegacyZoomAnimationTests: XCTestCase {
             return LegacyZoomAnimation(options: options) { _ in self.cover }.makeAnimator(using: context)
         }
 
-        func complete() {
-            completions.forEach { $0(.completed) }
+        func complete(_ outcome: CustomTransitionContext.Outcome = .completed) {
+            completions.forEach { $0(outcome) }
             completions.removeAll()
         }
     }
@@ -96,6 +96,82 @@ final class LegacyZoomAnimationTests: XCTestCase {
                 XCTAssertEqual(scene.detail.view.alpha, 1)
             }
         }
+    }
+
+    func testReturnFreezesDisplayedCropWhenSourceIsLost() async throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        let scene = try Scene()
+        defer { scene.window.isHidden = true }
+        defer { scene.complete() }
+        scene.detail.view.layer.cornerRadius = 24
+        scene.cover.layer.cornerRadius = 8
+        let initialOffset = scene.scroll.contentOffset
+        let initialFrame = scene.viewport.frame
+        let invalidations: [() -> Void] = [
+            { scene.cover.removeFromSuperview() },
+            { scene.scroll.contentOffset.x = 150 },
+            { scene.viewport.frame.origin.x += 110 }
+        ]
+        for invalidate in invalidations {
+            let animator = scene.animator(for: .pop)
+            let moving = try XCTUnwrap(scene.host.view.subviews.last)
+            animator.startAnimation()
+            let shrinking = await waitForCondition {
+                guard let width = moving.layer.presentation()?.frame.width else { return false }
+                return width < scene.host.view.bounds.width - 15 && width > 60
+            }
+            guard shrinking else { return XCTFail("未观察到返回缩放的中间帧") }
+            // 固定一个中间帧，逐层比对淡出的起点。这样系统刷新率不会影响坐标断言。
+            animator.pauseAnimation()
+            invalidate()
+            let switched = await waitForCondition { moving.isHidden }
+            guard switched else { return XCTFail("来源失效后未切换到淡出") }
+            let frozen = try XCTUnwrap(scene.host.view.subviews.last)
+            XCTAssertFalse(frozen === moving)
+            let movingCover = try XCTUnwrap(moving.subviews.first)
+            let frozenCover = try XCTUnwrap(frozen.subviews.first)
+            let image = try XCTUnwrap(snapshot(in: frozen))
+            let movingImage = try XCTUnwrap(snapshot(in: moving))
+            for (old, new) in [(moving, frozen), (movingCover, frozenCover), (movingImage, image)] {
+                let displayed = try XCTUnwrap(old.layer.presentation())
+                XCTAssertEqual(displayed.frame, new.frame)
+                XCTAssertEqual(displayed.cornerRadius, new.layer.cornerRadius, accuracy: 0.01)
+            }
+            XCTAssertGreaterThan(frozen.frame.width, 50)
+            let crop = image.convert(image.bounds, to: scene.host.view)
+            // 来源重新出现也只淡出一次，取景和两层裁剪不能继续向旧终点移动。
+            scene.scroll.addSubview(scene.cover)
+            scene.scroll.contentOffset = initialOffset
+            scene.viewport.frame = initialFrame
+            let fading = await waitForCondition {
+                guard let opacity = frozen.layer.presentation()?.opacity else { return false }
+                return opacity < 0.98 && opacity > 0
+            }
+            XCTAssertTrue(fading)
+            XCTAssertEqual(image.convert(image.bounds, to: scene.host.view), crop)
+            XCTAssertTrue(moving.isHidden)
+            animator.stopAnimation(false)
+            animator.finishAnimation(at: .start)
+            scene.complete(.cancelled)
+            XCTAssertNil(frozen.superview)
+            XCTAssertNil(moving.superview)
+            XCTAssertEqual(scene.detail.view.alpha, 1)
+        }
+    }
+
+    func testReturnKeepsZoomWhileVisibleSourceOverlapsLanding() async throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        let scene = try Scene()
+        defer { scene.window.isHidden = true }
+        let animator = scene.animator(for: .pop)
+        let moving = try XCTUnwrap(scene.host.view.subviews.last)
+        animator.startAnimation()
+        scene.scroll.contentOffset.x += 10
+        let ended = await waitForCondition { animator.state == .inactive }
+        XCTAssertTrue(ended)
+        XCTAssertFalse(moving.isHidden)
+        XCTAssertTrue(scene.host.view.subviews.last === moving)
+        scene.complete()
     }
 
     private func snapshot(in view: UIView) -> UIImageView? {
