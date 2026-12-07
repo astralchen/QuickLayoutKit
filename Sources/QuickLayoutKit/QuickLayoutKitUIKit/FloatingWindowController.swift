@@ -1,45 +1,117 @@
 import UIKit
 
-/// 接收浮窗转场和拖动事件。
+/// 浮窗控制器用于通知代理展示状态、页面转场和拖动事件的方法。
+///
+/// 所有方法均提供默认空实现。参数 `page` 是收起为浮窗的原页面。
 @MainActor
 public protocol FloatingWindowControllerDelegate: AnyObject {
-    /// 状态已更新。代理可通过 controller.state 同步读取新状态。
+    /// 通知代理浮窗的展示状态已经改变。
+    ///
+    /// 调用此方法时，`controller.state` 已更新为 `newState`。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - oldState: 改变前的展示状态。
+    ///   - newState: 当前展示状态。
     func floatingWindowController(_ controller: FloatingWindowController, didChangeStateFrom oldState: FloatingWindowController.State,
                                   to newState: FloatingWindowController.State)
 
-    /// 已接受显示请求，状态为 `.collapsingToFloatingWindow`，即将移出原页面。
+    /// 通知代理控制器即将把页面收起为浮窗。
+    ///
+    /// 此时状态为 `.collapsingToFloatingWindow`，原页面尚未移出。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 即将收起为浮窗的页面。
     func floatingWindowController(_ controller: FloatingWindowController, willCollapse page: UIViewController)
 
-    /// 导航收起已取消，原页面仍在栈中。控制器已回到 `.idle`。
+    /// 通知代理导航控制器已取消页面的收起转场。
+    ///
+    /// 原页面仍在导航栈中，浮窗控制器已回到 `.idle`。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 收起转场取消后仍在导航栈中的页面。
     func floatingWindowController(_ controller: FloatingWindowController, didCancelCollapseOf page: UIViewController)
 
-    /// 即将尝试重新挂载原页面，状态为 `.restoring`。宿主仍可拒绝本次恢复。
+    /// 通知代理控制器即将恢复原页面。
+    ///
+    /// 此时状态为 `.restoring`。宿主仍可在恢复回调中拒绝本次请求。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 即将尝试恢复的原页面。
     func floatingWindowController(_ controller: FloatingWindowController, willRestore page: UIViewController)
 
-    /// 拖动开始时发送卡片在窗口中的起始位置。
+    /// 通知代理用户已开始拖动浮窗。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 此浮窗所对应的原页面。
+    ///   - frameInWindow: 拖动开始时卡片在控制器绑定窗口坐标系中的矩形。
     func floatingWindowController(_ controller: FloatingWindowController, didBeginDragging page: UIViewController, frameInWindow: CGRect)
 
-    /// 每次拖动手势更新位置后调用，提供应用布局约束后的卡片矩形，坐标系为绑定的窗口。
+    /// 通知代理浮窗已随拖动手势移动。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 此浮窗所对应的原页面。
+    ///   - frameInWindow: 应用布局约束后，卡片在控制器绑定窗口坐标系中的矩形。
     func floatingWindowController(_ controller: FloatingWindowController, didDrag page: UIViewController, frameInWindow: CGRect)
 
-    /// 拖动结束时发送停靠或回弹前的卡片位置与结束原因。
+    /// 通知代理浮窗的拖动已经结束。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 此浮窗所对应的原页面。
+    ///   - frameInWindow: 停靠或回弹前，卡片在控制器绑定窗口坐标系中的矩形。
+    ///   - reason: 拖动结束的原因。
     func floatingWindowController(_ controller: FloatingWindowController, didEndDragging page: UIViewController,
                                   frameInWindow: CGRect, reason: FloatingWindowController.DragEndReason)
 
-    /// 停靠完成后发送当前形态在绑定窗口中的矩形。贴边收起时为把手的范围，展开时为完整浮窗的范围。
+    /// 通知代理浮窗已完成停靠。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 此浮窗所对应的原页面。
+    ///   - frameInWindow: 卡片在控制器绑定窗口坐标系中的矩形。贴边收起时为边缘把手的矩形。
+    ///   - isCollapsedToEdge: 浮窗仅显示边缘把手时为 `true`。
     func floatingWindowController(_ controller: FloatingWindowController, didDock page: UIViewController,
                                   frameInWindow: CGRect, isCollapsedToEdge: Bool)
 
-    /// 浮窗已显示并可交互，控制器状态为 `.floating`。
+    /// 通知代理页面已收起为浮窗。
+    ///
+    /// 浮窗已可交互，控制器处于 `.floating` 状态。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 此浮窗所对应的原页面。
     func floatingWindowController(_ controller: FloatingWindowController, didCollapse page: UIViewController)
 
-    /// 原页面已恢复，浮窗已移除，控制器状态为 `.idle`。
+    /// 通知代理原页面已恢复。
+    ///
+    /// 浮窗已移除，控制器已回到 `.idle`。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 已恢复到窗口的原页面。
     func floatingWindowController(_ controller: FloatingWindowController, didRestore page: UIViewController)
 
-    /// 浮窗已移除，状态为 `.idle`。此事件在宿主的 onClose 闭包之前发送。
+    /// 通知代理浮窗已关闭。
+    ///
+    /// 控制器先回到 `.idle`，再通知代理，最后调用展示时传入的 `onClose` 闭包。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 此浮窗所对应的原页面。
     func floatingWindowController(_ controller: FloatingWindowController, didClose page: UIViewController)
 
-    /// 本次恢复失败。宿主拒绝、导航条件暂未满足或导航取消时可重试，其余原因表示控制器已清理浮窗。
+    /// 通知代理控制器未能恢复原页面。
+    ///
+    /// - Parameters:
+    ///   - controller: 发送通知的浮窗控制器。
+    ///   - page: 此浮窗所对应的原页面。
+    ///   - reason: 恢复失败的原因。值为 `.hostDeclined`、`.navigationUnavailable` 或 `.navigationCancelled` 时，浮窗保留，可再次尝试恢复。其他原因会使控制器移除浮窗。
     func floatingWindowController(_ controller: FloatingWindowController, didFailToRestore page: UIViewController,
                                   reason: FloatingWindowController.RestoreFailureReason)
 }
@@ -73,12 +145,10 @@ public extension FloatingWindowControllerDelegate {
                                   reason: FloatingWindowController.RestoreFailureReason) {}
 }
 
-/// 在指定窗口中将页面收起为可拖动的浮窗，并管理恢复和关闭转场。
+/// 在指定窗口中管理可拖动浮窗及其原页面的控制器。
 ///
-/// 浮窗显示期间，宿主应持有此控制器。控制器保留原页面，宿主负责在回调中更新导航层级，
-/// 并在关闭浮窗时清理页面关联的资源。
-/// 卡片内容控制器的外观回调使用本次可见性切换实际执行的动画标记。贴边后直接恢复原页面时，
-/// 内容已经消失，因此不会重复发送消失回调。
+/// 浮窗显示期间，宿主应持有此控制器。控制器保留原页面，直至恢复或关闭浮窗。
+/// 使用自定义容器时，宿主在收起和恢复回调中更新页面层级，并在关闭回调中释放页面关联的资源。
 @MainActor
 public final class FloatingWindowController: NSObject {
     /// 拖动手势的结束方式。
@@ -145,19 +215,31 @@ public final class FloatingWindowController: NSObject {
         public let traitCollection: UITraitCollection
     }
 
-    /// 根据候选停靠区域和视图特征返回期望尺寸的闭包。控制器在主线程上调用此闭包。
+    /// 根据停靠区域和视图特征返回首选内容尺寸的闭包。
+    ///
+    /// 控制器在主执行器上调用此闭包。返回尺寸以点为单位。
     public typealias ContentSizeProvider = @MainActor @Sendable (ContentSizeContext) -> CGSize
 
-    /// 没有手动停靠记录时使用的初始位置，水平方向随界面语言镜像。
+    /// 浮窗尚无手动停靠记录时使用的位置。
     public struct DockingPosition: Sendable {
+        /// 相对于来源视图布局方向的水平边缘。
         public enum Edge: Sendable {
-            case leading, trailing
+            /// 阅读方向的起始侧。在从左到右的布局中为左侧。
+            case leading
+            /// 阅读方向的末尾侧。在从左到右的布局中为右侧。
+            case trailing
         }
 
+        /// 初始停靠位置在来源视图布局方向上的边缘。
         public let edge: Edge
         /// 在卡片可移动高度内的比例。0 为顶部，1 为底部。
         public let verticalFraction: CGFloat
 
+        /// 创建指定停靠侧和垂直位置的初始位置。
+        ///
+        /// - Parameters:
+        ///   - edge: 相对于布局方向的停靠侧。默认值为 `.trailing`。
+        ///   - verticalFraction: 卡片在可移动高度内的位置，`0` 为顶部，`1` 为底部。有限值限制在 `0...1` 内，非有限值使用默认值 `0.2`。
         public init(edge: Edge = .trailing, verticalFraction: CGFloat = 0.2) {
             self.edge = edge
             self.verticalFraction = verticalFraction.isFinite ? min(1, max(0, verticalFraction)) : 0.2
@@ -166,14 +248,16 @@ public final class FloatingWindowController: NSObject {
 
     /// 一次浮窗展示所使用的内容尺寸、停靠方式和辅助功能设置。
     public struct Configuration: Sendable {
-        /// 卡片的首选尺寸，单位为点。默认值为 104 × 144 点。
+        /// 卡片的首选尺寸，以点为单位。默认值为 104 × 144 点。
         ///
-        /// 控制器根据停靠区域约束最终尺寸。空间充足时，宽和高至少各为 44 点。
-        /// 若首选尺寸的任一维度无效，则使用默认尺寸。
+        /// 最终尺寸受停靠区域约束。空间充足时，每一维至少为 44 点。
+        /// 任一维为非正数或非有限值时，控制器使用默认尺寸。
         public var preferredContentSize = CGSize(width: 104, height: 144)
 
-        /// 浮窗卡片圆角，单位为点，默认 14。iOS 26 起用作各角的同心圆角最小值，
-        /// 更早系统用作固定半径。支持 0。负数和非有限值在展示时回退到默认值。
+        /// 浮窗卡片的圆角半径，以点为单位。默认值为 `14`。
+        ///
+        /// 在 iOS 26 及更高版本中，此值为同心圆角的最小半径。在更早版本中，此值为固定半径。
+        /// 使用 `0` 显示直角。负值或非有限值使用默认半径。
         public var cornerRadius: CGFloat = 14
 
         /// 根据当前布局环境测量卡片内容的闭包。默认值为 `nil`，表示使用首选尺寸。
@@ -182,7 +266,9 @@ public final class FloatingWindowController: NSObject {
         /// 控制器回退到首选尺寸。闭包依赖的外部内容变化后，调用 ``FloatingWindowController/invalidateContentSize()``。
         public var contentSizeProvider: ContentSizeProvider?
 
-        /// 未设置时自动停靠在尾侧、距顶部约 20% 的可移动高度处。
+        /// 首次展示卡片时使用的停靠位置。
+        ///
+        /// 手动停靠记录优先于此值。默认值为 `nil`，表示使用末尾侧和 `0.2` 的垂直位置。
         public var initialDockingPosition: DockingPosition?
 
         /// 松手后浮窗的停靠方式。默认值为 `.keepsCardVisible`。
@@ -208,6 +294,7 @@ public final class FloatingWindowController: NSObject {
         }
     }
 
+    /// 浮窗是否已显示，或正在卡片与边缘把手之间切换。
     private var isDockedOrDocking: Bool {
         switch state {
         case .floating, .collapsedToEdge, .collapsingToEdge, .expandingFromEdge: true
@@ -239,9 +326,13 @@ public final class FloatingWindowController: NSObject {
     private var dragOrigin = CGPoint.zero
     private var measurements: [(maximum: CGSize, preferred: CGSize)] = []
 
-    /// 点开浮窗时选择导航栈。宿主可在弹层展示完成后回传目标，传入 nil 会保留浮窗。
+    /// 在恢复页面时提供目标导航控制器的闭包。
+    ///
+    /// 宿主可立即调用传入的完成闭包，也可在展示导航容器后调用。传入 `nil` 会保留浮窗以供重试。
+    /// 在本次恢复期间，控制器只处理完成闭包的第一次调用。
     public typealias RestoreNavigationControllerResolver = @MainActor (@escaping @MainActor (UINavigationController?) -> Void) -> Void
 
+    /// 导航栈收起页面后，恢复该页面所需的原导航控制器和宿主回调。
     @MainActor private struct NavigationHost {
         weak var controller: UINavigationController?
         let prepare: () -> Bool
@@ -249,8 +340,10 @@ public final class FloatingWindowController: NSObject {
     }
 
     private var navigationHost: NavigationHost?
+    /// 系统导航收起期间暂存的关闭请求。`nil` 表示没有请求，多次请求中有一次要求立即关闭时使用 `false`。
     private var pendingCloseAnimated: Bool?
 
+    /// 一次浮窗展示期间保留的原页面、快照来源和宿主回调。
     private struct Session {
         let page: UIViewController
         weak var source: UIView?
@@ -260,11 +353,12 @@ public final class FloatingWindowController: NSObject {
         let close: (UIViewController) -> Void
     }
 
-    /// 创建绑定到指定窗口的浮窗控制器。
+    /// 创建与指定窗口关联的浮窗控制器。
     ///
-    /// - Parameter window: 承载浮窗和转场的窗口。控制器弱引用此窗口。
-    /// - Parameter positionStorageKey: 指定后跨控制器和应用启动保存手动停靠位置。
-    /// - Parameter usesSeparateWindow: 停靠时在同一场景的透明窗口显示卡片，覆盖后来展示的业务弹层。
+    /// - Parameters:
+    ///   - window: 承载页面转场的窗口。控制器弱引用此窗口。
+    ///   - positionStorageKey: 用于跨控制器和应用启动保存手动停靠位置的键。传入 `nil` 时，仅在当前控制器中保留位置。
+    ///   - usesSeparateWindow: 传入 `true` 时，在同一场景的独立窗口中显示停靠卡片，使其位于随后展示的页面上方。默认值为 `false`。
     public init(window: UIWindow, positionStorageKey: String? = nil, usesSeparateWindow: Bool = false) {
         self.positionStorageKey = positionStorageKey
         self.usesSeparateWindow = usesSeparateWindow
@@ -283,10 +377,14 @@ public final class FloatingWindowController: NSObject {
         dockingWindow?.isHidden = true
     }
 
+    /// 卡片的内容来源。视图值为 `nil` 时使用页面快照。
     private enum CardContent {
         case view(UIView?)
         case controller(UIViewController)
 
+        /// 返回内容能否挂载到卡片容器。
+        ///
+        /// 独立内容控制器必须与原页面不同，且当前没有父控制器、模态展示关系或已挂载的视图。
         @MainActor func canMount(for page: UIViewController) -> Bool {
             guard case let .controller(child) = self else { return true }
             return child !== page && child.parent == nil && child.presentingViewController == nil
@@ -295,24 +393,20 @@ public final class FloatingWindowController: NSObject {
         }
     }
 
-    /// 将页面收起为浮窗，并在恢复或关闭时将原页面交回宿主。
+    /// 将页面收起为浮窗。
     ///
-    /// 控制器先捕获来源视图的快照，再调用 `onCollapse`。宿主应在收起为浮窗和恢复回调中
-    /// 同步更新导航层级，并关闭宿主自身的导航动画，由浮窗控制器完成视觉转场。
+    /// 宿主在收起和恢复回调中同步更新页面层级，并关闭容器自身的导航动画，由浮窗控制器执行转场。
     ///
     /// - Parameters:
-    ///   - page: 要收起为浮窗的页面。控制器在展示期间持有此实例。
-    ///   - sourceView: 快照和缩放转场使用的视图。传入 `nil` 时使用页面已加载的根视图。
-    ///     已滚出屏幕或隐藏的视图仍提供缩放位置。指定的视图脱离窗口后，改用页面快照在中心缩放并淡入淡出。
-    ///   - contentView: 显示在浮窗中的自定义视图。传入 `nil` 时显示来源视图的静态快照。
-    ///   - configuration: 本次展示的尺寸、停靠方式和辅助功能设置。
+    ///   - page: 要收起的页面。控制器在浮窗显示期间持有此实例。
+    ///   - sourceView: 快照和缩放转场的来源视图。传入 `nil` 时使用页面已加载的根视图。隐藏或滚出屏幕的来源视图仍提供缩放位置。指定视图脱离窗口时，控制器使用页面快照围绕页面中心缩放并淡入淡出。
+    ///   - contentView: 显示在卡片中的视图。传入 `nil` 时显示来源视图的静态快照。
+    ///   - configuration: 本次展示使用的浮窗配置。
     ///   - animated: 是否使用动画收起页面。默认值为 `true`。
-    ///   - onCollapse: 快照完成后、收起转场开始前调用。宿主在此处从可见层级移出页面。
-    ///   - onRestore: 恢复转场前调用。宿主将传入的原页面装回窗口后返回 `true`。
-    ///     返回 `false` 时，浮窗继续显示。
-    ///   - onClose: 关闭浮窗并清理展示状态后调用，参数为原页面。宿主可在此结束关联的会话。
-    /// - Returns: 控制器接受展示请求时返回 `true`。控制器正忙、窗口已释放、
-    ///   来源视图尚未加载、位于其他窗口或没有可用尺寸时返回 `false`。
+    ///   - onCollapse: 在捕获快照后调用的闭包。宿主在此同步移出原页面。
+    ///   - onRestore: 恢复时接收原页面的闭包。宿主同步装回页面后返回 `true`。返回 `false` 时保留浮窗。
+    ///   - onClose: 浮窗关闭后接收原页面的闭包。宿主可在此释放页面关联的资源。
+    /// - Returns: 接受收起请求时为 `true`。控制器正忙、窗口或来源视图不可用时为 `false`。
     @discardableResult
     public func collapse(_ page: UIViewController, sourceView: UIView? = nil, contentView: UIView? = nil,
                          configuration: Configuration = .init(), animated: Bool = true,
@@ -322,7 +416,21 @@ public final class FloatingWindowController: NSObject {
                  animated: animated, onCollapse: onCollapse, onRestore: onRestore, onClose: onClose)
     }
 
-    /// 使用独立的子控制器显示卡片。传入原页面或已挂载的控制器时返回 false。
+    /// 将页面收起为由子控制器提供内容的浮窗。
+    ///
+    /// 宿主在收起和恢复回调中同步更新页面层级，并关闭容器自身的导航动画，由浮窗控制器执行转场。
+    /// 卡片内容控制器按实际可见性接收外观回调，动画标记与实际转场一致。直接从边缘把手恢复页面时，卡片内容已经消失。
+    ///
+    /// - Parameters:
+    ///   - page: 要收起的页面。控制器在浮窗显示期间持有此实例。
+    ///   - sourceView: 快照和缩放转场的来源视图。传入 `nil` 时使用页面已加载的根视图。隐藏或滚出屏幕的来源视图仍提供缩放位置。指定视图脱离窗口时，控制器使用页面快照围绕页面中心缩放并淡入淡出。
+    ///   - contentViewController: 提供卡片内容的独立控制器。其视图和控制器均须尚未挂载，且不能使用原页面自身。
+    ///   - configuration: 本次展示使用的浮窗配置。
+    ///   - animated: 是否使用动画收起页面。默认值为 `true`。
+    ///   - onCollapse: 在捕获快照后调用的闭包。宿主在此同步移出原页面。
+    ///   - onRestore: 恢复时接收原页面的闭包。宿主同步装回页面后返回 `true`。返回 `false` 时保留浮窗。
+    ///   - onClose: 浮窗关闭后接收原页面的闭包。宿主可在此释放页面关联的资源。
+    /// - Returns: 接受收起请求时为 `true`。控制器正忙、窗口或来源视图不可用或内容控制器无法挂载时为 `false`。
     @discardableResult
     public func collapse(_ page: UIViewController, sourceView: UIView? = nil, contentViewController: UIViewController,
                          configuration: Configuration = .init(), animated: Bool = true,
@@ -377,10 +485,20 @@ public final class FloatingWindowController: NSObject {
         return true
     }
 
-    /// 将导航栈顶页面收起为浮窗。iOS 18 起由 UINavigationController 执行系统 Zoom 转场。
-    /// 恢复时将同一个页面推回原导航栈，或推入 restoreDestination 当时返回的导航栈。
-    /// 该闭包返回 nil 时保留浮窗，用户可稍后再试。
-    /// prepareToRestore 返回 false 可暂缓恢复。iOS 15–17 使用组件的快照转场。
+    /// 将导航栈顶页面收起为浮窗。
+    ///
+    /// 在 iOS 18 及更高版本中，导航控制器使用系统缩放转场。在更早版本中，浮窗控制器使用快照转场。
+    ///
+    /// - Parameters:
+    ///   - page: 要收起的页面。控制器在浮窗显示期间持有此实例。
+    ///   - navigationController: 包含该页面的导航控制器。页面须位于栈顶，且栈中至少还有一个页面。
+    ///   - contentView: 显示在卡片中的视图。传入 `nil` 时显示来源视图的静态快照。
+    ///   - configuration: 本次展示使用的浮窗配置。
+    ///   - animated: 是否使用动画收起页面。默认值为 `true`。
+    ///   - prepareToRestore: 恢复前调用的闭包。返回 `false` 时保留浮窗，以供稍后重试。
+    ///   - restoreDestination: 恢复时返回目标导航控制器的闭包。省略此闭包时使用原导航控制器。闭包返回 `nil` 时保留浮窗。
+    ///   - onClose: 浮窗关闭后接收原页面的闭包。宿主可在此释放页面关联的资源。
+    /// - Returns: 接受收起请求时为 `true`。控制器正忙、窗口或来源视图不可用、导航栈无法弹出页面时为 `false`。
     @discardableResult
     public func collapse(_ page: UIViewController, in navigationController: UINavigationController,
                          contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
@@ -392,7 +510,21 @@ public final class FloatingWindowController: NSObject {
                  resolveRestoreDestination: Self.resolver(for: restoreDestination), onClose: onClose)
     }
 
-    /// 将栈顶页面收起为由独立内容控制器管理的卡片。
+    /// 将导航栈顶页面收起为由子控制器提供内容的浮窗。
+    ///
+    /// 在 iOS 18 及更高版本中，导航控制器使用系统缩放转场。在更早版本中，浮窗控制器使用快照转场。
+    /// 卡片内容控制器按实际可见性接收外观回调，动画标记与实际转场一致。直接从边缘把手恢复页面时，卡片内容已经消失。
+    ///
+    /// - Parameters:
+    ///   - page: 要收起的页面。控制器在浮窗显示期间持有此实例。
+    ///   - navigationController: 包含该页面的导航控制器。页面须位于栈顶，且栈中至少还有一个页面。
+    ///   - contentViewController: 提供卡片内容的独立控制器。其视图和控制器均须尚未挂载，且不能使用原页面自身。
+    ///   - configuration: 本次展示使用的浮窗配置。
+    ///   - animated: 是否使用动画收起页面。默认值为 `true`。
+    ///   - prepareToRestore: 恢复前调用的闭包。返回 `false` 时保留浮窗，以供稍后重试。
+    ///   - restoreDestination: 恢复时返回目标导航控制器的闭包。省略此闭包时使用原导航控制器。闭包返回 `nil` 时保留浮窗。
+    ///   - onClose: 浮窗关闭后接收原页面的闭包。宿主可在此释放页面关联的资源。
+    /// - Returns: 接受收起请求时为 `true`。控制器正忙、窗口或来源视图不可用、导航栈无法弹出页面或内容控制器无法挂载时为 `false`。
     @discardableResult
     public func collapse(_ page: UIViewController, in navigationController: UINavigationController,
                          contentViewController: UIViewController, configuration: Configuration = .init(), animated: Bool = true,
@@ -409,7 +541,20 @@ public final class FloatingWindowController: NSObject {
         return { completion in completion(target()) }
     }
 
-    /// 宿主需要先展示导航容器时，待展示完成后调用 resolveRestoreDestination 收到的回调。
+    /// 将导航栈顶页面收起为浮窗，并在恢复时通过回调选择目标导航栈。
+    ///
+    /// 在 iOS 18 及更高版本中，导航控制器使用系统缩放转场。在更早版本中，浮窗控制器使用快照转场。
+    ///
+    /// - Parameters:
+    ///   - page: 要收起的页面。控制器在浮窗显示期间持有此实例。
+    ///   - navigationController: 包含该页面的导航控制器。页面须位于栈顶，且栈中至少还有一个页面。
+    ///   - contentView: 显示在卡片中的视图。传入 `nil` 时显示来源视图的静态快照。
+    ///   - configuration: 本次展示使用的浮窗配置。
+    ///   - animated: 是否使用动画收起页面。默认值为 `true`。
+    ///   - prepareToRestore: 恢复前调用的闭包。返回 `false` 时保留浮窗，以供稍后重试。
+    ///   - resolveRestoreDestination: 恢复时接收完成闭包的回调。宿主可在展示目标导航容器后交回目标栈。向完成闭包传入 `nil` 时保留浮窗。解析器本身为 `nil` 时使用原导航控制器。
+    ///   - onClose: 浮窗关闭后接收原页面的闭包。宿主可在此释放页面关联的资源。
+    /// - Returns: 接受收起请求时为 `true`。控制器正忙、窗口或来源视图不可用、导航栈无法弹出页面时为 `false`。
     @discardableResult
     public func collapse(_ page: UIViewController, in navigationController: UINavigationController,
                          contentView: UIView? = nil, configuration: Configuration = .init(), animated: Bool = true,
@@ -421,7 +566,21 @@ public final class FloatingWindowController: NSObject {
                  resolveRestoreDestination: resolveRestoreDestination, onClose: onClose)
     }
 
-    /// 使用独立的内容控制器显示卡片，并在恢复时异步选择目标导航栈。
+    /// 将导航栈顶页面收起为由子控制器提供内容的浮窗，并在恢复时通过回调选择目标导航栈。
+    ///
+    /// 在 iOS 18 及更高版本中，导航控制器使用系统缩放转场。在更早版本中，浮窗控制器使用快照转场。
+    /// 卡片内容控制器按实际可见性接收外观回调，动画标记与实际转场一致。直接从边缘把手恢复页面时，卡片内容已经消失。
+    ///
+    /// - Parameters:
+    ///   - page: 要收起的页面。控制器在浮窗显示期间持有此实例。
+    ///   - navigationController: 包含该页面的导航控制器。页面须位于栈顶，且栈中至少还有一个页面。
+    ///   - contentViewController: 提供卡片内容的独立控制器。其视图和控制器均须尚未挂载，且不能使用原页面自身。
+    ///   - configuration: 本次展示使用的浮窗配置。
+    ///   - animated: 是否使用动画收起页面。默认值为 `true`。
+    ///   - prepareToRestore: 恢复前调用的闭包。返回 `false` 时保留浮窗，以供稍后重试。
+    ///   - resolveRestoreDestination: 恢复时接收完成闭包的回调。宿主可在展示目标导航容器后交回目标栈。向完成闭包传入 `nil` 时保留浮窗。解析器本身为 `nil` 时使用原导航控制器。
+    ///   - onClose: 浮窗关闭后接收原页面的闭包。宿主可在此释放页面关联的资源。
+    /// - Returns: 接受收起请求时为 `true`。控制器正忙、窗口或来源视图不可用、导航栈无法弹出页面或内容控制器无法挂载时为 `false`。
     @discardableResult
     public func collapse(_ page: UIViewController, in navigationController: UINavigationController,
                          contentViewController: UIViewController, configuration: Configuration = .init(), animated: Bool = true,
@@ -459,6 +618,9 @@ public final class FloatingWindowController: NSObject {
         } onRestore: { _ in true } onClose: { original in onClose(original) }
     }
 
+    /// 创建卡片并将其加入业务窗口，为页面收起转场准备终点。
+    ///
+    /// 优先使用手动停靠位置。只有卡片需要显示快照时才读取 `snapshot`。
     private func prepareCard(in window: UIWindow, source: UIView, content: CardContent, snapshot: @autoclosure () -> UIImage,
                              configuration: Configuration, session: Session) -> FloatingCardView {
         let card: FloatingCardView
@@ -511,11 +673,13 @@ public final class FloatingWindowController: NSObject {
         return card
     }
 
+    /// 根据贴边状态切换卡片内容和把手，并向内容控制器转发相应的外观事件。
     private func updateCardFace(_ card: FloatingCardView, animated: Bool) {
         card.setCollapsedToEdge(showsEdgeHandle, onLeft: placement.left)
         cardHost?.setContentVisible(!showsEdgeHandle, animated: animated)
     }
 
+    /// 在停靠位置显示卡片并启用交互。启用独立窗口模式时，将覆盖视图移至同一场景的卡片窗口。
     private func showCard(_ card: FloatingCardView, animated: Bool) {
         if usesSeparateWindow, let window, let scene = window.windowScene {
             let dock = FloatingCardWindow(windowScene: scene)
@@ -544,6 +708,9 @@ public final class FloatingWindowController: NSObject {
         dockingWindow = nil
     }
 
+    /// 使用卡片作为系统缩放转场的端点，弹出或推回原页面。
+    ///
+    /// 导航转场结束后，根据原页面是否位于导航栈中判断完成或取消。
     @available(iOS 18.0, *)
     private func navigate(_ page: UIViewController, in nav: UINavigationController, card: FloatingCardView,
                           restoring: Bool, animated: Bool) {
@@ -606,7 +773,11 @@ public final class FloatingWindowController: NSObject {
         finish(wasAnimated)
     }
 
-    /// 更新浮窗卡片的圆角，保留当前停靠位置。取值规则与 ``Configuration/cornerRadius`` 相同。
+    /// 设置当前浮窗卡片的圆角半径。
+    ///
+    /// 浮窗已显示或正在切换贴边状态时可调用此方法。更新圆角会保留卡片的停靠位置。
+    ///
+    /// - Parameter radius: 圆角半径，以点为单位。取值规则见 ``Configuration/cornerRadius``。
     public func setCornerRadius(_ radius: CGFloat) {
         guard isDockedOrDocking else { return }
         configuration.cornerRadius = radius
@@ -627,13 +798,21 @@ public final class FloatingWindowController: NSObject {
     @objc private func closeTapped() { close() }
     @objc private func revealTapped() { expandFromEdge() }
 
-    /// 将小窗收起到当前停靠侧。主动调用适用于所有拖动停靠配置。
+    /// 将浮窗收起为当前停靠侧的边缘把手。
+    ///
+    /// 两种停靠策略均支持此操作。浮窗正在从边缘展开时，调用此方法可将其重新收起。
+    ///
+    /// - Parameter animated: 是否使用动画收起浮窗。默认值为 `true`。
     public func collapseToEdge(animated: Bool = true) {
         guard state == .floating || state == .expandingFromEdge else { return }
         setEdgeCollapsed(true, animated: animated)
     }
 
-    /// 从当前停靠侧展开完整小窗。原页面继续由浮窗控制器持有。
+    /// 将边缘把手展开为完整的浮窗卡片。
+    ///
+    /// 原页面继续由浮窗控制器持有。浮窗正在向边缘收起时，调用此方法可将其重新展开。
+    ///
+    /// - Parameter animated: 是否使用动画展开浮窗。默认值为 `true`。
     public func expandFromEdge(animated: Bool = true) {
         guard state == .collapsedToEdge || state == .collapsingToEdge else { return }
         setEdgeCollapsed(false, animated: animated)
@@ -652,10 +831,10 @@ public final class FloatingWindowController: NSObject {
 
     /// 从当前停靠位置恢复原页面。
     ///
-    /// 浮窗显示或贴边切换时，控制器先调用展示时传入的恢复回调。回调成功后，
-    /// 控制器使用窗口中目标视图的实际位置完成转场。
+    /// 使用自定义容器时，控制器先调用 `onRestore`，再根据装回窗口的目标视图完成转场。
+    /// 使用导航栈时，控制器将原页面推入目标导航栈。浮窗已显示或正在切换贴边状态时可调用此方法。
     ///
-    /// - Parameter animated: 是否使用动画从浮窗返回原页面。默认值为 `true`。
+    /// - Parameter animated: 是否使用动画恢复页面。默认值为 `true`。
     public func restore(animated: Bool = true) {
         guard isDockedOrDocking, let session else { return }
         guard let window else {
@@ -702,6 +881,7 @@ public final class FloatingWindowController: NSObject {
         if let destination = host.destination { destination(restoreTo) } else { restoreTo(host.controller) }
     }
 
+    /// 将卡片恢复到请求前的展开或贴边状态，再通知代理恢复失败。
     private func keepFloatingWindowAfterRestoreFailure(_ session: Session, reason: RestoreFailureReason) {
         overlay.blocksBackground = false
         if let card { updateCardFace(card, animated: false) }
@@ -740,6 +920,7 @@ public final class FloatingWindowController: NSObject {
         }
     }
 
+    /// 移除无法恢复的浮窗，并在控制器回到空闲状态后通知代理。
     private func endFailedRestore(_ session: Session, reason: RestoreFailureReason) {
         reset(animated: false)
         delegate?.floatingWindowController(self, didFailToRestore: session.page, reason: reason)
@@ -808,12 +989,12 @@ public final class FloatingWindowController: NSObject {
         }
     }
 
-    /// 关闭当前浮窗，并在移除浮窗后调用展示时传入的关闭回调。
+    /// 关闭浮窗，并在完成后将原页面交给 `onClose`。
     ///
-    /// 页面正在收起时，在浮窗显示后关闭。导航收起取消时丢弃此次关闭请求。
-    /// 关闭完成后，控制器回到 `.idle`，可以用于展示另一个页面。
+    /// 在收起转场期间调用此方法会在浮窗显示后执行关闭。若导航收起转场取消，关闭请求随之取消。
+    /// 关闭完成时，控制器回到 `.idle` 并通知代理，随后调用 `onClose`。
     ///
-    /// - Parameter animated: 是否使用关闭动画。传入 `false` 也可立即结束正在进行的关闭动画。
+    /// - Parameter animated: 是否使用动画关闭浮窗。传入 `false` 也可立即完成正在进行的关闭动画。
     public func close(animated: Bool = true) {
         if #available(iOS 18.0, *), state == .collapsingToFloatingWindow, navigationHost != nil {
             pendingCloseAnimated = (pendingCloseAnimated ?? true) && animated
@@ -838,6 +1019,7 @@ public final class FloatingWindowController: NSObject {
         }
     }
 
+    /// 结束当前展示，移除窗口中的浮窗内容并解除内容控制器的挂载。手动停靠位置供下次展示使用。
     private func reset(animated: Bool) {
         cardHost?.unmount(animated: animated)
         cardHost = nil
@@ -923,6 +1105,7 @@ public final class FloatingWindowController: NSObject {
         }
     }
 
+    /// 当前显示形态在覆盖视图坐标系中的停靠矩形。展开时为卡片，收起时为边缘把手。
     private var dockedFrame: CGRect {
         let area = overlay.dockingArea
         let expanded = area.resolve(sideIsLeft: placement.left, docking: .keepsCardVisible, prefersOuterEdge: false) { maximum in
@@ -946,6 +1129,7 @@ public final class FloatingWindowController: NSObject {
         return overlay.dragArea.resolve(CGRect(origin: origin, size: fitted.size), docking: configuration.docking)
     }
 
+    /// 返回指定可用尺寸对应的首选内容尺寸。一次测量期间，相同可用尺寸复用同一结果。
     private func preferredSize(for maximum: CGSize) -> CGSize {
         let fixed = configuration.preferredContentSize
         let fallback = fixed.width.isFinite && fixed.height.isFinite && fixed.width > 0 && fixed.height > 0
@@ -958,6 +1142,7 @@ public final class FloatingWindowController: NSObject {
         return preferred
     }
 
+    /// 停止吸附动画，并将卡片固定在屏幕上当前可见的位置，供下一次拖动或转场使用。
     private func stopSnapAtCurrentPosition() {
         guard let snap else { return }
         let position = card?.layer.presentation()?.frame
@@ -1038,6 +1223,7 @@ public final class FloatingWindowController: NSObject {
         notifyDidDock()
     }
 
+    /// 将卡片或把手移至停靠位置。吸附路径超出同一可用区域时直接定位，避免动画穿过遮挡。
     private func settle(animated: Bool = true) {
         guard let card else { return }
         stopSnapAtCurrentPosition()

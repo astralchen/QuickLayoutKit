@@ -1,10 +1,13 @@
 import UIKit
 
-/// 停靠卡片所在的场景窗口。键盘焦点保留在业务窗口，空白区域的触摸继续向下传递。
+/// 用于显示停靠卡片的场景窗口。
+///
+/// 键盘焦点保留在业务窗口。卡片以外的区域允许触摸传递给下方窗口。
 final class FloatingCardWindow: UIWindow {
     weak var overlay: FloatingWindowOverlay?
     override var canBecomeKey: Bool { false }
 
+    /// 将覆盖视图安装到独立窗口的根视图中并显示窗口。
     func show(overlay: FloatingWindowOverlay) {
         let host = OverlayHostViewController()
         host.view.backgroundColor = .clear
@@ -15,6 +18,7 @@ final class FloatingCardWindow: UIWindow {
         overlay.layoutIfNeeded()
     }
 
+    /// 在卡片窗口中承载覆盖视图，并在首次外观转场期间持有窗口的控制器。
     private final class OverlayHostViewController: UIViewController {
         // 同一轮就关闭或恢复时，UIKit 仍需完成已开始的首次外观转场。
         private var appearingWindow: UIWindow?
@@ -36,6 +40,7 @@ final class FloatingCardWindow: UIWindow {
             finishAppearance()
         }
 
+        /// 在根视图首次显示或场景断开后释放窗口，并停止监听场景通知。
         private func finishAppearance() {
             NotificationCenter.default.removeObserver(self, name: UIScene.didDisconnectNotification, object: nil)
             appearingWindow = nil
@@ -48,23 +53,27 @@ final class FloatingCardWindow: UIWindow {
     }
 }
 
-/// 承载浮窗卡片和转场快照的窗口覆盖视图。
+/// 承载浮窗卡片和转场快照的覆盖视图。
 ///
-/// 收起为浮窗完成后，卡片以外的触摸交给下方页面处理。
+/// 收起转场完成后，卡片以外的区域允许触摸传递给下方视图。
 final class FloatingWindowOverlay: UIView {
+    /// 可用区域或内容测量失效后，在布局期间调用的闭包。
+    ///
+    /// 参数为 `true` 表示窗口尺寸或保留区域已改变，进行中的转场需要重新定位。
     var geometryDidChange: ((_ interruptsTransition: Bool) -> Void)?
+    /// 覆盖视图是否拦截落在卡片以外的触摸。页面转场期间启用此选项。
     var blocksBackground = false
     private var previousBounds = CGRect.null
     private var divisions: [CGRect] = []
     private var occlusions: [CGRect] = []
     private var reservedRegionsChanged = false
     private var needsContentMeasurement = false
-    /// 拖动时允许经过摄像头，避免卡片在遮挡两侧跳动。活动折叠带仍将窗口分区。
+    /// 拖动时卡片可使用的区域。折叠带划分可用区域，卡片可经过摄像头遮挡。
     private(set) var dragArea = FloatingWindowArea(bounds: .zero)
-    /// 松手后用于停靠的区域，位于安全区内，并与其边界保持 4 点间距。
+    /// 卡片停靠时可使用的区域。此区域从安全区各边向内缩进 4 点。
     private(set) var dockingArea = FloatingWindowArea(bounds: .zero)
 
-    /// 贴边把手使用窗口的实际左右边缘，但仍避开上下安全区和硬件遮挡。
+    /// 放置边缘把手的区域。左右边界与窗口齐平，垂直范围与卡片停靠区域一致。
     private(set) var handleArea = FloatingWindowArea(bounds: .zero)
 
     override func didMoveToWindow() {
@@ -89,6 +98,7 @@ final class FloatingWindowOverlay: UIView {
         super.updateConstraints()
     }
 
+    /// 请求在下一个布局周期重新测量卡片内容。
     func invalidateContentSize() {
         needsContentMeasurement = true
         setNeedsLayout()
@@ -123,11 +133,12 @@ final class FloatingWindowOverlay: UIView {
     }
 }
 
-/// 卡片在业务窗口、Zoom 来源页面和停靠窗口之间移动，按实际显示的卡面转发外观事件。
+/// 管理卡片内容控制器并根据内容的可见性转发外观事件的容器。
 final class FloatingCardHostViewController: UIViewController {
     private var contentVisible = false
     override var shouldAutomaticallyForwardAppearanceMethods: Bool { false }
 
+    /// 将子控制器挂载到容器，并返回承载其视图的浮窗卡片。
     func mount(_ child: UIViewController, configuration: FloatingWindowController.Configuration) -> FloatingCardView {
         addChild(child)
         let card = FloatingCardView(content: child.view, configuration: configuration)
@@ -136,6 +147,7 @@ final class FloatingCardHostViewController: UIViewController {
         return card
     }
 
+    /// 仅在内容可见性改变时，向子控制器转发显示或消失的外观回调。
     func setContentVisible(_ visible: Bool, animated: Bool) {
         guard visible != contentVisible, let child = children.first else { return }
         contentVisible = visible
@@ -143,6 +155,7 @@ final class FloatingCardHostViewController: UIViewController {
         child.endAppearanceTransition()
     }
 
+    /// 移除卡片内容控制器。内容仍可见时，先完成消失回调。
     func unmount(animated: Bool) {
         guard let child = children.first else { return }
         child.willMove(toParent: nil)
@@ -152,13 +165,14 @@ final class FloatingCardHostViewController: UIViewController {
     }
 }
 
-/// 显示自定义内容或页面快照，并提供恢复、关闭和展开把手的交互。
+/// 显示自定义内容或页面快照，并提供恢复、关闭和贴边展开操作的卡片视图。
 final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
     let restoreButton = UIButton(type: .custom)
     let closeButton = UIButton(type: .system)
     let revealButton = UIButton(type: .system)
     private let content: UIView
     private let closeIcon = UIImageView(image: UIImage(systemName: "xmark.circle.fill"))
+    /// 边缘把手的目标触摸区域，以点为单位。此区域包含可见把手及其周围的触摸空间。
     static let handleHitSize = CGSize(width: 44, height: 72)
     private let handle = UIView()
     private let grip = UIView()
@@ -215,7 +229,11 @@ final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
         Bundle.module.localizedString(forKey: key, value: key, table: "FloatingWindow")
     }
 
-    /// 根据停靠侧切换卡片与边缘把手。点按把手会先展开卡片。
+    /// 根据停靠侧和收起状态切换卡片内容与边缘把手。
+    ///
+    /// - Parameters:
+    ///   - collapsedAtEdge: 为 `true` 时显示边缘把手，为 `false` 时显示完整卡片。
+    ///   - onLeft: 为 `true` 时将把手放置在窗口左侧。
     func setCollapsedToEdge(_ collapsedAtEdge: Bool, onLeft: Bool) {
         handleOnLeft = onLeft
         backgroundColor = collapsedAtEdge ? .clear : .secondarySystemBackground
@@ -271,7 +289,7 @@ final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
     }
 }
 
-/// 记录停靠侧和相对垂直位置，以便窗口大小变化后重新定位卡片。
+/// 卡片的水平停靠侧和相对垂直位置。
 struct FloatingWindowPlacement {
     private(set) var left = false
     private(set) var verticalFraction: CGFloat = 0.2
@@ -281,6 +299,7 @@ struct FloatingWindowPlacement {
         self.verticalFraction = verticalFraction
     }
 
+    /// 根据记录的停靠侧和垂直位置，返回卡片在指定区域中的矩形。
     func frame(in area: CGRect, preferredSize: CGSize) -> CGRect {
         let width = min(max(44, preferredSize.width), max(1, area.width))
         let height = min(max(44, preferredSize.height), max(1, area.height))
@@ -289,6 +308,9 @@ struct FloatingWindowPlacement {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
+    /// 根据拖动结束时的卡片位置更新停靠侧和垂直位置。
+    ///
+    /// - Returns: 卡片向外越过收起阈值且当前策略允许收起时为 `true`。
     mutating func dock(_ frame: CGRect, in area: CGRect, windowBounds: CGRect, allowsEdgeCollapse: Bool,
                       draggedOriginX: CGFloat? = nil) -> Bool {
         left = frame.midX < area.midX
@@ -299,6 +321,7 @@ struct FloatingWindowPlacement {
         return allowsEdgeCollapse && overhang > min(24, frame.width / 4)
     }
 
+    /// 根据卡片顶部在可移动范围中的位置，更新下次布局使用的垂直比例。
     mutating func updateVerticalFraction(of frame: CGRect, in area: CGRect) {
         verticalFraction = min(1, max(0, (frame.minY - area.minY) / max(1, area.height - frame.height)))
     }
