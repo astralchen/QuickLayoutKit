@@ -109,7 +109,7 @@ extension MainRoute {
         switch self {
         // frame 实验室归入基础布局示例，沿用该组的蓝色图标。
         case .horizontalScroll, .safeAreaPadding, .safeAreaInset, .contentMargins,
-             .positionAndZIndex, .viewThatFits, .dynamicScroll, .containerRelativeSize, .frame, .geometry, .arrangement, .floatingWindow, .adaptivePanel, .sheetPresentation, .popoverPresentation, .overPresentation, .alertExamples, .directionalGrid:
+             .positionAndZIndex, .viewThatFits, .dynamicScroll, .containerRelativeSize, .frame, .geometry, .arrangement, .floatingWindow, .customTransition, .adaptivePanel, .sheetPresentation, .popoverPresentation, .overPresentation, .alertExamples, .directionalGrid:
             .systemBlue
         case .liquidGlassAlbum, .trailGuide, .profile, .dashboard, .fixedSize, .dailyRecord, .navigationLab:
             .systemIndigo

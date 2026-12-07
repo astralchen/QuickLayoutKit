@@ -341,7 +341,7 @@ public final class FloatingWindowController: NSObject {
         guard let source = (missingSource ? nil : sourceView) ?? page.viewIfLoaded,
               source.window === window, !source.bounds.isEmpty, content.canMount(for: page) else { return false }
 
-        let image = Self.snapshot(source)
+        let image = TransitionSnapshot.image(source)
         let preview = Self.imageView(image)
         let session = Session(page: page, source: sourceView, hasCustomSource: sourceView != nil,
                               attach: onRestore, close: onClose)
@@ -349,7 +349,7 @@ public final class FloatingWindowController: NSObject {
                                configuration: configuration, session: session)
         preview.frame = source.convert(source.bounds, to: overlay)
         overlay.addSubview(preview)
-        Self.matchSnapshotCorners(preview, to: source)
+        TransitionSnapshot.matchCorners(preview, to: source)
         delegate?.floatingWindowController(self, willShowFloatingWindowFor: page)
         onCollapse()
         window.bringSubviewToFront(overlay)
@@ -363,7 +363,7 @@ public final class FloatingWindowController: NSObject {
                     preview.transform = Self.collapsedScale
                 } else {
                     preview.frame = card.convert(card.bounds, to: self.overlay)
-                    Self.matchSnapshotCorners(preview, to: card)
+                    TransitionSnapshot.matchCorners(preview, to: card)
                 }
             }
         } fade: {
@@ -446,7 +446,7 @@ public final class FloatingWindowController: NSObject {
         let host = NavigationHost(controller: navigationController, prepare: prepareToRestore, destination: resolveRestoreNavigationController)
         if #available(iOS 18.0, *) {
             let session = Session(page: page, source: nil, hasCustomSource: false, attach: { _ in true }, close: onClose)
-            let card = prepareCard(in: window, source: source, content: content, snapshot: Self.snapshot(source),
+            let card = prepareCard(in: window, source: source, content: content, snapshot: TransitionSnapshot.image(source),
                                    configuration: configuration, session: session)
             navigationHost = host
             delegate?.floatingWindowController(self, willShowFloatingWindowFor: page)
@@ -763,18 +763,18 @@ public final class FloatingWindowController: NSObject {
             return
         }
         let frame = target.convert(target.bounds, to: overlay)
-        let preview = Self.imageView(Self.snapshot(target))
+        let preview = Self.imageView(TransitionSnapshot.image(target))
         let reduce = UIAccessibility.isReduceMotionEnabled
         let fallback = (session.hasCustomSource && attachedSource == nil) || card.window !== window
         preview.frame = reduce || fallback ? frame : card.convert(card.bounds, to: overlay)
         if fallback && !reduce { preview.transform = Self.collapsedScale }
         preview.alpha = reduce || fallback ? 0 : 1
         overlay.addSubview(preview)
-        Self.matchSnapshotCorners(preview, to: reduce || fallback ? target : card)
+        TransitionSnapshot.matchCorners(preview, to: reduce || fallback ? target : card)
         card.isUserInteractionEnabled = false
         if !reduce && !fallback {
             // 在页面快照上淡出卡片快照，保持展开时的视觉连续。
-            let compact = Self.imageView(Self.snapshot(card))
+            let compact = Self.imageView(TransitionSnapshot.image(card))
             compact.frame = preview.bounds
             compact.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             preview.addSubview(compact)
@@ -796,7 +796,7 @@ public final class FloatingWindowController: NSObject {
                 fadeDelay: reduce ? 0 : backgroundFadeDelay) {
             preview.transform = .identity
             preview.frame = frame
-            Self.matchSnapshotCorners(preview, to: target)
+            TransitionSnapshot.matchCorners(preview, to: target)
             if !fadesAheadOfScale { preview.alpha = 1 }
             card.alpha = 0
         } fade: {
@@ -858,43 +858,6 @@ public final class FloatingWindowController: NSObject {
 
     // 无来源时从中心淡出，末段仍保留约 4% 的页面宽度。
     private static let collapsedScale = CGAffineTransform(scaleX: 0.04, y: 0.04)
-
-    private static func snapshot(_ view: UIView) -> UIImage {
-        // UIKit Zoom 仍使用隐藏来源的内容。仅在同步绘制快照期间显示该视图。
-        let wasHidden = view.isHidden
-        if wasHidden { view.isHidden = false }
-        defer { if wasHidden { view.isHidden = true } }
-        let format = UIGraphicsImageRendererFormat.preferred()
-        format.scale = view.traitCollection.displayScale
-        return UIGraphicsImageRenderer(size: view.bounds.size, format: format).image { context in
-            if !view.drawHierarchy(in: CGRect(origin: .zero, size: view.bounds.size), afterScreenUpdates: true) {
-                view.layer.render(in: context.cgContext)
-            }
-        }
-    }
-
-    /// 快照挂在窗口覆盖层，先从真实端点分别读取四角，避免在不同容器中解析出另一组半径。
-    private static func matchSnapshotCorners(_ preview: UIView, to endpoint: UIView) {
-        if #available(iOS 26, *) {
-            // 卡片和快照同处覆盖层时共享动态配置，布局变化仍由 UIKit 逐角解析。
-            if preview.superview === endpoint.superview {
-                preview.cornerConfiguration = endpoint.cornerConfiguration
-                return
-            }
-            endpoint.layoutIfNeeded()
-            let fillsWindow = endpoint.window.map { endpoint.convert(endpoint.bounds, to: $0) == $0.bounds } ?? false
-            func radius(_ corner: UIRectCorner) -> UICornerRadius {
-                let effective = endpoint.effectiveRadius(corner: corner)
-                // 整窗页面的可见轮廓还受窗口裁切，由 UIKit 匹配当前窗口的对应角。
-                return fillsWindow ? .containerConcentric(minimum: effective) : .fixed(effective)
-            }
-            preview.cornerConfiguration = .corners(topLeftRadius: radius(.topLeft), topRightRadius: radius(.topRight),
-                                                   bottomLeftRadius: radius(.bottomLeft), bottomRightRadius: radius(.bottomRight))
-        } else {
-            preview.layer.cornerRadius = endpoint.layer.cornerRadius
-            preview.layer.maskedCorners = endpoint.layer.maskedCorners
-        }
-    }
 
     private static func imageView(_ image: UIImage, mode: UIView.ContentMode = .scaleAspectFill) -> UIImageView {
         let view = UIImageView(image: image)

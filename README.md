@@ -543,6 +543,25 @@ standaloneBar.selectedItem = libraryItem
 iOS 18 起，使用原生 `UITab`、`UITabGroup` 或 `UISearchTab` 的页面还可以通过
 `tabController.tabs { … }` 安装这些标签，并通过 `selectedTab` 切换选中项。
 
+## 页面自定义转场
+
+在导航代理设置好后，对容器调用一次 `enableCustomPreferredTransitions()`。业务在目标控制器上声明转场，进入和返回都由这一页的配置决定。全屏模态直接在传给 `present` 的控制器上设置属性。Sheet、Popover 和 Over 各自的专用入口管理自己的呈现与交互。
+
+```swift
+navigationController.enableCustomPreferredTransitions()
+player.customPreferredTransition = .custom(
+    PlayerCardAnimation(),
+    interaction: .pan(direction: .down) { context in
+        canBeginPullToClose(at: context.location)
+    }
+)
+navigationController.pushViewController(player, animated: true)
+```
+
+实现 `CustomTransitionAnimation.makeAnimator(using:)`，返回尚未启动的 `UIViewPropertyAnimator`。UIKit 会在挂载页面前读取 `transitionDuration`，默认 0.35 秒。自定义时长时，在此属性和动画器中使用同一个值。通过 `context.contentView` 获取配置所属页面的视图，通过 `context.direction` 区分进入与离开。在 `context.addCompletion` 中恢复视图属性，按 `.completed` 或 `.cancelled` 提交业务状态。边缘返回可选 `.screenEdgePan(from: .leading)`。给框架接管的导航容器重新指定代理后，再次启用即可更新转发目标。
+
+`.zoom(options:sourceViewProvider:)` 在 iOS 18 起使用系统 Zoom，更早系统使用对齐快照。来源闭包按当前内容 ID 查找缩略图，详情端对齐矩形使用详情根视图的坐标。Demo「自定义转场」演示从专辑封面进入详情、打开播放器、模态播放队列，以及下拉取消后继续播放或再次返回。
+
 ## 页面浮窗
 
 宿主持有一个绑定到当前 `UIWindow` 的 `FloatingWindowController`。栈顶页面可直接使用导航重载。iOS 18 起，收起和恢复分别由 `UINavigationController` 的 pop 和 push 执行系统 Zoom，以可拖动卡片的当前位置为缩放端点。iOS 15–17 使用快照转场。通过 `Configuration.cornerRadius` 设置收起为浮窗后的卡片圆角，默认 14 pt。iOS 26 起，UIKit 用这个值作为同心圆角的最小值，分别计算四个角。更早系统使用此值作为固定半径。自定义转场快照会读取端点各角的实际半径。

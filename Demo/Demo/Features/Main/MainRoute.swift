@@ -20,6 +20,7 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
     case geometry
     case arrangement
     case floatingWindow
+    case customTransition
     case adaptivePanel
     case sheetPresentation
     case overPresentation
@@ -86,6 +87,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "demo.arrangement.title"
         case .floatingWindow:
             "demo.floatingWindow.title"
+        case .customTransition:
+            "demo.customTransition.title"
         case .adaptivePanel:
             "demo.adaptivePanel.title"
         case .popoverPresentation:
@@ -183,6 +186,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "rectangle.split.2x1"
         case .floatingWindow:
             "pip"
+        case .customTransition:
+            "rectangle.stack"
         case .adaptivePanel:
             "rectangle.bottomhalf.inset.filled"
         case .popoverPresentation:
