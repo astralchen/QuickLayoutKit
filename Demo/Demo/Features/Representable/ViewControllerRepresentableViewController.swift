@@ -343,13 +343,14 @@ private final class LoggingChildViewController: UIViewController, UIKitLocalizat
         configuration.cornerStyle = .medium
         return LocalizedButton(configuration: configuration)
     }()
-    private var usesExpandedPreferredSize = false
+    @Invalidating(.init { $0.updatePreferredContentSize() })
+    private var usesExpandedPreferredSize: Bool = false
 
     init(name: String, logHandler: @escaping (String) -> Void) {
         self.name = name
         self.logHandler = logHandler
         super.init(nibName: nil, bundle: nil)
-        preferredContentSize = CGSize(width: 320, height: 220)
+        updatePreferredContentSize()
         log("init")
     }
 
@@ -409,8 +410,11 @@ private final class LoggingChildViewController: UIViewController, UIKitLocalizat
 
     func togglePreferredContentSize() {
         usesExpandedPreferredSize.toggle()
-        preferredContentSize = CGSize(width: 320, height: usesExpandedPreferredSize ? 320 : 220)
         log("preferredContentSize changed to \(Int(preferredContentSize.width))x\(Int(preferredContentSize.height))")
+    }
+
+    private func updatePreferredContentSize() {
+        preferredContentSize = CGSize(width: 320, height: usesExpandedPreferredSize ? 320 : 220)
         viewIfLoaded?.setNeedsLayout()
     }
 
