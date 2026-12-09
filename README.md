@@ -1337,6 +1337,18 @@ Debug 控制台筛选 `[ContentWaterfall]` 可查看条目 ID、方向、交叉�
 
 ## 子视图控制器
 
+### 组合容器中的屏幕方向
+
+窗口根控制器和可全屏呈现的控制器通过下列入口响应 UIKit 的查询。Tab 使用选中页，Navigation 使用栈顶，折叠的 Split 使用当前导航栈。展开的 Split 和自定义容器可遵循 `InterfaceOrientationPolicyContainer`，通过 `childForInterfaceOrientationPolicy` 指定代表窗口的子控制器。
+
+```swift
+override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+    resolvedInterfaceOrientationPolicy ?? super.supportedInterfaceOrientations
+}
+```
+
+页面或容器遵循 `InterfaceOrientationPolicyProviding` 后，可用 `interfaceOrientationPolicy` 返回允许的方向。子页面返回 `nil` 时逐级继承宿主，返回 `.all` 时明确允许所有方向。嵌入播放器的页面可以指定播放器为方向来源，并在页面上声明内嵌时的策略。策略变化时调用 `invalidateInterfaceOrientationPolicy()` 通知 UIKit。App 的方向配置仍需包含目标方向。
+
 使用 `QuickLayoutViewControllerRepresentable` 将已经创建的子视图控制器放入 QuickLayout
 `body`：
 

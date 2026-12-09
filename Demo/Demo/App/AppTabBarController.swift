@@ -50,6 +50,10 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
         return tabItem
     }
 
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        resolvedInterfaceOrientationPolicy ?? super.supportedInterfaceOrientations
+    }
+
     var selectedFeature: AppTab { viewModel.state.selectedTab }
 
     func select(_ tab: AppTab) {
@@ -84,6 +88,7 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
               selectedViewController !== destination else { return }
         deactivateSelectedFeature()
         selectedViewController = destination
+        invalidateInterfaceOrientationPolicy()
     }
 
     func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
@@ -99,6 +104,7 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
         guard let tab = featureControllers.first(where: { $0.value === viewController })?.key else { return }
         // UIKit 提交选择后同步状态；render 识别同一控制器，不重复切换或清理。
         viewModel.select(tab)
+        invalidateInterfaceOrientationPolicy()
     }
 
     private func deactivateSelectedFeature() {
@@ -117,6 +123,10 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
 
 /// 昂贵功能仅在第一次显示导航视图时创建；切换 Tab 保留同一实例。
 final class FeatureNavigationController: UINavigationController {
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        resolvedInterfaceOrientationPolicy ?? super.supportedInterfaceOrientations
+    }
+
     private var rootFactory: (() -> UIViewController)?
 
     init(rootFactory: @escaping () -> UIViewController) {

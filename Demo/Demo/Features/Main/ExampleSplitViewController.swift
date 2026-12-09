@@ -1,4 +1,5 @@
 import AppLocalization
+import QuickLayoutKit
 import UIKit
 
 /// 示例目录与详情的分栏容器。
@@ -6,12 +7,17 @@ import UIKit
 /// 宽窗口中目录和详情并排；窄窗口中由 UIKit 折叠成单列导航。
 /// 两种呈现共用同一组控制器，切换 Tab 或折叠／展开时保留当前示例及其页面状态。
 /// 这里使用 iOS 14 起提供的列式 API，可用于 Demo 的 iOS 15 部署目标。
-final class ExampleSplitViewController: UISplitViewController, UISplitViewControllerDelegate, UIKitLocalizationApplying {
+final class ExampleSplitViewController: UISplitViewController, UISplitViewControllerDelegate, InterfaceOrientationPolicyContainer, UIKitLocalizationApplying {
     let menuController = MainViewController()
     let detailNavigationController = UINavigationController()
     let viewModel = ExampleNavigationViewModel()
     var selectedRoute: MainRoute? { viewModel.selectedRoute }
     private let factory = MainRouter()
+
+    // 展开时目录保持窗口的常态方向；详情中的转场播放器仅在全屏时声明策略。
+    var childForInterfaceOrientationPolicy: UIViewController? {
+        isCollapsed ? viewControllers.last : detailNavigationController
+    }
 
     init() {
         // .doubleColumn 定义两列：.primary 是目录，.secondary 是详情。
@@ -69,12 +75,14 @@ final class ExampleSplitViewController: UISplitViewController, UISplitViewContro
     }
 
     func splitViewControllerDidCollapse(_ svc: UISplitViewController) {
+        invalidateInterfaceOrientationPolicy()
         // 容器已经折叠，菜单读取实际 isCollapsed：恢复进入详情的箭头，清除侧栏选中态。
         // isCollapsed 表示列合并为单列；展开状态下暂时隐藏侧栏并不等于折叠。
         menuController.updateSplitPresentation()
     }
 
     func splitViewControllerDidExpand(_ svc: UISplitViewController) {
+        invalidateInterfaceOrientationPolicy()
         // 容器已经展开：隐藏目录箭头，并按当前详情的路由恢复侧栏高亮。
         menuController.updateSplitPresentation()
         menuController.updateSelectedRoute()
