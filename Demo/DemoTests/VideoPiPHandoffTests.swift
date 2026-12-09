@@ -407,9 +407,7 @@ extension VideoPiPHandoffTests {
         let events = ControlledPiP()
         player.pictureInPictureDelegate = events
         player.setInlineContainer(host.view, in: host)
-        let audio = AVAudioSession.sharedInstance()
-        try audio.setCategory(.playback, mode: .moviePlayback)
-        try audio.setActive(true)
+        try await SystemAudioSessionController().activatePreviewPlayback()
         let url = try #require(VideoItem.titles[0].url)
         session.load(.init(id: "system-pip", url: url), startAt: CMTime(seconds: 4, preferredTimescale: 600), autoplay: true)
         try #require(await waitForCondition(attempts: 800) { session.state.effectiveRate > 0 })
