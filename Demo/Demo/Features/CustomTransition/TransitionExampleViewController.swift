@@ -129,18 +129,20 @@ private extension TransitionExamplePage {
     }
 }
 
-private final class TransitionMovieSurface: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-}
-
-final class TransitionPlayerPage: TransitionExamplePage {
+final class TransitionPlayerPage: TransitionExamplePage, InterfaceOrientationPolicyProviding {
     let slider = UISlider()
     private let model: VideoPlayerViewModel
-    private let surface = TransitionMovieSurface()
+    private let surface = UIView()
+    private lazy var playback = model.makePlayer(in: self)
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        resolvedInterfaceOrientationPolicy ?? super.supportedInterfaceOrientations
+    }
+    var interfaceOrientationPolicy: UIInterfaceOrientationMask? {
+        playback.demoFullscreenInterfaceOrientations
+    }
     private var toggle: UIButton?
     private var queue: UIButton?
-    private var observer: Any?
+    private var observer: Task<Void, Never>?
 
     init(film: VideoItem) {
         model = VideoPlayerViewModel(video: film, library: VideoLibraryStore(defaults: nil))
@@ -148,12 +150,12 @@ final class TransitionPlayerPage: TransitionExamplePage {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    isolated deinit { if let observer { model.player.removeTimeObserver(observer) } }
+    isolated deinit { observer?.cancel() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         surface.backgroundColor = .black
-        surface.playerLayer.player = model.player
+        playback.setInlineContainer(surface, in: self)
         stack.addArrangedSubview(surface)
         constrainArtwork(surface)
         slider.accessibilityIdentifier = "transition.progress"
@@ -164,15 +166,16 @@ final class TransitionPlayerPage: TransitionExamplePage {
         stack.addArrangedSubview(slider)
         toggle = addButton(id: "transition.playPause") { [weak self] in
             guard let self else { return }
-            if self.model.playing { self.model.pause() } else { self.model.player.play() }
+            if self.model.playing { self.model.pause() } else { self.model.session.play() }
             self.reloadLocalizedContent()
         }
         queue = addButton(id: "transition.openQueue") { [weak self] in self?.openQueue() }
         model.play(model.video)
-        observer = model.player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, !self.slider.isTracking else { return }
-                self.slider.value = Float(self.model.time / self.model.duration)
+        let progress = model.session.progressUpdates()
+        observer = Task { [weak self] in
+            for await _ in progress {
+                guard let self else { return }
+                if !slider.isTracking, model.duration > 0 { slider.value = Float(model.time / model.duration) }
             }
         }
         reloadLocalizedContent()

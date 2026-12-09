@@ -5,24 +5,104 @@ import UIKit
 
 @MainActor
 struct VideoPlaybackLayoutTests {
+    @Test func nativeContainmentAndRebindingUseOneControllerAndSurface() {
+        let first = UIViewController()
+        let second = UIViewController()
+        let player = VideoPlayerViewController(session: VideoPlayerSession())
+        first.addChild(player)
+        first.view.addSubview(player.view)
+        player.didMove(toParent: first)
+        #expect(player.displayMode == .inline)
+        let surface = player.surface
+        player.setInlineContainer(second.view, in: second)
+        player.setInlineContainer(second.view, in: second)
+        #expect(first.children.isEmpty && second.children.count == 1)
+        #expect(player.parent === second && player.view.superview === second.view)
+        #expect(surface.superview === player.view)
+        player.detach()
+        #expect(player.parent == nil && player.view.superview == nil && player.displayMode == nil)
+        player.setInlineContainer(first.view, in: first)
+        #expect(surface.superview === player.view && first.children.first === player)
+    }
+
+    @Test func fullscreenThresholdUsesActualVideoAndWindow() {
+        func selects(_ video: CGSize, _ window: CGSize, _ horizontal: UIUserInterfaceSizeClass = .compact,
+                     _ vertical: UIUserInterfaceSizeClass = .regular) -> Bool {
+            FullscreenPolicyManager.prefersLandscape(video: video, window: window, horizontal: horizontal, vertical: vertical)
+        }
+        let boundary = CGSize(width: 400, height: 500)
+        #expect(selects(CGSize(width: 5, height: 4), boundary))
+        #expect(!selects(CGSize(width: 1249, height: 1000), boundary))
+        #expect(!selects(CGSize(width: 5, height: 4), CGSize(width: 400, height: 499)))
+        #expect(!selects(CGSize(width: 16, height: 9), boundary, .regular))
+        #expect(!selects(CGSize(width: 16, height: 9), boundary, .compact, .unspecified))
+        #expect(!selects(.zero, boundary))
+    }
+
+    @Test func repeatedStopRetainsRateAndClearsCurrentRequest() async {
+        let session = VideoPlayerSession()
+        session.preferredRate = 1.5
+        let item = VideoItem(id: "invalid", url: URL(fileURLWithPath: "/nonexistent-demo-video"))
+        session.load(item, startAt: CMTime(seconds: 15, preferredTimescale: 600), autoplay: true)
+        session.pause()
+        if case .preparing = session.state.playbackState {} else { Issue.record("暂停准备中的视频应保留准备状态") }
+        session.stop()
+        session.stop()
+        await Task.yield()
+        let state = session.state
+        #expect(state.item == nil && state.intent == .pause)
+        #expect(state.progress.position == .zero && state.progress.duration == nil)
+        #expect(state.preferredRate == 1.5 && !state.isBuffering)
+    }
+
     @Test func speedMenuFollowsLanguageChangesDuringPlayback() throws {
-        let player = QuickVideoPlayerViewController(player: AVPlayer())
-        player.loadViewIfNeeded()
+        let host = UIViewController()
+        let player = VideoPlayerViewController(session: VideoPlayerSession())
+        player.setInlineContainer(host.view, in: host)
         let surface = try #require(player.view.subviews.compactMap { $0 as? VideoPlaybackSurface }.first)
-        player.playbackSpeed = 0.5
+        player.session.preferredRate = 0.5
         for (language, title, suffix) in [
             ("zh-Hans", "播放速度", "倍"), ("en", "Playback speed", "×"), ("ar", "سرعة التشغيل", "×")
         ] {
             let locale = Locale(identifier: language)
             player.localizationLocale = locale
             let expected = 0.5.formatted(.number.locale(locale)) + suffix
-            let menu = try #require(surface.speed.menu)
-            #expect(menu.title == title)
             #expect(surface.speed.accessibilityLabel == title)
             #expect(surface.speed.currentTitle == expected)
             #expect(surface.speed.accessibilityValue == expected)
-            #expect(menu.children.compactMap { $0 as? UIAction }.filter { $0.state == .on }.map(\.title) == [expected])
+            player.updateMenuPresentation(usesSystemMenu: true)
+            #expect(surface.speed.menu != nil && surface.more.showsMenuAsPrimaryAction)
+            let choices = player.speedMenu().children.compactMap { $0 as? UIAction }
+            #expect(choices.filter { $0.state == .on }.map(\.title) == [expected])
+            player.updateMenuPresentation(usesSystemMenu: false)
+            #expect(surface.speed.menu == nil && !surface.more.showsMenuAsPrimaryAction)
+            surface.speed.sendActions(for: .touchUpInside)
+            let stack = try #require(player.panel?.subviews.compactMap { $0 as? UIStackView }.first)
+            let buttons = stack.arrangedSubviews.compactMap { $0 as? UIButton }
+            #expect(buttons.filter { $0.accessibilityTraits.contains(.selected) }.map(\.currentTitle) == [expected])
+            let marked = buttons.filter { button in
+                button.subviews.compactMap { $0 as? UIImageView }.contains { $0.image == UIImage(systemName: "checkmark") }
+            }
+            #expect(marked.map(\.currentTitle) == [expected])
+            player.closePanel()
         }
+    }
+
+    @Test func customMoreButtonUsesPrimaryMenuAndRestoresItsOriginalBinding() {
+        let player = VideoPlayerViewController(session: VideoPlayerSession())
+        player.loadViewIfNeeded()
+        let button = UIButton(type: .system)
+        button.menu = UIMenu(title: "Original", children: [])
+        button.showsMenuAsPrimaryAction = false
+        player.bind(button, action: .showMore)
+        player.bind(button, action: .showMore)
+        #expect(button.menu != nil && button.menu?.title != "Original" && button.showsMenuAsPrimaryAction)
+        player.updateMenuPresentation(usesSystemMenu: false)
+        #expect(button.menu == nil && !button.showsMenuAsPrimaryAction)
+        player.updateMenuPresentation(usesSystemMenu: true)
+        #expect(button.menu != nil && button.showsMenuAsPrimaryAction)
+        player.unbindControls()
+        #expect(button.menu?.title == "Original" && !button.showsMenuAsPrimaryAction)
     }
 
     @Test func timecodePadsMinutesAndSeconds() {
@@ -50,16 +130,29 @@ struct VideoPlaybackLayoutTests {
     }
 
     @Test func accessibilityTextPreservesTouchTargetsInANarrowContainer() {
-        var surface: VideoPlaybackSurface!
-        UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
-            .performAsCurrent { surface = VideoPlaybackSurface() }
-        surface.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
+        let parent = UIViewController()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 200))
+        window.rootViewController = parent
+        let child = UIViewController()
+        parent.addChild(child)
+        let category = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
+        if #available(iOS 17.0, *) { child.traitOverrides.preferredContentSizeCategory = category }
+        else { parent.setOverrideTraitCollection(.init(preferredContentSizeCategory: category), forChild: child) }
+        let surface = VideoPlaybackSurface()
+        child.view = surface
+        parent.view.addSubview(surface)
+        child.didMove(toParent: parent)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        surface.frame = window.bounds
+        window.layoutIfNeeded()
+        #expect(surface.traitCollection.preferredContentSizeCategory == category)
         surface.updateTime(elapsed: 3661, duration: 8000)
         surface.layoutIfNeeded()
         for control in [surface.play, surface.expand, surface.slider] as [UIControl] {
             #expect(control.bounds.width >= 44 && control.bounds.height >= 44)
         }
-        #expect(surface.slider.frame.midY == surface.play.frame.midY)
+        #expect(surface.slider.frame.maxY <= surface.play.frame.minY)
         #expect(surface.slider.accessibilityTraits.contains(.adjustable))
         surface.slider.value = 0.5
         surface.slider.accessibilityIncrement()
@@ -93,5 +186,34 @@ struct VideoPlaybackLayoutTests {
         #expect(surface.slider.frame.midY == surface.play.frame.midY)
         #expect(time.frame.midY == surface.play.frame.midY)
         #expect(surface.expand.frame.maxY <= surface.play.frame.minY)
+    }
+}
+
+extension VideoPlaybackLayoutTests {
+    @Test func trackDimensionsRespectPixelAspectAndRotation() throws {
+        var format: CMVideoFormatDescription?
+        let extensions = [kCMFormatDescriptionExtension_PixelAspectRatio: [
+            kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing: 2,
+            kCMFormatDescriptionKey_PixelAspectRatioVerticalSpacing: 1
+        ]] as CFDictionary
+        let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_H264,
+            width: 720, height: 576, extensions: extensions, formatDescriptionOut: &format)
+        try #require(status == noErr)
+        let turn = CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: 576, ty: 1440)
+        #expect(VideoPlayerSession.trackDisplaySize(naturalSize: .zero, format: format, transform: turn) == CGSize(width: 576, height: 1440))
+        #expect(VideoPlayerSession.trackDisplaySize(naturalSize: CGSize(width: 9, height: 16), format: nil, transform: turn) == CGSize(width: 16, height: 9))
+        #expect(VideoPlayerSession.trackDisplaySize(naturalSize: .zero, format: nil, transform: turn) == .zero)
+    }
+
+    @Test func twoLineCaptionUsesPictureAndVisibleControlBounds() {
+        let picture = CGRect(x: 135, y: 8, width: 190, height: 340)
+        let bottomBar = CGRect(x: 0, y: 290, width: 500, height: 60)
+        let topButton = CGRect(x: 145, y: 12, width: 44, height: 44)
+        let panel = CGRect(x: 255, y: 30, width: 120, height: 300)
+        let caption = VideoPlaybackSurface.subtitleFrame(in: picture, avoiding: [bottomBar, topButton, panel]) { width in
+            CGSize(width: min(width, 110), height: width >= 100 ? 48 : 96)
+        }
+        #expect(caption.height == 48 && picture.contains(caption))
+        for obstacle in [bottomBar, topButton, panel] { #expect(caption.intersection(obstacle).isEmpty) }
     }
 }

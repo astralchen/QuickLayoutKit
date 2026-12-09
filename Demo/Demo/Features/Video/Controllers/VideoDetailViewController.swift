@@ -4,10 +4,10 @@ import QuickLayoutKit
 import UIKit
 
 /// 嵌入一个持续存在的通用播放器，并处理编辑、导出和分享的系统转场。
-final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, AppTabActivity {
+final class VideoDetailViewController: LocalizedQuickLayoutHostingController, AppTabActivity, InterfaceOrientationPolicyProviding {
     private let viewModel: VideoPlayerViewModel
-    private lazy var screen = QuickVideoPlayerViewController(player: viewModel.player)
-    private lazy var playerHost = QuickLayoutViewControllerRepresentable(screen)
+    private(set) lazy var screen = viewModel.makePlayer(in: self)
+    private let playerHost = UIView()
     private lazy var details = VideoDetailView(viewModel: viewModel)
     private let playerNavigation = VideoPlayerNavigationView()
     private lazy var commentItem = UIBarButtonItem(image: UIImage(systemName: "square.and.pencil"), primaryAction: UIAction { [weak self] _ in
@@ -23,12 +23,14 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
         self?.shareVideo()
     })
     private let roomMediaActivity = RoomFloatingWindowCoordinator.MediaActivity()
-    private var statusObservation: NSKeyValueObservation?
+    private var statusObservation: Task<Void, Never>?
     private var initialPlay = true
     private var portraitReadingPosition: (collection: UICollectionView, anchor: CollectionReadingAnchor, width: CGFloat)?
     private var preparePlayback: Task<Void, Never>?
+    private weak var pictureInPictureScene: UIWindowScene?
     private weak var pictureInPictureNavigation: UINavigationController?
-    var pictureInPictureDidChange: ((VideoPlayerViewController?) -> Void)?
+    private var releaseAfterHandoff: Task<Void, Never>?
+    var pictureInPictureDidChange: ((VideoDetailViewController?) -> Void)?
 
     init(video: VideoItem, library: VideoLibraryStore) {
         viewModel = VideoPlayerViewModel(video: video, library: library)
@@ -36,19 +38,33 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    isolated deinit {
+        statusObservation?.cancel()
+        releaseAfterHandoff?.cancel()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.largeTitleDisplayMode = .never
         playerNavigation.goBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         view.backgroundColor = .black
+        if #available(iOS 17, *) {
+            registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (controller: VideoDetailViewController, _) in
+                controller.invalidateInterfaceOrientationPolicy()
+            }
+        }
+        screen.episodeSource = viewModel
+        screen.setInlineContainer(playerHost, in: self)
         screen.inlineControlsOverlay = playerNavigation
-        statusObservation = viewModel.player.observe(\.timeControlStatus) { [weak self] _, _ in
-            Task { @MainActor in
+        let states = viewModel.session.states()
+        statusObservation = Task { [weak self] in
+            for await state in states {
                 guard let self else { return }
-                switch self.viewModel.player.timeControlStatus {
-                case .playing: self.roomMediaActivity.update(active: true, from: self)
-                case .paused: self.roomMediaActivity.update(active: false, from: self)
-                default: break // 短暂缓冲保留已经开始的播放请求。
+                viewModel.adoptPlayingItem(state.item?.id)
+                switch state.playbackState {
+                case .playing: roomMediaActivity.update(active: true, from: self)
+                case .paused, .ended, .failed, .idle: roomMediaActivity.update(active: false, from: self)
+                default: break
                 }
             }
         }
@@ -87,6 +103,9 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if #available(iOS 16, *), supportedInterfaceOrientations == .portrait {
+            invalidateInterfaceOrientationPolicy()
+        }
         // 外部关闭全屏时，也要在详情页布局完成后恢复阅读位置。
         DispatchQueue.main.async { [weak self] in self?.restorePortraitReadingPosition() }
         // 与聊天的音频操作按顺序配置，在开始播放前激活影片所需的音频会话。
@@ -185,6 +204,16 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
         .safeAreaPadding(.top)
     }
 
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        resolvedInterfaceOrientationPolicy ?? super.supportedInterfaceOrientations
+    }
+
+    var interfaceOrientationPolicy: UIInterfaceOrientationMask? {
+        if let mask = screen.demoFullscreenInterfaceOrientations { return mask }
+        guard traitCollection.userInterfaceIdiom == .phone else { return nil }
+        return traitCollection.horizontalSizeClass == .compact ? .portrait : .all
+    }
+
     override var prefersStatusBarHidden: Bool { true }
 
     override func accessibilityPerformEscape() -> Bool {
@@ -227,33 +256,41 @@ final class VideoPlayerViewController: LocalizedQuickLayoutHostingController, Ap
     }
 }
 
-extension VideoPlayerViewController: AVPictureInPictureControllerDelegate {
-    func pictureInPictureControllerWillStartPictureInPicture(_ controller: AVPictureInPictureController) {
+extension VideoDetailViewController: VideoPlayerPictureInPictureDelegate {
+    func videoPlayerWillStartPictureInPicture(_ player: VideoPlayerViewController) {
+        releaseAfterHandoff?.cancel()
         pictureInPictureNavigation = navigationController
+        pictureInPictureScene = view.window?.windowScene
         pictureInPictureDidChange?(self)
     }
 
-    func pictureInPictureController(_ controller: AVPictureInPictureController,
-                              failedToStartPictureInPictureWithError error: Error) {
-        finishPictureInPicture()
+    func videoPlayer(_ player: VideoPlayerViewController, failedToStartPictureInPictureWithError error: any Error) {
+        releasePictureInPictureHost()
     }
 
-    func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
-        finishPictureInPicture()
+    func videoPlayerDidStopPictureInPicture(_ player: VideoPlayerViewController) {
+        guard player.pictureInPictureState == .stopping else { releasePictureInPictureHost(); return }
+        let states = player.pictureInPictureStates()
+        releaseAfterHandoff = Task { [weak self] in
+            for await state in states {
+                guard !Task.isCancelled else { return }
+                if state != .stopping {
+                    self?.releasePictureInPictureHost()
+                    return
+                }
+            }
+        }
     }
 
-    private func finishPictureInPicture() {
+    private func releasePictureInPictureHost() {
+        pictureInPictureScene = nil
         pictureInPictureNavigation = nil
-        if viewIfLoaded?.window == nil { resignActiveTab() }
         pictureInPictureDidChange?(nil)
     }
 
-    func pictureInPictureController(_ controller: AVPictureInPictureController,
-                              restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
-        guard let navigation = pictureInPictureNavigation ?? navigationController else {
-            completionHandler(false)
-            return
-        }
+    func videoPlayer(_ player: VideoPlayerViewController, restoreHostForPictureInPictureStopIn scene: UIWindowScene) async -> Bool {
+        guard let navigation = pictureInPictureNavigation ?? navigationController,
+              pictureInPictureScene === scene, !Task.isCancelled else { return false }
         (navigation.tabBarController as? AppTabBarController)?.select(.video)
         if navigation.viewControllers.contains(self) {
             navigation.popToViewController(self, animated: false)
@@ -261,16 +298,29 @@ extension VideoPlayerViewController: AVPictureInPictureControllerDelegate {
             navigation.pushViewController(self, animated: false)
         }
         if presentedViewController != nil {
-            dismiss(animated: false) { completionHandler(true) }
-        } else {
-            completionHandler(navigation.visibleViewController === self)
+            await withCheckedContinuation { continuation in
+                dismiss(animated: false) { continuation.resume() }
+            }
         }
+        if let transition = navigation.transitionCoordinator {
+            let completed = await withCheckedContinuation { result in
+                if !transition.animate(alongsideTransition: nil, completion: { result.resume(returning: !$0.isCancelled) }) {
+                    result.resume(returning: !transition.isCancelled)
+                }
+            }
+            guard completed else { return false }
+        }
+        navigation.view.layoutIfNeeded()
+        guard !Task.isCancelled, navigation.visibleViewController === self, playerHost.window?.windowScene === scene else { return false }
+        view.layoutIfNeeded()
+        player.setInlineContainer(playerHost, in: self)
+        return true
     }
 }
 
 #if DEBUG
 @available(iOS 17.0, *)
 #Preview("影片播放详情") {
-    UINavigationController(rootViewController: VideoPlayerViewController(video: VideoPreviewData.film, library: VideoPreviewData.makeLibrary()))
+    UINavigationController(rootViewController: VideoDetailViewController(video: VideoPreviewData.film, library: VideoPreviewData.makeLibrary()))
 }
 #endif

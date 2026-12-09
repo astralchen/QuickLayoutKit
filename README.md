@@ -1372,40 +1372,35 @@ final class ParentViewController: QuickLayoutHostingController {
 
 ### 视频播放器
 
-`QuickVideoPlayerViewController` 接收宿主持有的 `AVPlayer`。将控制器嵌入 UIKit 或
-QuickLayout 页面后，使用同一个播放器切换媒体、播放和暂停。内嵌与全屏共用时间线，
-全屏控制栏提供倍速菜单。
+`VideoPlayerViewController` 是 UIKit 视图控制器。详情页持有一个播放会话，把子控制器嵌入内容栏。用户点击全屏后，画面移至来源窗口。退出时继续使用同一媒体项、进度和倍速。
 
 ```swift
-import AVFoundation
 import QuickLayoutKit
+import UIKit
 
-final class FilmPage: QuickLayoutHostingController {
-    private let player = AVPlayer()
-    private lazy var playback = QuickVideoPlayerViewController(player: player)
-    private lazy var playerHost = QuickLayoutViewControllerRepresentable(playback, parent: self)
+@MainActor
+final class FilmPage: UIViewController {
+    private let session = VideoPlayerSession()
+    private lazy var playback = VideoPlayerViewController(session: session)
 
-    override var body: Layout { playerHost.resizable() }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(playback)
+        playback.view.frame = view.bounds
+        playback.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(playback.view)
+        playback.didMove(toParent: self)
+    }
 
-    func play(url: URL) {
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        player.play()
+    func play(id: String, url: URL) {
+        session.load(.init(id: id, url: url), autoplay: true)
     }
 }
 ```
 
-使用 `setFullscreen(_:animated:)` 切换全屏，使用 `playbackSpeed` 设置倍速。
-切换期间，当前播放图层随画面从内嵌位置缩放到窗口，再由全屏容器接管。
-窗口同时旋转时，视频随系统旋转动画移动。可在 iPhone 模拟器中运行
-[全屏转场对照示例](Experiments/VideoFullscreenTransition/VideoFullscreenTransition.xcodeproj)。
-默认演示实时缩放，在 Scheme 的启动参数中加入 `dissolve` 可对照之前的淡入淡出流程。
-手机播放页由竖屏转到横屏时自动进入全屏，转回竖屏恢复详情页。宿主可将
-`automaticallyEntersFullscreenOnRotation` 设为 `false` 关闭此行为。
-需要画中画时，启用 `allowsPictureInPicturePlayback`，由宿主配置后台音频与
-播放会话，并通过 `pictureInPictureDelegate` 恢复页面。Demo 的视频详情页展示了完整接入。
+也可以用 `playback.setInlineContainer(container, in: self)` 完成上述嵌入。进入全屏时子控制器的根视图留在详情页，同一播放层随内部画面移至窗口。通过 `session.states()` 观察播放状态，通过 `session.progressUpdates()` 更新时间轴。业务可调用 `try await playback.enterFullscreen()` 和 `exitFullscreen()`。手机全屏通过来源场景请求系统方向。详情页可按[组合容器中的屏幕方向](#组合容器中的屏幕方向)接入，全屏时采用播放器的声明，退出后恢复当前宿主的策略。系统拒绝时按当前窗口全屏，原生按钮菜单与时间轴始终同向。系统画中画由用户手动开启，App 配置音频会话及后台音频能力。跨页面播放时由来源场景持有播放器并提供恢复委托，观看结束时从 `await playback.finishViewing()` 取得保存进度的快照。[全屏转场实验](Experiments/VideoFullscreenTransition/VideoFullscreenTransition.xcodeproj)
 
-播放器使用 `QuickLayoutSlider` 显示时间线。内嵌与全屏共用 `timelineSliderStyle` 和 `timelineTrackConfiguration`。
-拖动时播放器显示目标帧和时间，松手后定位，取消时收起预览并恢复当前播放时间。
+需要业务字幕时，在当前媒体的提示开始时设置 `playback.subtitleText`，结束时设为 `nil`。两行字幕可用换行符分隔；布局会跟随实际画面，并避开自定义控件登记的遮挡视图。媒体自带的字幕轨沿用 AVFoundation 的选择和渲染。[播放器架构与 API](Docs/VideoPlayerArchitectureAndAPI.md) · [验收进度](Docs/VideoPlayerDevelopmentPlan.md#本轮验收进度)
 
 ### 通用数值滑块
 

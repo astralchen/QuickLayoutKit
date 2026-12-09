@@ -1,76 +1,49 @@
-import AVKit
+import AVFoundation
+import QuickLayoutKit
 import UIKit
 
-/// 在同一详情页、同一影片上对照两种转场。启动参数 dissolve 使用旧流程，默认演示实时画面缩放。
+/// 以同一时间码重复进出全屏，供逐帧检查画面连续性。
 final class ComparisonViewController: UIViewController {
-    private let player = AVPlayer()
-    private lazy var playback = QuickVideoPlayerViewController(player: player)
+    private let session = VideoPlayerSession()
+    private lazy var playback = VideoPlayerViewController(session: session)
     private let slot = UIView()
     private let detail = UILabel()
-    private let baseline = ProcessInfo.processInfo.arguments.contains("dissolve")
-    private var baselineHost: UIViewController?
-    private var started = false
+    private var run: Task<Void, Never>?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        detail.text = baseline ? "影片详情 · 淡入淡出" : "影片详情 · 实时画面缩放"
-        detail.font = .preferredFont(forTextStyle: .headline)
-        view.addSubview(detail)
-        slot.backgroundColor = .black
+        detail.text = "影片详情 · 实时画面往返"
         view.addSubview(slot)
-        addChild(playback)
-        slot.addSubview(playback.view)
-        playback.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        playback.didMove(toParent: self)
-        if baseline { playback.automaticallyEntersFullscreenOnRotation = false }
+        view.addSubview(detail)
+        playback.setInlineContainer(slot, in: self)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let width = view.bounds.width
         slot.frame = CGRect(x: 0, y: view.safeAreaInsets.top, width: width, height: min(width * 9 / 16, view.bounds.height * 0.55))
-        if playback.view.superview === slot { playback.view.frame = slot.bounds }
         detail.frame = CGRect(x: 20, y: slot.frame.maxY + 8, width: width - 40, height: 44)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard !started, let url = Bundle.main.url(forResource: "bunny", withExtension: "mp4") else { return }
-        started = true
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        Task { @MainActor in
-            await player.seek(to: CMTime(seconds: 3.8, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-            player.play()
-            try? await Task.sleep(nanoseconds: 750_000_000)
-            switchMode(true)
-            try? await Task.sleep(nanoseconds: 1_400_000_000)
-            switchMode(false)
-        }
-    }
-
-    private func switchMode(_ fullscreen: Bool) {
-        if !baseline {
-            playback.setFullscreen(fullscreen, animated: true)
-        } else if fullscreen {
-            let host = UIViewController()
-            baselineHost = host
-            host.modalPresentationStyle = .fullScreen
-            host.modalTransitionStyle = .crossDissolve
-            host.view.addSubview(playback.view)
-            playback.view.frame = host.view.bounds
-            let scene = view.window?.windowScene
-            present(host, animated: true) {
-                scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+        guard run == nil, let url = Bundle.main.url(forResource: "bunny", withExtension: "mp4") else { return }
+        let paused = ProcessInfo.processInfo.arguments.contains("--paused")
+        session.load(.init(id: "bunny", url: url), startAt: CMTime(seconds: 3.8, preferredTimescale: 600), autoplay: !paused)
+        run = Task { [weak self] in
+            guard let self else { return }
+            for await state in session.states() {
+                if case .failed = state.playbackState { return }
+                if case .playing = state.playbackState, !paused { break }
+                if case .paused = state.playbackState, paused { break }
             }
-        } else {
-            let scene = baselineHost?.view.window?.windowScene
-            baselineHost?.dismiss(animated: true) { [self] in
-                slot.addSubview(playback.view)
-                playback.view.frame = slot.bounds
-                baselineHost = nil
-                scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
-            }
+            try? await Task.sleep(for: .milliseconds(800))
+            print("VIDEO_AUDIT enter position=\(session.state.progress.position.seconds)")
+            try? await playback.enterFullscreen()
+            try? await Task.sleep(for: .seconds(1))
+            try? await playback.exitFullscreen()
+            print("VIDEO_AUDIT inline position=\(session.state.progress.position.seconds)")
         }
     }
 

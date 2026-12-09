@@ -72,31 +72,45 @@ private final class VideoCanvas: UIView {
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
 
-final class VideoSpeedButton: UIButton {
+final class PlaybackMenuButton: UIButton {
     var menuVisibilityChanged: ((Bool) -> Void)?
 
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                          willDisplayMenuFor configuration: UIContextMenuConfiguration,
-                                         animator: UIContextMenuInteractionAnimating?) {
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
         super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
         menuVisibilityChanged?(true)
     }
 
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                          willEndFor configuration: UIContextMenuConfiguration,
-                                         animator: UIContextMenuInteractionAnimating?) {
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
         super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
         menuVisibilityChanged?(false)
     }
 }
 
 final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
+    let subtitle = UILabel()
+    weak var panel: UIScrollView?
     private let canvas = VideoCanvas()
     var playerLayer: AVPlayerLayer { canvas.playerLayer }
     let play = UIButton(type: .system)
     let expand = UIButton(type: .system)
-    let speed = VideoSpeedButton(type: .system)
+    let speed = PlaybackMenuButton(type: .system)
     let pip = UIButton(type: .system)
+    let more = PlaybackMenuButton(type: .system)
+    private let overlayHost = PlayerOverlayHost()
+    private var replacements: [PlayerControlPart: UIView] = [:]
+    private let cover = UIView()
+    private let failureStack = UIStackView()
+    private let failureMessage = UILabel()
+    let retry = UIButton(type: .system)
+    private let loading = UIActivityIndicatorView(style: .medium)
+    private var firstFrameObservation: NSKeyValueObservation?
+    private var firstItemObservation: NSKeyValueObservation?
+    private var rectObservation: NSKeyValueObservation?
+    private var hasShownFrame = false
     let slider = QuickLayoutSlider()
     private let time = UILabel()
     private let preview = UIView()
@@ -117,6 +131,9 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
             setNeedsLayout()
         }
     }
+    var doubleTapped: ((Bool) -> Void)?
+    var longPressed: ((Bool) -> Void)?
+    var gesturesAllowed: (() -> (Bool, Bool))?
     var tapped: (() -> Void)?
     var fullscreen = false { didSet { setNeedsLayout() } }
     private(set) var controlsVisible = true
@@ -128,12 +145,51 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .black
         clipsToBounds = true
         addSubview(canvas)
+        rectObservation = playerLayer.observe(\.videoRect) { [weak self] _, _ in
+            Task { @MainActor in self?.setNeedsLayout() }
+        }
+        cover.backgroundColor = .black
+        cover.isUserInteractionEnabled = false
+        cover.addSubview(loading)
+        loading.color = .white
+        addSubview(cover)
+        subtitle.numberOfLines = 0
+        subtitle.textAlignment = .center
+        subtitle.textColor = .white
+        subtitle.backgroundColor = UIColor(white: 0.1, alpha: 0.94)
+        subtitle.font = .preferredFont(forTextStyle: .body)
+        subtitle.adjustsFontForContentSizeCategory = true
+        subtitle.accessibilityIdentifier = "playback.subtitle"
+        subtitle.isUserInteractionEnabled = false
+        addSubview(subtitle)
         addSubview(controls)
         controls.layer.addSublayer(shade)
         shade.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.78).cgColor]
-        for control in [play, expand, speed, pip, slider, time] { controls.addSubview(control) }
+        for control in [play, expand, speed, pip, more, slider, time] { controls.addSubview(control) }
+        controls.addSubview(overlayHost)
+        overlayHost.isHidden = true
+        more.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
+        more.accessibilityIdentifier = "playback.more"
+        loading.accessibilityIdentifier = "playback.loading"
+        failureStack.axis = .vertical
+        failureStack.alignment = .center
+        failureStack.isHidden = true
+        failureMessage.font = .preferredFont(forTextStyle: .body)
+        failureMessage.adjustsFontForContentSizeCategory = true
+        failureMessage.textColor = .white
+        failureMessage.textAlignment = .center
+        failureMessage.numberOfLines = 0
+        failureMessage.accessibilityIdentifier = "playback.failure"
+        retry.accessibilityIdentifier = "playback.retry"
+        retry.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        retry.titleLabel?.adjustsFontForContentSizeCategory = true
+        failureStack.addArrangedSubview(failureMessage)
+        failureStack.addArrangedSubview(retry)
+        retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        retry.widthAnchor.constraint(greaterThanOrEqualToConstant: 64).isActive = true
+        controls.addSubview(failureStack)
         controls.tintColor = .white
-        for button in [play, expand, speed, pip] {
+        for button in [play, expand, speed, pip, more] {
             button.tintColor = .white
             button.setPreferredSymbolConfiguration(.init(pointSize: 19, weight: .semibold), forImageIn: .normal)
             button.layer.shadowColor = UIColor.black.cgColor
@@ -146,7 +202,6 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         time.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedDigitSystemFont(ofSize: 13, weight: .medium))
         speed.titleLabel?.font = .preferredFont(forTextStyle: .callout)
         speed.titleLabel?.adjustsFontForContentSizeCategory = true
-        speed.showsMenuAsPrimaryAction = true
         pip.setImage(UIImage(systemName: "pip.enter"), for: .normal)
         pip.isHidden = true
         play.accessibilityIdentifier = "playback.play"
@@ -195,15 +250,33 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         }
         slider.precisionDidChange = { [weak self] fine in self?.updateScrubHint(fine) }
         let tap = UITapGestureRecognizer(target: self, action: #selector(toggleControls))
+        let twice = UITapGestureRecognizer(target: self, action: #selector(doubleTap(_:)))
+        twice.numberOfTapsRequired = 2
+        twice.delegate = self
+        addGestureRecognizer(twice)
+        tap.require(toFail: twice)
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(hold(_:)))
+        hold.delegate = self
+        addGestureRecognizer(hold)
         tap.delegate = self
         addGestureRecognizer(tap)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    @objc private func doubleTap(_ gesture: UITapGestureRecognizer) { doubleTapped?(gesture.location(in: self).x >= bounds.midX) }
+    @objc private func hold(_ gesture: UILongPressGestureRecognizer) {
+        switch gesture.state {
+        case .began: longPressed?(true)
+        case .ended, .failed, .cancelled: longPressed?(false)
+        default: break
+        }
+    }
     @objc private func toggleControls() { tapped?() }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if let tap = gestureRecognizer as? UITapGestureRecognizer, tap.numberOfTapsRequired == 2, gesturesAllowed?().0 != true { return false }
+        if gestureRecognizer is UILongPressGestureRecognizer, gesturesAllowed?().1 != true { return false }
         var view = touch.view
         while let current = view, current !== self {
             if current is UIControl { return false }
@@ -213,12 +286,14 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     func setControlsVisible(_ visible: Bool) {
-        controlsVisible = visible
-        controls.isHidden = !visible
+        controlsVisible = visible || !failureStack.isHidden
+        controls.isHidden = !controlsVisible
+        setNeedsLayout()
     }
 
     /// 控制按钮在切换布局时短暂淡出，视频图层始终保持不透明。
     func setControlsTransitioning(_ transitioning: Bool, animated: Bool) {
+        if !animated { controls.layer.removeAllAnimations() }
         let changes = { self.controls.alpha = transitioning ? 0 : 1 }
         if animated && !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: changes)
@@ -230,13 +305,16 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
     func showScrubPreview(_ visible: Bool) {
         preview.isHidden = !visible
         time.isHidden = visible
-        for control in [play, expand, speed, pip] { control.alpha = visible ? 0 : 1 }
+        for control in [play, expand, speed, pip, more] { control.alpha = visible ? 0 : 1 }
         thumbnail.image = nil
         updateScrubHint(false)
         setNeedsLayout()
     }
 
     private func updateLocalizedControls() {
+        failureMessage.text = localization.text("Video unavailable")
+        retry.setTitle(localization.text("Retry"), for: .normal)
+        more.accessibilityLabel = localization.text("More")
         pip.accessibilityLabel = localization.text("Picture in Picture")
         slider.accessibilityLabel = localization.text("Playback position")
         updateScrubHint(slider.isPrecisionScrubbing)
@@ -311,27 +389,205 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         return String(format: "%02ld:%02ld", value / 60, value % 60)
     }
 
+    func bindFirstFrame(to item: AVPlayerItem?) {
+        failureStack.isHidden = true
+        firstFrameObservation = nil
+        firstItemObservation = nil
+        hasShownFrame = false
+        cover.isHidden = false
+        if item != nil { loading.startAnimating() } else { loading.stopAnimating() }
+        guard let item else { return }
+        let reveal: @MainActor @Sendable () -> Void = { [weak self, weak item] in
+            guard let self, let item, self.playerLayer.player?.currentItem === item,
+                  self.failureStack.isHidden, item.status == .readyToPlay, self.playerLayer.isReadyForDisplay, !self.hasShownFrame else { return }
+            self.hasShownFrame = true
+            self.cover.isHidden = true
+            self.loading.stopAnimating()
+            self.setNeedsLayout()
+        }
+        firstFrameObservation = playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { _, _ in
+            Task { @MainActor in reveal() }
+        }
+        firstItemObservation = item.observe(\.status, options: [.initial, .new]) { _, _ in
+            Task { @MainActor in reveal() }
+        }
+    }
+
+    func setPlaybackFailed(_ failed: Bool) {
+        guard failureStack.isHidden == failed else { return }
+        failureStack.isHidden = !failed
+        if failed {
+            loading.stopAnimating()
+            cover.isHidden = false
+            controls.bringSubviewToFront(failureStack)
+            UIAccessibility.post(notification: .layoutChanged, argument: failureMessage)
+        }
+        setNeedsLayout()
+    }
+
+    var fullscreenFocusTarget: UIView? {
+        let button = replacements[.fullscreenButton] ?? expand
+        return button.window == nil ? nil : button
+    }
+
+    var displayedVideoRect: CGRect { canvas.convert(playerLayer.videoRect, to: self) }
+
+    /// Try the full picture first, then the free rectangles beside or above each obstruction.
+    static func subtitleFrame(in picture: CGRect, avoiding obstacles: [CGRect], fitting: (CGFloat) -> CGSize) -> CGRect {
+        guard !picture.isNull, !picture.isEmpty else { return .zero }
+        let spaces = SheetRegionGeometry.excluding(obstacles, from: [picture])
+        var best = CGRect.zero
+        for space in spaces where space.width >= 16 {
+            let size = fitting(space.width)
+            guard size.height <= space.height, size.width <= space.width else { continue }
+            let x = min(max(picture.midX - size.width / 2, space.minX), space.maxX - size.width)
+            let frame = CGRect(x: x, y: space.maxY - size.height, width: size.width, height: size.height)
+            if best.isEmpty || size.height < best.height || (size.height == best.height && frame.maxY > best.maxY) { best = frame }
+        }
+        return best
+    }
+
+    private func layoutSubtitle(in safe: CGRect, occlusions: [CGRect]) {
+        guard subtitle.text?.isEmpty == false else { subtitle.isHidden = true; return }
+        var obstacles: [UIView] = [panel].compactMap { $0 }
+        if controlsVisible {
+            if let overlay = overlayHost.overlay {
+                overlay.layoutIfNeeded()
+                obstacles += (overlay as? any PlayerFullHeightOverlay)?.subtitleAvoidanceViews ?? [overlay]
+            } else {
+                obstacles += Self.parts.map { replacements[$0] ?? defaultView($0) } + [speed, time]
+            }
+            if !preview.isHidden { obstacles += [thumbnail, previewTime, scrubHint, chapters] }
+        }
+        func visibleRect(_ view: UIView) -> CGRect? {
+            var ancestor: UIView? = view
+            while let current = ancestor, current !== self {
+                guard !current.isHidden, current.alpha > 0.01 else { return nil }
+                ancestor = current.superview
+            }
+            guard ancestor === self else { return nil }
+            return view.convert(view.bounds, to: self).insetBy(dx: -3, dy: -3)
+        }
+        let area = displayedVideoRect.intersection(safe).insetBy(dx: 4, dy: 4)
+        func fit() -> CGRect {
+            Self.subtitleFrame(in: area, avoiding: obstacles.compactMap(visibleRect) + occlusions) { width in
+                let size = self.subtitle.sizeThatFits(CGSize(width: width - 8, height: CGFloat.greatestFiniteMagnitude))
+                return CGSize(width: ceil(size.width) + 8, height: ceil(size.height) + 2)
+            }
+        }
+        var frame = fit()
+        if frame.isEmpty, !preview.isHidden, !thumbnail.isHidden {
+            thumbnail.isHidden = true
+            frame = fit()
+        }
+        subtitle.isHidden = frame.isEmpty
+        subtitle.frame = frame
+    }
+
+    func defaultView(_ part: PlayerControlPart) -> UIView {
+        switch part {
+        case .playbackButton: play
+        case .timeline: slider
+        case .fullscreenButton: expand
+        case .moreButton: more
+        case .pictureInPictureButton: pip
+        }
+    }
+
+    static let parts: [PlayerControlPart] = [.playbackButton, .timeline, .fullscreenButton, .moreButton, .pictureInPictureButton]
+
+    func resetControlViews() {
+        for view in replacements.values { view.removeFromSuperview() }
+        replacements.removeAll()
+        overlayHost.overlay?.removeFromSuperview()
+        overlayHost.overlay = nil
+        overlayHost.isHidden = true
+        for part in Self.parts {
+            let view = defaultView(part)
+            controls.insertSubview(view, belowSubview: preview)
+        }
+        time.isHidden = false
+        shade.isHidden = false
+        setNeedsLayout()
+    }
+
+    func install(_ view: UIView, for part: PlayerControlPart) {
+        guard view !== defaultView(part) else { return }
+        defaultView(part).removeFromSuperview()
+        replacements[part] = view
+        controls.insertSubview(view, belowSubview: preview)
+    }
+
+    func installOverlay(_ overlay: UIView) {
+        for part in Self.parts where defaultView(part).superview === controls { defaultView(part).removeFromSuperview() }
+        overlayHost.overlay = overlay
+        overlayHost.addSubview(overlay)
+        more.isHidden = false
+        overlayHost.isHidden = false
+        overlayHost.accessibilityElementsHidden = false
+        time.isHidden = true
+        shade.isHidden = true
+        setNeedsLayout()
+    }
+
+    func updateCustomControls(using controller: VideoPlayerViewController) {
+        for view in Array(replacements.values) + [overlayHost.overlay].compactMap({ $0 }) {
+            (view as? any PlayerControlsUpdating)?.updateControls(using: controller)
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
         var divisions: [CGRect] = []
+        var occlusions: [CGRect] = []
         #if compiler(>=6.4)
-        if #available(iOS 27.1, *), fullscreen { divisions = reservedRegions(kind: .division).map(\.frame) }
+        if #available(iOS 27.1, *), fullscreen {
+            divisions = reservedRegions(kind: .division).map(\.frame)
+            occlusions = reservedRegions(kind: .occlusion).map(\.frame)
+        }
         #endif
         let regions = VideoPlaybackRegions(bounds: bounds, divisions: divisions, rightToLeft: rtl)
+        cover.frame = regions.picture
+        loading.center = CGPoint(x: cover.bounds.midX, y: cover.bounds.midY)
         canvas.frame = regions.picture
         controls.frame = bounds
         inlineOverlay?.isHidden = fullscreen || !preview.isHidden
         inlineOverlay?.frame = bounds
-        let safe = bounds.inset(by: safeAreaInsets)
+        var safe = bounds.inset(by: safeAreaInsets)
+        if fullscreen, let window {
+            safe = safe.intersection(convert(window.safeAreaLayoutGuide.layoutFrame, from: window))
+        }
+        func usable(_ region: CGRect) -> CGRect {
+            let candidates = SheetRegionGeometry.excluding(occlusions, from: [safe.intersection(region)])
+            return candidates.max { $0.width * $0.height < $1.width * $1.height } ?? .zero
+        }
+        let controlArea = usable(regions.controls)
+        if let panel, let stack = panel.subviews.first(where: { $0 is UIStackView }) {
+            let available = controlArea.insetBy(dx: 8, dy: 8)
+            if !available.isEmpty {
+                let bottom = available.width < 480
+                let width = bottom ? available.width : min(380, available.width * 0.65)
+                let content = stack.systemLayoutSizeFitting(CGSize(width: width, height: 0),
+                    withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+                let height = min(content.height, available.height * (bottom ? 0.65 : 1))
+                panel.frame = CGRect(x: rtl || bottom ? available.minX : available.maxX - width,
+                                     y: bottom ? available.maxY - height : available.midY - height / 2,
+                                     width: width, height: height)
+                panel.layoutIfNeeded()
+            }
+        }
         let font = time.font!
         let row = max(44, ceil(font.lineHeight) + 4)
-        let bar = regions.controlRow(in: safe, height: row)
+        let bar = regions.controlRow(in: controlArea, height: row)
+        defer { layoutSubtitle(in: safe, occlusions: occlusions) }
         guard !bar.isEmpty else { return }
         let width = bar.width
         let left = bar.minX
         let y = bar.minY
-        let lastWidth = fullscreen ? min(width / 3, max(54, speed.intrinsicContentSize.width + 12)) : 44
+        let separateTimeline = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || width < 245
+        let showsSpeed = fullscreen && !separateTimeline
+        let lastWidth = showsSpeed ? min(width / 3, max(54, speed.intrinsicContentSize.width + 12)) : 44
         // 始终使用单行。空间不足时优先保留可拖动轨道，并缩短可视时间；旁白仍读出完整时间。
         let fullTime = elapsedText + " / " + durationText
         let availableTimeWidth = max(0, width - 52 - lastWidth - 64)
@@ -341,27 +597,59 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         func rect(_ x: CGFloat, _ top: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
             CGRect(x: left + (rtl ? width - x - w : x), y: top, width: w, height: h)
         }
-        play.frame = rect(0, y, 44, row)
-        speed.isHidden = !fullscreen
-        speed.frame = rect(width - lastWidth, y, lastWidth, row)
-        if fullscreen {
-            let picture = safe.intersection(regions.picture)
-            expand.frame = CGRect(x: rtl ? picture.maxX - 48 : picture.minX + 4, y: picture.minY, width: 44, height: 44)
-            pip.frame = CGRect(x: rtl ? picture.minX + 4 : picture.maxX - 48, y: picture.minY, width: 44, height: 44)
-        } else {
-            expand.frame = rect(width - 44, y, 44, row)
+        let picture = usable(regions.picture)
+        if !failureStack.isHidden {
+            // Keep both the top navigation row and the timeline clear on a short inline player.
+            let top = min(picture.maxY, picture.minY + 44)
+            let bottom = min(picture.maxY, separateTimeline ? y - row : y)
+            let area = CGRect(x: picture.minX + 8, y: top, width: max(0, picture.width - 16), height: max(0, bottom - top))
+            failureStack.axis = area.height < failureMessage.font.lineHeight + 44 ? .horizontal : .vertical
+            failureStack.spacing = failureStack.axis == .horizontal ? 8 : 0
+            let size = failureStack.systemLayoutSizeFitting(CGSize(width: area.width, height: 0),
+                withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel)
+            let centerY = area.isEmpty ? picture.midY : area.midY
+            let width = min(size.width, area.width)
+            failureStack.frame = CGRect(x: picture.midX - width / 2, y: centerY - size.height / 2,
+                                        width: width, height: size.height)
+            controls.bringSubviewToFront(failureStack)
         }
+        let exitRect = fullscreen
+            ? CGRect(x: rtl ? picture.maxX - 48 : picture.minX + 4, y: picture.minY, width: 44, height: 44)
+            : rect(width - 44, y, 44, row)
+        let pipRect = fullscreen
+            ? CGRect(x: rtl ? picture.minX + 4 : picture.maxX - 48, y: picture.minY, width: 44, height: 44)
+            : CGRect(x: rtl ? safe.maxX - 96 : safe.minX + 52, y: safe.minY, width: 44, height: 44)
+        let timelineRect = separateTimeline ? rect(0, y - row, width, row) : rect(48, y, max(0, width - 52 - lastWidth - timeWidth), row)
+        let frames: [PlayerControlPart: CGRect] = [
+            .playbackButton: rect(0, y, 44, row), .fullscreenButton: exitRect,
+            .pictureInPictureButton: pipRect, .timeline: timelineRect,
+            .moreButton: CGRect(x: rtl ? picture.minX + 52 : picture.maxX - 96, y: picture.minY, width: 44, height: 44)
+        ]
+        for (part, frame) in frames {
+            let view = replacements[part] ?? defaultView(part)
+            if view.superview === controls { view.frame = frame }
+        }
+        speed.isHidden = !showsSpeed
+        speed.frame = rect(width - lastWidth, y, lastWidth, row)
+        if more.superview === controls { more.isHidden = !fullscreen }
         time.frame = rect(width - lastWidth - timeWidth, y, timeWidth, row)
-        slider.frame = rect(48, y, max(0, width - 52 - lastWidth - timeWidth), row)
+        if let overlay = overlayHost.overlay {
+            let height = overlay is any PlayerFullHeightOverlay ? controlArea.height :
+                min(controlArea.height, overlay.systemLayoutSizeFitting(CGSize(width: controlArea.width, height: 0),
+                    withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height)
+            overlayHost.frame = CGRect(x: controlArea.minX, y: controlArea.maxY - height, width: controlArea.width, height: height)
+            overlay.frame = overlayHost.bounds
+            if speed.superview === controls { speed.isHidden = true }
+        }
         let pictureArea = safe.intersection(regions.picture)
         if !pictureArea.isEmpty {
-            let bottom = min(pictureArea.maxY, slider.frame.minY) - 4
+            let bottom = min(pictureArea.maxY, timelineRect.minY) - 4
             layoutPreview(in: CGRect(x: pictureArea.minX, y: pictureArea.minY, width: pictureArea.width,
                                      height: max(0, bottom - pictureArea.minY)))
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let top = max(regions.controls.minY, min(slider.frame.minY, time.frame.minY) - 24)
+        let top = max(regions.controls.minY, min(timelineRect.minY, time.frame.minY) - 24)
         shade.frame = CGRect(x: regions.controls.minX, y: top, width: regions.controls.width, height: max(0, min(bounds.maxY, y + row + safeAreaInsets.bottom) - top))
         CATransaction.commit()
     }

@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class VideoFeatureUITests: XCTestCase {
-    /// 真机启用「自动开启画中画」时，从主屏幕的小窗恢复原播放页。
+    /// 真机从页面内手动开启画中画，恢复同一详情页。
     func testPictureInPictureHomeRoundTrip() throws {
         #if targetEnvironment(simulator)
         throw XCTSkip("此用例验证真机上的系统画中画窗口。")
@@ -16,8 +16,16 @@ final class VideoFeatureUITests: XCTestCase {
         app.cells["video.card.sintel"].firstMatch.tap()
         let player = app.otherElements["video.player"].firstMatch
         XCTAssertTrue(player.waitForExistence(timeout: 8))
-        // 等待内嵌影片开始播放，再触发系统的自动画中画转场。
-        Thread.sleep(forTimeInterval: 2)
+        // 暂停将控件固定在画面上，避免真机抓取辅助功能快照时按钮恰好自动隐藏。
+        let play = app.buttons["playback.play"].firstMatch
+        if !play.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        play.tap()
+        let entry = app.buttons["playback.pip"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        let enabled = NSPredicate(format: "enabled == true")
+        let ready = XCTNSPredicateExpectation(predicate: enabled, object: entry)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        entry.tap()
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let pip = springboard.windows["PIP-SBInteractionPassThroughView"].firstMatch
@@ -34,6 +42,67 @@ final class VideoFeatureUITests: XCTestCase {
         let back = app.buttons["video.action.back"].firstMatch
         if !back.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         XCTAssertTrue(back.isHittable)
+        #endif
+    }
+
+    func testBackgroundFromInlineAndFullscreenRequiresManualPiP() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("此用例检查真机系统小窗。")
+        #else
+        try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported())
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let player = app.otherElements["video.player"].firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        let pip = XCUIApplication(bundleIdentifier: "com.apple.springboard").windows["PIP-SBInteractionPassThroughView"].firstMatch
+        for fullscreen in [false, true] {
+            if fullscreen {
+                let expand = app.buttons["playback.fullscreen"].firstMatch
+                if !expand.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+                expand.tap()
+                XCTAssertTrue(app.otherElements["playback.fullscreen.container"].firstMatch.waitForExistence(timeout: 5))
+            }
+            XCUIDevice.shared.press(.home)
+            XCTAssertFalse(pip.waitForExistence(timeout: 3))
+            app.activate()
+        }
+        #endif
+    }
+
+    func testClosingSystemPiPLeavesInlinePlayerPaused() throws {
+        #if targetEnvironment(simulator)
+        throw XCTSkip("此用例需要系统画中画窗口。")
+        #else
+        try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported())
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let player = app.otherElements["video.player"].firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        let play = app.buttons["playback.play"].firstMatch
+        if !play.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        play.tap()
+        let pausedLabel = play.label
+        let pipButton = app.buttons["playback.pip"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: pipButton)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        // 先恢复播放，再直接关闭正在播放的小窗。
+        play.tap()
+        pipButton.tap()
+        XCUIDevice.shared.press(.home)
+        let pip = XCUIApplication(bundleIdentifier: "com.apple.springboard").windows["PIP-SBInteractionPassThroughView"].firstMatch
+        XCTAssertTrue(pip.waitForExistence(timeout: 10))
+        let close = pip.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Close' OR label BEGINSWITH '关闭' OR label BEGINSWITH '關閉'")).firstMatch
+        if !close.exists || !close.isHittable { pip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap() }
+        close.tap()
+        app.activate()
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        XCTAssertEqual(play.label, pausedLabel)
         #endif
     }
 
@@ -70,9 +139,20 @@ final class VideoFeatureUITests: XCTestCase {
         let language = app.buttons["demo.language.menu"].firstMatch
         let back = app.buttons["video.action.back"].firstMatch
         let player = app.otherElements["video.player"].firstMatch
-        // 暂停后检查几何与语言切换，避免多次读取辅助功能树跨过自动隐藏期限。
         let play = app.buttons["playback.play"].firstMatch
-        if !play.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        let center = player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        if !play.exists { center.tap() }
+        if play.label == "暂停" { play.tap() }
+        let timeline = app.descendants(matching: .any)["playback.progress"].firstMatch
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        play.tap()
+        XCTAssertTrue(play.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(back.exists)
+        XCTAssertFalse(language.exists)
+        center.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 3))
+        XCTAssertTrue(language.exists)
+        // 暂停以稳定显示控件，再检查几何、语言菜单和返回操作。
         play.tap()
         XCTAssertTrue(back.isHittable)
         XCTAssertTrue(language.isHittable)
@@ -123,6 +203,7 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertEqual(speed.label, "播放速度")
         XCTAssertEqual(speed.value as? String, "1倍")
         let slider = app.descendants(matching: .any)["playback.progress"].firstMatch
+        XCTAssertGreaterThan(slider.frame.width, slider.frame.height)
         XCTAssertEqual(play.frame.midY, slider.frame.midY, accuracy: 1)
         XCTAssertEqual(speed.frame.midY, slider.frame.midY, accuracy: 1)
         let start = slider.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
@@ -137,14 +218,338 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertNotEqual(newPosition, oldPosition)
         capture("全屏单行控制栏")
         speed.tap()
-        let halfSpeed = app.buttons["0.5倍"].firstMatch
-        XCTAssertTrue(halfSpeed.waitForExistence(timeout: 4))
-        halfSpeed.tap()
-        XCTAssertEqual(speed.value as? String, "0.5倍")
+        XCTAssertFalse(app.scrollViews["playback.options"].exists)
+        let selectedSpeed = app.buttons["1.5倍"].firstMatch
+        XCTAssertTrue(selectedSpeed.waitForExistence(timeout: 4))
+        selectedSpeed.tap()
+        XCTAssertEqual(speed.value as? String, "1.5倍")
+        speed.tap()
+        XCTAssertTrue(selectedSpeed.waitForExistence(timeout: 4))
+        XCTAssertTrue(selectedSpeed.isSelected, app.debugDescription)
+        capture("倍速面板保留 1.5 倍选中状态")
+        selectedSpeed.tap()
         fullscreen.tap()
         XCTAssertTrue(app.segmentedControls["video.sections"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertTrue(play.isHittable)
         XCTAssertFalse(speed.exists)
+    }
+
+    /// 在合上的 Duo 启动，设置 DUO_VIDEO_POSES=1 并在四个具名活动处按提示开合 Device Hub。
+    func testDuoInlineAndFullscreenAcrossDisplays() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DUO_VIDEO_POSES"] == "1",
+                          "Requires the Duo Device Hub pose driver")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.bunny"].firstMatch.tap()
+        let player = app.otherElements["video.player"].firstMatch
+        let play = app.buttons["playback.play"].firstMatch
+        let toggle = app.buttons["playback.fullscreen"].firstMatch
+        let back = app.buttons["video.action.back"].firstMatch
+        let full = app.otherElements["playback.fullscreen.container"].firstMatch
+        let timeline = app.descendants(matching: .any)["playback.progress"].firstMatch
+        let window = app.windows.containing(.other, identifier: "video.player").firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        if !play.exists { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertTrue(play.waitForExistence(timeout: 4))
+        if play.label == "暂停" { play.tap() }
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).tap()
+        let position = try XCTUnwrap(timeline.value as? String)
+
+        func check(_ fullscreen: Bool, shortSide: CGFloat) {
+            let surface = fullscreen ? full : player
+            let ready = NSPredicate { _, _ in
+                guard surface.exists else { return false }
+                let frame = fullscreen ? surface.frame : window.frame
+                guard abs(min(frame.width, frame.height) - shortSide) < 1, toggle.isHittable else { return false }
+                // 短边相同的竖排播放器也能覆盖整窗，需检查外屏的横向限制和展开后的实际方向。
+                if fullscreen {
+                    return frame.width > frame.height && timeline.frame.width > timeline.frame.height
+                        && timeline.frame.midY > frame.midY
+                }
+                return true
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)],
+                                          timeout: 40), .completed, app.debugDescription)
+            XCTAssertEqual(timeline.value as? String, position)
+            XCTAssertEqual(play.label, "播放")
+            XCTAssertEqual(toggle.label, fullscreen ? "退出全屏" : "进入全屏")
+            XCTAssertEqual(back.exists, !fullscreen)
+            if fullscreen { capture(shortSide == 669 ? "Duo 展开内屏横向全屏" : "Duo 外屏仅横向全屏") }
+        }
+
+        func roundTrip(shortSide: CGFloat) {
+            toggle.tap()
+            check(true, shortSide: shortSide)
+            toggle.tap()
+            check(false, shortSide: shortSide)
+        }
+
+        check(false, shortSide: 466)
+        roundTrip(shortSide: 466)
+        XCTContext.runActivity(named: "Duo Open inline") { _ in check(false, shortSide: 669) }
+        roundTrip(shortSide: 669)
+        XCTContext.runActivity(named: "Duo Closed inline") { _ in check(false, shortSide: 466) }
+        toggle.tap()
+        check(true, shortSide: 466)
+        XCTContext.runActivity(named: "Duo Open fullscreen") { _ in check(true, shortSide: 669) }
+        XCTContext.runActivity(named: "Duo Closed fullscreen") { _ in check(true, shortSide: 466) }
+        toggle.tap()
+        check(false, shortSide: 466)
+    }
+
+    /// 从合上的外屏开始。按具名活动用 Device Hub 将外屏和展开的内屏各右转一圈。
+    func testOpenDuoFullscreenFollowsEveryQuarterTurn() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DUO_VIDEO_ROTATION"] == "1",
+                          "Requires the Duo Device Hub pose and rotation driver")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        let card = app.cells["video.card.preview-video-04"].firstMatch
+        if !card.isHittable { app.swipeUp() }
+        card.tap()
+        let player = app.otherElements["video.player"].firstMatch
+        let play = app.buttons["playback.play"].firstMatch
+        XCTAssertTrue(player.waitForExistence(timeout: 8))
+        if !play.isHittable { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        if play.label == "暂停" { play.tap() }
+        let toggle = app.buttons["playback.fullscreen"].firstMatch
+        let full = app.otherElements["playback.fullscreen.container"].firstMatch
+        toggle.tap()
+        XCTAssertTrue(full.waitForExistence(timeout: 5))
+        let outerLandscape = NSPredicate { _, _ in
+            let frame = full.frame
+            return abs(frame.height - 466) < 1 && frame.width > frame.height
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: outerLandscape, object: nil)], timeout: 8), .completed)
+        for turn in 1...4 {
+            XCTContext.runActivity(named: "Duo 外屏右转 \(turn)") { _ in
+                // 左右横屏之间的 UIKit 旋转动画会临时改变容器的 AX frame，检查动画落定后的几何。
+                let start = ProcessInfo.processInfo.systemUptime
+                var stableSince: TimeInterval?
+                let settled = NSPredicate { _, _ in
+                    let now = ProcessInfo.processInfo.systemUptime
+                    guard now - start >= 2, outerLandscape.evaluate(with: nil) else {
+                        stableSince = nil
+                        return false
+                    }
+                    if stableSince == nil { stableSince = now }
+                    return now - (stableSince ?? now) >= 1
+                }
+                XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 10), .completed)
+            }
+        }
+        toggle.tap()
+        XCTAssertTrue(full.waitForNonExistence(timeout: 5))
+        XCTContext.runActivity(named: "Duo Open after inline round trip") { _ in
+            let window = app.windows.containing(.other, identifier: "video.player").firstMatch
+            let opened = NSPredicate { _, _ in
+                let frame = window.frame
+                return abs(min(frame.width, frame.height) - 669) < 1 && toggle.isHittable
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: opened, object: nil)],
+                                          timeout: 30), .completed)
+        }
+        toggle.tap()
+        let timeline = app.descendants(matching: .any)["playback.progress"].firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 5))
+        if play.label != "重新播放" {
+            timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            if play.label == "播放" { play.tap() }
+        }
+        let replay = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "重新播放"), object: play)
+        XCTAssertEqual(XCTWaiter.wait(for: [replay], timeout: 25), .completed)
+        let position = try XCTUnwrap(timeline.value as? String)
+        func check(wide: Bool) {
+            let upright = NSPredicate { _, _ in
+                let frame = full.frame
+                let bar = timeline.frame
+                return abs(min(frame.width, frame.height) - 669) < 1 && (frame.width > frame.height) == wide
+                    && bar.width > bar.height && bar.midY > frame.midY && toggle.frame.midY < frame.midY
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: upright, object: nil)],
+                                          timeout: 8), .completed, "全屏容器 \(full.frame)，进度条 \(timeline.frame)")
+            XCTAssertEqual(timeline.value as? String, position)
+        }
+        check(wide: true)
+        for turn in 1...4 {
+            XCTContext.runActivity(named: "Duo Rotate Right \(turn)") { _ in
+                check(wide: turn.isMultiple(of: 2))
+                capture("Duo 游戏全屏右转 \(turn)")
+            }
+        }
+        toggle.tap()
+        XCTAssertTrue(app.segmentedControls["video.sections"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// 从展开的内屏直接进入全屏。Device Hub 驱动在具名活动开始时合上设备。
+    func testFoldDuringFullscreenPlayback() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DUO_VIDEO_FOLD"] == "1")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.bunny"].firstMatch.tap()
+        let play = app.buttons["playback.play"].firstMatch
+        let toggle = app.buttons["playback.fullscreen"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8))
+        if play.label == "暂停" { play.tap() }
+        toggle.tap()
+        let full = app.otherElements["playback.fullscreen.container"].firstMatch
+        XCTAssertTrue(full.waitForExistence(timeout: 5))
+        XCTAssertEqual(min(full.frame.width, full.frame.height), 669, accuracy: 1)
+        let timeline = app.descendants(matching: .any)["playback.progress"].firstMatch
+        timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).tap()
+        if play.label != "暂停" { play.tap() }
+        let beforeFold = try XCTUnwrap(timeline.value as? String)
+        XCTContext.runActivity(named: "Duo 合回外屏播放") { _ in
+            let start = ProcessInfo.processInfo.systemUptime
+            var size = full.frame.size
+            while abs(size.width - 678) >= 1 || abs(size.height - 466) >= 1 {
+                XCTAssertFalse(abs(size.width - 466) < 1 && abs(size.height - 678) < 1, "外屏先出现了竖排全屏视频")
+                guard ProcessInfo.processInfo.systemUptime - start < 25 else {
+                    return XCTFail("未进入横向外屏，最后的全屏尺寸为 \(size)")
+                }
+                size = full.frame.size
+            }
+            capture("合回外屏后横向播放")
+        }
+        if !toggle.isHittable { full.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertEqual(play.label, "暂停")
+        let afterFold = try XCTUnwrap(timeline.value as? String)
+        XCTAssertNotEqual(beforeFold, afterFold, "合屏期间播放进度应继续前进")
+        toggle.tap()
+        XCTAssertTrue(app.segmentedControls["video.sections"].firstMatch.waitForExistence(timeout: 6))
+    }
+
+    func testNativePlaybackMenusAlignedWithWindow() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { if original.isPortrait || original.isLandscape { device.orientation = original } }
+        device.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+        let fullscreen = app.buttons["playback.fullscreen"].firstMatch
+        let slider = app.descendants(matching: .any)["playback.progress"].firstMatch
+        let play = app.buttons["playback.play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        if play.label == "暂停" { play.tap() }
+        XCTAssertTrue(fullscreen.waitForExistence(timeout: 5))
+        fullscreen.tap()
+        let more = app.buttons["playback.more"].firstMatch
+        let container = app.otherElements["playback.fullscreen.container"].firstMatch
+        XCTAssertTrue(container.waitForExistence(timeout: 5))
+        let window = app.windows.containing(.other, identifier: "playback.fullscreen.container").firstMatch
+        let landscapeOnly = expectsLandscapeOnly(in: window)
+        if landscapeOnly {
+            let landscape = NSPredicate { _, _ in window.frame.width > window.frame.height }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: nil)], timeout: 6), .completed)
+        }
+        if !more.isHittable { container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        XCTAssertGreaterThan(slider.frame.width, slider.frame.height)
+        if play.label == "播放" { play.tap() }
+        more.tap()
+        let speed = app.buttons["playback.speed"].firstMatch
+        let submenu = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND identifier != %@", "播放速度", "playback.speed")).firstMatch
+        XCTAssertTrue(submenu.waitForExistence(timeout: 4))
+        if landscapeOnly {
+            XCTAssertFalse(app.buttons["竖向观看"].exists)
+            XCTAssertFalse(app.buttons["横向观看"].exists)
+        } else {
+            XCTAssertTrue(app.buttons[window.frame.width > window.frame.height ? "横向观看" : "竖向观看"].firstMatch.isSelected)
+        }
+        capture("更多菜单与全屏时间轴同向")
+        submenu.tap()
+        let rate = app.buttons["1.5倍"].firstMatch
+        XCTAssertTrue(rate.waitForExistence(timeout: 4))
+        // 播放时停留超过自动隐藏时间，菜单和锚点都应继续可用。
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !rate.exists }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 3.3), .timedOut)
+        rate.tap()
+        XCTAssertEqual(speed.value as? String, "1.5倍")
+        speed.tap()
+        XCTAssertTrue(rate.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.scrollViews["playback.options"].exists)
+        capture("系统全屏与倍速菜单同向")
+        rate.tap()
+        if !landscapeOnly && UIDevice.current.userInterfaceIdiom == .phone {
+            for (label, landscape) in [("竖向观看", false), ("横向观看", true)] {
+                more.tap()
+                app.buttons[label].firstMatch.tap()
+                let settled = NSPredicate { _, _ in
+                    (window.frame.width > window.frame.height) == landscape && fullscreen.isHittable
+                }
+                XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settled, object: nil)], timeout: 6), .completed)
+                XCTAssertGreaterThan(slider.frame.width, slider.frame.height)
+            }
+        }
+        fullscreen.tap()
+        XCTAssertTrue(app.segmentedControls["video.sections"].firstMatch.waitForExistence(timeout: 5))
+        if landscapeOnly {
+            let detailWindow = app.windows.containing(.segmentedControl, identifier: "video.sections").firstMatch
+            let portrait = NSPredicate { _, _ in
+                detailWindow.exists && detailWindow.frame.height > detailWindow.frame.width
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: portrait, object: nil)], timeout: 6), .completed)
+        }
+    }
+
+    /// 可在控制中心打开方向锁定后运行，完整保留测试开始时的系统设置和持机方向。
+    func testFullscreenMenuWithCurrentDeviceRotationSettings() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
+        app.launch()
+        app.buttons["app.tab.video"].firstMatch.tap()
+        app.cells["video.card.sintel"].firstMatch.tap()
+
+        let play = app.buttons["playback.play"].firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        if play.label == "暂停" { play.tap() }
+        let fullscreen = app.buttons["playback.fullscreen"].firstMatch
+        fullscreen.tap()
+        let container = app.otherElements["playback.fullscreen.container"].firstMatch
+        XCTAssertTrue(container.waitForExistence(timeout: 5))
+        let window = app.windows.containing(.other, identifier: "playback.fullscreen.container").firstMatch
+        let landscapeOnly = expectsLandscapeOnly(in: window)
+        let landscape = container.frame.width > container.frame.height
+        let more = app.buttons["playback.more"].firstMatch
+        if !more.isHittable { container.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        more.tap()
+        capture(landscape ? "当前系统设置下的横向全屏菜单" : "当前系统设置下的竖向全屏菜单")
+        if landscapeOnly {
+            XCTAssertTrue(landscape)
+            let rate = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND identifier != %@", "播放速度", "playback.speed")).firstMatch
+            XCTAssertTrue(rate.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["竖向观看"].exists)
+            XCTAssertFalse(app.buttons["横向观看"].exists)
+            rate.tap()
+            app.buttons["1.5倍"].firstMatch.tap()
+        } else {
+            let checkedDirection = app.buttons[landscape ? "横向观看" : "竖向观看"].firstMatch
+            XCTAssertTrue(checkedDirection.waitForExistence(timeout: 5))
+            XCTAssertTrue(checkedDirection.isSelected)
+            checkedDirection.tap()
+        }
+        fullscreen.tap()
+        let details = app.windows.containing(.segmentedControl, identifier: "video.sections").firstMatch
+        let restored = NSPredicate { _, _ in details.exists && (!landscapeOnly || details.frame.height > details.frame.width) }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: restored, object: nil)], timeout: 6), .completed)
+    }
+
+    private func expectsLandscapeOnly(in window: XCUIElement) -> Bool {
+        UIDevice.current.userInterfaceIdiom == .phone &&
+            (window.horizontalSizeClass == .compact || window.verticalSizeClass == .compact)
     }
 
     /// 横屏进入详情也先显示内嵌视频，栏目始终位于画面下方。
@@ -166,8 +571,8 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertTrue(sections.isHittable)
     }
 
-    /// 验证方向变化驱动真实转场，返回详情后保留同一栏目与播放状态。
-    func testPhoneRotationEntersAndLeavesFullscreen() throws {
+    /// 验证主动操作驱动全屏转场，返回详情后保留同一栏目与播放状态。
+    func testPhoneRotationKeepsInlineUntilFullscreenIsRequested() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         let device = XCUIDevice.shared
         let original = device.orientation
@@ -188,11 +593,16 @@ final class VideoFeatureUITests: XCTestCase {
         capture("01-竖屏内嵌播放")
         device.orientation = .landscapeLeft
         let full = app.otherElements["playback.fullscreen.container"].firstMatch
+        XCTAssertFalse(full.exists)
+        app.buttons["playback.fullscreen"].firstMatch.tap()
         XCTAssertTrue(full.waitForExistence(timeout: 5))
         XCTAssertFalse(sections.isHittable)
         XCTAssertTrue(app.buttons["playback.speed"].firstMatch.isHittable)
         capture("02-横屏全屏播放")
         device.orientation = .portrait
+        XCTAssertTrue(full.exists)
+        XCTAssertGreaterThan(full.frame.width, full.frame.height)
+        app.buttons["playback.fullscreen"].firstMatch.tap()
         XCTAssertTrue(sections.waitForExistence(timeout: 5))
         XCTAssertFalse(full.exists)
         XCTAssertTrue(sections.buttons.element(boundBy: 1).isSelected)

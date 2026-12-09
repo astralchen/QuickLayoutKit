@@ -1,5 +1,6 @@
 import AVKit
 import QuickLayoutKit
+import struct Demo.VideoItem
 import StickyPagerKit
 import Testing
 import UIKit
@@ -297,7 +298,7 @@ struct VideoFeatureTests {
         defer { window.isHidden = true }
         tabs.select(.video)
         let navigation = try #require(tabs.selectedViewController as? UINavigationController)
-        let player = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
+        let player = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         player.hidesBottomBarWhenPushed = true
         navigation.pushViewController(player, animated: false)
         window.layoutIfNeeded()
@@ -326,7 +327,7 @@ struct VideoFeatureTests {
         #expect(discussion !== list)
         #expect(player.contentScrollView(for: .bottom) === discussion)
         navigation.popViewController(animated: false)
-        #expect(navigation.isToolbarHidden)
+        #expect(await waitForCondition { navigation.isToolbarHidden })
     }
 
     @Test func watchlistHistoryCommentsAndResumeSurviveReopening() throws {
@@ -355,13 +356,13 @@ struct VideoFeatureTests {
 
     /// 视频和导航按钮从顶部安全区开始，按钮以外的区域允许触摸穿透。
     @Test func inlinePlayerStartsAtSafeAreaTop() async throws {
-        let controller = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
+        let controller = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         let navigation = UINavigationController(rootViewController: UIViewController())
         let window = try makeVisibleTestWindow(rootViewController: navigation)
         defer { controller.resignActiveTab(); window.isHidden = true }
         navigation.pushViewController(controller, animated: false)
         window.layoutIfNeeded()
-        let player = try #require(controller.view.allSubviews(of: QuickLayoutViewControllerRepresentable.self).first)
+        let player = try #require(controller.screen.viewIfLoaded)
         let details = try #require(controller.view.allSubviews(of: VideoDetailView.self).first)
         let sections = try #require(details.allSubviews(of: UISegmentedControl.self).first)
         try #require(await waitForCondition {
@@ -395,27 +396,27 @@ struct VideoFeatureTests {
         defer { window.isHidden = true }
         tabs.select(.video)
         let navigation = try #require(tabs.selectedViewController as? UINavigationController)
-        let detail = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
+        let detail = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         navigation.pushViewController(detail, animated: false)
         window.layoutIfNeeded()
-        let screen = try #require(detail.children.compactMap { $0 as? QuickVideoPlayerViewController }.first)
-        let player = screen.player
+        let screen = detail.screen
+        let players = detail.view.allSubviews(of: UIView.self).compactMap { ($0.layer as? AVPlayerLayer)?.player }
+        let player = try #require(players.first)
         defer { player.pause() }
         try #require(await waitForCondition { player.timeControlStatus == .playing })
         let item = try #require(player.currentItem)
         #expect(screen.pictureInPictureDelegate === detail)
         #expect(screen.allowsPictureInPicturePlayback)
         #expect((Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String])?.contains("audio") == true)
-        let pip = AVPictureInPictureController(contentSource: .init(playerLayer: AVPlayerLayer()))
-        detail.pictureInPictureControllerWillStartPictureInPicture(pip)
+        let scene = try #require(window.windowScene)
+        detail.videoPlayerWillStartPictureInPicture(screen)
         navigation.popViewController(animated: false)
         tabs.select(.examples)
         #expect(player.rate > 0)
-        var restored = false
-        detail.pictureInPictureController(pip, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: { restored = $0 })
+        let restored = await detail.videoPlayer(screen, restoreHostForPictureInPictureStopIn: scene)
         #expect(restored && tabs.selectedFeature == .video && navigation.topViewController === detail)
         #expect(player.currentItem === item)
-        detail.pictureInPictureControllerDidStopPictureInPicture(pip)
+        detail.videoPlayerDidStopPictureInPicture(screen)
         tabs.select(.examples)
         #expect(player.rate == 0)
     }
@@ -423,26 +424,31 @@ struct VideoFeatureTests {
     /// 从控件入口驱动真实媒体；暂停拖动、重播和换片共用同一播放器。
     @Test func customPlaybackControlsDriveTheCurrentItem() async throws {
         let url = try #require(VideoItem.titles[0].url)
-        let player = AVPlayer(url: url)
-        defer { player.pause() }
-        let screen = QuickVideoPlayerViewController(player: player)
+        let session = VideoPlayerSession()
+        let screen = VideoPlayerViewController(session: session)
+        let host = UIViewController()
+        screen.setInlineContainer(host.view, in: host)
+        session.load(.init(id: "first", url: url), autoplay: false)
+        defer { session.pause() }
         screen.localizationLocale = Locale(identifier: "zh-Hans")
-        let window = try makeVisibleTestWindow(rootViewController: screen)
+        let window = try makeVisibleTestWindow(rootViewController: host)
         defer { window.isHidden = true }
-        let play = try #require(screen.view.allSubviews(of: UIButton.self).first { $0.accessibilityIdentifier == "playback.play" })
-        let slider = try #require(screen.view.allSubviews(of: QuickLayoutSlider.self).first)
+        let players = host.view.allSubviews(of: UIView.self).compactMap { ($0.layer as? AVPlayerLayer)?.player }
+        let player = try #require(players.first)
+        let play = try #require(host.view.allSubviews(of: UIButton.self).first { $0.accessibilityIdentifier == "playback.play" })
+        let slider = try #require(host.view.allSubviews(of: QuickLayoutSlider.self).first)
         // 首次启动模拟器时，AVFoundation 准备本地媒体和可定位区间可能超过两秒。
         try #require(await waitForCondition(attempts: 800) { play.isEnabled && slider.isEnabled })
         let duration = try #require(player.currentItem?.duration.seconds)
-        screen.playbackSpeed = 1.5
+        session.preferredRate = 1.5
         #expect(player.rate == 0)
-        screen.timelineTrackConfiguration = .init(allowsTickValuesOnly: false, ticks: [
+        slider.trackConfiguration = .init(allowsTickValuesOnly: false, ticks: [
             .init(position: 0, title: "Intro"), .init(position: 0.3, title: "Scene"), .init(position: 0.8, title: "Credits")
         ])
         slider.sendActions(for: .editingDidBegin)
         slider.value = 0.4
         slider.sendActions(for: .valueChanged)
-        let thumbnail = try #require(screen.view.allSubviews(of: UIImageView.self).first {
+        let thumbnail = try #require(host.view.allSubviews(of: UIImageView.self).first {
             $0.accessibilityIdentifier == "playback.scrubThumbnail"
         })
         try #require(await waitForCondition(attempts: 800) { thumbnail.image != nil && !thumbnail.isHidden })
@@ -470,77 +476,152 @@ struct VideoFeatureTests {
         #expect(player.rate == 0)
         slider.sendActions(for: .editingDidBegin)
         slider.value = 0.9
-        let next = AVPlayerItem(url: try #require(VideoItem.titles[1].url))
-        player.replaceCurrentItem(with: next)
-        try #require(await waitForCondition { next.status == .readyToPlay && slider.value < 0.01 })
+        session.load(.init(id: "next", url: try #require(VideoItem.titles[1].url)), autoplay: false)
+        try #require(await waitForCondition { player.currentItem?.status == .readyToPlay && slider.value < 0.01 })
         slider.sendActions(for: .editingDidEnd)
         #expect(player.currentTime().seconds < 1)
-        #expect(screen.playbackSpeed == 1.5)
+        #expect(session.preferredRate == 1.5)
     }
 
     /// 停留在暂停或拖动状态时控件保持可见，继续播放后重新计算隐藏时间。
     @Test func playbackControlsWaitForAnIdlePlayingInterval() async throws {
-        let player = AVPlayer(url: try #require(VideoItem.titles[0].url))
-        defer { player.pause() }
-        let screen = QuickVideoPlayerViewController(player: player)
-        let window = try makeVisibleTestWindow(rootViewController: screen)
+        let session = VideoPlayerSession()
+        let screen = VideoPlayerViewController(session: session)
+        let host = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: host)
         defer { window.isHidden = true }
-        let slider = try #require(screen.view.allSubviews(of: QuickLayoutSlider.self).first)
+        screen.setInlineContainer(host.view, in: host)
+        session.load(.init(id: "idle", url: try #require(VideoItem.titles[0].url)), autoplay: false)
+        let slider = try #require(host.view.allSubviews(of: QuickLayoutSlider.self).first)
         let controls = try #require(slider.superview)
         try #require(await waitForCondition { slider.isEnabled })
-        player.play()
-        try #require(await waitForCondition { player.timeControlStatus == .playing })
+        session.play()
+        try #require(await waitForCondition { session.state.effectiveRate > 0 })
         slider.sendActions(for: .editingDidBegin)
         try await Task.sleep(for: .milliseconds(3200))
         #expect(!controls.isHidden)
         slider.sendActions(for: .touchCancel)
         try #require(await waitForCondition(attempts: 450) { controls.isHidden })
-        player.pause()
+        session.pause()
         try #require(await waitForCondition { !controls.isHidden })
     }
 
     /// 在真实窗口中进出全屏，检查同一显示图层和暂停的时间线回到内嵌位置。
     @Test func customFullscreenReturnsTheOriginalLayerAndPlaybackState() async throws {
-        let detail = VideoPlayerViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
+        let detail = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         let window = try makeVisibleTestWindow(rootViewController: UINavigationController(rootViewController: detail))
         defer { window.isHidden = true }
-        let screen = try #require(detail.children.compactMap { $0 as? QuickVideoPlayerViewController }.first)
-        try #require(await waitForCondition { screen.player.timeControlStatus == .playing })
-        let item = try #require(screen.player.currentItem)
-        let layer = try #require(screen.view.allSubviews(of: UIView.self).map(\.layer).compactMap { $0 as? AVPlayerLayer }.first)
-        screen.player.pause()
-        screen.playbackSpeed = 2
-        let position = screen.player.currentTime()
-        screen.setFullscreen(true, animated: false)
-        try #require(await waitForCondition { screen.isFullscreen && (layer.delegate as? UIView)?.isDescendant(of: screen.view) == false })
-        await Task.yield()
-        screen.setFullscreen(false, animated: false)
-        try #require(await waitForCondition { !screen.isFullscreen && (layer.delegate as? UIView)?.isDescendant(of: screen.view) == true })
-        #expect(layer.player === screen.player)
-        #expect(screen.player.currentItem === item)
-        #expect(screen.player.currentTime() == position && screen.player.rate == 0)
-        #expect(screen.playbackSpeed == 2)
+        let screen = detail.screen
+        let layer = try #require(detail.view.allSubviews(of: UIView.self).map(\.layer).compactMap { $0 as? AVPlayerLayer }.first)
+        let player = try #require(layer.player)
+        try #require(await waitForCondition { player.timeControlStatus == .playing })
+        let item = try #require(player.currentItem)
+        screen.session.pause()
+        screen.session.preferredRate = 2
+        let position = player.currentTime()
+        try await screen.enterFullscreen(animated: false)
+        #expect(screen.displayMode == .fullscreen)
+        #expect((layer.delegate as? UIView)?.isDescendant(of: detail.view) == false)
+        try await screen.exitFullscreen(animated: false)
+        #expect(screen.displayMode == .inline)
+        #expect((layer.delegate as? UIView)?.isDescendant(of: detail.view) == true)
+        #expect(layer.player === player && player.currentItem === item)
+        #expect(player.currentTime() == position && player.rate == 0)
+        #expect(screen.session.preferredRate == 2)
     }
 
-    /// 连续请求进入和退出时，在途视频仍处于可见窗口，并按最后的请求归还原容器。
     @Test func animatedFullscreenKeepsTheLayerInWindowWhenReversed() async throws {
-        let screen = QuickVideoPlayerViewController(player: AVPlayer())
+        let screen = VideoPlayerViewController(session: VideoPlayerSession())
         let parent = UIViewController()
         let window = try makeVisibleTestWindow(rootViewController: parent)
         defer { window.isHidden = true }
-        parent.addChild(screen)
-        parent.view.addSubview(screen.view)
-        screen.view.frame = CGRect(x: 12, y: 90, width: 250, height: 142)
-        screen.didMove(toParent: parent)
-        let canvas = try #require(screen.view.allSubviews(of: UIView.self).first { $0.layer is AVPlayerLayer })
-        screen.setFullscreen(true, animated: true)
+        let slot = UIView(frame: CGRect(x: 12, y: 90, width: 250, height: 142))
+        parent.view.addSubview(slot)
+        screen.setInlineContainer(slot, in: parent)
+        let canvas = try #require(slot.allSubviews(of: UIView.self).first { $0.layer is AVPlayerLayer })
+        let entering = Task { try await screen.enterFullscreen() }
+        try #require(await waitForCondition { screen.displayMode == .enteringFullscreen })
         #expect(canvas.window === window)
-        screen.setFullscreen(false, animated: true)
-        #expect(canvas.window === window)
-        try #require(await waitForCondition(attempts: 500) {
-            !screen.isFullscreen && canvas.isDescendant(of: screen.view)
+        try await screen.exitFullscreen()
+        await #expect(throws: CancellationError.self) { try await entering.value }
+        #expect(canvas.window === window && canvas.isDescendant(of: slot))
+        #expect(canvas.bounds.size == slot.bounds.size)
+    }
+
+    /// 动态拼接随 Demo 分发的短片，覆盖真实媒体的 01:30 → 01:10 暂停往返。
+    @Test func pausedTimelineReturnsToInlineAtSeventySeconds() async throws {
+        let source = AVURLAsset(url: try #require(VideoItem.titles[0].url))
+        let composition = AVMutableComposition()
+        let length = try await source.load(.duration)
+        try #require(length.isNumeric && length > .zero)
+        while composition.duration.seconds < 95 {
+            try await composition.insertTimeRange(.init(start: .zero, duration: length), of: source, at: composition.duration)
+        }
+        let export = try #require(AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        export.outputURL = file
+        export.outputFileType = .mov
+        await withCheckedContinuation { done in export.exportAsynchronously { done.resume() } }
+        try #require(export.status == .completed)
+
+        let host = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: host)
+        defer { window.isHidden = true }
+        let session = VideoPlayerSession()
+        let player = VideoPlayerViewController(session: session)
+        player.setInlineContainer(host.view, in: host)
+        session.preferredRate = 1.5
+        session.load(.init(id: "timeline", url: file), startAt: CMTime(seconds: 90, preferredTimescale: 600), autoplay: false)
+        let layers = player.view.allSubviews(of: UIView.self).compactMap { $0.layer as? AVPlayerLayer }
+        let layer = try #require(layers.first)
+        let transport = try #require(layer.player)
+        try #require(await waitForCondition(attempts: 800) {
+            if case .paused = session.state.playbackState { return abs(transport.currentTime().seconds - 90) < 0.1 }
+            return false
         })
-        #expect(canvas.window === window && canvas.bounds.size == screen.view.bounds.size)
+        let original = try #require(transport.currentItem)
+        try await player.enterFullscreen(animated: false)
+        let slider = try #require(window.allSubviews(of: QuickLayoutSlider.self).first)
+        slider.sendActions(for: .editingDidBegin)
+        slider.value = Float(70 / original.duration.seconds)
+        slider.sendActions(for: .editingDidEnd)
+        try #require(await waitForCondition { abs(transport.currentTime().seconds - 70) < 0.1 })
+        try await player.exitFullscreen(animated: false)
+        #expect(session.state.intent == .pause && transport.rate == 0 && session.preferredRate == 1.5)
+        #expect(transport.currentItem === original && layer.player === transport)
+        #expect((layer.delegate as? UIView)?.isDescendant(of: player.view) == true)
+        #expect(abs(transport.currentTime().seconds - 70) < 0.1)
+    }
+
+    /// 在第二个宿主接管内嵌栏后退出全屏，仍回到同一控制器的同一播放层。
+    @Test func replacingInlineHostWhileFullscreenPreservesNativeContainment() async throws {
+        let root = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: root)
+        defer { window.isHidden = true }
+        let first = UIViewController()
+        let second = UIViewController()
+        for (index, host) in [first, second].enumerated() {
+            root.addChild(host)
+            host.view.frame = CGRect(x: 0, y: 100 + index * 160, width: 280, height: 150)
+            root.view.addSubview(host.view)
+            host.didMove(toParent: root)
+        }
+        let player = VideoPlayerViewController(session: VideoPlayerSession())
+        first.addChild(player)
+        player.view.frame = first.view.bounds
+        first.view.addSubview(player.view)
+        player.didMove(toParent: first)
+        let canvas = try #require(player.view.allSubviews(of: UIView.self).first { $0.layer is AVPlayerLayer })
+        try await player.enterFullscreen(animated: false)
+        player.setInlineContainer(second.view, in: second)
+        #expect(player.displayMode == .fullscreen && player.parent === second)
+        #expect(first.children.isEmpty && player.view.superview === second.view)
+        #expect(canvas.window === window && !canvas.isDescendant(of: player.view))
+        try await player.exitFullscreen(animated: false)
+        #expect(canvas.isDescendant(of: player.view) && canvas.window === window)
+        player.detach()
+        #expect(second.children.isEmpty && player.parent == nil)
     }
 
     /// 在真正的 AVPlayer 时间线上播放、定位、暂停、再打开影片，验证续播检查点。
@@ -553,7 +634,7 @@ struct VideoFeatureTests {
         let model = VideoPlayerViewModel(video: film, library: library)
         model.play(film)
         defer { model.pause() }
-        try #require(await waitForCondition { model.player.currentItem?.status == .readyToPlay && model.time > 0 })
+        try #require(await waitForCondition { model.session.state.effectiveRate > 0 && model.time > 0 })
         model.seek(12)
         try #require(await waitForCondition { model.time >= 12 })
         model.pause()

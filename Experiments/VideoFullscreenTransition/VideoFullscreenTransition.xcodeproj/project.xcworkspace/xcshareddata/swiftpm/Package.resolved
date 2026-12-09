@@ -1,0 +1,24 @@
+{
+  "originHash": "149195c29e1b787b9669f9f0a6dfe14f63b0d7a60fdb17f42122bc05af244ec4",
+  "pins": [
+    {
+      "identity": "quicklayout",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/facebookincubator/QuickLayout",
+      "state": {
+        "branch": "main",
+        "revision": "c0e77748b6b2cac77fa142b3a577b5640436aa6d"
+      }
+    },
+    {
+      "identity": "swift-syntax",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/swiftlang/swift-syntax.git",
+      "state": {
+        "revision": "4799286537280063c85a32f09884cfbca301b1a1",
+        "version": "602.0.0"
+      }
+    }
+  ],
+  "version": 3
+}
