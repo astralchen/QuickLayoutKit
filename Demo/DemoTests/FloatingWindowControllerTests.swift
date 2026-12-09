@@ -395,6 +395,41 @@ struct FloatingWindowControllerTests {
         }
     }
 
+    @available(iOS 18.0, *)
+    @Test func roomHeaderKeepsItsTopInsetDuringOverlayZoom() async throws {
+        let nav = UINavigationController(rootViewController: UIViewController())
+        let window = try await makeAppearedTestWindow(rootViewController: nav)
+        defer { window.isHidden = true }
+        let stage = VoiceRoomViewController()
+        nav.pushViewController(stage, animated: false)
+        try #require(await waitForCondition { stage.roomHeaderView.window === window })
+        let coordinator = RoomFloatingWindowCoordinator()
+        coordinator.collapseToFloatingWindow(stage, room: RoomListing.catalog[0])
+        let floating = try #require(coordinator.floatingWindow)
+        try #require(await waitForCondition { floating.state == .floating })
+        let other = UIViewController()
+        nav.setViewControllers([other], animated: false)
+        try #require(await waitForCondition { other.viewIfLoaded?.window === window })
+
+        // 在房间自身坐标系中测量，排除系统 Zoom 对整个页面施加的缩放和平移。
+        func headerTop() -> CGFloat {
+            stage.roomHeaderView.convert(stage.roomHeaderView.bounds, to: stage.view).minY
+        }
+        var samples = [CGFloat]()
+        floating.restore()
+        try #require(await waitForCondition {
+            if stage.viewIfLoaded?.window === window, stage.transitionCoordinator?.isAnimated == true {
+                samples.append(headerTop())
+            }
+            return floating.state == .idle
+        })
+        #expect(stage.navigationController === nav.presentedViewController)
+        let lowest = try #require(samples.min())
+        let highest = try #require(samples.max())
+        #expect(abs(lowest - headerTop()) <= 1)
+        #expect(abs(highest - headerTop()) <= 1)
+    }
+
     @Test(arguments: [UIModalPresentationStyle.pageSheet, .fullScreen])
     func roomRestoresAbovePresentedPageAndLeavesItsPresenterIntact(_ style: UIModalPresentationStyle) async throws {
         let root = UIViewController()

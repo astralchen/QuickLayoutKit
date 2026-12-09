@@ -184,16 +184,18 @@ private final class RoomOverlayNavigationController: UINavigationController, UIN
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .overFullScreen
         backdrop.view.backgroundColor = .clear
+        // 占位页保持导航栏的布局高度，让房间从 Zoom 第一帧就拿到完整的顶部安全区。
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithTransparentBackground()
+        backdrop.navigationItem.standardAppearance = appearance
+        backdrop.navigationItem.scrollEdgeAppearance = appearance
+        backdrop.navigationItem.compactAppearance = appearance
+        backdrop.navigationItem.compactScrollEdgeAppearance = appearance
         setViewControllers([backdrop], animated: false)
-        setNavigationBarHidden(true, animated: false)
         delegate = self
     }
 
     required init?(coder: NSCoder) { nil }
-
-    func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
-        setNavigationBarHidden(viewController === backdrop, animated: animated)
-    }
 
     func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
         if viewController === backdrop {
