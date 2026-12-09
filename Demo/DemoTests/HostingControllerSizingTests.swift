@@ -154,28 +154,42 @@ struct HostingControllerSizingTests {
         let parent = UIViewController()
         let window = try makeVisibleTestWindow(rootViewController: parent)
         defer { window.isHidden = true }
-        let probe = SizingProbe()
-        probe.contentSize = CGSize(width: 260, height: 150)
-        let host = QuickLayoutHostingController { probe }
+        let host = ExpandablePopoverHost()
         host.sizingOptions = [.preferredContentSize]
         host.modalPresentationStyle = .popover
         let popover = try #require(host.popoverPresentationController)
         popover.sourceView = parent.view
         popover.sourceRect = CGRect(x: parent.view.bounds.midX, y: 80, width: 1, height: 1)
+        popover.permittedArrowDirections = .up
         await withCheckedContinuation { continuation in
             parent.present(host, animated: false) { continuation.resume() }
         }
         defer { host.dismiss(animated: false) }
-        #expect(host.preferredContentSize == probe.contentSize)
-        #expect(abs(host.view.bounds.width - probe.contentSize.width) <= 1)
-        let initialHeight = host.view.bounds.height
-        probe.contentSize = CGSize(width: 340, height: 230)
-        host.setNeedsQuickLayout()
-        #expect(await waitForCondition {
-            host.preferredContentSize == probe.contentSize
-                && abs(host.view.bounds.width - probe.contentSize.width) <= 1
-                && host.view.bounds.height >= initialHeight + 79
-        })
+        let presented = try #require(popover.presentedView)
+        let collapsed = CGSize(width: 260, height: 150)
+        let expanded = CGSize(width: 340, height: 230)
+        try #require(host.view.window === window && host.presentationController === popover)
+        try #require(host.preferredContentSize == collapsed)
+        let initialHeight = presented.bounds.height
+        for (isExpanded, size) in [(true, expanded), (false, collapsed)] {
+            host.isExpanded = isExpanded
+            #expect(await waitForCondition {
+                host.preferredContentSize == size
+                    && host.content.bounds.size == size
+                    && abs(host.view.bounds.width - size.width) <= 1
+                    && abs(presented.bounds.height - (initialHeight + size.height - collapsed.height)) <= 1
+            })
+        }
+    }
+}
+
+@MainActor
+private final class ExpandablePopoverHost: QuickLayoutHostingController {
+    @Invalidating(.contentSize) var isExpanded = false
+    let content = UIView()
+
+    override var body: QuickLayout.Layout {
+        content.resizable().frame(width: isExpanded ? 340 : 260, height: isExpanded ? 230 : 150)
     }
 }
 
