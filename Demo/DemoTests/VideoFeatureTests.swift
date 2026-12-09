@@ -375,7 +375,25 @@ struct VideoFeatureTests {
         #expect(navigation.isNavigationBarHidden)
         let safeFrame = overlay.convert(overlay.safeAreaLayoutGuide.layoutFrame, to: window)
         let buttons = overlay.allSubviews(of: UIButton.self)
-        #expect(buttons.count == 2)
+        let back = try #require(buttons.first { $0.accessibilityIdentifier == "video.action.back" })
+        let pip = try #require(buttons.first { $0.accessibilityIdentifier == "playback.pip" })
+        let language = try #require(buttons.first { $0.accessibilityIdentifier == "demo.language.menu" })
+        #expect(player.allSubviews(of: UIButton.self).filter { $0.accessibilityIdentifier == "playback.pip" }.count == 1)
+        let backFrame = back.convert(back.bounds, to: overlay)
+        let pipFrame = pip.convert(pip.bounds, to: overlay)
+        let languageFrame = language.convert(language.bounds, to: overlay)
+        if overlay.effectiveUserInterfaceLayoutDirection == .rightToLeft {
+            #expect(languageFrame.maxX + 8 <= pipFrame.minX + 0.5)
+            #expect(pipFrame.maxX <= backFrame.minX)
+        } else {
+            #expect(backFrame.maxX <= pipFrame.minX)
+            #expect(pipFrame.maxX + 8 <= languageFrame.minX + 0.5)
+        }
+        if !pip.isHidden {
+            // 真机先显示画中画入口，媒体就绪后按钮才能响应点击。
+            try #require(await waitForCondition { pip.isEnabled })
+            #expect(overlay.hitTest(CGPoint(x: pipFrame.midX, y: pipFrame.midY), with: nil) === pip)
+        }
         for button in buttons {
             let frame = button.convert(button.bounds, to: window)
             #expect(abs(frame.minY - picture.minY) <= 0.5)

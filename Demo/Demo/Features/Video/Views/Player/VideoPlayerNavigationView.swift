@@ -1,13 +1,14 @@
 import QuickLayoutKit
 import UIKit
 
-/// 内嵌播放器的页面导航。只有两个按钮响应触摸，其余区域交给播放控制层。
+/// 内嵌播放器的顶栏。按钮以外的区域交给播放控制层。
 final class VideoPlayerNavigationView: QuickLayoutView {
     private static let buttonSize: CGFloat = 44
     private static let sidePadding: CGFloat = 28
 
     var goBack: (() -> Void)?
     private let back = UIButton(type: .system)
+    private let pictureInPictureSlot = UIView()
     private let language = UIButton(type: .system)
 
     init() {
@@ -36,6 +37,12 @@ final class VideoPlayerNavigationView: QuickLayoutView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func installPictureInPictureButton(_ button: UIView) {
+        pictureInPictureSlot.addSubview(button)
+        button.frame = pictureInPictureSlot.bounds
+        button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    }
+
     func reloadLocalizedContent() {
         back.accessibilityLabel = Localization.text("video.backToLibrary")
         language.accessibilityLabel = Localization.text("language.menu.accessibility")
@@ -47,6 +54,8 @@ final class VideoPlayerNavigationView: QuickLayoutView {
             HStack(spacing: 0) {
                 back.resizable().frame(width: Self.buttonSize, height: Self.buttonSize)
                 Spacer()
+                pictureInPictureSlot.resizable().frame(width: Self.buttonSize, height: Self.buttonSize)
+                Spacer().frame(width: 8)
                 language.resizable().frame(width: Self.buttonSize, height: Self.buttonSize)
             }
             Spacer()
@@ -56,7 +65,8 @@ final class VideoPlayerNavigationView: QuickLayoutView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let hit = super.hitTest(point, with: event),
-              hit.isDescendant(of: back) || hit.isDescendant(of: language) else { return nil }
+              hit.isDescendant(of: back) || hit.isDescendant(of: language) ||
+              (hit !== pictureInPictureSlot && hit.isDescendant(of: pictureInPictureSlot)) else { return nil }
         return hit
     }
 }

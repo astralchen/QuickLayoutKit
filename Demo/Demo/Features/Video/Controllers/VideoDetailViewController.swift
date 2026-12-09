@@ -54,8 +54,15 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
             }
         }
         screen.episodeSource = viewModel
-        screen.setInlineContainer(playerHost, in: self)
         screen.inlineControlsOverlay = playerNavigation
+        screen.controlsConfiguration.makeView = { [weak playerNavigation] slot, placement, factory in
+            guard placement == .inline, case .part(.pictureInPictureButton) = slot,
+                  let playerNavigation else { return nil }
+            let button = factory.makeDefaultView(for: .pictureInPictureButton)
+            playerNavigation.installPictureInPictureButton(button)
+            return button
+        }
+        screen.setInlineContainer(playerHost, in: self)
         let states = viewModel.session.states()
         statusObservation = Task { [weak self] in
             for await state in states {
