@@ -18,6 +18,7 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
     case fixedSize
     case containerRelativeSize
     case geometry
+    case invalidating
     case arrangement
     case floatingWindow
     case customTransition
@@ -83,6 +84,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "demo.containerRelativeSize.title"
         case .geometry:
             "demo.geometry.title"
+        case .invalidating:
+            "demo.invalidating.title"
         case .arrangement:
             "demo.arrangement.title"
         case .floatingWindow:
@@ -182,6 +185,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "arrow.up.left.and.arrow.down.right"
         case .geometry:
             "viewfinder"
+        case .invalidating:
+            "airplane.departure"
         case .arrangement:
             "rectangle.split.2x1"
         case .floatingWindow:

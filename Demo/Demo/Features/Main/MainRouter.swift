@@ -70,6 +70,8 @@ final class MainRouter: MainRouting {
             ContainerRelativeSizeViewController()
         case .geometry:
             GeometryViewController()
+        case .invalidating:
+            BoardingPassViewController()
         case .arrangement:
             ArrangementViewController()
         case .customTransition:
