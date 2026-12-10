@@ -355,6 +355,29 @@ struct VideoFeatureTests {
         #expect(restored.videos(in: .saved).isEmpty)
     }
 
+    @Test(arguments: [UISemanticContentAttribute.forceLeftToRight, .forceRightToLeft])
+    func inlinePlayerNavigationMatchesSystemSideMargins(direction: UISemanticContentAttribute) throws {
+        let overlay = VideoPlayerNavigationView()
+        overlay.semanticContentAttribute = direction
+        let controller = UIViewController()
+        controller.view = overlay
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 32)
+        let window = try makeVisibleTestWindow(rootViewController: controller)
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+
+        let buttons = overlay.allSubviews(of: UIButton.self)
+        let back = try #require(buttons.first { $0.accessibilityIdentifier == "video.action.back" })
+        let language = try #require(buttons.first { $0.accessibilityIdentifier == "demo.language.menu" })
+        let backFrame = back.convert(back.bounds, to: overlay)
+        let languageFrame = language.convert(language.bounds, to: overlay)
+        let safeFrame = overlay.safeAreaLayoutGuide.layoutFrame
+        let buttonsFrame = backFrame.union(languageFrame)
+        #expect(abs(buttonsFrame.minX - safeFrame.minX - 16) <= 0.5)
+        #expect(abs(safeFrame.maxX - buttonsFrame.maxX - 16) <= 0.5)
+        #expect((backFrame.midX < languageFrame.midX) == (direction == .forceLeftToRight))
+    }
+
     /// 视频和导航按钮从顶部安全区开始，按钮以外的区域允许触摸穿透。
     @Test func inlinePlayerStartsAtSafeAreaTop() async throws {
         let controller = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
@@ -398,8 +421,8 @@ struct VideoFeatureTests {
         for button in buttons {
             let frame = button.convert(button.bounds, to: window)
             #expect(abs(frame.minY - picture.minY) <= 0.5)
-            #expect(frame.minX >= safeFrame.minX + 28 - 0.5)
-            #expect(frame.maxX <= safeFrame.maxX - 28 + 0.5)
+            #expect(frame.minX >= safeFrame.minX + 16 - 0.5)
+            #expect(frame.maxX <= safeFrame.maxX - 16 + 0.5)
             #expect(picture.contains(frame) && !frame.intersects(target))
             #expect(button.bounds.size == CGSize(width: 44, height: 44))
         }

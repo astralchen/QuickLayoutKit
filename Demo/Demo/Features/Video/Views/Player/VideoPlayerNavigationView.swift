@@ -4,7 +4,8 @@ import UIKit
 /// 内嵌播放器的顶栏。按钮以外的区域交给播放控制层。
 final class VideoPlayerNavigationView: QuickLayoutView {
     private static let buttonSize: CGFloat = 44
-    private static let sidePadding: CGFloat = 28
+    // iPhone SE 真机上原生导航栏两侧按钮距安全区边缘各 16 pt。
+    private static let sidePadding: CGFloat = 16
 
     var goBack: (() -> Void)?
     private let back = UIButton(type: .system)
