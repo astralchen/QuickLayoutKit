@@ -25,7 +25,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         let window = UIWindow(windowScene: windowScene)
         if windowScene.traitCollection.userInterfaceIdiom == .pad {
-            let split = PadNavigationController()
+            let split = PadSplitViewController()
             if #available(iOS 17, *) { window.rootViewController = split }
             else { window.rootViewController = NavigationHost(content: split) }
         } else {

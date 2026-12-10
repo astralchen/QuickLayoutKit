@@ -1,21 +1,32 @@
 # Demo iPhone、iPhone Duo 与 iPad 导航
 
-## 层级和 MVVM 边界
+## 导航层级图
 
-```text
-UIWindowScene → UIWindow
-├─ iPhone / Duo → AppTabBarController（窗口级 Tab）
-│  └─ 当前分区的 AdaptiveSplitViewController
-│     ├─ 单栏 → 目录 → 详情 → 下一级详情
-│     └─ 双栏 → 左侧目录 ｜ 右侧空态或详情导航栈
-└─ iPad → PadNavigationController（窗口级 Split）
-   ├─ primary → AppTabBarController → 各分区的列表导航栈
-   │            Tab 在主列底部居中
-   └─ secondary → 当前分区的空态或详情导航栈
-                  窗口折叠后通过原生返回操作回到目录
+```mermaid
+flowchart TB
+    window["UIWindowScene → UIWindow"]
+    window -->|普通 iPhone / iPhone Duo| phone["AppTabBarController<br/>窗口级 Tab"]
+    window -->|iPadOS 17 及以上| pad["PadSplitViewController<br/>窗口级 UISplitViewController"]
+    window -->|iPadOS 15–16| legacy["NavigationHost"]
+    legacy --> pad
+
+    phone --> split["当前 Tab 的 AdaptiveSplitViewController<br/>同一分栏可折叠或展开"]
+    split -->|primary| phoneList["该 Tab 的列表导航栈<br/>聊天示例：会话列表"]
+    split -->|secondary| phoneDetail["该 Tab 的详情导航栈<br/>空态，或聊天 → 聊天信息"]
+
+    pad -->|primary| host["NavigationHost → AppTabBarController<br/>Tab 位于主列底部"]
+    host --> padList["每个 Tab 的 NavigationHost<br/>承载各自的列表导航栈"]
+    pad -->|secondary| padDetail["当前 Tab 的详情导航栈<br/>切换 Tab 时接入对应的栈"]
+
+    classDef root fill:#102c46,stroke:#4f95c2,color:#fff
+    classDef container fill:#164465,stroke:#5fa4d2,color:#fff
+    class window root
+    class phone,pad,split,host container
 ```
 
-普通 iPhone 和 Duo 都使用窗口级原生 Tab。iPad 在竖向或窄窗口中折叠，宽横窗口展开。主列约占宽度的三分之一，最大 400 pt，右侧详情占据整列高度。
+窗口尺寸变化时，各自的分栏控制器负责折叠和展开。以 iOS 26 及以上的聊天 Tab 为例，手机端的分栏是 `ChatSplitViewController`。**折叠时**只显示一列，浏览路径为“会话列表 → 聊天 → 聊天信息”。**展开时**主列保留会话列表，次列先显示空态，选中会话后显示聊天；打开聊天信息会将该页压入聊天所在的导航栈。
+
+分栏首次展开需要同时满足四个条件：窗口宽大于高、高度至少 500 pt、有效宽度至少 760 pt，以及未启用辅助功能字号。已展开时，有效宽度降到 720 pt 以下才因宽度折叠。主列首选宽度为容器宽度的 34%，最大 400 pt。
 
 | 设备和窗口 | 目录页的 Tab 位置 | 导航布局 |
 | --- | --- | --- |

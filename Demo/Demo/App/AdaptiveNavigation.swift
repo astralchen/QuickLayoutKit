@@ -144,7 +144,7 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
     }
 }
 
-final class PadNavigationController: AdaptiveSplitViewController {
+final class PadSplitViewController: AdaptiveSplitViewController {
     let tabs: AppTabBarController
 
     init() {
@@ -202,7 +202,7 @@ extension UIViewController {
 
     var appTabs: AppTabBarController? {
         if let tabs = tabBarController as? AppTabBarController { return tabs }
-        return (splitViewController as? PadNavigationController)?.tabs
+        return (splitViewController as? PadSplitViewController)?.tabs
     }
 }
 

@@ -16,7 +16,7 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
 
     let sections: [AppTab: NavigationSection]
     private let usesPrimaryColumn: Bool
-    weak var padHost: PadNavigationController?
+    weak var padHost: PadSplitViewController?
 
     init(viewModel: AppNavigationViewModel = AppNavigationViewModel(), usesPrimaryColumn: Bool = false) {
         self.usesPrimaryColumn = usesPrimaryColumn
