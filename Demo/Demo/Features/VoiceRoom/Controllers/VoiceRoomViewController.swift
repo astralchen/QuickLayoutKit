@@ -225,6 +225,14 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
             .store(in: &cancellables)
     }
 
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        let hidesBack = isExpandedMediaSelection
+        if navigationItem.hidesBackButton != hidesBack {
+            navigationItem.setHidesBackButton(hidesBack, animated: false)
+        }
+    }
+
     /// 在布局完成后同步舞台尺寸等级、操作栏预留高度和待处理的公屏滚动。
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()

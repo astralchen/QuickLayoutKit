@@ -118,7 +118,7 @@ struct InterfaceOrientationPolicyTests {
             original?.invalidateInterfaceOrientationPolicy()
         }
         tabs.select(.examples)
-        let split = try #require(tabs.selectedViewController as? ExampleSplitViewController)
+        let split = try #require(tabs.selectedViewController as? CatalogSplitViewController)
         split.select(.customTransition)
         let example = try #require(split.detailNavigationController.topViewController)
         try #require(await waitForCondition { example.viewIfLoaded?.window === window })
@@ -218,7 +218,7 @@ struct InterfaceOrientationPolicyTests {
             navigation.interfaceOrientationPolicy = inlineMask
             root = navigation
         case .tabSplitNavigation:
-            let split = ExampleSplitViewController()
+            let split = CatalogSplitViewController()
             split.select(.customTransition)
             split.detailNavigationController.setViewControllers([page], animated: false)
             tabs.viewControllers = [split]
@@ -232,7 +232,7 @@ struct InterfaceOrientationPolicyTests {
         }
         window.rootViewController = root
         window.layoutIfNeeded()
-        if let split = tabs.selectedViewController as? ExampleSplitViewController { split.show(.secondary) }
+        if let split = tabs.selectedViewController as? CatalogSplitViewController { split.show(.secondary) }
         root.invalidateInterfaceOrientationPolicy()
         try #require(await waitForCondition { page.viewIfLoaded?.window === window })
         #expect(root.supportedInterfaceOrientations == inlineMask)

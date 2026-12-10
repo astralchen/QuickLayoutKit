@@ -66,7 +66,7 @@ extension AppNavigationTests {
         await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad }
     })
     func splitSafeAreaScenariosPreserveModifierContrast() async throws {
-        let split = ExampleSplitViewController()
+        let split = CatalogSplitViewController()
         let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 1133, height: 744))
         defer { window.isHidden = true }
         split.select(.safeAreaPadding)
@@ -102,7 +102,7 @@ extension AppNavigationTests {
         await MainActor.run { UIDevice.current.userInterfaceIdiom == .pad }
     })
     func splitDetailRespectsAsymmetricSafeAreaAcrossColumnWidths() async throws {
-        let split = ExampleSplitViewController()
+        let split = CatalogSplitViewController()
         let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 1133, height: 744))
         defer { window.isHidden = true }
         split.select(.counter)

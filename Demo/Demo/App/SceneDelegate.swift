@@ -24,7 +24,13 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         #endif
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = AppTabBarController()
+        if windowScene.traitCollection.userInterfaceIdiom == .pad {
+            let split = PadNavigationController()
+            if #available(iOS 17, *) { window.rootViewController = split }
+            else { window.rootViewController = NavigationHost(content: split) }
+        } else {
+            window.rootViewController = AppTabBarController()
+        }
         self.window = window
         Localization.register(window: window)
         window.makeKeyAndVisible()

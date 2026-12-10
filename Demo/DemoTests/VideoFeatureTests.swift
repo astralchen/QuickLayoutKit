@@ -297,10 +297,11 @@ struct VideoFeatureTests {
         let window = try makeVisibleTestWindow(rootViewController: tabs)
         defer { window.isHidden = true }
         tabs.select(.video)
-        let navigation = try #require(tabs.selectedViewController as? UINavigationController)
+        let section = try #require(tabs.sections[.video] as? MediaSection)
+        let navigation = section.detail
         let player = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         player.hidesBottomBarWhenPushed = true
-        navigation.pushViewController(player, animated: false)
+        section.open(player)
         window.layoutIfNeeded()
         let panel = try #require(player.view.allSubviews(of: VideoDetailView.self).first)
         let list = try #require(panel.visibleCollection)
@@ -413,9 +414,10 @@ struct VideoFeatureTests {
         let window = try makeVisibleTestWindow(rootViewController: tabs)
         defer { window.isHidden = true }
         tabs.select(.video)
-        let navigation = try #require(tabs.selectedViewController as? UINavigationController)
+        let section = try #require(tabs.sections[.video] as? MediaSection)
+        let navigation = section.detail
         let detail = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
-        navigation.pushViewController(detail, animated: false)
+        section.open(detail)
         window.layoutIfNeeded()
         let screen = detail.screen
         let players = detail.view.allSubviews(of: UIView.self).compactMap { ($0.layer as? AVPlayerLayer)?.player }
@@ -432,7 +434,9 @@ struct VideoFeatureTests {
         tabs.select(.examples)
         #expect(player.rate > 0)
         let restored = await detail.videoPlayer(screen, restoreHostForPictureInPictureStopIn: scene)
-        #expect(restored && tabs.selectedFeature == .video && navigation.topViewController === detail)
+        #expect(restored)
+        #expect(tabs.selectedFeature == .video)
+        #expect(detail.navigationController?.topViewController === detail)
         #expect(player.currentItem === item)
         detail.videoPlayerDidStopPictureInPicture(screen)
         tabs.select(.examples)

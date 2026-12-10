@@ -108,6 +108,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     }
 
     var isActiveChatTab: Bool {
+        if let tabs = appTabs { return tabs.selectedFeature == .chat }
         guard let tabs = tabBarController else { return true }
         return tabs.selectedViewController === splitViewController || tabs.selectedViewController === navigationController
     }

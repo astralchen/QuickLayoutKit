@@ -15,7 +15,7 @@ struct AppNavigationTests {
         let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        let split = try #require(tabs.featureControllers[.examples] as? ExampleSplitViewController)
+        let split = try #require(tabs.featureControllers[.examples] as? CatalogSplitViewController)
         split.select(.frame)
         let detail = try #require(split.detailNavigationController.viewControllers.first)
         split.show(.primary)
@@ -83,7 +83,7 @@ struct AppNavigationTests {
     }
 
     @Test func selectionRejectsRootFeaturesAndKeepsIdentity() {
-        let model = ExampleNavigationViewModel()
+        let model = CatalogNavigationViewModel()
         #expect(!model.select(.chat))
         #expect(!model.select(.voiceRoom))
         #expect(model.selectedRoute == nil)
@@ -92,11 +92,45 @@ struct AppNavigationTests {
         #expect(model.selectedRoute == .frame)
     }
 
+    @Test func expandedPrimaryColumnUsesPhoneOrPadMinimum() async throws {
+        let split = CatalogSplitViewController()
+        let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 951, height: 669))
+        defer { window.isHidden = true }
+        try #require(await waitForCondition { !split.isCollapsed && split.primaryColumnWidth > 0 })
+        let minimum: CGFloat = window.traitCollection.userInterfaceIdiom == .phone ? 350 : 260
+        #expect(split.minimumPrimaryColumnWidth == minimum)
+        #expect(split.primaryColumnWidth >= minimum)
+    }
+
+    @Test func expandedMediaSelectionsAppearWithoutPushAnimation() async throws {
+        final class Page: UIViewController {
+            var animatedAppearance: Bool?
+            override func viewWillAppear(_ animated: Bool) {
+                super.viewWillAppear(animated)
+                animatedAppearance = animated
+            }
+        }
+        let section = MediaSection(tab: .video, list: FeatureNavigationController { UIViewController() })
+        let split = AdaptiveSplitViewController(section: section)
+        split.install(primary: section.list)
+        let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 951, height: 669))
+        defer { window.isHidden = true }
+        try #require(await waitForCondition { !split.isCollapsed && section.detail.visibleViewController?.viewIfLoaded?.window === window })
+        let placeholder = try #require(section.detail.topViewController)
+        for _ in 0..<2 {
+            let page = Page()
+            section.open(page)
+            try #require(await waitForCondition { page.animatedAppearance != nil })
+            #expect(page.animatedAppearance == false)
+            #expect(section.detail.viewControllers == [placeholder, page])
+        }
+    }
+
     @Test func splitPreservesDetailAndSearchAcrossTabChanges() throws {
         let tabs = AppTabBarController(viewModel: AppNavigationViewModel(chatAvailable: false))
         let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
         defer { window.isHidden = true }
-        let split = try #require(tabs.featureControllers[.examples] as? ExampleSplitViewController)
+        let split = try #require(tabs.featureControllers[.examples] as? CatalogSplitViewController)
         split.select(.frame)
         let detail = try #require(split.detailNavigationController.viewControllers.first)
         let search = try #require(split.menuController.navigationItem.searchController)
@@ -123,7 +157,7 @@ struct AppNavigationTests {
         tabs.traitOverrides.horizontalSizeClass = .regular
         let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
         defer { window.isHidden = true }
-        let split = try #require(tabs.featureControllers[.examples] as? ExampleSplitViewController)
+        let split = try #require(tabs.featureControllers[.examples] as? CatalogSplitViewController)
         #expect(await waitForCondition { !split.isCollapsed })
         #expect(split.menuController.navigationItem.largeTitleDisplayMode == .never)
         let menu = split.menuController

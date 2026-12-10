@@ -29,13 +29,13 @@ final class MainRouter: MainRouting {
         to route: MainRoute,
         from sourceViewController: UIViewController
     ) {
-        if let tabs = sourceViewController.tabBarController as? AppTabBarController,
+        if let tabs = sourceViewController.appTabs,
            let tab = AppTab(route: route) {
             tabs.select(tab)
             return
         }
-        if let split = sourceViewController.splitViewController as? ExampleSplitViewController {
-            split.select(route)
+        if let catalog = (sourceViewController.splitViewController as? AdaptiveSplitViewController)?.section as? CatalogSection {
+            catalog.select(route)
             return
         }
         guard let destination = makeViewController(for: route) else { return }

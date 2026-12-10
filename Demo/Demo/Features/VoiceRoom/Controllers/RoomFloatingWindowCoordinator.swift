@@ -18,7 +18,7 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
         func update(active: Bool, from page: UIViewController) {
             if active {
                 guard coordinator == nil,
-                      let tabs = page.tabBarController as? AppTabBarController else { return }
+                      let tabs = page.appTabs else { return }
                 coordinator = tabs.roomFloatingWindowCoordinator
                 coordinator?.beginMedia(id)
             } else {

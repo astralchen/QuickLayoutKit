@@ -964,14 +964,15 @@ struct FloatingWindowControllerTests {
     @Test func mediaRequestsAreScopedToTheirRoomWindowAndRespectManualExpansion() async throws {
         func presentRoom(in tabs: AppTabBarController) async throws -> (UIViewController, FloatingWindowController) {
             tabs.select(.voiceRoom)
-            let nav = try #require(tabs.selectedViewController as? UINavigationController)
+            let section = try #require(tabs.sections[.voiceRoom] as? MediaSection)
+            let nav = section.detail
             let page = VoiceRoomViewController()
-            nav.pushViewController(page, animated: false)
+            section.open(page)
             try #require(await waitForCondition { page.viewIfLoaded?.window != nil && nav.transitionCoordinator == nil })
             tabs.roomFloatingWindowCoordinator.collapseToFloatingWindow(page, room: RoomListing.catalog[0])
             let floating = try #require(tabs.roomFloatingWindowCoordinator.floatingWindow)
             try #require(await waitForCondition { floating.state == .floating })
-            return (try #require(nav.topViewController), floating)
+            return (try #require(section.list.topViewController), floating)
         }
 
         let firstTabs = AppTabBarController()

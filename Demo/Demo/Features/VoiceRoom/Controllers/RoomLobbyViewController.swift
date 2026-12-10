@@ -77,7 +77,7 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
 
     private func enter(_ room: RoomListing, sourceView: @escaping () -> UIView?) {
         guard let navigationController, navigationController.topViewController === self else { return }
-        let coordinator = (tabBarController as? AppTabBarController)?.roomFloatingWindowCoordinator ?? standaloneFloatingWindowCoordinator
+        let coordinator = appTabs?.roomFloatingWindowCoordinator ?? standaloneFloatingWindowCoordinator
         if coordinator.handleSelection(room) { return }
         let session = model.session(for: room)
         let stage = VoiceRoomViewController(viewModel: session, initialGiftBalance: session.giftBalance)
@@ -92,7 +92,9 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
                 return sourceView()
             }
         }
-        navigationController.pushViewController(stage, animated: true)
+        if let section = (splitViewController as? AdaptiveSplitViewController)?.section as? MediaSection {
+            section.open(stage)
+        } else { navigationController.pushViewController(stage, animated: true) }
     }
 }
 

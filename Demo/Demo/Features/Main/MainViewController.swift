@@ -136,7 +136,7 @@ final class MainViewController: LocalizedQuickLayoutHostingController {
         navigationController?.navigationBar.prefersLargeTitles = true
         updateSplitPresentation()
 
-        if splitViewController is ExampleSplitViewController {
+        if (splitViewController as? AdaptiveSplitViewController)?.section is CatalogSection {
             updateSelectedRoute()
             return
         }

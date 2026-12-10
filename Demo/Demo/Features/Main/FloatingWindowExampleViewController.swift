@@ -148,7 +148,7 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
                                         prepareToRestore: { [weak self, weak nav] in
                     guard let self else { return false }
                     guard nav?.topViewController === self else { return false }
-                    (tabBarController as? AppTabBarController)?.select(.examples)
+                    appTabs?.select(.examples)
                     return true
                 }) {
                     showCover()

@@ -4,15 +4,13 @@ import UIKit
 
 /// 聊天 Tab 的原生双列容器。目录保存业务身份，控制器管理列、导航转场和活动页面。
 @available(iOS 26.0, *)
-final class ChatSplitViewController: UISplitViewController, UISplitViewControllerDelegate, AppTabActivity, UIKitLocalizationApplying {
+final class ChatSection: NavigationSection {
     let directory = ConversationDirectory(preferencesStore: .init(defaults: ChatViewController.usesPersistentDrafts ? .standard : nil))
-    private lazy var inbox = ConversationListController(directory: directory)
-    private let detail = UINavigationController()
+    private let inbox: ConversationListController
     /// 本地目录规模有限，按需保留已打开的详情。切换联系人时沿用原模型、编辑器及附件租约。
     private var sessions: [ChatContact: ChatViewController] = [:]
     /// 标记本次启动已被打开或删除的联系人，阻止异步磁盘摘要覆盖用户的新操作。
     private var touched: Set<ChatContact> = []
-    private var expanded: Bool?
     /// 用户主动收起列表的偏好只在此场景生效，系统临时折叠不覆盖该值。
     private var focusDetail = false
     private var compactDetail = false
@@ -21,18 +19,8 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
     var selectedChat: ChatViewController? { directory.selected.flatMap { sessions[$0] } }
 
     init() {
-        super.init(style: .doubleColumn)
-        delegate = self
-        preferredDisplayMode = .oneBesideSecondary
-        preferredSplitBehavior = .tile
-        minimumPrimaryColumnWidth = 280
-        maximumPrimaryColumnWidth = 340
-        preferredPrimaryColumnWidth = 300
-        minimumSecondaryColumnWidth = 420
-        displayModeButtonVisibility = .never
-        setViewController(UINavigationController(rootViewController: inbox), for: .primary)
-        detail.setViewControllers([ConversationPlaceholder()], animated: false)
-        setViewController(detail, for: .secondary)
+        inbox = ConversationListController(directory: directory)
+        super.init(list: UINavigationController(rootViewController: inbox), placeholder: ConversationPlaceholder())
         inbox.choose = { [weak self] in self?.select($0) }
         inbox.compose = { [weak self] in self?.showContacts() }
         inbox.delete = { [weak self] in self?.confirmDelete($0) }
@@ -53,7 +41,9 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
         restoreDraftSummaries()
     }
 
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var hasDetail: Bool { selectedChat != nil }
+    // 会话详情提供自己的列表开关，宿主无需再显示系统侧栏按钮。
+    override var displayModeButtonVisibility: UISplitViewController.DisplayModeButtonVisibility { .never }
 
     /// 只读小型清单，直到打开详情才复制附件。返回主线程时再次检查用户是否已操作该会话。
     private func restoreDraftSummaries() {
@@ -68,40 +58,12 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
         }
     }
 
-    /// 首次达到 760 pt 才展开，已展开时可收窄至 720 pt；两个阈值避免拖动窗口时来回跳列。
-    /// 辅助字号优先给列表或详情完整的阅读宽度。键盘高度不参与此判断。
-    static func expands(width: CGFloat, previous: Bool?, accessibilitySize: Bool) -> Bool {
-        !accessibilitySize && width >= (previous == true ? 720 : 760)
+    override func reloadLocalization() {
+        inbox.render()
+        updatePresentation()
     }
 
-    override func viewWillLayoutSubviews() {
-        let area = view.safeAreaLayoutGuide.layoutFrame
-        if area.width > 0 {
-            var width = area.width
-            #if compiler(>=6.4)
-            if #available(iOS 27.1, *) {
-                // 在安全区内合并竖向保留区域的水平投影，避免铰链与遮挡区重叠时重复扣宽。
-                let regions = view.reservedRegions(kind: .division) + view.reservedRegions(kind: .occlusion)
-                var end = area.minX
-                for rect in regions.map({ area.intersection($0.frame) }).filter({ !$0.isNull && $0.height >= area.height * 0.8 }).sorted(by: { $0.minX < $1.minX }) {
-                    width -= max(0, rect.maxX - max(end, rect.minX))
-                    end = max(end, rect.maxX)
-                }
-            }
-            #endif
-            let wide = Self.expands(width: width, previous: expanded,
-                                    accessibilitySize: traitCollection.preferredContentSizeCategory.isAccessibilityCategory)
-            if wide != expanded {
-                expanded = wide
-                // 仅覆盖聊天容器，让 UIKit 按列角色折叠／展开，全局 Tab 仍继承系统环境。
-                traitOverrides.horizontalSizeClass = wide ? .regular : .compact
-            }
-        }
-        super.viewWillLayoutSubviews()
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
+    override func didAppear() {
         updatePresentation()
         selectedChat?.checkVisibleMessages()
     }
@@ -152,7 +114,7 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
         if detail.topViewController !== chat {
             detail.setViewControllers([chat], animated: false)
         }
-        show(.secondary)
+        host?.show(.secondary)
         updatePresentation()
         chat.checkVisibleMessages()
     }
@@ -160,9 +122,9 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
     private func showContacts() {
         let picker = ConversationListController(directory: directory, picker: true)
         picker.choose = { [weak self] contact in
-            self?.dismiss(animated: true) { self?.select(contact) }
+            self?.host?.dismiss(animated: true) { self?.select(contact) }
         }
-        present(UINavigationController(rootViewController: picker), animated: true)
+        host?.present(UINavigationController(rootViewController: picker), animated: true)
     }
 
     private func confirmDelete(_ contact: ChatContact) {
@@ -172,7 +134,7 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
         alert.addAction(UIAlertAction(title: Localization.text("imessage.menu.delete"), style: .destructive) { [weak self] _ in
             self?.remove(contact)
         })
-        present(alert, animated: true)
+        host?.present(alert, animated: true)
     }
 
     /// 先停止页面任务并提交最后的草稿操作，再把持久化删除排到同一存储队列末尾。
@@ -188,22 +150,22 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
                 guard case .failure = await operation.result, let self else { return }
                 let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.saveFailed"), preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
-                present(alert, animated: true)
+                host?.present(alert, animated: true)
             }
         }
         directory.remove(contact)
         if wasSelected {
             compactDetail = false
             focusDetail = false
-            show(.primary)
+            host?.show(.primary)
             detail.setViewControllers([ConversationPlaceholder()], animated: false)
         }
         updatePresentation()
     }
 
-    func resignActiveTab() {
+    override func resignActiveTab() {
         selectedChat?.resignActiveTab()
-        tabBarController?.setTabBarHidden(false, animated: false)
+        inbox.appTabs?.setTabBarHidden(false, animated: false)
     }
 
     /// 宽栏显示当前选中项和列表开关；窄栏只在详情或搜索中隐藏全局 Tab。
@@ -220,7 +182,8 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
                 let button = UIBarButtonItem(image: UIImage(systemName: "sidebar.leading"), primaryAction: UIAction { [weak self] _ in
                     guard let self else { return }
                     focusDetail.toggle()
-                    if focusDetail { hide(.primary) } else { show(.primary) }
+                    // 在展开布局中，hide(.primary) 收起会话列表，让详情使用腾出的宽度；show(.primary) 恢复列表。
+                    if focusDetail { host?.hide(.primary) } else { host?.show(.primary) }
                     updatePresentation()
                 })
                 button.accessibilityLabel = Localization.text(focusDetail ? "chats.showList" : "chats.hideList")
@@ -232,35 +195,34 @@ final class ChatSplitViewController: UISplitViewController, UISplitViewControlle
     }
 
     private func updateTabBarVisibility() {
-        guard let tabs = tabBarController, tabs.selectedViewController === self else { return }
-        let hidden = isCollapsed && (compactDetail || inbox.searching)
+        guard let tabs = inbox.appTabs, tabs.selectedFeature == .chat else { return }
+        // iPad 的详情本身会盖住主列 Tab，返回时主列由 UIKit 重新显示。
+        let hidden = isCollapsed && (inbox.searching || (tabs.padHost == nil && compactDetail))
         guard tabs.isTabBarHidden != hidden else { return }
         tabs.setTabBarHidden(hidden, animated: false)
     }
 
-    /// 容器收拢时继续阅读当前会话；未选择联系人时直接显示会话列表。
-    func splitViewController(_ svc: UISplitViewController, topColumnForCollapsingToProposedTopColumn proposed: Column) -> Column {
-        directory.selected == nil ? .primary : .secondary
-    }
-
-    func splitViewControllerDidCollapse(_ svc: UISplitViewController) {
-        compactDetail = selectedChat != nil
+    override func didChangeColumns() {
+        if isCollapsed { compactDetail = selectedChat != nil }
+        else if focusDetail { host?.hide(.primary) }
         updatePresentation()
     }
+}
 
-    func splitViewControllerDidExpand(_ svc: UISplitViewController) {
-        if let chat = selectedChat, !detail.viewControllers.contains(chat) {
-            detail.setViewControllers([chat], animated: false)
-        }
-        if focusDetail { hide(.primary) }
-        updatePresentation()
-    }
+@available(iOS 26.0, *)
+final class ChatSplitViewController: AdaptiveSplitViewController {
+    let chat: ChatSection
+    var directory: ConversationDirectory { chat.directory }
+    var selectedChat: ChatViewController? { chat.selectedChat }
+    func select(_ contact: ChatContact) { chat.select(contact) }
+    func remove(_ contact: ChatContact) { chat.remove(contact) }
 
-    func applyLocalization(_ update: LocalizationUpdate) {
-        Localization.applyBoundary(update.semanticContentAttribute, to: view)
-        inbox.render()
-        updatePresentation()
+    init(chat: ChatSection = ChatSection()) {
+        self.chat = chat
+        super.init(section: chat)
+        install(primary: chat.list)
     }
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 @available(iOS 26.0, *)

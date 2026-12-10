@@ -37,6 +37,10 @@ final class VideoPlayerNavigationView: QuickLayoutView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func setBackButtonHidden(_ hidden: Bool) {
+        back.isHidden = hidden
+    }
+
     func installPictureInPictureButton(_ button: UIView) {
         pictureInPictureSlot.addSubview(button)
         button.frame = pictureInPictureSlot.bounds

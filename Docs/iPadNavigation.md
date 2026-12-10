@@ -1,22 +1,34 @@
-# Demo iPad 导航与布局适配
+# Demo iPhone、iPhone Duo 与 iPad 导航
 
 ## 层级和 MVVM 边界
 
 ```text
-SceneDelegate → AppTabBarController
-├─ 示例 → ExampleSplitViewController（doubleColumn）
-│  ├─ primary → UINavigationController → MainViewController
-│  └─ secondary → UINavigationController → 示例详情／未选择占位页
-├─ 聊天 → ChatSplitViewController（iOS 26+，doubleColumn）
-│  ├─ primary → UINavigationController → 会话列表／搜索
-│  └─ secondary → UINavigationController → ChatViewController／未选择占位页
-├─ 语音房 → FeatureNavigationController → RoomLobbyViewController
-└─ 视频 → FeatureNavigationController → VideoLibraryViewController
+UIWindowScene → UIWindow
+├─ iPhone / Duo → AppTabBarController（窗口级 Tab）
+│  └─ 当前分区的 AdaptiveSplitViewController
+│     ├─ 单栏 → 目录 → 详情 → 下一级详情
+│     └─ 双栏 → 左侧目录 ｜ 右侧空态或详情导航栈
+└─ iPad → PadNavigationController（窗口级 Split）
+   ├─ primary → AppTabBarController → 各分区的列表导航栈
+   │            Tab 在主列底部居中
+   └─ secondary → 当前分区的空态或详情导航栈
+                  窗口折叠后通过原生返回操作回到目录
 ```
 
-`AppNavigationViewModel` 管理可用功能、选中 Tab 和本地化标题；`ExampleNavigationViewModel` 管理详情路由身份。控制器负责 UIKit 容器、生命周期和布局，`MainRouter` 负责创建页面及分发导航。继续复用各功能已有的 ViewModel，不把 UIKit 控制器存入 ViewModel。
+普通 iPhone 和 Duo 都使用窗口级原生 Tab。iPad 在竖向或窄窗口中折叠，宽横窗口展开。主列约占宽度的三分之一，最大 400 pt，右侧详情占据整列高度。
 
-分栏容器按业务命名：示例使用 `ExampleSplitViewController`；聊天会话使用 `ChatSplitViewController`。当前示例容器保留自己的菜单、路由与占位页职责。
+| 设备和窗口 | 目录页的 Tab 位置 | 导航布局 |
+| --- | --- | --- |
+| 普通 iPhone 竖屏、横屏 | 窗口底部横排 | 单栏 |
+| Duo 外屏竖屏、横屏 | 窗口侧边竖排，随系统方向换边 | 单栏 |
+| Duo 内屏竖屏 | 窗口底部横排 | 单栏 |
+| Duo 内屏宽横屏 | 窗口侧边竖排 | 左目录、右详情 |
+| iPad 竖屏、窄窗口 | 目录底部横排 | 单栏 |
+| iPad 宽横屏 | 左侧主列底部横排 | 左目录、右详情 |
+
+姿态回归见 `NavigationPoseUITests`。Duo 用例需从闭合外屏启动，将测试运行器环境变量 `VERIFY_DUO_NAVIGATION` 设为 `1`，按测试活动提示在 Device Hub 开合或旋转。iPad 系统窗口拖动及草稿恢复由 `AdaptiveNavigationUITests.testChatDraftAcrossSystemWindowResize` 覆盖。
+
+每个分区持有自己的列表和详情导航控制器。UIKit 负责收起和展开过程中的导航转场。切换 iPad 主列 Tab 时，根 Split 接入该分区已有的详情栈。示例和聊天各自保存路由选择与业务状态，语音房及视频的详情栈保留可返回的空态页。
 
 用户点击 Tab 时由 UIKit 完成原生选择，在 `didSelect` 中同步 ViewModel；程序导航由 ViewModel 状态驱动控制器选择。重复点击保留 UIKit 默认行为，状态同步不会重复清理或重建页面。
 
@@ -26,7 +38,7 @@ Tab 项在设置 `viewControllers` 前一次性配置完整标题、图标和辅
 
 使用 UIKit 分栏折叠机制适应窄宽度；选中的详情及搜索状态不随 Tab 切换重建。布局以容器安全区和可用宽高为依据，不以设备型号分支。多窗口同时运行不在本次范围内；保留现有 Scene 会话配置。
 
-## 实施阶段
+## 早期版本的实施阶段（2026-10-31）
 
 | 阶段 | 优先级 | 本次落地 | 验证状态 |
 | --- | --- | --- | --- |
@@ -35,7 +47,7 @@ Tab 项在设置 `viewControllers` 前一次性配置完整标题、图标和辅
 | 大屏与交互 | P1 | Profile／表单阅读宽度，Dashboard／Frame Lab 宽窗口双列，Cmd-F 搜索、Cmd-Return 发送、Esc 关闭资料卡、输入栏按钮指针交互 | 已做单文件诊断；待键盘、指针及辅助功能实测 |
 | 回归验收 | P0 | 新增 9 个导航／布局回归测试和 2 个跨设备 UI 测试，更新现有菜单及 UI 测试入口 | 应用构建、iPad 11 项及 iPhone 10 项适用回归通过；完整手动清单待完成 |
 
-## 当前验证限制
+## 2026-10-31 验证记录
 
 2026-10-31 使用 Xcode MCP 完成应用构建，修复 `AppTabBarController` 原生选择回调后再次构建通过，未报告编译错误。当前 Xcode 26.5 SDK 缺少的原生保留区域／铰链 API 已通过 `#if compiler(>=6.4)` 按项目的配套 Xcode / SDK 约定隔离，详见 [SDKCompatibility.md](SDKCompatibility.md)。
 

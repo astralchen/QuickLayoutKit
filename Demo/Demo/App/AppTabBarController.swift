@@ -14,7 +14,19 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
     let viewModel: AppNavigationViewModel
     private(set) var featureControllers: [AppTab: UIViewController] = [:]
 
-    init(viewModel: AppNavigationViewModel = AppNavigationViewModel()) {
+    let sections: [AppTab: NavigationSection]
+    private let usesPrimaryColumn: Bool
+    weak var padHost: PadNavigationController?
+
+    init(viewModel: AppNavigationViewModel = AppNavigationViewModel(), usesPrimaryColumn: Bool = false) {
+        self.usesPrimaryColumn = usesPrimaryColumn
+        var sections: [AppTab: NavigationSection] = [.examples: CatalogSection(),
+            .voiceRoom: MediaSection(tab: .voiceRoom, list: FeatureNavigationController { RoomLobbyViewController() }),
+            .video: MediaSection(tab: .video, list: FeatureNavigationController { VideoLibraryViewController() })]
+        if #available(iOS 26, *), viewModel.state.items.contains(where: { $0.id == .chat }) {
+            sections[.chat] = ChatSection()
+        }
+        self.sections = sections
         self.viewModel = viewModel
         super.init(nibName: nil, bundle: nil)
     }
@@ -26,12 +38,15 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
         delegate = self
         // 示例 Split 拥有唯一的目录侧边栏，避免再叠加全局功能侧边栏。
         if #available(iOS 18.0, *) { mode = .tabBar }
-        featureControllers[.examples] = ExampleSplitViewController()
-        if #available(iOS 26.0, *), viewModel.state.items.contains(where: { $0.id == .chat }) {
-            featureControllers[.chat] = ChatSplitViewController()
+        featureControllers = sections.mapValues { section in
+            // 导航栈出入详情时 UIKit 会从栈顶推导 Tab 项。用稳定的分区宿主保留图标、标题和标识。
+            if usesPrimaryColumn { return NavigationHost(content: section.list) }
+            if let catalog = section as? CatalogSection { return CatalogSplitViewController(catalog: catalog) }
+            if #available(iOS 26, *), let chat = section as? ChatSection { return ChatSplitViewController(chat: chat) }
+            let split = AdaptiveSplitViewController(section: section)
+            split.install(primary: section.list)
+            return split
         }
-        featureControllers[.voiceRoom] = FeatureNavigationController { RoomLobbyViewController() }
-        featureControllers[.video] = FeatureNavigationController { VideoLibraryViewController() }
         // 在 UIKit 首次创建 Tab 布局前提供完整内容，避免空项目的布局缓存。
         tabPages {
             for item in viewModel.state.items {
@@ -84,11 +99,13 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
                 controller.tabBarItem = replacement
             }
         }
-        guard let destination = featureControllers[state.selectedTab],
-              selectedViewController !== destination else { return }
-        deactivateSelectedFeature()
-        selectedViewController = destination
-        invalidateInterfaceOrientationPolicy()
+        guard let destination = featureControllers[state.selectedTab] else { return }
+        if selectedViewController !== destination {
+            deactivateSelectedFeature()
+            selectedViewController = destination
+            invalidateInterfaceOrientationPolicy()
+        }
+        if let section = sections[state.selectedTab] { padHost?.activate(section) }
     }
 
     func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
@@ -110,8 +127,10 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
     private func deactivateSelectedFeature() {
         guard let selected = selectedViewController else { return }
         selected.viewIfLoaded?.endEditing(true)
-        let controllers = (selected as? UINavigationController)?.viewControllers ?? [selected]
-        controllers.forEach { ($0 as? AppTabActivity)?.resignActiveTab() }
+        if let tab = featureControllers.first(where: { $0.value === selected })?.key {
+            if usesPrimaryColumn { sections[tab]?.rememberVisibleColumn() }
+            sections[tab]?.resignActiveTab()
+        }
     }
 
     func applyLocalization(_ update: LocalizationUpdate) {

@@ -28,6 +28,7 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     private var portraitReadingPosition: (collection: UICollectionView, anchor: CollectionReadingAnchor, width: CGFloat)?
     private var preparePlayback: Task<Void, Never>?
     private weak var pictureInPictureScene: UIWindowScene?
+    private weak var pictureInPictureTabs: AppTabBarController?
     private weak var pictureInPictureNavigation: UINavigationController?
     private var releaseAfterHandoff: Task<Void, Never>?
     var pictureInPictureDidChange: ((VideoDetailViewController?) -> Void)?
@@ -106,6 +107,11 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
         navigationController?.toolbarVisibility(.visible, animated: animated)
+    }
+
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        playerNavigation.setBackButtonHidden(isExpandedMediaSelection)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -224,7 +230,8 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     override var prefersStatusBarHidden: Bool { true }
 
     override func accessibilityPerformEscape() -> Bool {
-        navigationController?.popViewController(animated: true) != nil
+        guard !isExpandedMediaSelection else { return false }
+        return navigationController?.popViewController(animated: true) != nil
     }
 
     private func showCommentEditor() {
@@ -266,6 +273,7 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
 extension VideoDetailViewController: VideoPlayerPictureInPictureDelegate {
     func videoPlayerWillStartPictureInPicture(_ player: VideoPlayerViewController) {
         releaseAfterHandoff?.cancel()
+        pictureInPictureTabs = appTabs
         pictureInPictureNavigation = navigationController
         pictureInPictureScene = view.window?.windowScene
         pictureInPictureDidChange?(self)
@@ -291,18 +299,29 @@ extension VideoDetailViewController: VideoPlayerPictureInPictureDelegate {
 
     private func releasePictureInPictureHost() {
         pictureInPictureScene = nil
+        pictureInPictureTabs = nil
         pictureInPictureNavigation = nil
         pictureInPictureDidChange?(nil)
     }
 
     func videoPlayer(_ player: VideoPlayerViewController, restoreHostForPictureInPictureStopIn scene: UIWindowScene) async -> Bool {
-        guard let navigation = pictureInPictureNavigation ?? navigationController,
-              pictureInPictureScene === scene, !Task.isCancelled else { return false }
-        (navigation.tabBarController as? AppTabBarController)?.select(.video)
-        if navigation.viewControllers.contains(self) {
-            navigation.popToViewController(self, animated: false)
+        guard pictureInPictureScene === scene, !Task.isCancelled else { return false }
+        let navigation: UINavigationController
+        if let tabs = pictureInPictureTabs, let section = tabs.sections[.video] as? MediaSection {
+            UIView.performWithoutAnimation {
+                tabs.select(.video)
+                section.open(self)
+                tabs.view.window?.layoutIfNeeded()
+            }
+            navigation = navigationController ?? section.detail
         } else {
-            navigation.pushViewController(self, animated: false)
+            guard let original = pictureInPictureNavigation ?? navigationController else { return false }
+            navigation = original
+            if navigation.viewControllers.contains(self) {
+                navigation.popToViewController(self, animated: false)
+            } else {
+                navigation.pushViewController(self, animated: false)
+            }
         }
         if presentedViewController != nil {
             await withCheckedContinuation { continuation in

@@ -67,7 +67,7 @@ final class AppNavigationViewModel {
 
 /// 详情选择独立于分栏展开状态，容器重排不会触发业务页面重建。
 @MainActor
-final class ExampleNavigationViewModel {
+final class CatalogNavigationViewModel {
     private(set) var selectedRoute: MainRoute?
 
     @discardableResult
