@@ -695,7 +695,7 @@ extension ApplicationTests {
         configuredContentView.frame = CGRect(origin: .zero, size: configuredSize)
         configuredContentView.layoutIfNeeded()
 
-        let fitRow = ExampleRow2()
+        let fitRow = SemanticLeadingTrailingRow()
         fitRow.body.applyFrame(
             CGRect(x: 0, y: 0, width: 320, height: 72),
             alignment: .topLeading
@@ -705,7 +705,7 @@ extension ApplicationTests {
         let fittedRatio = fitRow.directionIconView.bounds.width
             / fitRow.directionIconView.bounds.height
 
-        let fillRow = ExampleRow3()
+        let fillRow = SemanticAvatarRow()
         fillRow.body.applyFrame(
             CGRect(x: 0, y: 0, width: 320, height: 72),
             alignment: .topLeading

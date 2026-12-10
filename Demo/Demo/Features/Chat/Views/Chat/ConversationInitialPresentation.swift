@@ -83,8 +83,8 @@ final class ConversationInitialPresentation: NSObject {
         host.addSubview(indicator)
         indicator.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            indicator.centerXAnchor.constraint(equalTo: host.centerXAnchor),
-            indicator.centerYAnchor.constraint(equalTo: host.centerYAnchor)
+            indicator.centerXAnchor.constraint(equalTo: host.safeAreaLayoutGuide.centerXAnchor),
+            indicator.centerYAnchor.constraint(equalTo: host.safeAreaLayoutGuide.centerYAnchor)
         ])
         indicator.startAnimating()
     }

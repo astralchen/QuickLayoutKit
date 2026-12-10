@@ -396,9 +396,9 @@ extension ApplicationTests {
         viewController.view.layoutIfNeeded()
         viewController.scrollView.layoutIfNeeded()
 
-        let unspecifiedRow = viewController.unspecifiedSection.example2
-        let forcedLTRRow = viewController.ltrSection.example2
-        let forcedRTLRow = viewController.rtlSection.example2
+        let unspecifiedRow = viewController.unspecifiedSection.leadingTrailingRow
+        let forcedLTRRow = viewController.ltrSection.leadingTrailingRow
+        let forcedRTLRow = viewController.rtlSection.leadingTrailingRow
         [unspecifiedRow, forcedLTRRow, forcedRTLRow].forEach {
             $0.layoutIfNeeded()
         }

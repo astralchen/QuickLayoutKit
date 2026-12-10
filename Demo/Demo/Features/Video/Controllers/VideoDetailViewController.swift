@@ -199,15 +199,12 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
         }
     }
 
-    private var playback: Layout {
-        playerHost.resizable()
-    }
-
     override var body: Layout {
         GeometryReader { [self] proxy in
             let layout = VideoPlayerLayoutMode.resolve(in: proxy)
             VStack(spacing: layout.spacing) {
-                playback.frame(height: layout.playerHeight)
+                playerHost.resizable().frame(height: layout.playerHeight)
+                    .safeAreaPadding(.horizontal)
                     .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { [weak self] _ in
                         self?.presentedViewController?.customSheetPresentationController?.invalidateDetents()
                     }

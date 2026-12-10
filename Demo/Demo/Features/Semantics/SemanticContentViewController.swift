@@ -114,19 +114,19 @@ class SemanticContentSectionView: UIView {
     let semantic: UISemanticContentAttribute
 
     // 示例一：图标与文本
-    let example1 = ExampleRow1()
+    let iconLabelRow = SemanticIconLabelRow()
 
     // 示例二：Leading 与 Trailing
-    let example2 = ExampleRow2()
+    let leadingTrailingRow = SemanticLeadingTrailingRow()
 
     // 示例三：图片对齐
-    let example3 = ExampleRow3()
+    let avatarRow = SemanticAvatarRow()
 
     // 示例四：带图标的按钮
-    let example4 = ExampleRow4()
+    let iconButtonRow = SemanticIconButtonRow()
 
     // 示例五：进度条
-    let example5 = ExampleRow5()
+    let progressRow = SemanticProgressRow()
 
     let titleKey: String
 
@@ -149,29 +149,29 @@ class SemanticContentSectionView: UIView {
 
         titleLabel.font = .systemFont(ofSize: 18, weight: .semibold)
 
-        example1.semanticContentAttribute = semantic
-        example2.semanticContentAttribute = semantic
-        example3.semanticContentAttribute = semantic
-        example4.applySemanticContentAttribute(semantic)
-        example5.semanticContentAttribute = semantic
+        iconLabelRow.semanticContentAttribute = semantic
+        leadingTrailingRow.semanticContentAttribute = semantic
+        avatarRow.semanticContentAttribute = semantic
+        iconButtonRow.applySemanticContentAttribute(semantic)
+        progressRow.semanticContentAttribute = semantic
         reloadLocalizedContent()
     }
 
     func reloadLocalizedContent() {
         titleLabel.text = Localization.text(titleKey)
-        example1.reloadLocalizedContent()
-        example2.reloadLocalizedContent()
-        example3.reloadLocalizedContent()
-        example4.reloadLocalizedContent()
+        iconLabelRow.reloadLocalizedContent()
+        leadingTrailingRow.reloadLocalizedContent()
+        avatarRow.reloadLocalizedContent()
+        iconButtonRow.reloadLocalizedContent()
         setNeedsLayout()
     }
 
     func applyLayoutDirection(_ update: LocalizationUpdate) {
         let attribute = semantic
-        [self, titleLabel, example1, example2, example3, example4, example5].forEach {
+        [self, titleLabel, iconLabelRow, leadingTrailingRow, avatarRow, iconButtonRow, progressRow].forEach {
             $0.semanticContentAttribute = attribute
         }
-        example4.applySemanticContentAttribute(
+        iconButtonRow.applySemanticContentAttribute(
             attribute
         )
         setNeedsLayout()
@@ -182,19 +182,19 @@ class SemanticContentSectionView: UIView {
             titleLabel
                 .padding(EdgeInsets(top: 16, leading: 16, bottom: 0, trailing: 16))
 
-            example1
+            iconLabelRow
                 .padding(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
 
-            example2
+            leadingTrailingRow
                 .padding(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
 
-            example3
+            avatarRow
                 .padding(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
 
-            example4
+            iconButtonRow
                 .padding(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
 
-            example5
+            progressRow
                 .padding(EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))
         }
     }
@@ -203,7 +203,7 @@ class SemanticContentSectionView: UIView {
 // MARK: - 示例行
 
 @QuickLayout
-class ExampleRow1: UIView {
+class SemanticIconLabelRow: UIView {
     let iconLabel = UILabel()
     let textLabel = UILabel()
 
@@ -240,7 +240,7 @@ class ExampleRow1: UIView {
 }
 
 @QuickLayout
-class ExampleRow2: UIView {
+class SemanticLeadingTrailingRow: UIView {
     let leadingBackgroundView = UIView()
     let leadingTitleLabel = UILabel()
     let directionIconView = UIImageView(image: UIImage(systemName: "arrow.left.and.right"))
@@ -307,7 +307,7 @@ class ExampleRow2: UIView {
 }
 
 @QuickLayout
-class ExampleRow3: UIView {
+class SemanticAvatarRow: UIView {
     let imageView = UIImageView()
     let descLabel = UILabel()
 
@@ -351,7 +351,7 @@ class ExampleRow3: UIView {
 }
 
 @QuickLayout
-class ExampleRow4: UIView {
+class SemanticIconButtonRow: UIView {
     let button: UIButton = {
         var configuration = UIButton.Configuration.filled()
         configuration.title = Localization.text("semantic.next")
@@ -403,7 +403,7 @@ class ExampleRow4: UIView {
 }
 
 @QuickLayout
-class ExampleRow5: UIView {
+class SemanticProgressRow: UIView {
     let progressBar = UIView()
     let progressFill = UIView()
     let percentLabel = UILabel()

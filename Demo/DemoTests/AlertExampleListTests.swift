@@ -48,7 +48,7 @@ struct AlertExampleListTests {
         let source = UIView(frame: CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 1, height: 1))
         host.view.addSubview(source)
 
-        for example in [AlertExamplesViewController.Example.textField, .login] {
+        for example in [AlertExamplesViewController.ScenarioKind.textField, .login] {
             let scenario = host.scenario(for: example, imageMode: .grid, usesPopover: true)
             let form = try #require(scenario.content as? AlertExampleFields)
             let (alert, _) = host.makeNativeAlert(scenario, style: .actionSheet, source: source)
@@ -200,12 +200,12 @@ struct AlertExampleListTests {
 
     @available(iOS 26.0, *)
     @Test func customContentPopoverActionFramesMatchUIKit() async throws {
-        typealias Example = AlertExamplesViewController.Example
+        typealias ScenarioKind = AlertExamplesViewController.ScenarioKind
         let host = AlertExamplesViewController()
         let window = try makeVisibleTestWindow(rootViewController: host)
         defer { window.isHidden = true }
         let anchor = CGRect(x: host.view.bounds.midX, y: host.view.safeAreaInsets.top + 182, width: 1, height: 1)
-        let examples: [Example] = [.date, .height, .calendar, .country, .phone, .currency, .contacts,
+        let examples: [ScenarioKind] = [.date, .height, .calendar, .country, .phone, .currency, .contacts,
                                    .imagePicker, .photoLibrary, .color, .text, .attachments, .textField, .login]
         for example in examples {
             let modes: [AlertExamplesViewController.ImageMode] = example == .imagePicker ? [.grid, .multiple, .pages] : [.grid]

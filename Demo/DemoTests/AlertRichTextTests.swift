@@ -716,6 +716,43 @@ struct AlertRichTextTests {
         #expect(detail.textColor == .label)
     }
 
+    @available(iOS 26, *)
+    @Test(arguments: [UIAlertController.Style.alert, .actionSheet])
+    func centeredPanelScrollsTallContentAndLongActionListsIndependently(style: UIAlertController.Style) throws {
+        let host = UIViewController()
+        host.view.frame = CGRect(x: 0, y: 0, width: 844, height: 390)
+        let alert = AlertController(preferredStyle: style)
+        let body = UIViewController()
+        body.preferredContentSize.height = 445
+        alert.contentViewController = body
+        for index in 1...6 { alert.addAction(AlertAction(title: "Action \(index)")) }
+        alert.prepareForPresentation(from: host)
+
+        func enclosingScrollView(_ view: UIView) -> UIScrollView? {
+            sequence(first: view, next: { $0.superview }).compactMap { $0 as? UIScrollView }.first
+        }
+        let reader = try #require(enclosingScrollView(body.view))
+        let buttons = alert.view.allSubviews(of: UIButton.self)
+        let first = try #require(buttons.first { $0.configuration?.title == "Action 1" })
+        let last = try #require(buttons.first { $0.configuration?.title == "Action 6" })
+        let actions = try #require(enclosingScrollView(first))
+        #expect(actions !== reader)
+        #expect(actions.isScrollEnabled && reader.isScrollEnabled)
+        let gap = actions.frame.minY - reader.frame.maxY
+        #expect(abs(gap) <= 1 / alert.traitCollection.displayScale)
+        let firstFrame = first.convert(first.bounds, to: alert.view)
+        reader.contentOffset.y = reader.contentSize.height - reader.bounds.height
+        #expect(first.convert(first.bounds, to: alert.view) == firstFrame)
+        actions.contentOffset.y = actions.contentSize.height - actions.bounds.height
+        #expect(actions.bounds.contains(last.convert(last.bounds, to: actions)))
+
+        host.view.frame.size.height = 1_000
+        alert.prepareForPresentation(from: host)
+        #expect(!actions.isScrollEnabled && !reader.isScrollEnabled)
+        #expect(actions.bounds.contains(first.convert(first.bounds, to: actions)))
+        #expect(actions.bounds.contains(last.convert(last.bounds, to: actions)))
+    }
+
     @Test func clearingAttributedTextRestoresPlainTextAndDefaultStyles() throws {
         let alert = AlertController(title: "Plain title", message: "Plain message", preferredStyle: .alert)
         alert.detailMessage = "Plain detail"

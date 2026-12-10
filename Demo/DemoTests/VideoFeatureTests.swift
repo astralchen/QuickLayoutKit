@@ -409,6 +409,53 @@ struct VideoFeatureTests {
         #expect(window.safeAreaLayoutGuide.layoutFrame.contains(target))
     }
 
+    @Test func inlineVideoAndControlsFitDetailSafeWidth() async throws {
+        let tabs = AppTabBarController()
+        let window = try makeVisibleTestWindow(rootViewController: tabs)
+        let clip = try #require(VideoItem.titles.first { $0.id == "preview-video-05" })
+        let detail = VideoDetailViewController(video: clip, library: VideoLibraryStore(defaults: nil))
+        defer { detail.resignActiveTab(); window.isHidden = true }
+        tabs.select(.video)
+        let section = try #require(tabs.sections[.video] as? MediaSection)
+        section.open(detail)
+        window.layoutIfNeeded()
+        let canvas = try #require(detail.view.allSubviews(of: UIView.self).first { $0.layer is AVPlayerLayer })
+        let layer = try #require(canvas.layer as? AVPlayerLayer)
+        try #require(await waitForCondition { layer.isReadyForDisplay && !layer.videoRect.isEmpty })
+        detail.screen.session.pause()
+        let buttons = detail.screen.view.allSubviews(of: UIButton.self)
+        let play = try #require(buttons.first { $0.accessibilityIdentifier == "playback.play" })
+        let expand = try #require(buttons.first { $0.accessibilityIdentifier == "playback.fullscreen" })
+        let back = try #require(buttons.first { $0.accessibilityIdentifier == "video.action.back" })
+        let language = try #require(buttons.first { $0.accessibilityIdentifier == "demo.language.menu" })
+        let timeline = try #require(detail.screen.view.allSubviews(of: UIView.self).first { $0.accessibilityIdentifier == "playback.progress" })
+
+        // 第二轮改变同一详情页的非对称边距，也覆盖初始横向安全区为零的设备。
+        for inset in [UIEdgeInsets.zero, UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 32)] {
+            detail.additionalSafeAreaInsets = inset
+            try #require(await waitForCondition {
+                window.layoutIfNeeded()
+                let safe = detail.view.safeAreaLayoutGuide.layoutFrame
+                let frame = canvas.convert(canvas.bounds, to: detail.view)
+                return abs(frame.minX - safe.minX) < 1 && abs(frame.maxX - safe.maxX) < 1
+            })
+            let frame = canvas.convert(canvas.bounds, to: window)
+            let picture = canvas.convert(layer.videoRect, to: window)
+            let expected = AVMakeRect(aspectRatio: try #require(layer.player?.currentItem?.presentationSize), insideRect: frame)
+            #expect(abs(picture.width - expected.width) < 1 && abs(picture.height - expected.height) < 1)
+            #expect(abs(picture.midX - frame.midX) < 1 && abs(picture.midY - frame.midY) < 1)
+            for control in [play, timeline, expand, back, language] {
+                let rect = control.convert(control.bounds, to: window)
+                #expect(!rect.isEmpty && frame.insetBy(dx: -1, dy: -1).contains(rect))
+            }
+            let progress = timeline.convert(timeline.bounds, to: window)
+            let playFrame = play.convert(play.bounds, to: window)
+            #expect(abs(expand.convert(expand.bounds, to: window).midY - playFrame.midY) < 1)
+            #expect(abs(progress.midY - playFrame.midY) < 1 || abs(progress.maxY - playFrame.minY) < 1)
+            #expect(abs(back.convert(back.bounds, to: window).midY - language.convert(language.bounds, to: window).midY) < 1)
+        }
+    }
+
     @Test func pictureInPictureRestoresThePlayingItemAfterLeavingThePage() async throws {
         let tabs = AppTabBarController()
         let window = try makeVisibleTestWindow(rootViewController: tabs)
@@ -672,6 +719,9 @@ struct VideoFeatureTests {
         let phone = CGSize(width: 375, height: 690)
         let compact = CGSize(width: 420, height: 500)
         let large = CGSize(width: 850, height: 630)
+        let splitInsets = EdgeInsets(top: 0, leading: 300, bottom: 0, trailing: 70)
+        let split = VideoPlayerLayoutMode.resolve(size: large, divisions: [], safeAreaInsets: splitInsets)
+        #expect(split == .init(playerHeight: 270, spacing: 0))
         #expect(VideoPlayerLayoutMode.resolve(size: phone, divisions: []) == .init(playerHeight: phone.width * 9 / 16, spacing: 0))
         #expect(VideoPlayerLayoutMode.resolve(size: compact, divisions: []) == .init(playerHeight: compact.width * 9 / 16, spacing: 0))
         #expect(VideoPlayerLayoutMode.resolve(size: CGSize(width: 760, height: 320), divisions: []) == .init(playerHeight: 320 * 0.48, spacing: 0))

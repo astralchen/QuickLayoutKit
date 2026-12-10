@@ -288,6 +288,26 @@ struct ChatHistoryTests {
         }
     }
 
+    @Test func initialHistoryIndicatorTracksPageSafeArea() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let page = ChatViewController()
+        let window = try makeVisibleTestWindow(rootViewController: UINavigationController(rootViewController: page))
+        defer { window.isHidden = true }
+        let indicator = try #require(page.conversationView.subviews.compactMap { $0 as? UIActivityIndicatorView }.first)
+        for insets in [UIEdgeInsets(top: 40, left: 80, bottom: 0, right: 0),
+                       UIEdgeInsets(top: 0, left: 0, bottom: 60, right: 40)] {
+            page.additionalSafeAreaInsets = insets
+            window.layoutIfNeeded()
+            page.layoutChatContent()
+            page.conversationView.layoutIfNeeded()
+            let safeFrame = page.view.safeAreaLayoutGuide.layoutFrame
+            let frame = indicator.convert(indicator.bounds, to: page.view)
+            #expect(indicator.isAnimating && indicator.window === window)
+            #expect(abs(frame.midX - safeFrame.midX) < 1)
+            #expect(abs(frame.midY - safeFrame.midY) < 1)
+        }
+    }
+
     @Test(arguments: [false, true])
     func waitingHistoryCanFinishWithFailureOrEarlySend(sendsMessage: Bool) async throws {
         guard #available(iOS 26.0, *) else { return }

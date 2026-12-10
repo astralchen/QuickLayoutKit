@@ -277,6 +277,61 @@ final class AlertExamplesUITests: XCTestCase {
     }
 
     @MainActor
+    func testLandscapeCalendarAlertKeepsActionsPinnedWhileReading() throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("Requires the modern alert layout") }
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { device.orientation = original }
+        let app = launchExamples()
+        device.orientation = .landscapeLeft
+        let window = app.windows.firstMatch
+        let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            window.frame.width > window.frame.height
+        }, object: window)
+        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 6), .completed)
+        guard window.frame.height < 500 else {
+            throw XCTSkip("Requires a compact-height landscape window")
+        }
+        var nativeDoneFrame: CGRect?
+        for engine in ["UIKit", "QuickLayoutKit"] {
+            app.segmentedControls["alerts.engine"].buttons[engine].tap()
+            open("calendar", in: app.tables["alerts.examples"])
+            let done = app.buttons["Done"]
+            let cancel = app.buttons["Cancel"]
+            XCTAssertTrue(done.waitForExistence(timeout: 5), engine)
+            XCTAssertTrue(done.isHittable && cancel.isHittable, engine)
+            let initialDone = done.frame
+            let initialCancel = cancel.frame
+            if let nativeDoneFrame {
+                XCTAssertEqual(initialDone.minY, nativeDoneFrame.minY, accuracy: 1, engine)
+                XCTAssertEqual(initialDone.height, nativeDoneFrame.height, accuracy: 1, engine)
+            } else {
+                nativeDoneFrame = initialDone
+            }
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "\(engine) landscape calendar"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+            let timing = app.segmentedControls["alerts.calendar.timing"].buttons["Day before"]
+            XCTAssertFalse(timing.isHittable, engine)
+            let start = done.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: -4, dy: -24))
+            let end = start.withOffset(CGVector(dx: 0, dy: -160))
+            for _ in 0..<4 where !timing.isHittable {
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
+            XCTAssertTrue(timing.isHittable, engine)
+            XCTAssertEqual(done.frame, initialDone, engine)
+            XCTAssertEqual(cancel.frame, initialCancel, engine)
+            timing.tap()
+            done.tap()
+            XCTAssertTrue(done.waitForNonExistence(timeout: 4), engine)
+            XCTAssertTrue(app.staticTexts["alerts.result"].label.contains("Day before"), engine)
+        }
+    }
+
+    @MainActor
     func testCalendarReminderHeaderInBothEngines() throws {
         guard #available(iOS 26, *) else { throw XCTSkip("Requires the modern Action Sheet presentation") }
         continueAfterFailure = false

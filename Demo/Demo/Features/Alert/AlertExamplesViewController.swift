@@ -7,7 +7,7 @@ import UIKit
 final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
     override var localizedTitleKey: String? { "demo.alertExamples.title" }
 
-    enum Example: String, CaseIterable {
+    enum ScenarioKind: String, CaseIterable {
         case simple, images, textField, login, date, calendar, height, country, phone, currency
         case imagePicker, photoLibrary, color, text, contacts, location, attachments, longMessage, richText
 
@@ -68,7 +68,7 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
     private let measurements = LocalizedLabel()
     private let table = UITableView(frame: .zero, style: .insetGrouped)
     private lazy var adapter = TableListAdapter<Int>(tableView: table)
-    private let examples = Example.allCases.filter { example in
+    private let examples = ScenarioKind.allCases.filter { example in
         if #available(iOS 16, *) { return true }
         return example != .calendar
     }
@@ -76,10 +76,10 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
     private var hasResult = false
 
     #if DEBUG
-    private var initialPreview: (example: Example, style: UIAlertController.Style, imageMode: ImageMode, useUIKit: Bool)?
+    private var initialPreview: (example: ScenarioKind, style: UIAlertController.Style, imageMode: ImageMode, useUIKit: Bool)?
 
     static func preview(
-        _ example: Example, style: UIAlertController.Style = .alert,
+        _ example: ScenarioKind, style: UIAlertController.Style = .alert,
         imageMode: ImageMode = .grid, useUIKit: Bool = false
     ) -> UINavigationController {
         let screen = AlertExamplesViewController()
@@ -200,7 +200,7 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
         }
     }
 
-    private func configure(_ cell: UITableViewCell, for example: Example) {
+    private func configure(_ cell: UITableViewCell, for example: ScenarioKind) {
         var content = cell.defaultContentConfiguration()
         content.text = example.title
         content.image = UIImage(systemName: example.symbol)
@@ -227,7 +227,7 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
         }
     }
 
-    private func show(_ example: Example, anchor source: UIView, imageMode: ImageMode = .grid) {
+    private func show(_ example: ScenarioKind, anchor source: UIView, imageMode: ImageMode = .grid) {
         guard presentedViewController == nil else { return }
         let style: UIAlertController.Style = style.selectedSegmentIndex == 0 ? .alert : .actionSheet
         let anchored = style == .actionSheet && anchor.selectedSegmentIndex == 1
@@ -452,7 +452,7 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
         return layout.prepareForPresentation(from: self)?.panelSize.width
     }
 
-    func scenario(for example: Example, imageMode: ImageMode, usesPopover: Bool,
+    func scenario(for example: ScenarioKind, imageMode: ImageMode, usesPopover: Bool,
                   style: UIAlertController.Style = .alert) -> Scenario {
         let report: (String) -> Void = { [weak self] in self?.report($0) }
         let pick: (String) -> Void = { [weak self] in self?.finishSelection($0) }

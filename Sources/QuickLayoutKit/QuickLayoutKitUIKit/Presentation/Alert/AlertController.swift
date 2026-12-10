@@ -440,7 +440,7 @@ open class AlertController: UIViewController {
     private let messageScrollView = UIScrollView()
     private let messageStack = UIStackView()
     private let actionStack = UIStackView()
-    private let popoverActionsScrollView = UIScrollView()
+    private let actionsScrollView = UIScrollView()
     private let cancelStack = UIStackView()
     private let actionTopSeparator = UIView()
     private let headerContentHost = UIView()
@@ -885,9 +885,9 @@ open class AlertController: UIViewController {
 
     private func layoutPanelContent(footer: CGSize) {
         let panelFooterHeight = usesModernAppearance ? footer.height : 0
-        let inset = panelFooterHeight + popoverActionsScrollView.bounds.height
-        if popoverActionsScrollView.superview != nil {
-            popoverActionsScrollView.frame.origin = CGPoint(x: 0, y: panel.bounds.height - inset)
+        let inset = panelFooterHeight + actionsScrollView.bounds.height
+        if actionsScrollView.superview != nil {
+            actionsScrollView.frame.origin = CGPoint(x: 0, y: panel.bounds.height - inset)
         }
         if scrollBottomConstraint.constant != -inset { scrollBottomConstraint.constant = -inset }
         if usesDetailFooter {
@@ -1500,7 +1500,10 @@ open class AlertController: UIViewController {
                 area.size.height = max(0, obstruction.minY - area.minY)
             }
         }
-        let verticalMargin = usesLegacyAlertLayout ? 2 * screenMargin : screenMargin
+        let verticalMargin: CGFloat
+        if usesModernAlertLayout && preferredStyle == .alert { verticalMargin = 8 }
+        else if usesLegacyAlertLayout { verticalMargin = 2 * screenMargin }
+        else { verticalMargin = screenMargin }
         let insets = usesLegacySheetLayout
             ? UIEdgeInsets(top: 4 * screenMargin, left: 8, bottom: 0, right: 8)
             : UIEdgeInsets(top: verticalMargin, left: screenMargin, bottom: verticalMargin, right: screenMargin)
@@ -1595,33 +1598,45 @@ open class AlertController: UIViewController {
         preferredContentSize = preferredSize
     }
 
-    /// 自定义头部和正文共用上方的滚动区，操作在下方独立滚动。
-    private func measurePopoverActions(width: CGFloat, bottomInset: CGFloat) -> CGFloat {
-        guard usesModernAppearance, usesPopover, embeddedHeader != nil || embeddedBody != nil,
+    /// 居中面板和带自定义内容的 Popover 将操作区固定在正文滚动区下方。
+    private func measureActions(width: CGFloat, bottomInset: CGFloat, headerSpacing: CGFloat)
+        -> (height: CGFloat, bodyBottom: CGFloat) {
+        guard usesModernAppearance, !usesPopover || embeddedHeader != nil || embeddedBody != nil,
               !actionStack.isHidden else {
-            if popoverActionsScrollView.superview != nil {
+            if actionsScrollView.superview != nil {
                 actionStack.removeFromSuperview()
                 stack.addArrangedSubview(actionStack)
-                popoverActionsScrollView.removeFromSuperview()
-                popoverActionsScrollView.bounds = .zero
+                actionsScrollView.removeFromSuperview()
+                actionsScrollView.bounds = .zero
             }
-            return 0
+            return (0, bottomInset)
         }
-        if popoverActionsScrollView.superview == nil {
+        if actionsScrollView.superview == nil {
             actionStack.removeFromSuperview()
             actionStack.translatesAutoresizingMaskIntoConstraints = true
-            popoverActionsScrollView.addSubview(actionStack)
-            popoverActionsScrollView.contentInsetAdjustmentBehavior = .never
-            panel.addSubview(popoverActionsScrollView)
+            actionsScrollView.addSubview(actionStack)
+            actionsScrollView.contentInsetAdjustmentBehavior = .never
+            panel.addSubview(actionsScrollView)
         }
         let size = actionStack.systemLayoutSizeFitting(
             CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel
         )
-        actionStack.frame = CGRect(x: 0, y: actionSideInset, width: width, height: size.height)
+        // 将原有 section 间距分配到滚动边界两侧，内容能放下时保持原有排版。
+        var gap: CGFloat = 0
+        if let last = stack.arrangedSubviews.last(where: { !$0.isHidden }) {
+            if usesPopover && last === titleHost {
+                gap = actionSideInset + 2 - separatorThickness
+            } else {
+                let spacing = last === headerContentHost ? headerSpacing : stack.customSpacing(after: last)
+                gap = spacing == UIStackView.spacingUseDefault ? stack.spacing : spacing
+            }
+        }
+        let top = usesPopover ? actionSideInset : min(actionSideInset, gap)
+        actionStack.frame = CGRect(x: 0, y: top, width: width, height: size.height)
         let height = actionStack.frame.maxY + bottomInset
-        popoverActionsScrollView.contentSize = CGSize(width: width, height: height)
-        return height
+        actionsScrollView.contentSize = CGSize(width: width, height: height)
+        return (height, max(0, gap - top))
     }
 
     private func measure(panelWidth: CGFloat, heightLimit: CGFloat, visibleHeight: CGFloat? = nil) -> LayoutSnapshot {
@@ -1684,17 +1699,8 @@ open class AlertController: UIViewController {
             updateLegacySheetSpacing(textWidth: textWidth)
         }
         let viewport = min(visibleHeight ?? heightLimit, heightLimit)
-        let actionHeight = measurePopoverActions(width: panelWidth, bottomInset: insets.bottom)
-        var bodyBottom = insets.bottom
-        if actionHeight > 0, let lastSection = stack.arrangedSubviews.last(where: { !$0.isHidden }) {
-            // 相邻两区的间距由正文末尾和操作区顶部共同提供。
-            if lastSection === titleHost {
-                bodyBottom = 2 - separatorThickness
-            } else {
-                let gap = lastSection === headerContentHost ? naturalTop : stack.customSpacing(after: lastSection)
-                bodyBottom = max(0, (gap == UIStackView.spacingUseDefault ? stack.spacing : gap) - actionSideInset)
-            }
-        }
+        let (actionHeight, bodyBottom) = measureActions(width: panelWidth, bottomInset: insets.bottom,
+                                                       headerSpacing: naturalTop)
         if bottomContentConstraint.constant != -bodyBottom { bottomContentConstraint.constant = -bodyBottom }
         // 头部插在标题上方时，顶部留白位于两个 section 之间，已计入 stack 的测量高度。
         var topAdjustment = naturalTop
@@ -1753,7 +1759,7 @@ open class AlertController: UIViewController {
             height += message
         }
         var visibleTop = naturalTop
-        if actionHeight > 0, configuredContentInsets == nil, !titleHost.isHidden {
+        if usesPopover, actionHeight > 0, configuredContentInsets == nil, !titleHost.isHidden {
             let overflow = max(0, heightWithoutMessage + messageHeight.constant - viewport)
             visibleTop -= min(overflow, max(0, naturalTop - 5))
         }
@@ -1762,8 +1768,8 @@ open class AlertController: UIViewController {
             // 两区都需要滚动时，UIKit 将可见高度的 60% 给正文。短正文让出余量给操作区。
             let bodyLimit = (viewport * 0.6 / separatorThickness).rounded() * separatorThickness
             let visibleActions = min(actionHeight, max(0, viewport - min(bodyHeight, bodyLimit)))
-            popoverActionsScrollView.bounds.size = CGSize(width: panelWidth, height: visibleActions)
-            popoverActionsScrollView.isScrollEnabled = actionHeight > visibleActions + 0.5
+            actionsScrollView.bounds.size = CGSize(width: panelWidth, height: visibleActions)
+            actionsScrollView.isScrollEnabled = actionHeight > visibleActions + 0.5
         }
         let stackTop = headerContentHost.isHidden ? visibleTop : 0
         if topContentConstraint.constant != stackTop { topContentConstraint.constant = stackTop }
