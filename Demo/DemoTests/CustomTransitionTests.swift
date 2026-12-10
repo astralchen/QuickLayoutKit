@@ -25,6 +25,38 @@ struct CustomTransitionTests {
         }
     }
 
+    @Test func slideUsesLogicalEdgesAndRestoresContentAfterCancellation() throws {
+        let source = UIViewController()
+        let destination = UIViewController()
+        let container = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
+        let view = destination.view!
+        view.semanticContentAttribute = .forceRightToLeft
+        let initial = CGAffineTransform(translationX: 4, y: 8)
+        view.transform = initial
+        view.alpha = 0.75
+        let edges: [(CustomTransition.ReturnInteraction.Edge, CGPoint)] = [
+            (.leading, CGPoint(x: 320, y: 0)), (.trailing, CGPoint(x: -320, y: 0)),
+            (.top, CGPoint(x: 0, y: -640)), (.bottom, CGPoint(x: 0, y: 640))
+        ]
+        for (edge, offset) in edges {
+            guard case let .custom(animation) = CustomTransition.slide(from: edge).style else {
+                Issue.record("Expected a slide animator")
+                return
+            }
+            var completions: [@MainActor (CustomTransitionContext.Outcome) -> Void] = []
+            let context = CustomTransitionContext(operation: .present, isInteractive: false,
+                fromViewController: source, toViewController: destination, fromView: source.view, toView: view,
+                containerView: container, registerCompletion: { completions.append($0) })
+            _ = animation.makeAnimator(using: context)
+            let delta = UIAccessibility.isReduceMotionEnabled ? .zero : offset
+            #expect(view.transform == initial.translatedBy(x: delta.x, y: delta.y))
+            #expect(view.alpha == 0)
+            completions.forEach { $0(.cancelled) }
+            #expect(view.transform == initial)
+            #expect(view.alpha == 0.75)
+        }
+    }
+
     @Test func navigationUsesOwnerAndForwardsNotifications() async throws {
         let root = UIViewController()
         let nav = UINavigationController(rootViewController: root)

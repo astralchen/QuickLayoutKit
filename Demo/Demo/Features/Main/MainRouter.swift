@@ -75,7 +75,7 @@ final class MainRouter: MainRouting {
         case .arrangement:
             ArrangementViewController()
         case .customTransition:
-            TransitionExampleViewController()
+            FilmProgramViewController()
         case .floatingWindow:
             FloatingWindowExampleViewController()
         case .adaptivePanel:

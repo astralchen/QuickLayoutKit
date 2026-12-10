@@ -549,18 +549,19 @@ iOS 18 起，使用原生 `UITab`、`UITabGroup` 或 `UISearchTab` 的页面还�
 
 ```swift
 navigationController.enableCustomPreferredTransitions()
-player.customPreferredTransition = .custom(
-    PlayerCardAnimation(),
-    interaction: .pan(direction: .down) { context in
-        canBeginPullToClose(at: context.location)
-    }
-)
+player.customPreferredTransition = .card(interaction: .pan(direction: .down).excludingTouches(in: progressSlider))
 navigationController.pushViewController(player, animated: true)
+
+queue.modalPresentationStyle = .fullScreen
+queue.customPreferredTransition = .slide(from: .trailing, interaction: .screenEdgePan(from: .leading))
+player.present(queue, animated: true)
 ```
 
-实现 `CustomTransitionAnimation.makeAnimator(using:)`，返回尚未启动的 `UIViewPropertyAnimator`。UIKit 会在挂载页面前读取 `transitionDuration`，默认 0.35 秒。自定义时长时，在此属性和动画器中使用同一个值。通过 `context.contentView` 获取配置所属页面的视图，通过 `context.direction` 区分进入与离开。在 `context.addCompletion` 中恢复视图属性，按 `.completed` 或 `.cancelled` 提交业务状态。边缘返回可选 `.screenEdgePan(from: .leading)`。给框架接管的导航容器重新指定代理后，再次启用即可更新转发目标。
+`.card()` 默认支持下拉返回。`.slide(from:interaction:)` 支持从四个边缘滑入，逻辑边缘跟随布局方向。启用「减弱动态效果」时，两种转场均使用淡入淡出。`excludingTouches(in:padding:)` 按触摸起点保护页面控件，可连续调用。页面可在 UIKit 的 `transitionCoordinator` 完成回调中读取 `isCancelled`，决定返回后的业务行为。
 
-`.zoom(options:sourceViewProvider:)` 在 iOS 18 起使用系统 Zoom，更早系统使用对齐快照。来源闭包按当前内容 ID 查找缩略图，详情端对齐矩形使用详情根视图的坐标。Demo「自定义转场」演示从专辑封面进入详情、打开播放器、模态播放队列，以及下拉取消后继续播放或再次返回。
+自定义动效可实现 `CustomTransitionAnimation.makeAnimator(using:)`，返回尚未启动的 `UIViewPropertyAnimator`，再通过 `.custom(_:interaction:)` 使用。UIKit 会在挂载页面前读取 `transitionDuration`，默认 0.35 秒。通过 `context.contentView` 获取参与动画的视图，通过 `context.direction` 区分进入与离开，在 `context.addCompletion` 中恢复视图属性。给框架接管的导航容器重新指定代理后，再次启用即可更新转发目标。
+
+`.zoom(options:sourceViewProvider:)` 在 iOS 18 起使用系统 Zoom，更早系统使用对齐快照。来源闭包按当前内容 ID 查找缩略图，详情端对齐矩形使用详情根视图的坐标。Demo「自定义转场」演示从动画展映片单点选封面进入影片详情、播放预告片，以及从队列切换影片。下拉播放器可交互返回，取消手势会保留当前播放状态和进度。
 
 ## 页面浮窗
 

@@ -613,17 +613,20 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
                                         width: width, height: size.height)
             controls.bringSubviewToFront(failureStack)
         }
+        // 窗口化 iPad 的系统窗口按钮可能覆盖左上角，视频仍可延伸到窗口边缘。
+        let topControlsY = fullscreen && SheetRegionGeometry.isWindowedPad(self)
+            ? max(picture.minY, bounds.minY + 44) : picture.minY
         let exitRect = fullscreen
-            ? CGRect(x: rtl ? picture.maxX - 48 : picture.minX + 4, y: picture.minY, width: 44, height: 44)
+            ? CGRect(x: rtl ? picture.maxX - 48 : picture.minX + 4, y: topControlsY, width: 44, height: 44)
             : rect(width - 44, y, 44, row)
         let pipRect = fullscreen
-            ? CGRect(x: rtl ? picture.minX + 4 : picture.maxX - 48, y: picture.minY, width: 44, height: 44)
+            ? CGRect(x: rtl ? picture.minX + 4 : picture.maxX - 48, y: topControlsY, width: 44, height: 44)
             : CGRect(x: rtl ? safe.maxX - 96 : safe.minX + 52, y: safe.minY, width: 44, height: 44)
         let timelineRect = separateTimeline ? rect(0, y - row, width, row) : rect(48, y, max(0, width - 52 - lastWidth - timeWidth), row)
         let frames: [PlayerControlPart: CGRect] = [
             .playbackButton: rect(0, y, 44, row), .fullscreenButton: exitRect,
             .pictureInPictureButton: pipRect, .timeline: timelineRect,
-            .moreButton: CGRect(x: rtl ? picture.minX + 52 : picture.maxX - 96, y: picture.minY, width: 44, height: 44)
+            .moreButton: CGRect(x: rtl ? picture.minX + 52 : picture.maxX - 96, y: topControlsY, width: 44, height: 44)
         ]
         for (part, frame) in frames {
             let view = replacements[part] ?? defaultView(part)

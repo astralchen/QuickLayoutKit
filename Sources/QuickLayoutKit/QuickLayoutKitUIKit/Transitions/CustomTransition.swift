@@ -54,6 +54,7 @@ public struct CustomTransition {
         enum Kind { case edge(Edge), pan(Direction) }
         let kind: Kind?
         let shouldBegin: @MainActor (Context) -> Bool
+        private(set) var acceptsTouch: @MainActor (UITouch) -> Bool = { _ in true }
 
         public static var none: Self { .init(kind: nil, shouldBegin: { _ in false }) }
 
@@ -67,6 +68,22 @@ public struct CustomTransition {
         public static func pan(direction: Direction,
                                shouldBegin: @escaping @MainActor (Context) -> Bool = { _ in true }) -> Self {
             .init(kind: .pan(direction), shouldBegin: shouldBegin)
+        }
+
+        /// 将从指定视图及其子视图开始的触摸留给该视图。padding 可扩大保护范围。
+        /// 可连续调用以保护多个视图，手势不会延长视图的生命周期。
+        public func excludingTouches(in view: UIView, padding: CGFloat = 0) -> Self {
+            var policy = self
+            policy.acceptsTouch = { [acceptsTouch, weak view] touch in
+                guard acceptsTouch(touch) else { return false }
+                guard let view, let window = view.window, touch.window === window else { return true }
+                if touch.view?.isDescendant(of: view) == true { return false }
+                guard padding > 0, let parent = view.superview,
+                      let hit = touch.view, hit.isDescendant(of: parent),
+                      !view.isHidden, view.alpha > 0.01, view.isUserInteractionEnabled else { return true }
+                return !view.bounds.insetBy(dx: -padding, dy: -padding).contains(touch.location(in: view))
+            }
+            return policy
         }
     }
 }

@@ -58,6 +58,10 @@ final class CustomReturnGesture: NSObject, UIGestureRecognizerDelegate {
         }
     }
 
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        policy.acceptsTouch(touch)
+    }
+
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let page, let view = pan.view,
               view.window != nil, page.presentedViewController == nil,
