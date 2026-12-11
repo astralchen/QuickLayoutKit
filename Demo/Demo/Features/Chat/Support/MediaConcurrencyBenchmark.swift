@@ -64,7 +64,7 @@ final class MediaConcurrencyBenchmark {
         button.accessibilityIdentifier = "media.benchmark.start"
         button.accessibilityValue = "preparing"
         button.addAction(UIAction { [weak self] _ in self?.start() }, for: .touchUpInside)
-        chat.toolbar(placement: .topBarTrailing) { UIBarButtonItem(customView: button) }
+        chat.setBarButtonItems(for: .topBarTrailing) { UIBarButtonItem(customView: button) }
         chat.photoController.benchmarkDidPublish = { [weak self] in self?.published() }
         chat.mediaImageLoader.benchmarkOriginalDisplayed = { [weak self] _, size in
             guard let self, let start = originalStart else { return }

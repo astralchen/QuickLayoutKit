@@ -83,7 +83,7 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
         screen.pictureInPictureDelegate = self
         screen.allowsPictureInPicturePlayback = true
         playerHost.accessibilityIdentifier = "video.player"
-        toolbarItems {
+        setToolbarItems {
             UIBarButtonItem.flexibleSpace()
             commentItem
             toolbarItemSpacer()
@@ -110,7 +110,7 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
-        navigationController?.toolbarVisibility(.visible, animated: animated)
+        navigationController?.setToolbarHidden(false, animated: animated)
     }
 
     override func viewWillLayoutSubviews() {

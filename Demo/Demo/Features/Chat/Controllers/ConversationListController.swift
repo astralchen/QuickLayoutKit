@@ -56,14 +56,15 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
     }
 
     private func configureBarItems() {
-        navigationItem
-            .navigationBarTitleDisplayMode(picker || wide ? .inline : .large)
-            .searchable(searchController, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: Localization.text(picker ? "chats.findContact" : "chats.find"))
-            .searchToolbarIntegration(false)
-            .searchExternalIntegration(false)
+        navigationItem.largeTitleDisplayMode = picker || wide ? .never : .always
+        navigationItem.hidesSearchBarWhenScrolling = false
+        navigationItem.preferredSearchBarPlacement = .stacked
+        searchController.searchBar.placeholder = Localization.text(picker ? "chats.findContact" : "chats.find")
+        if navigationItem.searchController !== searchController { navigationItem.searchController = searchController }
+        navigationItem.searchBarPlacementAllowsToolbarIntegration = false
+        navigationItem.searchBarPlacementAllowsExternalIntegration = false
         if picker {
-            toolbar(placement: .topBarLeading) { cancelItem }
+            setBarButtonItems(for: .topBarLeading) { cancelItem }
             return
         }
 
@@ -75,12 +76,12 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         composeItem.title = Localization.text("chats.newMessage")
         composeItem.accessibilityLabel = composeItem.title
         // 矮窗口的系统栏可能把整个后缘组收入「更多」，将首要的撰写操作放到前缘。
-        toolbar(placement: .topBarTrailing) {
+        setBarButtonItems(for: .topBarTrailing) {
             if usesShortToolbar { language }
             filterButton
             if !usesShortToolbar { composeItem }
         }
-        toolbar(placement: .topBarLeading) {
+        setBarButtonItems(for: .topBarLeading) {
             if usesShortToolbar { composeItem } else { language }
         }
         updateFilterMenu()

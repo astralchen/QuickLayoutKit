@@ -4,33 +4,6 @@ import UIKit
 
 @MainActor
 struct NavigationToolbarTests {
-    @Test func titleAndBackButtonModifiersUpdateTheNavigationItem() {
-        let page = UIViewController()
-        let navigation = UINavigationController(rootViewController: page)
-        navigation.navigationBar.prefersLargeTitles = false
-        let item = page.navigationItem
-        let result = item.navigationTitle("Editor")
-            .navigationBarTitleDisplayMode(.large)
-            .navigationBarBackButtonHidden()
-
-        #expect(result === item)
-        #expect(item.title == "Editor")
-        #expect(item.largeTitleDisplayMode == .always)
-        #expect(!navigation.navigationBar.prefersLargeTitles)
-        #expect(item.hidesBackButton)
-        item.navigationBarTitleDisplayMode(.inline)
-        #expect(item.largeTitleDisplayMode == .never)
-        if #available(iOS 17.0, *) {
-            item.navigationBarTitleDisplayMode(.inlineLarge)
-            #expect(item.largeTitleDisplayMode == .inline)
-            #expect(!navigation.navigationBar.prefersLargeTitles)
-        }
-        item.navigationTitle(nil).navigationBarTitleDisplayMode(.automatic).navigationBarBackButtonHidden(false)
-        #expect(item.title == nil)
-        #expect(item.largeTitleDisplayMode == .automatic)
-        #expect(!item.hidesBackButton)
-    }
-
     @Test func changingOneTopBarPlacementPreservesItsNeighbors() {
         let page = UIViewController()
         let item = page.navigationItem
@@ -38,68 +11,31 @@ struct NavigationToolbarTests {
         let leading = UIBarButtonItem()
         let first = UIBarButtonItem()
         let second = UIBarButtonItem()
-        item.navigationTitle("Editor")
-        item.navigationBarLeadingItemsSupplementBackButton()
-        page.toolbar(placement: .principal) { titleView }
-            .toolbar(placement: .topBarLeading) { leading }
-            .toolbar(placement: .topBarTrailing) {
-                first
-                second
-            }
+        item.title = "Editor"
+        item.leftItemsSupplementBackButton = true
+        item.titleView = titleView
+        page.setBarButtonItems(for: .topBarLeading) { leading }
+        page.setBarButtonItems(for: .topBarTrailing) {
+            first
+            second
+        }
         #expect(item.rightBarButtonItems == [first, second])
-        page.toolbar(placement: .topBarTrailing) { second }
+        page.setBarButtonItems(for: .topBarTrailing) { second }
         #expect(item.rightBarButtonItems == [second])
-        page.toolbar(placement: .topBarTrailing) {}
+        page.setBarButtonItems(for: .topBarTrailing) {}
         #expect(item.rightBarButtonItems?.isEmpty != false)
         #expect(item.leftBarButtonItem === leading)
         #expect(item.leftItemsSupplementBackButton)
         #expect(item.titleView === titleView)
         let replacement = UILabel()
-        page.toolbar(placement: .title) { replacement }
+        item.titleView = replacement
         #expect(item.titleView === replacement)
-        page.toolbar(placement: .title) { nil }
+        item.titleView = nil
         #expect(item.titleView == nil)
         #expect(item.title == "Editor")
-        item.navigationBarLeadingItemsSupplementBackButton(false)
+        item.leftItemsSupplementBackButton = false
         #expect(!item.leftItemsSupplementBackButton)
         #expect(item.leftBarButtonItem === leading)
-    }
-
-    @Test func searchDrawerCanChangeModesAndReuseOrRemoveTheSearchController() {
-        let item = UINavigationItem()
-        let search = UISearchController(searchResultsController: nil)
-        search.searchBar.text = "saved"
-        search.searchBar.placeholder = "Original"
-        item.searchable(search, placement: .navigationBarDrawer(displayMode: .always))
-        #expect(item.searchController === search)
-        #expect(!item.hidesSearchBarWhenScrolling)
-        #expect(search.searchBar.placeholder == "Original")
-        if #available(iOS 16.0, *) { #expect(item.preferredSearchBarPlacement == .stacked) }
-        item.searchable(search, placement: .navigationBarDrawer, prompt: "Find")
-        #expect(item.hidesSearchBarWhenScrolling)
-        #expect(search.searchBar.placeholder == "Find")
-        item.searchable(search)
-        if #available(iOS 16.0, *) { #expect(item.preferredSearchBarPlacement == .automatic) }
-        #expect(search.searchBar.text == "saved")
-        item.searchable(nil)
-        #expect(item.searchController == nil)
-    }
-
-    @Test func forwardsBackButtonAnimationPreferenceToUIKit() {
-        final class RecordingItem: UINavigationItem {
-            var lastAnimated: Bool?
-            override func setHidesBackButton(_ hidesBackButton: Bool, animated: Bool) {
-                lastAnimated = animated
-                super.setHidesBackButton(hidesBackButton, animated: animated)
-            }
-        }
-        let item = RecordingItem(title: "Detail")
-        item.navigationBarBackButtonHidden(animated: true)
-        #expect(item.hidesBackButton)
-        #expect(item.lastAnimated == true)
-        item.navigationBarBackButtonHidden(false)
-        #expect(!item.hidesBackButton)
-        #expect(item.lastAnimated == false)
     }
 
     @available(iOS 16.0, *)
@@ -107,30 +43,30 @@ struct NavigationToolbarTests {
         let item = UINavigationItem()
         let suggested = UIAction(title: "Rename") { _ in }
         let extra = UIAction(title: "Share") { _ in }
-        item.toolbarTitleMenu { actions in UIMenu(children: actions + [extra]) }
+        item.titleMenuProvider = { actions in UIMenu(children: actions + [extra]) }
         let menu = try #require(item.titleMenuProvider?([suggested]))
         #expect(menu.children.map(\.title) == ["Rename", "Share"])
-        item.toolbarTitleMenu(nil)
+        item.titleMenuProvider = nil
         #expect(item.titleMenuProvider == nil)
     }
 
     @available(iOS 16.0, *)
     @Test func toolbarRolesUseNativeNavigationItemStyles() {
         let item = UINavigationItem()
-        item.toolbarRole(.editor)
+        item.style = .editor
         #expect(item.style == .editor)
-        item.toolbarRole(.browser)
+        item.style = .browser
         #expect(item.style == .browser)
-        item.toolbarRole(.navigationStack)
+        item.style = .navigator
         #expect(item.style == .navigator)
     }
 
     @available(iOS 26.0, *)
     @Test func subtitleCanBeChangedAndClearedIndependentlyOfTitle() {
         let item = UINavigationItem(title: "Library")
-        item.navigationSubtitle("Favorites")
+        item.subtitle = "Favorites"
         #expect(item.subtitle == "Favorites")
-        item.navigationSubtitle(nil)
+        item.subtitle = nil
         #expect(item.subtitle == nil)
         #expect(item.title == "Library")
     }
@@ -139,13 +75,15 @@ struct NavigationToolbarTests {
         let root = UIViewController()
         let detail = UIViewController()
         let navigation = UINavigationController(rootViewController: root)
-        root.navigationItem.navigationBarBackButtonTitle("Library").navigationBarBackButtonDisplayMode(.minimal)
+        root.navigationItem.backButtonTitle = "Library"
+        root.navigationItem.backButtonDisplayMode = .minimal
         navigation.pushViewController(detail, animated: false)
         #expect(navigation.navigationBar.backItem === root.navigationItem)
         #expect(root.navigationItem.backButtonTitle == "Library")
         #expect(root.navigationItem.backButtonDisplayMode == .minimal)
         #expect(!detail.navigationItem.hidesBackButton)
-        root.navigationItem.navigationBarBackButtonTitle(nil).navigationBarBackButtonDisplayMode(.default)
+        root.navigationItem.backButtonTitle = nil
+        root.navigationItem.backButtonDisplayMode = .default
         #expect(root.navigationItem.backButtonTitle == nil)
         #expect(root.navigationItem.backButtonDisplayMode == .default)
     }
@@ -154,12 +92,12 @@ struct NavigationToolbarTests {
         let item = UINavigationItem()
         let appearance = UINavigationBarAppearance()
         appearance.backgroundColor = .systemRed
-        item.navigationBarAppearance(appearance)
+        item.setNavigationBarAppearance(appearance)
         #expect(item.standardAppearance?.backgroundColor == .systemRed)
         #expect(item.compactAppearance?.backgroundColor == .systemRed)
         #expect(item.scrollEdgeAppearance?.backgroundColor == .systemRed)
         #expect(item.compactScrollEdgeAppearance?.backgroundColor == .systemRed)
-        item.navigationBarAppearance(nil)
+        item.setNavigationBarAppearance(nil)
         #expect(item.standardAppearance == nil)
         #expect(item.compactAppearance == nil)
         #expect(item.scrollEdgeAppearance == nil)
@@ -171,7 +109,7 @@ struct NavigationToolbarTests {
         let first = UIBarButtonItem()
         let last: UIBarButtonItem? = UIBarButtonItem()
         let missing: UIBarButtonItem? = nil
-        bar.items {
+        bar.setItems {
             ()
             first
             nil
@@ -181,7 +119,7 @@ struct NavigationToolbarTests {
         }
         #expect(bar.items == [first] + [last].compactMap { $0 })
         #expect(!first.isEnabled)
-        bar.items { () }
+        bar.setItems { () }
         #expect(bar.items?.isEmpty != false)
     }
 
@@ -191,13 +129,13 @@ struct NavigationToolbarTests {
         let navigation = UINavigationController(rootViewController: root)
         let rootAction = UIBarButtonItem()
         let detailAction = UIBarButtonItem()
-        root.toolbar(placement: .bottomBar) { rootAction }
-        detail.toolbar(placement: .bottomBar) { detailAction }
+        root.setBarButtonItems(for: .bottomBar) { rootAction }
+        detail.setBarButtonItems(for: .bottomBar) { detailAction }
         #expect(navigation.isToolbarHidden)
         navigation.setToolbarHidden(false, animated: false)
         navigation.pushViewController(detail, animated: false)
         #expect(navigation.topViewController?.toolbarItems == [detailAction])
-        detail.toolbar(placement: .bottomBar) {}
+        detail.setBarButtonItems(for: .bottomBar) {}
         #expect(detail.toolbarItems?.isEmpty != false)
         #expect(!navigation.isToolbarHidden)
         navigation.popViewController(animated: false)
@@ -215,13 +153,12 @@ struct NavigationToolbarTests {
         let page = Page()
         let item = UIBarButtonItem()
         let missing: UIBarButtonItem? = nil
-        let result = page.toolbarItems(animated: true) {
+        page.setToolbarItems(animated: true) {
             missing
             item
         }
-        #expect(result === page)
         #expect(page.toolbarItems == [item])
-        page.toolbarItems {}
+        page.setToolbarItems {}
         #expect(page.toolbarItems?.isEmpty != false)
         #expect(page.animations == [true, false])
         page.setToolbarItems(nil, animated: false)
@@ -231,50 +168,44 @@ struct NavigationToolbarTests {
     @Test func containerToolbarConfiguresOnlyTheTopPage() {
         let navigation = UINavigationController()
         var evaluated = false
-        navigation.toolbar { evaluated = true }
+        navigation.setTopViewControllerToolbarItems { evaluated = true }
         #expect(!evaluated)
         let root = UIViewController()
         let detail = UIViewController()
         let first = UIBarButtonItem()
         let second = UIBarButtonItem()
         navigation.setViewControllers([root], animated: false)
-        let result = navigation.toolbar { first }.toolbarVisibility(.visible)
-        #expect(result === navigation)
+        navigation.setTopViewControllerToolbarItems { first }
+        navigation.setToolbarHidden(false, animated: false)
         #expect(!navigation.isToolbarHidden)
         navigation.pushViewController(detail, animated: false)
-        navigation.toolbar(animated: true) { second }
+        navigation.setTopViewControllerToolbarItems(animated: true) { second }
         #expect(root.toolbarItems == [first])
         #expect(detail.toolbarItems == [second])
-        navigation.toolbar {}
+        navigation.setTopViewControllerToolbarItems {}
         #expect(detail.toolbarItems?.isEmpty != false)
         #expect(!navigation.isToolbarHidden)
         navigation.popViewController(animated: false)
         #expect(navigation.topViewController?.toolbarItems == [first])
-        navigation.toolbarVisibility(.hidden, for: .navigationBar)
+        navigation.setNavigationBarHidden(true, animated: false)
         #expect(navigation.isNavigationBarHidden)
         #expect(!navigation.isToolbarHidden)
-        navigation.toolbarVisibility(.visible, for: .navigationBar).toolbarVisibility(.hidden)
+        navigation.setNavigationBarHidden(false, animated: false)
+        navigation.setToolbarHidden(true, animated: false)
         #expect(navigation.isToolbarHidden)
         #expect(!navigation.isNavigationBarHidden)
     }
 
-    @Test func managedToolbarAppearanceAndHidingConditions() {
+    @Test func managedToolbarAppearanceAppliesAcrossAllMetrics() {
         let navigation = UINavigationController(rootViewController: UIViewController())
         let appearance = UIToolbarAppearance()
         appearance.backgroundColor = .red
-        navigation.toolbarAppearance(appearance)
+        navigation.setToolbarAppearance(appearance)
         let bar = navigation.toolbar!
         #expect(bar.standardAppearance.backgroundColor == .red)
         #expect(bar.compactAppearance?.backgroundColor == .red)
         #expect(bar.scrollEdgeAppearance?.backgroundColor == .red)
         #expect(bar.compactScrollEdgeAppearance?.backgroundColor == .red)
-        navigation.barsHidingBehavior([.onSwipe, .whenKeyboardAppears])
-        #expect(navigation.hidesBarsOnSwipe && navigation.hidesBarsWhenKeyboardAppears)
-        navigation.barsHidingBehavior([.onTap, .whenVerticallyCompact])
-        #expect(!navigation.hidesBarsOnSwipe && !navigation.hidesBarsWhenKeyboardAppears)
-        #expect(navigation.hidesBarsOnTap && navigation.hidesBarsWhenVerticallyCompact)
-        navigation.barsHidingBehavior([])
-        #expect(!navigation.hidesBarsOnTap && !navigation.hidesBarsWhenVerticallyCompact)
     }
 
     @Test func standaloneToolbarEvaluatesConditionsAndLoopsInOrder() {
@@ -285,7 +216,7 @@ struct NavigationToolbarTests {
         let actions = [UIBarButtonItem(), UIBarButtonItem()]
         for includePrevious in [true, false] {
             let optional = includePrevious ? space : nil
-            bar.items(animated: false) {
+            bar.setItems(animated: false) {
                 if includePrevious {
                     previous
                 } else {
@@ -297,7 +228,7 @@ struct NavigationToolbarTests {
             let expected = (includePrevious ? [previous, space] : [next]) + actions
             #expect(bar.items == expected)
         }
-        bar.items {}
+        bar.setItems {}
         #expect(bar.items?.isEmpty != false)
     }
 }

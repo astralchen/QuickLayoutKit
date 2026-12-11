@@ -316,8 +316,8 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         }, for: .touchUpInside)
         conversationView.readingDidChange = { [weak self] in self?.checkVisibleMessages() }
         contactTitleView.sizeToFit()
-        navigationItem.navigationBarTitleDisplayMode(.inline)
-        toolbar(placement: .principal) { contactTitleView }
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.titleView = contactTitleView
         if directory != nil {
             settingsItem.accessibilityIdentifier = "chats.settings"
             navigationItem.rightBarButtonItems = [settingsItem] + (navigationItem.rightBarButtonItems ?? [])

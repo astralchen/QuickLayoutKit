@@ -55,7 +55,7 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
         systemPreview = preview
         guide.toolbar.moveItems(to: preview)
         let navigation = UINavigationController(rootViewController: preview)
-        navigation.toolbarVisibility(.visible, for: .bottomBar)
+        navigation.setToolbarHidden(false, animated: false)
         navigation.modalPresentationStyle = .fullScreen
         refresh()
         present(navigation, animated: true)
@@ -97,40 +97,41 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
         guide.settings.reloadLabels()
         let title = guideName ?? Localization.text("navLab.guide")
         if #available(iOS 16.0, *) {
-            navigationItem.navigationTitle(title) { [weak self] title in self?.guideName = title }
-                .toolbarTitleMenu { [weak self] suggested in
-                    guard let self else { return nil }
-                    let choices = photos.map { photo in
-                        UIAction(title: photo.title, state: photo === photos[selectedIndex] ? .on : .off) { [weak self] _ in
-                            self?.select(photo)
-                        }
+            navigationItem.setTitle(title) { [weak self] title in self?.guideName = title }
+            navigationItem.titleMenuProvider = { [weak self] suggested in
+                guard let self else { return nil }
+                let choices = photos.map { photo in
+                    UIAction(title: photo.title, state: photo === photos[selectedIndex] ? .on : .off) { [weak self] _ in
+                        self?.select(photo)
                     }
-                    return UIMenu(children: suggested + [UIMenu(title: Localization.text("navLab.routes"), children: choices)])
                 }
+                return UIMenu(children: suggested + [UIMenu(title: Localization.text("navLab.routes"), children: choices)])
+            }
         } else {
-            navigationItem.navigationTitle(title)
+            navigationItem.title = title
         }
         applySearchMode()
     }
 
     private func applyTitleMode() {
-        if #available(iOS 17.0, *) {
-            navigationItem.toolbarTitleDisplayMode(guide.settings.titleMode)
-        } else {
-            navigationItem.navigationBarTitleDisplayMode(guide.settings.titleMode)
-        }
+        navigationItem.largeTitleDisplayMode = guide.settings.titleMode
         guide.scrollTo(.top, animated: false)
     }
 
     private func applySearchMode() {
-        if let placement = guide.settings.searchPlacement {
-            navigationItem.searchable(search, placement: placement, prompt: Localization.text("navLab.searchPrompt"))
+        let controller: UISearchController?
+        if let hidesWhenScrolling = guide.settings.hidesSearchBarWhenScrolling {
+            navigationItem.hidesSearchBarWhenScrolling = hidesWhenScrolling
+            if #available(iOS 16.0, *) { navigationItem.preferredSearchBarPlacement = .stacked }
+            search.searchBar.placeholder = Localization.text("navLab.searchPrompt")
+            controller = search
         } else {
             if search.isActive { search.isActive = false }
             search.searchBar.text = nil
             query = ""
-            navigationItem.searchable(nil)
+            controller = nil
         }
+        if navigationItem.searchController !== controller { navigationItem.searchController = controller }
         refresh()
     }
 
@@ -172,7 +173,7 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
         let photo = photos[selectedIndex]
         guide.configure(photo: photo, position: selectedIndex + 1, total: photos.count, saved: saved, query: query)
         systemPreview?.cover.configure(photo, position: selectedIndex + 1, total: photos.count)
-        if #available(iOS 26.0, *) { navigationItem.navigationSubtitle(photo.album.title) }
+        if #available(iOS 26.0, *) { navigationItem.subtitle = photo.album.title }
         setNeedsQuickLayout()
     }
 }
@@ -184,13 +185,13 @@ private final class NavigationLabPhotoController: QuickLayoutHostingController {
     init(photos: [JournalPhoto], title: String, onPageChange: @escaping (JournalPhoto) -> Void) {
         cover = RouteCover(.fullScreen, photos: photos, onPageChange: onPageChange)
         super.init(nibName: nil, bundle: nil)
-        navigationItem.navigationTitle(title)
+        navigationItem.title = title
         let close = UIBarButtonItem(image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in
             self?.dismiss(animated: true)
         })
         close.accessibilityLabel = Localization.text("common.close")
         close.accessibilityIdentifier = "navLab.closePreview"
-        toolbar(placement: .topBarTrailing) { close }
+        setBarButtonItems(for: .topBarTrailing) { close }
     }
 
     @available(*, unavailable)

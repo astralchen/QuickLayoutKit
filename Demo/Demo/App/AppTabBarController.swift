@@ -48,10 +48,11 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
             return split
         }
         // 在 UIKit 首次创建 Tab 布局前提供完整内容，避免空项目的布局缓存。
-        tabPages {
+        setViewControllers {
             for item in viewModel.state.items {
                 if let controller = featureControllers[item.id] {
-                    controller.tabItem(makeTabItem(for: item))
+                    controller.tabBarItem = makeTabItem(for: item)
+                    controller
                 }
             }
         }

@@ -18,20 +18,20 @@ final class NavigationRouteToolbar: UIToolbar {
             scrollEdgeAppearance = appearance
             tintColor = .label
         }
-        items(content: routeActions)
+        setItems(content: routeActions)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     func moveItems(to preview: UIViewController) {
-        items {}
-        preview.toolbarItems(content: routeActions)
+        setItems {}
+        preview.setToolbarItems(content: routeActions)
     }
 
     func restoreItems(from preview: UIViewController?) {
-        preview?.toolbarItems {}
-        items(content: routeActions)
+        preview?.setToolbarItems {}
+        setItems(content: routeActions)
     }
 
     func configure(position: Int, count: Int, saved: Bool) {

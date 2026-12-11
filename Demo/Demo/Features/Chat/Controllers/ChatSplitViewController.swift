@@ -177,7 +177,7 @@ final class ChatSection: NavigationSection {
             inbox.render()
         }
         if let chat = selectedChat {
-            if isCollapsed { chat.toolbar(placement: .topBarLeading) {} }
+            if isCollapsed { chat.setBarButtonItems(for: .topBarLeading) {} }
             else {
                 let button = UIBarButtonItem(image: UIImage(systemName: "sidebar.leading"), primaryAction: UIAction { [weak self] _ in
                     guard let self else { return }
@@ -188,7 +188,7 @@ final class ChatSection: NavigationSection {
                 })
                 button.accessibilityLabel = Localization.text(focusDetail ? "chats.showList" : "chats.hideList")
                 button.accessibilityIdentifier = "chats.sidebar"
-                chat.toolbar(placement: .topBarLeading) { button }
+                chat.setBarButtonItems(for: .topBarLeading) { button }
             }
         }
         updateTabBarVisibility()

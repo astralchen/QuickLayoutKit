@@ -32,7 +32,7 @@ final class VideoLibraryViewController: LocalizedQuickLayoutHostingController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
-        navigationController?.toolbarVisibility(.hidden, animated: animated)
+        navigationController?.setToolbarHidden(true, animated: animated)
     }
 
     override func reloadLocalizedContent() {

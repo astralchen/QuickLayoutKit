@@ -4,19 +4,20 @@ import UIKit
 
 @MainActor
 struct TabBarTests {
-    @Test func tabPagesRetainsSelectedNavigationStackAcrossReordering() {
+    @Test func setViewControllersRetainsSelectedNavigationStackAcrossReordering() {
         let tabs = UITabBarController()
         let home = UIViewController()
         let inbox = UINavigationController(rootViewController: UIViewController())
         let detail = UIViewController()
         let inboxItem = UITabBarItem(tabBarSystemItem: .favorites, tag: 1)
-        tabs.tabPages {
+        tabs.setViewControllers {
             home
-            inbox.tabItem(inboxItem)
+            inbox.tabBarItem = inboxItem
+            inbox
         }
         tabs.selectedViewController = inbox
         inbox.pushViewController(detail, animated: false)
-        tabs.tabPages {
+        tabs.setViewControllers {
             inbox
             home
         }
@@ -24,9 +25,9 @@ struct TabBarTests {
         #expect(inbox.tabBarItem === inboxItem)
         #expect(tabs.selectedViewController === inbox)
         #expect(inbox.topViewController === detail)
-        tabs.tabPages { home }
+        tabs.setViewControllers { home }
         #expect(tabs.selectedViewController === home)
-        tabs.tabPages {}
+        tabs.setViewControllers {}
         #expect(tabs.viewControllers?.isEmpty != false)
     }
 
@@ -35,13 +36,13 @@ struct TabBarTests {
         let home = UITabBarItem(tabBarSystemItem: .favorites, tag: 1)
         let more = UITabBarItem(tabBarSystemItem: .more, tag: 2)
         for includeMore in [true, false] {
-            bar.items {
+            bar.setItems {
                 for item in [home] { item }
                 if includeMore { more }
             }
             #expect(bar.items == (includeMore ? [home, more] : [home]))
         }
-        bar.items {}
+        bar.setItems {}
         #expect(bar.items?.isEmpty != false)
     }
 
@@ -52,7 +53,7 @@ struct TabBarTests {
         let library = UITabGroup(title: "Library", image: nil, identifier: "library",
                                  children: [inbox]) { _ in UIViewController() }
         let search = UISearchTab { _ in UIViewController() }
-        tabs.tabs {
+        tabs.setTabs {
             library
             search
         }

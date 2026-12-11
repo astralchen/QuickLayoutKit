@@ -13,19 +13,19 @@ final class NavigationGuideSettings: QuickLayoutView {
     private let toolbarChoice = NavigationLabChoice("navLab.toolbarPosition", icon: "rectangle.bottomthird.inset.filled",
                                                     options: ["navLab.photo", "navLab.bottomBar"])
 
-    var titleMode: QuickLayoutNavigationTitleDisplayMode {
+    var titleMode: UINavigationItem.LargeTitleDisplayMode {
         switch titleChoice.control.selectedSegmentIndex {
-        case 1: return .large
+        case 1: return .always
         case 2:
-            if #available(iOS 17.0, *) { return .inlineLarge }
-            return .inline
-        default: return .inline
+            if #available(iOS 17.0, *) { return .inline }
+            return .never
+        default: return .never
         }
     }
-    var searchPlacement: QuickLayoutSearchFieldPlacement? {
+    var hidesSearchBarWhenScrolling: Bool? {
         switch searchChoice.control.selectedSegmentIndex {
-        case 1: return .navigationBarDrawer
-        case 2: return .navigationBarDrawer(displayMode: .always)
+        case 1: return true
+        case 2: return false
         default: return nil
         }
     }

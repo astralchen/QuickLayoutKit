@@ -28,7 +28,7 @@ private enum LocalizedScreenUpdater {
     static func reloadTitle(on controller: UIViewController, key: String?) {
         if let key {
             controller.title = Localization.text(key)
-            controller.navigationItem.navigationTitle(controller.title)
+            controller.navigationItem.title = controller.title
         }
         controller.reloadLanguageMenu()
     }
