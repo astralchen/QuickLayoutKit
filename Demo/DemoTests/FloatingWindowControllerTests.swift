@@ -917,7 +917,8 @@ struct FloatingWindowControllerTests {
             let desired = CGRect(x: x, y: 370, width: 108, height: 144)
             let card = layout.resolve(desired, sideIsLeft: left, docking: .keepsCardVisible)
             #expect(card == desired.offsetBy(dx: 0, dy: division.minY - desired.maxY))
-            let handle = CGRect(x: x, y: desired.midY - 36, width: 44, height: 72)
+            let size = FloatingCardView.handleHitSize
+            let handle = CGRect(origin: CGPoint(x: x, y: desired.midY - size.height / 2), size: size)
             let hidden = layout.resolve(handle, sideIsLeft: left, docking: .keepsCardVisible, prefersOuterEdge: true)
             #expect(hidden.intersection(bounds).width == 44)
             #expect(hidden.maxY == division.minY)
@@ -936,9 +937,10 @@ struct FloatingWindowControllerTests {
         let desired = CGRect(x: 792, y: 120, width: 108, height: 144)
         let docked = layout.resolve(desired, sideIsLeft: false, docking: .keepsCardVisible)
         #expect(docked == CGRect(x: 792, y: 185, width: 108, height: 144))
-        let handle = CGRect(x: bounds.maxX - 44, y: desired.midY - 36, width: 44, height: 72)
+        let size = FloatingCardView.handleHitSize
+        let handle = CGRect(origin: CGPoint(x: bounds.maxX - size.width, y: desired.midY - size.height / 2), size: size)
         let hidden = layout.resolve(handle, sideIsLeft: false, docking: .keepsCardVisible, prefersOuterEdge: true)
-        #expect(hidden.intersection(bounds) == CGRect(x: 856, y: 185, width: 44, height: 72))
+        #expect(hidden.intersection(bounds) == CGRect(origin: CGPoint(x: 856, y: 185), size: size))
         let left = layout.resolve(CGRect(x: 380, y: 10, width: 108, height: 144), docking: .allowsEdgeCollapse)
         let right = layout.resolve(CGRect(x: 425, y: 10, width: 108, height: 144), docking: .allowsEdgeCollapse)
         #expect(left.maxX == fold.minX)
@@ -1031,7 +1033,7 @@ struct FloatingWindowControllerTests {
             controller.collapseToEdge(animated: false)
             controller.collapseToEdge(animated: false)
             card.layoutIfNeeded()
-            #expect(card.frame.size == CGSize(width: 44, height: 72))
+            #expect(card.frame.size == CGSize(width: 44, height: 96))
             #expect(card.frame.minX == 0 || card.frame.maxX == window.bounds.maxX)
             #expect(card.hitTest(CGPoint(x: 1, y: 36), with: nil) === card.revealButton)
             controller.restore(animated: false)
@@ -1066,6 +1068,63 @@ struct FloatingWindowControllerTests {
         #expect(controller.state == .idle)
     }
 
+    @Test(arguments: [false, true])
+    func edgePullShowsMaterialBeforeRoomContent(onLeft: Bool) async throws {
+        let page = UIViewController()
+        page.view.backgroundColor = .systemBackground
+        let window = try await makeAppearedTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let controller = FloatingWindowController(window: window)
+        var config = FloatingWindowController.Configuration()
+        config.initialDockingPosition = .init(edge: onLeft ? .leading : .trailing)
+        let content = RoomFloatingWindowContentView(room: RoomListing.catalog[0], title: "浮窗")
+        try #require(controller.collapse(page, contentView: content, configuration: config, animated: false,
+                                         onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
+        defer { controller.close(animated: false) }
+        let card = try #require(content.superview as? FloatingCardView)
+        let overlay = try #require(card.superview)
+        let size = card.bounds.size
+        controller.collapseToEdge(animated: false)
+        let pan = CardTestPan()
+        pan.state = .began
+        controller.drag(pan)
+        let preview = try #require(overlay.subviews.compactMap { $0 as? FloatingEdgePreview }.first)
+        let handle = try #require(preview.subviews.compactMap { $0 as? FloatingEdgeHandleView }.first)
+        let material = try #require(preview.subviews.first as? UIVisualEffectView)
+        #expect(material.effect is UIBlurEffect)
+        // 先向内拉，再退回模糊阶段，覆盖手指换向但尚未松开的情况。
+        for (index, fraction) in [0.15, 0.4, 0.75, 0.15].enumerated() {
+            pan.state = .changed
+            pan.movement.x = size.width * fraction * (onLeft ? 1 : -1)
+            controller.drag(pan)
+            #expect(preview.frame == card.frame)
+            #expect(abs(overlay.bounds.intersection(preview.frame).width - size.width * fraction) < 0.01)
+            #expect(material.frame.size == size)
+            #expect(onLeft ? handle.frame.minX == material.frame.maxX : handle.frame.maxX == material.frame.minX)
+            if fraction < 0.2 {
+                #expect(card.alpha == 0 && handle.alpha == 1)
+            } else if fraction > 0.6 {
+                #expect(card.alpha == 1 && handle.alpha == 0)
+            } else {
+                #expect(card.alpha > 0 && card.alpha < 1)
+            }
+            if !onLeft && index < 3 {
+                let crop = CGRect(x: window.bounds.maxX - size.width - 44, y: preview.frame.minY - 12,
+                                  width: size.width + 44, height: size.height + 24)
+                let image = UIGraphicsImageRenderer(size: crop.size).image { renderer in
+                    renderer.cgContext.translateBy(x: -crop.minX, y: -crop.minY)
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                Attachment.record(try #require(image.pngData()), named: "edge-pull-\(index).png")
+            }
+        }
+        pan.state = .ended
+        controller.drag(pan)
+        try #require(await waitForCondition { controller.state == .collapsedToEdge })
+        #expect(card.alpha == 1 && !card.revealButton.isHidden)
+        #expect(!overlay.subviews.contains { $0 is FloatingEdgePreview })
+    }
+
     @Test func hiddenHandleRevealsTheCardBeforeRestoring() async throws {
         let page = UIViewController()
         let window = try await makeAppearedTestWindow(rootViewController: page)
@@ -1079,14 +1138,18 @@ struct FloatingWindowControllerTests {
         #expect(controller.collapse(page, configuration: config, animated: false) {
         } onRestore: { _ in restores += 1; return true } onClose: { _ in })
         let restore = try #require(window.child("floatingWindow.restore") as? UIButton)
+        let card = try #require(restore.superview)
+        let expandedSize = card.bounds.size
         let action = try #require(restore.accessibilityCustomActions?.first)
         #expect(action.actionHandler?(action) == true)
         let reveal = try #require(window.child("floatingWindow.reveal") as? UIButton)
         window.layoutIfNeeded()
+        if controller.state == .collapsingToEdge {
+            #expect(card.bounds.size == expandedSize)
+        }
+        try #require(await waitForCondition { delegate.collapsedAtEdge == [true] })
         #expect(!reveal.isHidden && restore.isHidden)
         #expect(reveal.bounds.width >= 44 && reveal.bounds.height >= 44)
-        try #require(await waitForCondition { delegate.collapsedAtEdge == [true] })
-        let card = try #require(restore.superview)
         #expect(delegate.dockFrames == [card.convert(card.bounds, to: window)])
         reveal.sendActions(for: .touchUpInside)
         #expect(reveal.isHidden && !restore.isHidden)

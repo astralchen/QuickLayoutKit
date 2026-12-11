@@ -236,6 +236,130 @@ final class FloatingCardHostViewController: UIViewController {
     }
 }
 
+/// 以左侧停靠为基准绘制把手，右侧停靠时镜像整个轮廓和箭头。
+final class FloatingEdgeHandleView: UIVisualEffectView {
+    static let size = CGSize(width: 24, height: 96)
+
+    // 将遮罩直接交给 UIVisualEffectView，让 UIKit 同时裁剪背景采样层。
+    private let outlineMask = UIImageView()
+    private let arrow = UIImageView()
+    var onLeft = false {
+        didSet { if onLeft != oldValue { updateImages() } }
+    }
+
+    init() {
+        super.init(effect: UIBlurEffect(style: .systemMaterialDark))
+        isUserInteractionEnabled = false
+        contentView.addSubview(arrow)
+        updateImages()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    private func updateImages() {
+        outlineMask.image = onLeft ? Self.outline : Self.outline.withHorizontallyFlippedOrientation()
+        arrow.image = onLeft ? Self.chevron : Self.chevron.withHorizontallyFlippedOrientation()
+        if !bounds.isEmpty { applyOutlineMask() }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        arrow.frame = contentView.bounds
+        if outlineMask.frame != bounds { applyOutlineMask() }
+    }
+
+    private func applyOutlineMask() {
+        outlineMask.frame = bounds
+        mask = outlineMask
+    }
+
+    private static let outline = UIGraphicsImageRenderer(size: size).image { _ in
+        let path = UIBezierPath()
+        path.move(to: .zero)
+        path.addQuadCurve(to: CGPoint(x: 3, y: 3), controlPoint: CGPoint(x: 0, y: 3))
+        path.addCurve(to: CGPoint(x: 24, y: 20), controlPoint1: CGPoint(x: 17, y: 3),
+                      controlPoint2: CGPoint(x: 24, y: 8))
+        path.addLine(to: CGPoint(x: 24, y: 76))
+        path.addCurve(to: CGPoint(x: 3, y: 93), controlPoint1: CGPoint(x: 24, y: 88),
+                      controlPoint2: CGPoint(x: 17, y: 93))
+        path.addQuadCurve(to: CGPoint(x: 0, y: 96), controlPoint: CGPoint(x: 0, y: 93))
+        path.close()
+        UIColor.white.setFill()
+        path.fill()
+    }
+
+    private static let chevron = UIGraphicsImageRenderer(size: size).image { _ in
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: 10, y: 36.5))
+        path.addLine(to: CGPoint(x: 14.5, y: 48))
+        path.addLine(to: CGPoint(x: 10, y: 59.5))
+        path.lineWidth = 4
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        UIColor(white: 0.95, alpha: 0.92).setStroke()
+        path.stroke()
+    }
+}
+
+/// 贴边转场期间垫在真实卡片下方。模糊区域与卡片同高，箭头贴着朝向屏内的一侧。
+final class FloatingEdgePreview: UIView {
+    private let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterialDark))
+    private let handle = FloatingEdgeHandleView()
+
+    init(card: FloatingCardView, onLeft: Bool) {
+        super.init(frame: card.frame)
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        material.clipsToBounds = true
+        if #available(iOS 26, *) {
+            material.cornerConfiguration = card.cornerConfiguration
+        } else {
+            material.layer.cornerCurve = card.layer.cornerCurve
+            material.layer.cornerRadius = card.layer.cornerRadius
+        }
+        material.frame = bounds
+        material.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(material)
+        handle.onLeft = onLeft
+        addSubview(handle)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = FloatingEdgeHandleView.size
+        handle.frame = CGRect(x: handle.onLeft ? bounds.maxX : -size.width, y: bounds.midY - size.height / 2,
+                              width: size.width, height: size.height)
+    }
+
+    // 按实际露出的卡片宽度换算。前五分之一只露出材质，之后逐渐显出内容。
+    private static let fadeRange: ClosedRange<CGFloat> = 0.2...0.6
+
+    func show(card: FloatingCardView, exposure: CGFloat) {
+        let range = Self.fadeRange
+        let opacity = min(1, max(0, (exposure - range.lowerBound) / (range.upperBound - range.lowerBound)))
+        card.alpha = opacity
+        handle.alpha = 1 - opacity
+    }
+
+    /// 松手或点按后，沿用手动拖动的显隐区间，包括从中途反向收回。
+    func animateReveal(of card: FloatingCardView, from start: CGFloat, to end: CGFloat) {
+        guard start != end else { return }
+        let range = Self.fadeRange
+        let t0 = (range.lowerBound - start) / (end - start)
+        let t1 = (range.upperBound - start) / (end - start)
+        let begin = max(0, min(t0, t1))
+        let finish = min(1, max(t0, t1))
+        guard finish > begin else { return }
+        UIView.animateKeyframes(withDuration: 0, delay: 0, options: [.calculationModeLinear]) {
+            UIView.addKeyframe(withRelativeStartTime: begin, relativeDuration: finish - begin) {
+                self.show(card: card, exposure: end)
+            }
+        }
+    }
+}
+
 /// 显示自定义内容或页面快照，并提供恢复、关闭和贴边展开操作的卡片视图。
 final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
     let restoreButton = UIButton(type: .custom)
@@ -244,10 +368,8 @@ final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
     private let content: UIView
     private let closeIcon = UIImageView(image: UIImage(systemName: "xmark.circle.fill"))
     /// 边缘把手的目标触摸区域，以点为单位。此区域包含可见把手及其周围的触摸空间。
-    static let handleHitSize = CGSize(width: 44, height: 72)
-    private let handle = UIView()
-    private let grip = UIView()
-    private var handleOnLeft = false
+    static let handleHitSize = CGSize(width: 44, height: FloatingEdgeHandleView.size.height)
+    private let handle = FloatingEdgeHandleView()
 
     init(content: UIView, configuration: FloatingWindowController.Configuration) {
         self.content = content
@@ -273,14 +395,7 @@ final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
         closeButton.addSubview(closeIcon)
         revealButton.accessibilityLabel = Self.text("Expand floating window")
         revealButton.accessibilityIdentifier = "floatingWindow.reveal"
-        handle.isUserInteractionEnabled = false
-        handle.backgroundColor = .systemGray
-        handle.layer.cornerRadius = 8
-        handle.layer.cornerCurve = .continuous
-        grip.backgroundColor = .white
-        grip.layer.cornerRadius = 1.5
         revealButton.addSubview(handle)
-        handle.addSubview(grip)
         revealButton.isHidden = true
     }
 
@@ -306,15 +421,13 @@ final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
     ///   - collapsedAtEdge: 为 `true` 时显示边缘把手，为 `false` 时显示完整卡片。
     ///   - onLeft: 为 `true` 时将把手放置在窗口左侧。
     func setCollapsedToEdge(_ collapsedAtEdge: Bool, onLeft: Bool) {
-        handleOnLeft = onLeft
+        handle.onLeft = onLeft
         backgroundColor = collapsedAtEdge ? .clear : .secondarySystemBackground
         revealButton.isHidden = !collapsedAtEdge
         restoreButton.isHidden = collapsedAtEdge
         closeButton.isHidden = collapsedAtEdge
         content.isHidden = collapsedAtEdge
         clipsToBounds = !collapsedAtEdge
-        handle.layer.maskedCorners = onLeft ? [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
-                                            : [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         setNeedsLayout()
     }
 
@@ -325,21 +438,28 @@ final class FloatingCardView: UIView, UIGestureRecognizerDelegate {
         closeButton.frame = CGRect(x: bounds.maxX - 44, y: 0, width: 44, height: 44)
         closeIcon.frame = CGRect(x: 16, y: 6, width: 22, height: 22)
         revealButton.frame = bounds
-        let width = min(16, bounds.width)
-        let height = min(Self.handleHitSize.height, bounds.height)
-        handle.frame = CGRect(x: handleOnLeft ? 0 : bounds.width - width, y: (bounds.height - height) / 2,
+        let width = min(FloatingEdgeHandleView.size.width, bounds.width)
+        let height = min(FloatingEdgeHandleView.size.height, bounds.height)
+        handle.frame = CGRect(x: handle.onLeft ? 0 : bounds.width - width, y: (bounds.height - height) / 2,
                               width: width, height: height)
-        grip.frame = CGRect(x: (width - 3) / 2, y: (height - 16) / 2, width: 3, height: 16)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         var target = touch.view
         while let view = target, view !== self {
-            if view === restoreButton || view === closeButton { return true }
+            if view === restoreButton || view === closeButton || view === revealButton { return true }
             if view is UIControl || view.gestureRecognizers?.isEmpty == false { return false }
             target = view.superview
         }
         return true
+    }
+
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard !revealButton.isHidden, let pan = gestureRecognizer as? UIPanGestureRecognizer else {
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
+        }
+        let velocity = pan.velocity(in: self)
+        return (handle.onLeft ? velocity.x : -velocity.x) > abs(velocity.y)
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

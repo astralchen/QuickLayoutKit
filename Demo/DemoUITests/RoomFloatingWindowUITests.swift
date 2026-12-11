@@ -110,15 +110,29 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let handle = app.buttons["floatingWindow.reveal"]
         let bounds = app.frame
         for left in [true, false] {
-            let start = card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
+            let start = card.coordinate(withNormalizedOffset: .init(dx: left ? 0.8 : 0.2, dy: 0.65))
             let edgeX = left ? bounds.minX + 1 : bounds.maxX - 1
-            let end = start.withOffset(.init(dx: edgeX - start.screenPoint.x, dy: 0))
-            start.press(forDuration: 0.12, thenDragTo: end)
+            let end = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(.init(dx: edgeX - bounds.minX, dy: start.screenPoint.y - bounds.minY))
+            start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
             XCTAssertTrue(handle.waitForExistence(timeout: 5))
             XCTAssertEqual(left ? handle.frame.minX : handle.frame.maxX,
                            left ? bounds.minX : bounds.maxX, accuracy: 2)
             XCTAssertFalse(card.exists)
-            handle.tap()
+            let attachment = XCTAttachment(screenshot: app.screenshot())
+            attachment.name = left ? "浮窗左侧贴边" : "浮窗右侧贴边"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            if left {
+                let grip = handle.coordinate(withNormalizedOffset: .init(dx: 0.55, dy: 0.5))
+                grip.press(forDuration: 0.15, thenDragTo: grip.withOffset(.init(dx: 22, dy: 0)),
+                           withVelocity: .slow, thenHoldForDuration: 0.25)
+                XCTAssertTrue(handle.waitForExistence(timeout: 5))
+                grip.press(forDuration: 0.15, thenDragTo: grip.withOffset(.init(dx: bounds.width * 0.65, dy: 0)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+            } else {
+                handle.tap()
+            }
             XCTAssertTrue(card.waitForExistence(timeout: 5))
             XCTAssertFalse(handle.exists)
         }

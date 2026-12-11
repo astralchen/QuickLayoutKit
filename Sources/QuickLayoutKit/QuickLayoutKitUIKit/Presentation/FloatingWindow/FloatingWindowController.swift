@@ -313,7 +313,9 @@ public final class FloatingWindowController: NSObject {
     private var configuration = Configuration()
     private var transition: UIViewPropertyAnimator?
     private var snap: UIViewPropertyAnimator?
-    private var outgoingCardSnapshot: UIView?
+    private var edgePreview: FloatingEdgePreview?
+    private var edgePull: (start: CGRect, end: CGRect)?
+
     private var placement = FloatingWindowPlacement()
     // 恢复被宿主拒绝或导航取消时，回到发起恢复的显示形态。
     private var restoringFromEdge = false
@@ -819,15 +821,14 @@ public final class FloatingWindowController: NSObject {
         setEdgeCollapsed(false, animated: animated)
     }
 
-    private func setEdgeCollapsed(_ collapsed: Bool, animated: Bool) {
+    private func setEdgeCollapsed(_ collapsed: Bool, animated: Bool, interactive: Bool = false) {
         guard let card else { return }
-        stopSnapAtCurrentPosition()
         let next: State = collapsed ? .collapsingToEdge : .expandingFromEdge
         state = next
         guard state == next, self.card === card else { return }
         endDragging(reason: .cancelled)
         guard state == next, self.card === card else { return }
-        settle(animated: animated)
+        settle(animated: animated, interactive: interactive)
     }
 
     /// 从当前停靠位置恢复原页面。
@@ -1093,16 +1094,19 @@ public final class FloatingWindowController: NSObject {
         measurements.removeAll()
         if interruptsTransition { finishTransition() }
         guard isDockedOrDocking else { return }
-        let wasDocking = snap != nil
+        let wasDocking = snap != nil || edgePull != nil
         stopSnapAtCurrentPosition()
         guard let card else { return }
-        if let pan = card.gestureRecognizers?.first as? UIPanGestureRecognizer, pan.state == .changed || pan.state == .began {
+        if isDragging, let pan = card.gestureRecognizers?.first as? UIPanGestureRecognizer {
             card.frame = draggedFrame(at: card.frame.origin)
             dragOrigin = card.frame.origin
             pan.setTranslation(.zero, in: overlay)
         } else {
             card.frame = dockedFrame
-            if wasDocking { finishDocking() }
+            if wasDocking {
+                updateCardFace(card, animated: false)
+                finishDocking()
+            }
         }
     }
 
@@ -1145,10 +1149,14 @@ public final class FloatingWindowController: NSObject {
 
     /// 停止吸附动画，并将卡片固定在屏幕上当前可见的位置，供下一次拖动或转场使用。
     private func stopSnapAtCurrentPosition() {
+        edgePull = nil
+        if let edgePreview {
+            edgePreview.removeFromSuperview()
+            self.edgePreview = nil
+            card?.alpha = 1
+        }
         guard let snap else { return }
         let position = card?.layer.presentation()?.frame
-        outgoingCardSnapshot?.removeFromSuperview()
-        outgoingCardSnapshot = nil
         snap.stopAnimation(true)
         self.snap = nil
         if let position { card?.frame = position }
@@ -1164,6 +1172,29 @@ public final class FloatingWindowController: NSObject {
     }
 
     @objc func drag(_ gesture: UIPanGestureRecognizer) {
+        if state == .collapsedToEdge, gesture.state == .began {
+            setEdgeCollapsed(false, animated: true, interactive: true)
+            if edgePull == nil { return }
+        }
+        if let pull = edgePull, let card {
+            let travel = pull.end.minX - pull.start.minX
+            let progress = min(1, max(0, gesture.translation(in: overlay).x / travel))
+            card.frame = pull.start.offsetBy(dx: travel * progress, dy: (pull.end.minY - pull.start.minY) * progress)
+            edgePreview?.frame = card.frame
+            edgePreview?.show(card: card, exposure: edgeExposure(of: card.frame))
+            cardHost?.setContentVisible(card.alpha > 0, animated: false)
+            switch gesture.state {
+            case .ended:
+                let projected = progress + gesture.velocity(in: overlay).x * 0.15 / travel
+                let reducedMotion = UIAccessibility.isReduceMotionEnabled || !UIView.areAnimationsEnabled
+                let expand = reducedMotion ? progress * abs(travel) >= 32 : projected >= 0.5
+                if expand { settle() } else { collapseToEdge() }
+            case .cancelled, .failed:
+                collapseToEdge()
+            default: break
+            }
+            return
+        }
         guard state == .floating, let card else { return }
         func updateDragPosition() {
             let movement = gesture.translation(in: overlay)
@@ -1224,41 +1255,81 @@ public final class FloatingWindowController: NSObject {
         notifyDidDock()
     }
 
+    private func edgeExposure(of frame: CGRect) -> CGFloat {
+        guard frame.width > 0 else { return 0 }
+        let width = placement.left ? frame.maxX - overlay.bounds.minX : overlay.bounds.maxX - frame.minX
+        return min(1, max(0, width / frame.width))
+    }
+
     /// 将卡片或把手移至停靠位置。吸附路径超出同一可用区域时直接定位，避免动画穿过遮挡。
-    private func settle(animated: Bool = true) {
+    private func settle(animated: Bool = true, interactive: Bool = false) {
         guard let card else { return }
         stopSnapAtCurrentPosition()
         let goal = dockedFrame
-        let shouldAnimate = animated && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled
-            && overlay.handleArea.canAnimate(from: card.frame, to: goal)
-        if shouldAnimate, state == .collapsingToEdge || state == .expandingFromEdge,
-           let snapshot = card.snapshotView(afterScreenUpdates: false) {
-            snapshot.isUserInteractionEnabled = false
-            snapshot.accessibilityElementsHidden = true
-            snapshot.frame = card.frame
-            overlay.addSubview(snapshot)
-            outgoingCardSnapshot = snapshot
-        }
-        updateCardFace(card, animated: shouldAnimate)
-        guard shouldAnimate else {
+        let allowsMotion = interactive || (animated && UIView.areAnimationsEnabled && !UIAccessibility.isReduceMotionEnabled)
+        let shouldAnimate = allowsMotion && overlay.handleArea.canAnimate(from: card.frame, to: goal)
+        let isEdgeTransition = state == .collapsingToEdge || state == .expandingFromEdge
+        if !shouldAnimate {
+            updateCardFace(card, animated: false)
             card.frame = goal
             finishDocking()
             return
         }
-        let snapshot = outgoingCardSnapshot
-        let animator = UIViewPropertyAnimator(duration: 0.22, curve: .easeOut) {
-            snapshot?.frame = goal
-            snapshot?.alpha = 0
-            card.frame = goal
+
+        var destination = goal
+        if isEdgeTransition {
+            let collapsing = showsEdgeHandle
+            let handleFrame = collapsing ? goal : card.frame
+            let expanded = collapsing ? card.frame : goal
+            // 内容以原尺寸移出窗口，把手沿着卡片朝向屏内的一侧一起移动。
+            let outside = CGRect(x: placement.left ? overlay.bounds.minX - expanded.width : overlay.bounds.maxX,
+                                 y: handleFrame.midY - expanded.height / 2,
+                                 width: expanded.width, height: expanded.height)
+            let start = !collapsing && !card.revealButton.isHidden ? outside : card.frame
+            destination = collapsing ? outside : goal
+            guard overlay.handleArea.canAnimate(from: start, to: destination) else {
+                updateCardFace(card, animated: false)
+                card.frame = goal
+                finishDocking()
+                return
+            }
+            card.setCollapsedToEdge(false, onLeft: placement.left)
+            if !collapsing && !interactive { cardHost?.setContentVisible(true, animated: true) }
+            card.frame = start
+            card.layoutIfNeeded()
+
+            let preview = FloatingEdgePreview(card: card, onLeft: placement.left)
+            overlay.insertSubview(preview, belowSubview: card)
+            preview.layoutIfNeeded()
+            preview.show(card: card, exposure: edgeExposure(of: start))
+            edgePreview = preview
+            if interactive, abs(destination.minX - start.minX) >= 1 {
+                edgePull = (start, destination)
+                return
+            }
+        }
+
+        let preview = edgePreview
+        let initialExposure = edgeExposure(of: card.frame)
+        let finalExposure = edgeExposure(of: destination)
+        let animator = UIViewPropertyAnimator(duration: isEdgeTransition ? 0.28 : 0.22, curve: .easeOut) {
+            preview?.frame = destination
+            preview?.animateReveal(of: card, from: initialExposure, to: finalExposure)
+            card.frame = destination
             card.layoutIfNeeded()
         }
         snap = animator
         animator.addCompletion { [weak self, weak animator] position in
             guard let self, let animator, snap === animator else { return }
             snap = nil
-            outgoingCardSnapshot?.removeFromSuperview()
-            outgoingCardSnapshot = nil
-            if position == .end { finishDocking() }
+            edgePreview?.removeFromSuperview()
+            edgePreview = nil
+            card.alpha = 1
+            if position == .end {
+                card.frame = goal
+                updateCardFace(card, animated: true)
+                finishDocking()
+            }
         }
         animator.startAnimation()
     }
