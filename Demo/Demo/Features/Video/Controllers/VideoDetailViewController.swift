@@ -4,7 +4,7 @@ import QuickLayoutKit
 import UIKit
 
 /// 嵌入一个持续存在的通用播放器，并处理编辑、导出和分享的系统转场。
-final class VideoDetailViewController: LocalizedQuickLayoutHostingController, AppTabActivity, InterfaceOrientationPolicyProviding {
+final class VideoDetailViewController: LocalizedQuickLayoutHostingController, AppTabActivity, MediaColumnMoving, InterfaceOrientationPolicyProviding, UIGestureRecognizerDelegate {
     private let viewModel: VideoPlayerViewModel
     private(set) lazy var screen = viewModel.makePlayer(in: self)
     private let playerHost = UIView()
@@ -24,9 +24,13 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     })
     private let roomMediaActivity = RoomFloatingWindowCoordinator.MediaActivity()
     private var statusObservation: Task<Void, Never>?
+    var isMovingBetweenMediaColumns = false
     private var initialPlay = true
     private var portraitReadingPosition: (collection: UICollectionView, anchor: CollectionReadingAnchor, width: CGFloat)?
     private var preparePlayback: Task<Void, Never>?
+    private weak var libraryBackGesture: UIGestureRecognizer?
+    private weak var previousBackDelegate: UIGestureRecognizerDelegate?
+    private var wasBackGestureEnabled = false
     private weak var pictureInPictureScene: UIWindowScene?
     private weak var pictureInPictureTabs: AppTabBarController?
     private weak var pictureInPictureNavigation: UINavigationController?
@@ -116,6 +120,15 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        // 播放器隐藏了系统导航栏。仅在片库压入详情时接管边缘手势的启动条件。
+        if canPopToLibrary, let edge = navigationController?.interactivePopGestureRecognizer,
+           edge.delegate !== self {
+            libraryBackGesture = edge
+            previousBackDelegate = edge.delegate
+            wasBackGestureEnabled = edge.isEnabled
+            edge.delegate = self
+            edge.isEnabled = true
+        }
         if #available(iOS 16, *), supportedInterfaceOrientations == .portrait {
             invalidateInterfaceOrientationPolicy()
         }
@@ -165,10 +178,27 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
         }
     }
 
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if isMovingFromParent || navigationController?.isBeingDismissed == true { resignActiveTab() }
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if let edge = libraryBackGesture, edge.delegate === self {
+            edge.delegate = previousBackDelegate
+            edge.isEnabled = wasBackGestureEnabled
+        }
+        libraryBackGesture = nil
+        previousBackDelegate = nil
+        if !isMovingBetweenMediaColumns, isMovingFromParent || navigationController?.isBeingDismissed == true { resignActiveTab() }
     }
+
+    private var canPopToLibrary: Bool {
+        guard let navigationController, navigationController.topViewController === self else { return false }
+        return navigationController.viewControllers.dropLast().last is VideoLibraryViewController
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === libraryBackGesture && canPopToLibrary &&
+            navigationController?.transitionCoordinator == nil && presentedViewController == nil
+    }
+
     func resignActiveTab() {
         guard pictureInPictureNavigation == nil else { return }
         preparePlayback?.cancel()
@@ -307,7 +337,7 @@ extension VideoDetailViewController: VideoPlayerPictureInPictureDelegate {
         if let tabs = pictureInPictureTabs, let section = tabs.sections[.video] as? MediaSection {
             UIView.performWithoutAnimation {
                 tabs.select(.video)
-                section.open(self)
+                section.open(self, animated: false)
                 tabs.view.window?.layoutIfNeeded()
             }
             navigation = navigationController ?? section.detail

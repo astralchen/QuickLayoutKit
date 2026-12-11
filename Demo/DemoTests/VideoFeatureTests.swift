@@ -298,10 +298,13 @@ struct VideoFeatureTests {
         defer { window.isHidden = true }
         tabs.select(.video)
         let section = try #require(tabs.sections[.video] as? MediaSection)
-        let navigation = section.detail
+        try #require(await waitForCondition {
+            section.list.topViewController is VideoLibraryViewController && section.list.viewIfLoaded?.window === window
+        })
         let player = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
         player.hidesBottomBarWhenPushed = true
-        section.open(player)
+        section.open(player, animated: false)
+        let navigation = try #require(player.navigationController)
         window.layoutIfNeeded()
         let panel = try #require(player.view.allSubviews(of: VideoDetailView.self).first)
         let list = try #require(panel.visibleCollection)
@@ -485,9 +488,9 @@ struct VideoFeatureTests {
         defer { window.isHidden = true }
         tabs.select(.video)
         let section = try #require(tabs.sections[.video] as? MediaSection)
-        let navigation = section.detail
         let detail = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
-        section.open(detail)
+        section.open(detail, animated: false)
+        let navigation = try #require(detail.navigationController)
         window.layoutIfNeeded()
         let screen = detail.screen
         let players = detail.view.allSubviews(of: UIView.self).compactMap { ($0.layer as? AVPlayerLayer)?.player }

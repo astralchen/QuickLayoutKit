@@ -1,6 +1,6 @@
 import UIKit
 
-extension VoiceRoomViewController: AppTabActivity {
+extension VoiceRoomViewController: AppTabActivity, MediaColumnMoving {
     func resignActiveTab() {
         view.endEditing(true)
         viewModel.stopObservingStageSnapshots()

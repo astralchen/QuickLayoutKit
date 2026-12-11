@@ -965,9 +965,9 @@ struct FloatingWindowControllerTests {
         func presentRoom(in tabs: AppTabBarController) async throws -> (UIViewController, FloatingWindowController) {
             tabs.select(.voiceRoom)
             let section = try #require(tabs.sections[.voiceRoom] as? MediaSection)
-            let nav = section.detail
             let page = VoiceRoomViewController()
-            section.open(page)
+            section.open(page, animated: false)
+            let nav = try #require(page.navigationController)
             try #require(await waitForCondition { page.viewIfLoaded?.window != nil && nav.transitionCoordinator == nil })
             tabs.roomFloatingWindowCoordinator.collapseToFloatingWindow(page, room: RoomListing.catalog[0])
             let floating = try #require(tabs.roomFloatingWindowCoordinator.floatingWindow)

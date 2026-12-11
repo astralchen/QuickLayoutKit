@@ -26,6 +26,84 @@ final class AdaptiveNavigationUITests: XCTestCase {
         return app
     }
 
+    @MainActor func testSingleColumnMediaBackRestoresDirectoryAndTabs() throws {
+        let app = launch()
+        let frame = app.windows.firstMatch.frame
+        try XCTSkipIf(frame.width > frame.height && frame.height >= 500 && frame.width >= 760, "Requires a single column")
+        let roomTab = app.buttons["app.tab.voiceRoom"].firstMatch
+        roomTab.tap()
+        let room = app.buttons["liveRoom.lobby.join.9527"].firstMatch
+        room.tap()
+        let roomBack = app.buttons["BackButton"].firstMatch
+        XCTAssertTrue(roomBack.waitForExistence(timeout: 5))
+        roomBack.tap()
+        waitFor(app) { room.isHittable && roomTab.isHittable }
+
+        let videoTab = app.buttons["app.tab.video"].firstMatch
+        videoTab.tap()
+        let film = app.cells["video.card.sintel"].firstMatch
+        film.tap()
+        let back = app.buttons["video.action.back"].firstMatch
+        if !back.isHittable {
+            app.otherElements["video.player"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        waitFor(app) { film.isHittable && videoTab.isHittable }
+    }
+
+    @MainActor func testSingleColumnRoomEdgeSwipeCancellationAndReturn() throws {
+        let app = launch()
+        let tab = app.buttons["app.tab.voiceRoom"].firstMatch
+        tab.tap()
+        try checkMediaEdgeSwipe(in: app, tab: tab,
+                                entry: app.buttons["liveRoom.lobby.join.9527"].firstMatch,
+                                detail: app.buttons["liveRoom.room.avatar.button"].firstMatch)
+    }
+
+    @MainActor func testSingleColumnVideoEdgeSwipeCancellationAndReturn() throws {
+        let app = launch()
+        let tab = app.buttons["app.tab.video"].firstMatch
+        tab.tap()
+        try checkMediaEdgeSwipe(in: app, tab: tab, entry: app.cells["video.card.sintel"].firstMatch,
+                                detail: app.collectionViews["video.details.scroll"].staticTexts["Sintel"].firstMatch)
+    }
+
+    @MainActor private func checkMediaEdgeSwipe(in app: XCUIApplication, tab: XCUIElement,
+                                               entry: XCUIElement, detail: XCUIElement) throws {
+        let window = app.windows.containing(.button, identifier: tab.identifier).firstMatch
+        let frame = window.frame
+        try XCTSkipIf(frame.width > frame.height && frame.height >= 500 && frame.width >= 760,
+                      "Requires a single column")
+        XCTAssertTrue(entry.waitForExistence(timeout: 8))
+        entry.tap()
+        func visible(_ element: XCUIElement) -> Bool { element.exists && element.isHittable }
+        XCTAssertTrue(detail.waitForExistence(timeout: 30))
+        XCTAssertFalse(visible(entry))
+        let originalLabel = detail.label
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let appFrame = app.frame
+        func position(x: CGFloat) -> XCUICoordinate {
+            origin.withOffset(CGVector(dx: frame.minX - appFrame.minX + x,
+                                       dy: frame.minY - appFrame.minY + frame.height * 0.52))
+        }
+        let edge = position(x: 2)
+        func drag(to fraction: CGFloat) {
+            let end = position(x: frame.width * fraction)
+            edge.press(forDuration: 0.08, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.5)
+        }
+        XCTContext.runActivity(named: "Short edge drag and hold") { _ in drag(to: 0.16) }
+        XCTAssertTrue(detail.waitForExistence(timeout: 30))
+        XCTAssertFalse(visible(entry))
+        XCTAssertFalse(visible(tab))
+        XCTAssertEqual(detail.label, originalLabel)
+        XCTContext.runActivity(named: "Long edge drag and hold") { _ in drag(to: 0.88) }
+        XCTAssertTrue(entry.waitForExistence(timeout: 15))
+        XCTAssertTrue(entry.isHittable)
+        XCTAssertTrue(visible(tab))
+        XCTAssertFalse(detail.exists)
+    }
+
     @MainActor func testSplitRoomSelectionReplacesDetailAndOnlyRoomInformationShowsBack() throws {
         let device = XCUIDevice.shared
         let originalOrientation = device.orientation

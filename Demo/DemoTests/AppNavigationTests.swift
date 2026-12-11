@@ -102,6 +102,57 @@ struct AppNavigationTests {
         #expect(split.primaryColumnWidth >= minimum)
     }
 
+    @Test func compactMediaReturnsDirectlyToItsOriginalDirectory() async throws {
+        for tab in [AppTab.voiceRoom, .video] {
+            let directory = UIViewController()
+            let section = MediaSection(tab: tab, list: FeatureNavigationController { directory })
+            let split = AdaptiveSplitViewController(section: section)
+            split.install(primary: section.list)
+            let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 390, height: 844))
+            defer { window.isHidden = true }
+            try #require(await waitForCondition { split.isCollapsed && directory.viewIfLoaded?.window === window })
+            let page = UIViewController()
+            section.open(page, animated: false)
+            #expect(page.navigationController === section.list)
+            #expect(section.list.viewControllers == [directory, page])
+            #expect(section.hasDetail)
+            section.list.popViewController(animated: false)
+            #expect(!section.hasDetail)
+            #expect(section.list.topViewController === directory)
+            #expect(directory.view.window === window)
+        }
+    }
+
+    @Test func mediaColumnChangesPreserveTheDetailPathAndItsReturnDestination() async throws {
+        let host = PadSplitViewController()
+        let window = try makeVisibleTestWindow(rootViewController: host, size: CGSize(width: 390, height: 844))
+        defer { window.isHidden = true }
+        host.tabs.select(.voiceRoom)
+        let section = try #require(host.section as? MediaSection)
+        try #require(await waitForCondition { host.isCollapsed && section.list.topViewController?.viewIfLoaded?.window === window })
+        let directory = try #require(section.list.topViewController)
+        let room = UIViewController()
+        let info = UIViewController()
+        section.open(room, animated: false)
+        section.list.pushViewController(info, animated: false)
+
+        window.frame.size = CGSize(width: 951, height: 669)
+        window.layoutIfNeeded()
+        try #require(await waitForCondition { !host.isCollapsed && info.viewIfLoaded?.window === window })
+        #expect(section.list.viewControllers == [directory])
+        #expect(section.detail.viewControllers.suffix(2).elementsEqual([room, info]))
+
+        window.frame.size = CGSize(width: 390, height: 844)
+        window.layoutIfNeeded()
+        try #require(await waitForCondition { host.isCollapsed && section.list.topViewController === info })
+        #expect(section.list.viewControllers == [directory, room, info])
+        section.list.popViewController(animated: false)
+        #expect(section.list.topViewController === room)
+        section.list.popViewController(animated: false)
+        #expect(section.list.topViewController === directory)
+        #expect(!section.hasDetail)
+    }
+
     @Test func expandedMediaSelectionsAppearWithoutPushAnimation() async throws {
         final class Page: UIViewController {
             var animatedAppearance: Bool?

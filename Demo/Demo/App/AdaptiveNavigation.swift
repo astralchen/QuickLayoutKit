@@ -16,6 +16,7 @@ class NavigationSection: NSObject, AppTabActivity {
     }
 
     var hasDetail: Bool { false }
+    var compactColumn: UISplitViewController.Column { hasDetail ? .secondary : .primary }
     /// 系统分栏按钮可用来显示或收起目录。.automatic 让 UIKit 决定何时显示按钮。
     var displayModeButtonVisibility: UISplitViewController.DisplayModeButtonVisibility { .automatic }
     /// true 表示两列已合并到单栏导航中。宽屏上手动收起目录时，分栏仍处于展开状态。
@@ -74,7 +75,7 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
         displayModeButtonVisibility = next.displayModeButtonVisibility
         setViewController(next.detail, for: .secondary)
         // 单栏时恢复上次所在的目录或详情；展开时让目录可见。具体转场由 UIKit 选择。
-        if isCollapsed { show(next.hasDetail && next.restoresDetailInSingleColumn ? .secondary : .primary) }
+        if isCollapsed { show(next.restoresDetailInSingleColumn ? next.compactColumn : .primary) }
         else { show(.primary) }
         next.didChangeColumns()
         invalidateInterfaceOrientationPolicy()
@@ -125,7 +126,7 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
 
     /// UIKit 在折叠前询问哪一列应显示在最上面。已有详情就继续阅读，否则显示目录。
     func splitViewController(_ svc: UISplitViewController, topColumnForCollapsingToProposedTopColumn proposed: Column) -> Column {
-        section.hasDetail ? .secondary : .primary
+        section.compactColumn
     }
     // 这两个代理回调通知分区按新的列布局更新列表选中态、工具栏等界面。
     func splitViewControllerDidCollapse(_ svc: UISplitViewController) { columnsChanged() }
@@ -206,41 +207,91 @@ extension UIViewController {
     }
 }
 
-/// 房间和视频的详情需要支持原生 pop、浮窗和画中画恢复，保留一个稳定的详情导航栈。
+/// 单栏时媒体页直接压入列表栈；双栏时在右侧替换内容，栈底表示尚未选择媒体。
 @MainActor
 final class MediaSection: NavigationSection, UINavigationControllerDelegate {
     private let empty: MediaPlaceholder
+    private weak var selection: UIViewController?
+
     init(tab: AppTab, list: FeatureNavigationController) {
         empty = MediaPlaceholder(tab: tab)
         super.init(list: list, placeholder: empty)
+        list.delegate = self
         detail.delegate = self
     }
-    override var hasDetail: Bool { detail.viewControllers.count > 1 }
 
-    func open(_ page: UIViewController) {
+    override var compactColumn: UISplitViewController.Column { .primary }
+    override var hasDetail: Bool {
+        guard let selection else { return false }
+        return list.viewControllers.contains(selection) || detail.viewControllers.contains(selection)
+    }
+
+    func open(_ page: UIViewController, animated: Bool = true) {
         guard let host else { return }
-        if detail.topViewController !== page {
-            // 列表选择始终原位替换详情，栈底占位页供退出房间、浮窗和画中画恢复使用。
-            detail.setViewControllers([empty, page], animated: false)
+        selection = page
+        if isCollapsed {
+            list.loadViewIfNeeded()
+            if list.topViewController !== page, let directory = list.viewControllers.first {
+                list.setViewControllers([directory, page], animated: animated)
+            }
+        } else {
+            if detail.topViewController !== page {
+                detail.setViewControllers([empty, page], animated: false)
+            }
+            if host.displayMode != .oneBesideSecondary { host.show(.secondary) }
         }
-        if isCollapsed || host.displayMode != .oneBesideSecondary { host.show(.secondary) }
         updateTabVisibility()
+    }
+
+    override func didChangeColumns() {
+        let source = isCollapsed ? detail : list
+        let destination = isCollapsed ? list : detail
+        if let selection, let index = source.viewControllers.firstIndex(of: selection) {
+            // 同时迁移房间和它上方的资料等子页。列表、房间会话和播放器都沿用原实例。
+            destination.loadViewIfNeeded()
+            let path = Array(source.viewControllers[index...])
+            if let root = destination.viewControllers.first {
+                let media = selection as? MediaColumnMoving
+                media?.isMovingBetweenMediaColumns = true
+                source.setViewControllers(Array(source.viewControllers[..<index]), animated: false)
+                destination.setViewControllers([root] + path, animated: false)
+                media?.isMovingBetweenMediaColumns = false
+            }
+        }
+        updateTabVisibility()
+    }
+
+    func navigationController(_ navigationController: UINavigationController, willShow page: UIViewController, animated: Bool) {
+        if isCollapsed, navigationController === list {
+            setTabBarHidden(page !== list.viewControllers.first, animated: animated)
+        }
     }
 
     func navigationController(_ navigationController: UINavigationController, didShow page: UIViewController, animated: Bool) {
-        if page === empty, isCollapsed { host?.show(.primary) }
         updateTabVisibility()
     }
-    override func didChangeColumns() { updateTabVisibility() }
+
     override func resignActiveTab() {
         super.resignActiveTab()
         if #available(iOS 18, *) { list.appTabs?.setTabBarHidden(false, animated: false) }
     }
+
     private func updateTabVisibility() {
-        if #available(iOS 18, *), let tabs = list.appTabs, tabs.sections[tabs.selectedFeature] === self {
-            tabs.setTabBarHidden(tabs.padHost == nil && isCollapsed && hasDetail, animated: false)
+        setTabBarHidden(isCollapsed && hasDetail, animated: false)
+    }
+
+    private func setTabBarHidden(_ hidden: Bool, animated: Bool) {
+        if #available(iOS 18, *), let tabs = list.appTabs, tabs.sections[tabs.selectedFeature] === self,
+           tabs.isTabBarHidden != hidden {
+            tabs.setTabBarHidden(hidden, animated: animated)
         }
     }
+}
+
+/// 列间迁移会暂时移除控制器，此时保留正在运行的媒体会话。
+@MainActor
+protocol MediaColumnMoving: AnyObject {
+    var isMovingBetweenMediaColumns: Bool { get set }
 }
 
 private final class MediaPlaceholder: LocalizedViewController {

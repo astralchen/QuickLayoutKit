@@ -19,6 +19,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
 
     /// 宿主提供的收起为浮窗操作。配置此回调后，页头可显示房间选项菜单。
     var collapseRoomToFloatingWindow: (() -> Void)?
+    var isMovingBetweenMediaColumns = false
     /// 页面是否仍由浮窗持有。收起为浮窗时移出导航栈会保留房间会话。
     var isRetainedForFloatingWindow = false
 
@@ -289,7 +290,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
         super.viewDidDisappear(animated)
         isGiftEffectPageVisible = false
         giftMainEffectCoordinator.deactivate()
-        guard !isRetainedForFloatingWindow, isMovingFromParent || navigationController?.isBeingDismissed == true
+        guard !isMovingBetweenMediaColumns, !isRetainedForFloatingWindow, isMovingFromParent || navigationController?.isBeingDismissed == true
         else { return }
         endRoomPresentation()
     }
