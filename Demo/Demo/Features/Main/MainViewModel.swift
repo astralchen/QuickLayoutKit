@@ -38,7 +38,7 @@ final class MainViewModel {
         .init(titleKey: "main.section.layout", routes: [
             .safeAreaPadding, .safeAreaInset, .contentMargins, .positionAndZIndex, .viewThatFits,
             .invalidating,
-            .frame, .fixedSize, .containerRelativeSize, .geometry, .arrangement, .floatingWindow, .customTransition, .adaptivePanel, .sheetPresentation, .popoverPresentation, .overPresentation, .alertExamples, .directionalGrid,
+            .frame, .fixedSize, .containerRelativeSize, .geometry, .arrangement, .floatingWindow, .customTransition, .adaptivePanel, .sheetPresentation, .popoverPresentation, .overPresentation, .sidebarReveal, .alertExamples, .directionalGrid,
         ]),
         .init(titleKey: "main.section.input", routes: [
             .horizontalScroll, .dynamicScroll, .keyboard, .quickLayoutTextField, .form,

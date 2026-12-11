@@ -25,6 +25,7 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
     case adaptivePanel
     case sheetPresentation
     case overPresentation
+    case sidebarReveal
     case popoverPresentation
     case alertExamples
     case directionalGrid
@@ -98,6 +99,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "demo.popoverPresentation.title"
         case .overPresentation:
             "demo.overPresentation.title"
+        case .sidebarReveal:
+            "demo.sidebarReveal.title"
         case .sheetPresentation:
             "demo.sheetPresentation.title"
         case .alertExamples:
@@ -199,6 +202,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "bubble.middle.bottom"
         case .overPresentation:
             "sidebar.trailing"
+        case .sidebarReveal:
+            "sidebar.leading"
         case .sheetPresentation:
             "rectangle.portrait.on.rectangle.portrait"
         case .alertExamples:

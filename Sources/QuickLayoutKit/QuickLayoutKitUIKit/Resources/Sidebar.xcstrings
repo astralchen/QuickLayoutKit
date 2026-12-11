@@ -1,0 +1,13 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Close Sidebar" : {
+      "localizations" : {
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "إغلاق الشريط الجانبي" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "收起侧栏" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "收起側欄" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}
