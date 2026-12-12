@@ -91,7 +91,7 @@ struct SidebarPresentationTests {
         }
     }
 
-    @Test func exposedCornersUseSidebarColorAppearance() async throws {
+    @Test func cornerBackdropMatchesSidebarAndShadowOverlaysBoth() async throws {
         guard #available(iOS 17, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.keyWindow
@@ -112,13 +112,21 @@ struct SidebarPresentationTests {
         content.view.backgroundColor = .secondarySystemBackground
         content.view.traitOverrides.userInterfaceLevel = .elevated
         await withCheckedContinuation { continuation in
-            host.presentSidebar(content, animated: false, completion: { continuation.resume() })
+            host.presentSidebar(content, animated: false, configure: {
+                $0.presentingViewSpacing = 0
+            }, completion: { continuation.resume() })
         }
 
         let hostIndex = try #require(parent.subviews.firstIndex(of: host.view))
         let cornerBackground = try #require(parent.subviews[..<hostIndex].last)
-        let shadow = try #require(cornerBackground.subviews.first)
+        let presentation = try #require(content.sidebarPresentationController)
+        let container = try #require(presentation.containerView)
+        let panel = try #require(presentation.presentedView)
+        let panelIndex = try #require(container.subviews.firstIndex(of: panel))
+        let shadow = try #require(container.subviews.dropFirst(panelIndex + 1).first { $0.layer.mask is CAShapeLayer })
         #expect(abs(shadow.alpha - 0.13) < 0.001)
+        #expect(!shadow.isUserInteractionEnabled)
+        #expect(!shadow.frame.intersection(panel.frame).isEmpty)
         let color = UIColor.secondarySystemBackground
         let sidebarColor = color.resolvedColor(with: content.view.traitCollection)
         let baseColor = color.resolvedColor(with: cornerBackground.traitCollection)
@@ -135,6 +143,7 @@ struct SidebarPresentationTests {
             content.dismiss(animated: false) { continuation.resume() }
         }
         #expect(cornerBackground.superview == nil)
+        #expect(shadow.superview == nil)
     }
 
     @Test func movesTheWholeTabHostAndRestoresItsState() async throws {

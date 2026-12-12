@@ -36,7 +36,6 @@ final class SidebarRevealSurface {
         shadowMask.fillRule = .evenOdd
         shadow.layer.addSublayer(shadowCaster)
         shadow.layer.mask = shadowMask
-        cornerBackground.addSubview(shadow)
 
         closeButton.accessibilityIdentifier = "QuickLayoutKit.Sidebar.close"
         closeButton.accessibilityLabel = String(localized: "Close Sidebar", table: "Sidebar", bundle: .module)
@@ -69,7 +68,7 @@ final class SidebarRevealSurface {
         foregroundTint.alpha = radius == nil ? 0 : 0.55 * progress
 
         if let radius, shadowOpacity > 0 {
-            let center = container.convert(CGPoint(x: bounds.midX + offset, y: bounds.midY), to: cornerBackground)
+            let center = CGPoint(x: bounds.midX + offset, y: bounds.midY)
             updateShadow(size: bounds.size, center: center, radius: radius)
         }
         shadow.alpha = shadowOpacity * progress
@@ -79,6 +78,8 @@ final class SidebarRevealSurface {
         let buttonX = hiddenX + (onRight ? peek : -peek) * progress
         closeButton.frame = CGRect(x: buttonX, y: bounds.minY, width: peek, height: bounds.height)
         closeButton.alpha = progress
+        // 投影跨过侧栏与圆角补底的交界，在整片背景上连续渐变。
+        container.bringSubviewToFront(shadow)
         container.bringSubviewToFront(closeButton)
     }
 
@@ -92,6 +93,7 @@ final class SidebarRevealSurface {
         restore?()
         restore = nil
         closeButton.removeFromSuperview()
+        shadow.removeFromSuperview()
         cornerBackground.removeFromSuperview()
         foregroundTint.removeFromSuperview()
     }
@@ -164,9 +166,10 @@ final class SidebarRevealSurface {
         panelMask.mask = originalPanelMask
         if let parent = presenter.superview {
             cornerBackground.frame = parent.bounds
-            // 与补底一起位于主页背后，玻璃按钮可在主页层按系统方式合成。
+            // 补底位于主页背后，玻璃按钮可在主页层按系统方式合成。
             parent.insertSubview(cornerBackground, belowSubview: presenter)
         }
+        container.addSubview(shadow)
         container.addSubview(closeButton)
     }
 }
