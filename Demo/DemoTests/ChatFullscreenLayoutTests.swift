@@ -7,6 +7,96 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatFullscreenLayoutTests {
+    @Test func keyboardKeepsTheCaretAndLastLineVisibleAfterFiveLines() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let fixture = try Fixture(messageCount: 0)
+        defer { fixture.close() }
+        let page = fixture.page
+        let composer = page.composerView
+        let editor = composer.textView
+        try #require(editor.becomeFirstResponder())
+        try #require(await eventually {
+            page.bottomObstruction > 100 && page.view.keyboardLayoutGuide.layoutFrame.height > 100
+        })
+
+        var fiveLineHeight: CGFloat = 0
+        var previousOffset: CGFloat = 0
+        for line in 1...8 {
+            if line > 1 { editor.insertText("\n") }
+            let text = "Line \(line)"
+            editor.insertText(text)
+            try await Task.sleep(for: .milliseconds(300))
+            if line == 5 {
+                fiveLineHeight = composer.editorContainer.bounds.height
+                previousOffset = editor.contentOffset.y
+            }
+            guard line > 5 else { continue }
+
+            #expect(editor.isScrollEnabled)
+            #expect(abs(composer.editorContainer.bounds.height - fiveLineHeight) <= 1)
+            #expect(await eventually { editor.contentOffset.y > previousOffset })
+            previousOffset = editor.contentOffset.y
+            let selection = try #require(editor.selectedTextRange)
+            #expect(selection.isEmpty && editor.compare(selection.end, to: editor.endOfDocument) == .orderedSame)
+            let start = try #require(editor.position(from: selection.end, offset: -text.utf16.count))
+            let lastLine = try #require(editor.textRange(from: start, to: selection.end))
+            let lineRect = editor.firstRect(for: lastLine)
+            let caretRect = editor.caretRect(for: selection.end)
+            let visibleBounds = editor.bounds.insetBy(dx: -0.5, dy: -0.5)
+            #expect(!lineRect.isEmpty && visibleBounds.contains(lineRect))
+            #expect(!caretRect.isEmpty && visibleBounds.contains(caretRect))
+
+            let inputFrame = composer.inputGlassView.convert(composer.inputGlassView.bounds, to: page.view)
+            let sendFrame = composer.sendButton.convert(composer.sendButton.bounds, to: page.view)
+            let lineFrame = editor.convert(lineRect, to: page.view)
+            let keyboardFrame = page.view.keyboardLayoutGuide.layoutFrame
+            #expect(inputFrame.maxY <= keyboardFrame.minY + 0.5)
+            #expect(inputFrame.contains(lineFrame) && !lineFrame.intersects(sendFrame))
+        }
+    }
+
+    @Test func wrappedDraftLeavesClearMarginsWhenTheKeyboardIsVisible() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let fixture = try Fixture(messageCount: 0)
+        defer { fixture.close() }
+        let page = fixture.page
+        let composer = page.composerView
+        let editor = composer.textView
+        try #require(editor.becomeFirstResponder())
+        try #require(await eventually { page.view.keyboardLayoutGuide.layoutFrame.height > 100 })
+
+        let paragraph = "The only way I could do that was if you wanted me to, but I don't know how much you can get me to pay you back. I just want you to know that you have a lot more than that."
+        editor.insertText("\(paragraph) \(paragraph)")
+        try #require(await eventually {
+            editor.isScrollEnabled && editor.contentOffset.y > 0
+                && abs(editor.contentOffset.y + editor.bounds.height - editor.contentSize.height) <= 1
+        })
+
+        let selection = try #require(editor.selectedTextRange)
+        let caret = editor.caretRect(for: selection.end)
+        let viewport = editor.convert(editor.bounds, to: composer.editorContainer)
+        #expect(viewport.minY >= 7 && composer.editorContainer.bounds.maxY - viewport.maxY >= 7)
+        #expect(editor.bounds.insetBy(dx: -0.5, dy: -0.5).contains(caret))
+
+        var lastMeasuredLineY = -CGFloat.infinity
+        var visibleLineCount = 0
+        for offset in 0..<editor.text.utf16.count {
+            let position = try #require(editor.position(from: editor.beginningOfDocument, offset: offset))
+            let end = try #require(editor.position(from: position, offset: 1))
+            let character = try #require(editor.textRange(from: position, to: end))
+            let rect = editor.firstRect(for: character)
+            guard !rect.isEmpty, rect.minY > lastMeasuredLineY + 1 else { continue }
+            lastMeasuredLineY = rect.minY
+            // 相邻行的系统选择矩形最多重叠约两点，字形保持在实际行高内。
+            if rect.maxY > editor.bounds.minY + 2 && rect.minY < editor.bounds.maxY - 2 {
+                #expect(rect.minY >= editor.bounds.minY - 0.5 && rect.maxY <= editor.bounds.maxY + 0.5,
+                        "\(rect) crossed \(editor.bounds)")
+                visibleLineCount += 1
+            }
+        }
+        #expect(visibleLineCount == 5)
+    }
+
     /// 使用实际系统照片 Sheet，检查容器边界和输入框内部都没有重复安全区留白。
     @Test(arguments: [false, true])
     func photoPickerMeetsComposerAfterPresentation(fromKeyboard: Bool) async throws {

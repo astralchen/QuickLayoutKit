@@ -1,4 +1,5 @@
 import AppLocalization
+import QuickLayoutKit
 import Testing
 import UIKit
 @testable import Demo

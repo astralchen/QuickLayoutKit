@@ -300,6 +300,7 @@ extension ComposerView {
             updateTextHeight(animated: true)
             draftDidChange?()
         }
+        self.textView.scheduleCaretRevealAfterEditing()
     }
 
     /// 将开始编辑事件转发给页面，由页面协调照片面板到键盘的交接。

@@ -271,11 +271,9 @@ extension ApplicationTests {
         composer.frame.size.height = composer.intrinsicContentSize.height
         composer.layoutIfNeeded()
 
-        let maximumExpectedHeight = ceil(
-            (composer.textView.font ?? .preferredFont(forTextStyle: .body))
-                .lineHeight * 5
-        ) + composer.textView.textContainerInset.top
-            + composer.textView.textContainerInset.bottom + 16
+        let insets = composer.textView.textContainerInset
+        let maximumExpectedHeight = composer.textView.naturalHeight(forLineCount: 5)
+            - insets.top - insets.bottom + 32
         #expect(composer.intrinsicContentSize.height > singleLineHeight)
         #expect(
             composer.intrinsicContentSize.height <= maximumExpectedHeight + 1

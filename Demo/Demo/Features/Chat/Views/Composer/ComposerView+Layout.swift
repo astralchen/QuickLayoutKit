@@ -241,7 +241,7 @@ extension ComposerView {
         return max(
             Metrics.textInputHeight,
             ceil(font.lineHeight) + textView.textContainerInset.top
-                + textView.textContainerInset.bottom
+                + textView.textContainerInset.bottom + scrollViewportPadding * 2
         )
     }
 
@@ -312,23 +312,14 @@ extension ComposerView {
         // 44 点胶囊比单行排版高，把剩余高度平分到上下；多行仍使用 8 点。
         // 先扣除旧内边距，避免连续测量把上一轮居中留白重复计入高度。
         let verticalInset = max(8, (Metrics.textInputHeight - measuredContentHeight) / 2)
-        if abs(previousInsets.top - verticalInset) > 0.01
-            || abs(previousInsets.bottom - verticalInset) > 0.01 {
-            textView.textContainerInset = UIEdgeInsets(
-                top: verticalInset, left: previousInsets.left,
-                bottom: verticalInset, right: previousInsets.right
-            )
-            editorContainer.setNeedsQuickLayout()
-        }
-        let attachmentWidth = max(1, width - textView.textContainerInset.left
-            - textView.textContainerInset.right - textView.textContainer.lineFragmentPadding * 2)
+        let attachmentWidth = max(1, width - previousInsets.left
+            - previousInsets.right - textView.textContainer.lineFragmentPadding * 2)
         let attachmentHeight = textAttachments.values.reduce(CGFloat.zero) { total, attachment in
             total + attachment.preferredSize(maximumWidth: attachmentWidth,
                 layoutManager: textView.textLayoutManager).height + ceil(font.lineHeight)
         }
-        let contentLimit = attachmentHeight + ceil(font.lineHeight * 5)
-            + textView.textContainerInset.top
-            + textView.textContainerInset.bottom
+        let fiveLineHeight = textView.naturalHeight(forLineCount: 5) - previousInsets.top - previousInsets.bottom
+        let contentLimit = attachmentHeight + fiveLineHeight + verticalInset * 2
         // 多附件不能把整页推出窗口；超过可见预算后仍由原 UITextView 滚动编辑。
         let viewportLimit = availableViewportHeight.map { height in
             max(44, min(height * 0.42, height - 96) - documentActionHeight - mediaDraftAdditionalHeight)
@@ -336,7 +327,23 @@ extension ComposerView {
         let maximumHeight = min(contentLimit, viewportLimit)
         let measuredHeight = measuredContentHeight + verticalInset * 2
         let resolvedHeight = min(max(44, ceil(measuredHeight)), maximumHeight)
-        textView.isScrollEnabled = measuredHeight > maximumHeight + 0.5
+        let shouldScroll = measuredHeight > maximumHeight + 0.5
+        // TextKit 的首末行光标可以比行框多伸出约一点。
+        let viewportPadding = shouldScroll ? verticalInset - 1 : 0
+        let containerInset = verticalInset - viewportPadding
+        if abs(previousInsets.top - containerInset) > 0.01
+            || abs(previousInsets.bottom - containerInset) > 0.01 {
+            textView.textContainerInset = UIEdgeInsets(
+                top: containerInset, left: previousInsets.left,
+                bottom: containerInset, right: previousInsets.right
+            )
+        }
+        // 文本视口外保留固定留白，避免滚动中的字形贴到玻璃边缘。
+        if abs(viewportPadding - scrollViewportPadding) > 0.01 {
+            scrollViewportPadding = viewportPadding
+            editorContainer.setNeedsQuickLayout()
+        }
+        textView.isScrollEnabled = shouldScroll
 
         guard abs(resolvedHeight - currentInputHeight) > 0.5 else { return }
         currentInputHeight = resolvedHeight

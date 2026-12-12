@@ -50,6 +50,51 @@ struct ChatComposerFocusTests {
         }
     }
 
+    @Test func cappedComposerCanScrollToShowTheEntireLastLine() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let controller = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: controller)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 390, height: 60))
+        controller.view.addSubview(composer)
+        window.layoutIfNeeded()
+        let editor = composer.textView
+        #expect(editor.becomeFirstResponder())
+        editor.insertText("one\ntwo\nthree\nfour\nfive\nsix\nseven")
+        composer.frame.size.height = composer.intrinsicContentSize.height
+        composer.layoutIfNeeded()
+        editor.layoutIfNeeded()
+
+        #expect(editor.isScrollEnabled)
+        let firstLineEnd = try #require(editor.position(from: editor.beginningOfDocument, offset: 3))
+        let lastLineStart = try #require(editor.position(from: editor.endOfDocument, offset: -5))
+        let firstLine = try #require(editor.textRange(from: editor.beginningOfDocument, to: firstLineEnd))
+        let lastLine = try #require(editor.textRange(from: lastLineStart, to: editor.endOfDocument))
+        let firstLineRect = editor.firstRect(for: firstLine)
+        let lastLineRect = editor.firstRect(for: lastLine)
+        let lastCaret = editor.caretRect(for: editor.endOfDocument)
+        let inset = editor.adjustedContentInset
+
+        func expectVisible(_ line: CGRect) {
+            #expect(!line.isEmpty)
+            #expect(editor.bounds.contains(line))
+            let glass = composer.inputGlassView
+            let lineInGlass = editor.convert(line, to: glass)
+            #expect(glass.bounds.contains(lineInGlass))
+            #expect(!lineInGlass.intersects(composer.sendButton.convert(composer.sendButton.bounds, to: glass)))
+        }
+
+        editor.contentOffset.y = -inset.top
+        expectVisible(firstLineRect)
+        #expect(lastLineRect.maxY > editor.bounds.maxY)
+
+        editor.contentOffset.y = editor.contentSize.height - editor.bounds.height + inset.bottom
+        expectVisible(lastLineRect)
+        #expect(editor.bounds.contains(lastCaret))
+    }
+
     @Test func audioStatesPreserveUserSelectedTextFocus() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(

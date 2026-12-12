@@ -46,7 +46,11 @@ extension ComposerView {
         previewGlassView.layer.cornerRadius = Metrics.mediaInputHeight / 2
         audioCancelGlassView.layer.cornerRadius = Metrics.mediaControlHitSize / 2
 
+        // 聊天输入栏按附件与可见区域计算滚动范围，并协调玻璃背景和按钮的高度动画。
+        textView.automaticallyManagesScrolling = false
+        textView.animateHeightChange = false
         textView.backgroundColor = .clear
+        textView.clipsToBounds = true
         textView.layoutDirectionDidChange = { [weak self] in
             self?.refreshTextAttachments()
         }

@@ -9,7 +9,7 @@ import QuickLayoutKit
 import UIKit
 
 /// 在临时提示期间冻结键盘和输入法修改，同时保留第一响应者与组合文本。
-final class ComposerTextView: UITextView {
+final class ComposerTextView: QuickLayoutTextField {
     /// 只拦截编辑，不修改 `isEditable` 或第一响应者状态。
     var isInputSuspended = false
     /// 允许粘贴时、执行系统粘贴之前调用的闭包。
@@ -18,6 +18,7 @@ final class ComposerTextView: UITextView {
     /// 在编辑器自身继承到新方向后刷新离屏附件，避免读取父视图通知时尚未更新的 trait。
     var layoutDirectionDidChange: (() -> Void)?
     private var renderedDirection: UIUserInterfaceLayoutDirection?
+    private var isCaretRevealScheduled = false
 
     override var semanticContentAttribute: UISemanticContentAttribute {
         didSet { setNeedsLayout() }
@@ -43,6 +44,29 @@ final class ComposerTextView: UITextView {
         guard renderedDirection != direction else { return }
         renderedDirection = direction
         layoutDirectionDidChange?()
+    }
+
+    /// 在本次编辑和输入栏布局更新后，让滚动视口露出当前光标。
+    func scheduleCaretRevealAfterEditing() {
+        guard isFirstResponder, isScrollEnabled, !isCaretRevealScheduled else { return }
+        isCaretRevealScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            isCaretRevealScheduled = false
+            guard isFirstResponder, isScrollEnabled, !isInputSuspended,
+                  let selection = selectedTextRange, selection.isEmpty else { return }
+
+            layoutIfNeeded()
+            if compare(selection.end, to: endOfDocument) == .orderedSame {
+                let inset = adjustedContentInset
+                let bottomOffset = max(-inset.top, contentSize.height - bounds.height + inset.bottom)
+                if abs(contentOffset.y - bottomOffset) > 0.5 {
+                    setContentOffset(CGPoint(x: contentOffset.x, y: bottomOffset), animated: false)
+                }
+            } else {
+                scrollRectToVisible(caretRect(for: selection.end), animated: false)
+            }
+        }
     }
 
     /// 在输入未暂停时通知粘贴准备回调，并执行系统粘贴。

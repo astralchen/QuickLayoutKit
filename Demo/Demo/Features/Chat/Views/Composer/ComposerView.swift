@@ -15,7 +15,7 @@ import UIKit
 final class ComposerView: QuickLayoutView, UITextViewDelegate {
 
     /// 启用 TextKit 2、承载文字与内联附件的文本编辑器。
-    let textView = ComposerTextView(usingTextLayoutManager: true)
+    let textView = ComposerTextView(frame: .zero, textContainer: nil)
 
     /// 接管系统粘贴并保留文字与附件顺序的协调器。
     lazy var pasteCoordinator = PasteCoordinator(textView: textView)
@@ -123,6 +123,8 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
     )
     /// 最近一次测量得到的文本输入高度，单位为点。
     var currentInputHeight = Metrics.textInputHeight
+    /// 滚动时留在文本视口外侧的上下留白。
+    var scrollViewportPadding: CGFloat = 0
     /// 页面扣除系统栏与底部遮挡后的实际高度，独立组件测试可保持未设置。
     private(set) var availableViewportHeight: CGFloat?
 
@@ -192,21 +194,23 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
     }()
 
     /// 组织文本编辑器、媒体草稿与操作区域的布局容器。
-    lazy var editorContainer: QuickLayoutView = QuickLayoutView { [textView, placeholderLabel, recordingUnavailableLabel] in
-        ZStack(alignment: .topLeading) {
-            textView.resizable()
-            placeholderLabel
-                .resizable(axis: .horizontal)
-                .fixedSize(axis: .vertical)
-                .padding(.horizontal, 8)
-                .frame(
-                    maxWidth: .infinity,
-                    maxHeight: .infinity,
-                    alignment: .leading
-                )
-            recordingUnavailableLabel
-                .resizable()
-                .padding(.horizontal, 8)
+    lazy var editorContainer: QuickLayoutView = QuickLayoutView { [weak self] in
+        if let self {
+            ZStack(alignment: .topLeading) {
+                textView.resizable().padding(.vertical, scrollViewportPadding)
+                placeholderLabel
+                    .resizable(axis: .horizontal)
+                    .fixedSize(axis: .vertical)
+                    .padding(.horizontal, 8)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: .leading
+                    )
+                recordingUnavailableLabel
+                    .resizable()
+                    .padding(.horizontal, 8)
+            }
         }
     }
 

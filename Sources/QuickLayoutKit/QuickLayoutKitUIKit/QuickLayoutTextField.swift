@@ -116,11 +116,21 @@ open class QuickLayoutTextField: UITextView {
         return self
     }
 
+    /// 返回当前字体下指定行数的自然编辑高度，包含文本容器的上下内边距。
+    public func naturalHeight(forLineCount count: Int) -> CGFloat {
+        heightsForLines(count).editor
+    }
+
     /// 是否在编辑时为高度变化添加动画。系统开启“减弱动态效果”时直接应用新高度。
     public var animateHeightChange = true
 
     /// 高度动画的时长，单位为秒。默认 0.2 秒，设为 0 时立即应用新高度。
     public var animationDuration: TimeInterval = 0.2
+
+    /// 是否根据内容和行数限制自动更新 `isScrollEnabled`。父布局自行计算滚动范围时可关闭。
+    public var automaticallyManagesScrolling = true {
+        didSet { refreshHeight() }
+    }
 
     /// 允许在父布局进一步压缩输入框高度时滚动查看正文，默认为 `false`。
     /// 行数限制本身会在内容溢出时启用滚动。编辑时，光标也可以滚入最后一行的可见区域。
@@ -201,7 +211,7 @@ open class QuickLayoutTextField: UITextView {
         }
     }
 
-    public override func layoutSubviews() {
+    open override func layoutSubviews() {
         super.layoutSubviews()
         if !hasCurrentMeasurement {
             refreshHeight()
@@ -219,7 +229,7 @@ open class QuickLayoutTextField: UITextView {
                                         width: width, height: size.height)
     }
 
-    public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    open override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if textFieldStyle != .plain { updateBorderAppearance() }
     }
@@ -350,6 +360,7 @@ open class QuickLayoutTextField: UITextView {
     /// 编辑时，最后一行的光标可能超出按行数计算的可见高度。让 UITextView
     /// 在这段高度差内跟随选区，回删到上限行时也能保留末行光标。
     private func updateScrolling(fittedHeight: CGFloat) {
+        guard automaticallyManagesScrolling else { return }
         let editorLimit = visibleLines.maximum.map { heightsForLines($0).editor } ?? .infinity
         var shouldScroll = measuredContentHeight > (isFirstResponder ? fittedHeight : editorLimit)
         if scrollsWhenHeightConstrained, bounds.height > 0 {
