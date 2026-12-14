@@ -73,11 +73,24 @@ final class ChatSettingsUITests: XCTestCase {
     }
 
     @MainActor func testSettingsRoundTripAndClearKeepsDraft() throws {
+        try verifySettingsAndDraft(database: false)
+    }
+
+    /// 两条路径使用相同的操作及断言，数据库会话使用独立账号并导入可清空的示例。
+    @MainActor func testDatabaseSettingsRoundTripAndClearKeepsDraft() throws {
+        try verifySettingsAndDraft(database: true)
+    }
+
+    @MainActor private func verifySettingsAndDraft(database: Bool) throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en",
-                                "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+        app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
+        if database {
+            app.launchArguments += ["-chat-database-session", UUID().uuidString, "-chat-database-samples"]
+        } else {
+            app.launchArguments += ["-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+        }
 
         func openChat() {
             app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()

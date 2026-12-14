@@ -2,6 +2,10 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
+## 本轮结论
+
+已分阶段提交数据库与模拟 IM 的首轮实现。调试入口可运行，默认入口继续使用原流程。阶段 8 和 9 仅完成下表注明的部分，发布前检查项仍然有效。所有新增业务实现都在 Demo 内。没有接入真实 IM 服务，也没有迁移用户正式数据。
+
 ## 目标与边界
 
 让 Demo 私聊在没有网络、账户密钥和第三方 SDK 时完整运行。用自有数据库管理消息、会话、未读、草稿、设置和媒体引用。保持 UIKit 的布局、键盘、菜单、预览、滚动锚点、导航和语言切换。语音房公屏、视频模块、真实后台、APNs、云备份及正式密钥管理另立项目。框架根 Package.swift 不依赖聊天模块。
@@ -54,6 +58,36 @@
 | [ChatSearchIndex](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift) | 全文索引、按版本确认索引任务、文件反查 |
 
 要验证外部适配器，在创建 ChatEnvironment 时通过 transport 注入 IMProvider，给每种服务分配独立的测试账号目录。优先验证断线补拉、客户端消息 ID、后台 ID 和序号的映射，再接凭证、上传下载及回执。真实适配器必须将媒体资源名转换成有权限的远端资源标识。当前模拟传输只支持单机使用。
+
+### 后续复跑
+
+先将 SIMULATOR_ID 设置为本机可用模拟器的 UDID。下面的命令包含新增套件、相关旧单元测试及两种入口的设置测试。原始交互基线命令在阶段 0 记录中。
+
+```sh
+xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO test \
+  -only-testing:DemoTests/ChatDatabaseTests \
+  -only-testing:DemoTests/ChatServiceTests \
+  -only-testing:DemoTests/ChatTimelineTests \
+  -only-testing:DemoTests/ChatStoredDraftTests \
+  -only-testing:DemoTests/ChatMediaPersistenceTests \
+  -only-testing:DemoTests/ConversationDirectoryTests \
+  -only-testing:DemoTests/ChatRecoveryTests \
+  -only-testing:DemoTests/ChatMessageDeletionTests \
+  -only-testing:DemoTests/ChatMessageStatusTests \
+  -only-testing:DemoTests/ChatSearchIndexTests \
+  -only-testing:DemoTests/ChatWindowTests \
+  -only-testing:DemoTests/ChatProviderContractTests \
+  -only-testing:DemoUITests/ChatDatabaseUITests \
+  -only-testing:DemoUITests/ChatSettingsUITests/testDatabaseSettingsRoundTripAndClearKeepsDraft \
+  -only-testing:DemoUITests/ChatSettingsUITests/testSettingsRoundTripAndClearKeepsDraft
+```
+
+### 下次切换前的工作
+
+1. 用独立测试账号逐项迁移 ChatRegression 的数据准备，覆盖语音合成回退、长按菜单、混合媒体发送、预览、键盘、加载失败重试及侧滑取消。核对切换语言后的示例文本和真实多窗口的阅读锚点。
+2. 校验已有 v3 媒体记录的展示与清理、磁盘空间不足、真实壁纸与附件的导入回滚。保留旧数据，只有在明确所属账号后才启动正式迁移。
+3. 检查连续序号缺口和无序号服务的排序策略，补全账号退出、授权刷新、媒体上传下载、远程已读及跨设备同步。当前测试替身只验证约定的最小能力。
+4. 补测冷启动、超大历史分页和百万行 Release 性能，再决定窗口大小、检索索引更新时机和媒体目录回收策略。最后才评估默认入口切换及旧路径清理。
 
 ## 数据边界
 
@@ -189,3 +223,15 @@ iPhone Duo 模拟器 iOS 27.2 上与阶段 9 合跑共 47/47 项单元测试通�
 ChatEnvironment 支持注入 IMProvider，ChatService 提供账号内独立的输入状态订阅及按需索引。测试替身不提供幂等发送、身份查询或连续序号，先模拟确认丢失，手动重试时继续等待同步，再用补拉完成确认。未知结果保留尝试身份，避免再次发送。
 
 iPhone Duo 模拟器 iOS 27.2 在阶段 7 的十个套件上增加 ChatWindowTests 和 ChatProviderContractTests，共 47/47 项通过。已验证不同窗口接收同一输入状态、断线清除状态、无序号的单条确认和受限能力下的防重。真实第三方及自建后台均未接入。完整 ChatRegression、真实多窗口、跨账号登录登出、上传中断及正式迁移验收前保留旧路径。
+
+### 2026-12-14 · 跨阶段回归
+
+| 模拟器 | 单元测试 | 原入口 UI | 数据库入口 UI |
+|---|---|---|---|
+| iPhone 14，iOS 26.5 | 18 个套件 170/170 | 6/6，阶段 0 的 4 项及 Live Photo 收发标记、文本菜单复制选择与删除 | 2/2，退后台草稿恢复并发送、已发文字重启去重 |
+| iPhone Duo，iOS 27.2 | 12 个套件 47/47 | 1/1，设置与清空 | 分次通过 3 项，设置与清空、已发文字重启去重、退后台草稿恢复并发送 |
+
+- iPhone 14 的 18 个套件包括阶段 0 的 8 个、ChatAudioAttachmentTests 和本轮新增的 9 个。UI 用例在原基线上追加 ChatAttachmentPreviewUITests.testLivePhotoMessageBadges、ChatMessageMenuUITests.testTextCopyDeleteCancelAndSelection 及 ChatDatabaseUITests。该轮构建早于最后一次设置按钮刷新与 Duo 测试调整。Debug 万条消息热查询基准同上，P95 依次为 2.04、1.36、2.26、10.46 ms。
+- 会话目录和详情观察顺序不固定，详情删除后补一次设置按钮刷新。Duo 使用同一套断言分别验证两个入口的备注、静音、置顶、壁纸、清空取消与确认、重启和草稿发送。数据库入口使用独立账号及真实包内示例。
+- Duo 首次退后台测试失败。将后台挂起纳入检查后仍失败，日志显示应用保持前台。现在仅在按主屏幕按钮后仍处于前台时切换到系统设置，不修改任何选项。单独重跑确认已进入后台，终止进程、重开草稿、发送和输入框清空全部通过。未删除原有内容断言。
+- 上述是不同阶段和设备的定向结果，存在重复用例，不应相加。iPad 的历史锚点基线失败仍在阶段 1 记录中。尚未执行全套 ChatRegression 或真机验证。

@@ -20,7 +20,11 @@ extension ChatViewController {
             guard let self else { return }
             if reason == .receivedMessage && !conversationView.isNearBottom { hasNewMessages = true }
             sessionChanged?(reason)
-            if reason == .historyLoaded || reason == .olderHistoryLoaded { settingsPage?.refresh() }
+            // 数据库列表和详情独立发布。两者到达顺序不固定，清空完成后按详情的最终状态刷新按钮。
+            if reason == .historyLoaded || reason == .olderHistoryLoaded ||
+                (databaseTimeline != nil && reason == .messageDeleted) {
+                settingsPage?.refresh()
+            }
             conversationView.render(state, reason: reason)
             audioTranscription.enqueue(state, locale: SpeechConfiguration.recognitionLocale(
                 for: Localization.localizationController.currentLocale.locale

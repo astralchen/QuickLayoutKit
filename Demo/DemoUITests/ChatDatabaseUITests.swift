@@ -51,7 +51,14 @@ final class ChatDatabaseUITests: XCTestCase {
                 editor.tap()
                 editor.typeText(message)
                 XCUIDevice.shared.press(.home)
-                XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10))
+                // Duo 按主屏幕按钮后可能仍处于前台。此时切到系统设置触发后台通知，不改动任何设置。
+                if !app.wait(for: .runningBackground, timeout: 5), app.state == .runningForeground {
+                    XCUIApplication(bundleIdentifier: "com.apple.Preferences").activate()
+                    _ = app.wait(for: .runningBackground, timeout: 5)
+                }
+                let state = app.state
+                XCTAssertTrue(state == .runningBackground || state == .runningBackgroundSuspended,
+                              "未进入后台，当前应用状态为 \(state.rawValue)")
             } else {
                 let restored = NSPredicate(format: "value == %@", message)
                 let ready = XCTNSPredicateExpectation(predicate: restored, object: editor)
