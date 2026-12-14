@@ -112,7 +112,7 @@ final class ChatDraftStore: ChatDraftStoring {
 }
 
 /// 在存储实例的有序后台任务中执行同步文件工作，避免主线程上的媒体复制及 JSON 编解码。
-private nonisolated struct ChatDraftFiles: Sendable {
+nonisolated struct ChatDraftFiles: Sendable {
     /// 所有会话共用的草稿存储根目录。
     let root: URL
     /// 此次操作所属的会话标识，同时用于验证清单内容。
@@ -199,12 +199,18 @@ private nonisolated struct ChatDraftFiles: Sendable {
     /// - Throws: 清单解码、版本、会话、路径、身份校验或文件复制错误；回收已记录的恢复副本。
     func load(into destination: URL) throws -> ChatDraftLoadResult {
         guard fm.fileExists(atPath: manifest.path) else { return .init() }
-        var snapshot = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: manifest))
+        let snapshot = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: manifest))
         guard snapshot.version == 1, snapshot.conversationID == conversationID else {
             throw CocoaError(.fileReadCorruptFile)
         }
         // 先校验所有路径，再处理缺失项；不允许归档中的路径逃出会话目录。
-        snapshot = try snapshot.mappingFiles(resolve)
+        return try Self.restore(snapshot.mappingFiles(resolve), into: destination)
+    }
+
+    /// 已解析且校验过来源路径的草稿统一走此恢复流程，复用缺失附件过滤和封面重建。
+    static func restore(_ source: ChatDraftSnapshot, into destination: URL) throws -> ChatDraftLoadResult {
+        var snapshot = source
+        let fm = FileManager.default
         try fm.createDirectory(at: destination, withIntermediateDirectories: true)
         var missing = false
         var copied: [URL] = []

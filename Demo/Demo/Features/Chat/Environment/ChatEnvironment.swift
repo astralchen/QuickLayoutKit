@@ -6,6 +6,7 @@ import GRDB
 final class ChatEnvironment {
     private static var accounts: [String: ChatEnvironment] = [:]
     let service: Task<ChatService, Error>
+    let wallpapers: URL
 
     /// 在媒体和旧数据迁移完成前，显式的调试会话使用独立目录，不触碰正式草稿及设置。
     static var preview: ChatEnvironment? {
@@ -17,7 +18,8 @@ final class ChatEnvironment {
         if let existing = accounts[id] { return existing }
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Chat/Development")
-        let instance = ChatEnvironment(account: id, root: root, failFirst: args.contains("-imessage-fail-first-send"))
+        let instance = ChatEnvironment(account: id, root: root, failFirst: args.contains("-imessage-fail-first-send"),
+                                       seed: args.contains("-chat-database-samples"))
         accounts[id] = instance
         return instance
         #else
@@ -25,14 +27,12 @@ final class ChatEnvironment {
         #endif
     }
 
-    init(account: String, root: URL, failFirst: Bool = false) {
+    init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, legacy: ChatLegacyImport? = nil) {
+        wallpapers = ChatDatabase.directory(for: account, root: root).appendingPathComponent("Wallpapers")
         let contacts = ChatContact.allCases.map(\.rawValue)
         let visible = [ChatContact.alex.rawValue, ChatContact.lin.rawValue, ChatContact.chen.rawValue]
         service = Task.detached(priority: .userInitiated) {
             let database = try ChatDatabase(account: account, root: root)
-            let provider = try MockIMProvider(logURL: database.directory.appendingPathComponent("mock.db"),
-                                              fault: failFirst ? .reject : nil)
-            let service = ChatService(database: database, provider: provider)
             try await database.pool.write { db in
                 guard try Int.fetchOne(db, sql: "SELECT 1 FROM migration_meta WHERE key='contacts.v1'") == nil else { return }
                 for id in contacts {
@@ -44,7 +44,14 @@ final class ChatEnvironment {
                 }
                 try db.execute(sql: "INSERT INTO migration_meta(key,value) VALUES ('contacts.v1','1')")
             }
+            try await legacy?.migrate(into: database)
             try await ChatMediaStorage(database: database).sweepBeforeOpening(database)
+            let repository = ChatMessageRepository(database: database)
+            if seed, #available(iOS 16, *) { try await repository.importSamples() }
+            let provider = try MockIMProvider(logURL: database.directory.appendingPathComponent("mock.db"),
+                                              fault: failFirst ? .reject : nil,
+                                              sequenceFloor: try await repository.sampleSequenceFloor())
+            let service = ChatService(database: database, provider: provider)
             try await service.start()
             return service
         }

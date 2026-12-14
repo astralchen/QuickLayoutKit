@@ -7,6 +7,7 @@ import GRDB
 final class ChatTimelineBinding {
     private weak var model: ChatViewModel?
     private let environment: ChatEnvironment
+    let drafts: DatabaseDraftStore
     private let conversation: String
     private var task: Task<Void, Never>?
     private var previous: ChatTimeline?
@@ -15,6 +16,7 @@ final class ChatTimelineBinding {
     init(model: ChatViewModel, environment: ChatEnvironment, conversation: String) {
         self.model = model
         self.environment = environment
+        drafts = DatabaseDraftStore(environment: environment)
         self.conversation = conversation
     }
 
@@ -56,11 +58,13 @@ final class ChatTimelineBinding {
         }
     }
 
-    func send(_ contents: [MessageContent]) async throws {
-        let service = try await environment.service.value
-        let storage = ChatMediaStorage(database: service.repository.database)
-        try await storage.prepare(contents) { [conversation] bodies in
-            try await service.send(bodies, to: conversation)
+    func submit(_ contents: [MessageContent]) -> Task<Void, Error> {
+        drafts.submit { [environment, conversation] revision in
+            let service = try await environment.service.value
+            let storage = ChatMediaStorage(database: service.repository.database)
+            try await storage.prepare(contents) { bodies in
+                try await service.send(bodies, to: conversation, draftRevision: revision)
+            }
         }
     }
 

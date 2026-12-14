@@ -264,9 +264,11 @@ extension ChatViewController {
                 guard !submittingToDatabase else { return false }
                 let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
                 submittingToDatabase = true
+                draftCoordinator?.flush()
+                let operation = databaseTimeline.submit([.attachment(attachment)])
                 performDatabaseAction { [weak self] in
                     defer { release?(); self?.submittingToDatabase = false }
-                    try await databaseTimeline.send([.attachment(attachment)])
+                    try await operation.value
                     _ = self?.audioController.commitPreviewAttachment(id: attachment.id)
                 }
                 return false
@@ -343,10 +345,12 @@ extension ChatViewController {
             let media = photoController.draftAttachment
             let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
             submittingToDatabase = true
+            draftCoordinator?.flush()
+            let operation = databaseTimeline.submit(contents)
             Task { [weak self] in
                 defer { release?(); self?.submittingToDatabase = false }
                 do {
-                    try await databaseTimeline.send(contents)
+                    try await operation.value
                     guard let self, !hasCleanedUpChat else { return }
                     if media != nil && photoController.draftAttachment == media { _ = photoController.commitDraft() }
                     if composerView.persistentDraftSegments == snapshot {

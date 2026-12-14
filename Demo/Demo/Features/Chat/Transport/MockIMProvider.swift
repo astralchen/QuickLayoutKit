@@ -10,6 +10,7 @@ actor MockIMProvider: IMProvider {
     private let output: AsyncStream<IMEvent>.Continuation
     private let server: DatabaseQueue
     private let delay: Delay
+    private let sequenceFloor: [String: Int64]
     private let autoReply: Bool
     private var connected = false
     private var nextFault: Fault?
@@ -17,8 +18,9 @@ actor MockIMProvider: IMProvider {
     private var epoch = UUID()
 
     init(logURL: URL? = nil, autoReply: Bool = true, fault: Fault? = nil,
-         delay: @escaping Delay = { try await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }) throws {
+         sequenceFloor: [String: Int64] = [:], delay: @escaping Delay = { try await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }) throws {
         (events, output) = AsyncStream.makeStream(of: IMEvent.self)
+        self.sequenceFloor = sequenceFloor
         self.delay = delay
         self.autoReply = autoReply
         self.nextFault = fault
@@ -71,7 +73,7 @@ actor MockIMProvider: IMProvider {
                 return (previous, false)
             }
             let seq = try Int64.fetchOne(db, sql: "SELECT max(seq) FROM event WHERE conversation=?",
-                                         arguments: [request.conversation]) ?? 0
+                                         arguments: [request.conversation]) ?? sequenceFloor[request.conversation, default: 0]
             let value = IMEnvelope(request: request, serverID: UUID().uuidString, sequence: seq + 1,
                                    time: Int64(Date().timeIntervalSince1970 * 1000))
             try db.execute(sql: "INSERT INTO event(conversation,client,seq,envelope) VALUES(?,?,?,?)",

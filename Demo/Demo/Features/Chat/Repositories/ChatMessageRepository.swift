@@ -56,6 +56,11 @@ struct ChatMessageRepository: Sendable {
                 ids.append(id)
             }
             if let draftRevision {
+                try db.execute(sql: """
+                    UPDATE conversation_local_state SET draft_revision=draft_revision+1
+                    WHERE conversation_id=? AND draft_revision=?
+                    """, arguments: [conversation, draftRevision])
+                guard db.changesCount == 1 else { throw IMFailure.identityConflict }
                 try db.execute(sql: "DELETE FROM draft WHERE conversation_id=? AND revision=?",
                                arguments: [conversation, draftRevision])
             }
@@ -105,7 +110,7 @@ struct ChatMessageRepository: Sendable {
         }
     }
 
-    private func merge(_ db: Database, _ item: IMEnvelope) throws {
+    func merge(_ db: Database, _ item: IMEnvelope) throws {
         let request = item.request
         let c = request.conversation
         let incoming = request.sender != database.account

@@ -86,12 +86,15 @@ struct ConversationEntry: Equatable {
 @available(iOS 16.0, *)
 final class ConversationDirectory {
     private(set) var entries: [ChatContact: ConversationEntry] = [:]
+    private var environment: ChatEnvironment?
+    private var settingsTask: Task<Void, Never>?
     private var observation: Task<Void, Never>?
     deinit { observation?.cancel() }
 
     /// 同一账号的所有窗口订阅同一主库，选中位置和未提交的编辑仍归各自场景持有。
     func observe(_ environment: ChatEnvironment) {
         observation?.cancel()
+        self.environment = environment
         entries.removeAll()
         changed?()
         observation = Task { [weak self] in
@@ -105,8 +108,8 @@ final class ConversationDirectory {
                         var entry = self.entries[contact] ?? ConversationEntry(contact: contact)
                         entry.lastMessage = row.last
                         entry.unread = max(row.unread, row.manualUnread ? 1 : 0)
-                        entry.pinned = row.pinned
-                        entry.preferences.muted = row.muted
+                        entry.preferences = row.preferences
+                        if self.selected != contact { entry.draft = row.draft }
                         next[contact] = entry
                     }
                     self.entries = next
@@ -188,7 +191,19 @@ final class ConversationDirectory {
         edit(&entry)
         guard entry != previous else { return }
         entries[contact] = entry
-        if previous.preferences != entry.preferences {
+        if let environment {
+            let preferences = previous.preferences == entry.preferences ? nil : entry.preferences
+            let unread = previous.unread == entry.unread ? nil : entry.unread > 0
+            if preferences != nil || unread != nil {
+                let previousTask = settingsTask
+                settingsTask = Task { [weak self] in
+                    await previousTask?.value
+                    do {
+                        try await environment.service.value.repository.update(contact.rawValue, preferences: preferences, manualUnread: unread)
+                    } catch { self?.observationFailed?() }
+                }
+            }
+        } else if previous.preferences != entry.preferences {
             preferencesStore.save(entry.preferences, for: contact)
             if previous.preferences.wallpaper != entry.preferences.wallpaper,
                let oldPhoto = preferencesStore.photoURL(previous.preferences.wallpaper) {
@@ -205,7 +220,7 @@ final class ConversationDirectory {
     }
 
     func remove(_ contact: ChatContact) {
-        if let entry = entries.removeValue(forKey: contact) {
+        if let entry = entries.removeValue(forKey: contact), environment == nil {
             preferencesStore.save(.init(), for: contact)
             if let photo = preferencesStore.photoURL(entry.preferences.wallpaper) { try? FileManager.default.removeItem(at: photo) }
         }

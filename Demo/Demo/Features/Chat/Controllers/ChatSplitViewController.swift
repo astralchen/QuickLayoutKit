@@ -22,7 +22,9 @@ final class ChatSection: NavigationSection {
     init() {
         environment = ChatEnvironment.preview
         let persistent = environment == nil && ChatViewController.usesPersistentDrafts
-        directory = ConversationDirectory(preferencesStore: .init(defaults: persistent ? .standard : nil))
+        var preferences = ChatPreferencesStore(defaults: persistent ? .standard : nil)
+        if let environment { preferences.photoDirectory = environment.wallpapers }
+        directory = ConversationDirectory(preferencesStore: preferences)
         inbox = ConversationListController(directory: directory)
         super.init(list: UINavigationController(rootViewController: inbox), placeholder: ConversationPlaceholder())
         inbox.choose = { [weak self] in self?.select($0) }
@@ -91,9 +93,10 @@ final class ChatSection: NavigationSection {
             guard let entry = directory.entries[contact] else { return }
             chat = ChatViewController(contact: contact, entry: entry)
             if let environment {
-                chat.draftStore = nil
                 chat.databaseTimeline = ChatTimelineBinding(model: chat.viewModel, environment: environment,
                                                            conversation: contact.rawValue)
+                chat.conversationID = contact.rawValue
+                chat.draftStore = chat.databaseTimeline?.drafts
             }
             chat.directory = directory
             sessions[contact] = chat

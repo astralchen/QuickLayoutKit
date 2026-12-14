@@ -1,0 +1,132 @@
+import Foundation
+import GRDB
+
+/// 草稿表保存语义快照，附件与消息采用相同的账号内资源名。修订号在清空草稿后继续递增。
+struct ChatDraftRepository: Sendable {
+    let database: ChatDatabase
+
+    static func decode(_ data: String, for id: String) throws -> ChatDraftSnapshot {
+        let value = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(data.utf8))
+        guard value.version == 1, value.conversationID == id else { throw IMFailure.invalidContent }
+        return value
+    }
+
+    func load(_ id: String, into destination: URL) async throws -> (ChatDraftLoadResult, Int64) {
+        let (value, revision) = try await database.pool.read { db -> (ChatDraftSnapshot?, Int64) in
+            let revision = try Int64.fetchOne(db, sql: "SELECT draft_revision FROM conversation_local_state WHERE conversation_id=?",
+                                              arguments: [id]) ?? 0
+            guard let row = try Row.fetchOne(db, sql: "SELECT text,content_json FROM draft WHERE conversation_id=?",
+                                             arguments: [id]) else { return (nil, revision) }
+            if let json: String = row["content_json"] { return (try Self.decode(json, for: id), revision) }
+            // 独立 v3 数据库的草稿只有纯文本。
+            guard let text: String = row["text"] else { return (nil, revision) }
+            return (ChatDraftSnapshot(conversationID: id, segments: [.text(text)]), revision)
+        }
+        guard let value else { return (.init(), revision) }
+        let media = ChatMediaStorage(database: database)
+        let restored = try ChatDraftFiles.restore(value.mappingFiles(media.resolve), into: destination)
+        return (restored, revision)
+    }
+
+    func save(_ snapshot: ChatDraftSnapshot, expected: Int64) async throws -> Int64 {
+        let id = snapshot.conversationID
+        var batch = ChatMediaStorage.Batch(storage: .init(database: database))
+        do {
+            let stored = try snapshot.mappingFiles { try batch.stage($0) }
+            return try await database.pool.write { db in
+                try ChatMessageRepository.ensureConversation(db, account: database.account, id: id, time: ChatMessageRepository.now)
+                try db.execute(sql: """
+                    UPDATE conversation_local_state SET draft_revision=draft_revision+1
+                    WHERE conversation_id=? AND draft_revision=?
+                    """, arguments: [id, expected])
+                guard db.changesCount == 1 else { throw IMFailure.identityConflict }
+                try db.execute(sql: "DELETE FROM draft WHERE conversation_id=?", arguments: [id])
+                if !stored.isEmpty { try Self.insert(stored, revision: expected + 1, db: db) }
+                return expected + 1
+            }
+        } catch {
+            batch.discard()
+            throw error
+        }
+    }
+
+    static func insert(_ value: ChatDraftSnapshot, revision: Int64, db: Database) throws {
+        let id = value.conversationID
+        var snapshot = value
+        snapshot.revision = UInt64(revision)
+        let json = String(decoding: try JSONEncoder().encode(snapshot), as: UTF8.self)
+        let text = snapshot.segments.map { segment in
+            switch segment {
+            case .text(let s): s
+            case .richText(let s): s.text
+            case .attachment: ""
+            }
+        }.joined()
+        try db.execute(sql: """
+            INSERT INTO draft(conversation_id,text,updated_at,content_json,revision) VALUES(?,?,?,?,?)
+            """, arguments: [id, text, ChatMessageRepository.now, json, revision])
+        var attachments = snapshot.documents
+        if let media = snapshot.media { attachments.append(.mediaGroup(media)) }
+        if let audio = snapshot.audio { attachments.append(.audio(audio)) }
+        for attachment in attachments {
+            for (index, token) in attachment.localFileURLs.enumerated() {
+                let key = token.lastPathComponent
+                try db.execute(sql: "INSERT OR IGNORE INTO media_resource(media_id,kind,local_path) VALUES(?,?,?)",
+                               arguments: [key, attachment.audio != nil ? 2 : 4, key])
+                try db.execute(sql: """
+                    INSERT INTO draft_attachment(conversation_id,attachment_id,media_id,role,position)
+                    VALUES(?,?,?,'asset',?)
+                    """, arguments: [id, attachment.id.uuidString, key, index])
+            }
+        }
+    }
+}
+
+/// 一个编辑页独占一条有序任务链。多窗口分别保存读取时的修订号，过期写入明确报错。
+@available(iOS 26, *)
+@MainActor
+final class DatabaseDraftStore: ChatDraftStoring {
+    let environment: ChatEnvironment
+    private var tail: Task<Void, Never>?
+    private var revision: Int64 = 0
+
+    init(environment: ChatEnvironment) { self.environment = environment }
+
+    private func enqueue<Value: Sendable>(_ operation: @escaping @MainActor (ChatDraftRepository) async throws -> Value)
+        -> Task<Value, Error> {
+        let previous = tail
+        let task = Task {
+            await previous?.value
+            let service = try await environment.service.value
+            return try await operation(ChatDraftRepository(database: service.repository.database))
+        }
+        tail = Task { _ = await task.result }
+        return task
+    }
+
+    func load(conversationID: String, into directory: URL) -> Task<ChatDraftLoadResult, Error> {
+        enqueue { [self] repo in
+            let result = try await repo.load(conversationID, into: directory)
+            revision = result.1
+            return result.0
+        }
+    }
+
+    func save(_ snapshot: ChatDraftSnapshot) -> Task<Void, Error> {
+        enqueue { [self] repo in
+            revision = try await repo.save(snapshot, expected: revision)
+        }
+    }
+
+    func remove(conversationID: String) -> Task<Void, Error> {
+        save(.init(conversationID: conversationID))
+    }
+
+    /// 将发送放入与保存相同的顺序链，阻止旧定时任务在发送后复活草稿。
+    func submit(_ action: @escaping @MainActor (Int64) async throws -> Void) -> Task<Void, Error> {
+        enqueue { [self] _ in
+            try await action(revision)
+            revision += 1
+        }
+    }
+}

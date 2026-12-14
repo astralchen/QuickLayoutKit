@@ -60,6 +60,7 @@ extension ChatMediaStorage {
                 let attachment = try Self.decode(.custom(type: Self.payloadType, version: 1, payload: Data(json.utf8)))
                 keep.formUnion(attachment.localFileURLs.map(\.lastPathComponent))
             }
+            keep.formUnion(try String.fetchAll(db, sql: "SELECT media_id FROM draft_attachment"))
             return keep
         }
         guard FileManager.default.fileExists(atPath: root.path) else { return }
