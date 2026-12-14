@@ -219,6 +219,20 @@ final class ConversationDirectory {
         update(contact) { $0.draft = draft }
     }
 
+    /// 删除排在同一窗口已提交的设置之后，防止旧的置顶或备注晚到。
+    func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
+        let previous = settingsTask
+        settingsTask = Task { [weak self] in
+            await previous?.value
+            do {
+                try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
+            } catch {
+                self?.observe(environment)
+                self?.observationFailed?()
+            }
+        }
+    }
+
     func remove(_ contact: ChatContact) {
         if let entry = entries.removeValue(forKey: contact), environment == nil {
             preferencesStore.save(.init(), for: contact)

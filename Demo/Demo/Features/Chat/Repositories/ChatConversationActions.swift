@@ -52,6 +52,9 @@ extension ChatMessageRepository {
                     """, arguments: [Self.now, conversation, conversation])
             }
             if removeConversation {
+                // 使其他窗口仍持有的旧版本全部失效，即使当时还没有草稿记录。
+                try db.execute(sql: "UPDATE conversation_local_state SET draft_revision=draft_revision+1 WHERE conversation_id=?",
+                               arguments: [conversation])
                 try db.execute(sql: "DELETE FROM draft WHERE conversation_id=?", arguments: [conversation])
                 try db.execute(sql: "DELETE FROM conversation_setting WHERE conversation_id=?", arguments: [conversation])
                 try db.execute(sql: "DELETE FROM chat_background WHERE conversation_id=?", arguments: [conversation])

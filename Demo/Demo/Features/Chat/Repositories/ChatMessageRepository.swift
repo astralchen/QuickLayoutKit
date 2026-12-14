@@ -136,7 +136,16 @@ struct ChatMessageRepository: Sendable {
             if row["is_deleted"] as Bool { return }
             id = row["message_id"]
         } else {
+            // 补拉可能填补清空之前的空洞。优先使用会话序号，无序号的服务按服务端时间过滤。
+            if let state = try Row.fetchOne(db, sql: """
+                SELECT cleared_through_seq,cleared_at FROM conversation_local_state WHERE conversation_id=?
+                """, arguments: [c]) {
+                if let sequence = item.sequence, let boundary: Int64 = state["cleared_through_seq"] {
+                    if sequence <= boundary { return }
+                } else if let cleared: Int64 = state["cleared_at"], item.time <= cleared { return }
+            }
             try Self.ensureConversation(db, account: database.account, id: c, time: item.time)
+            try db.execute(sql: "UPDATE conversation SET is_hidden=0 WHERE conversation_id=?", arguments: [c])
             id = try Self.insert(db, request, incoming: incoming)
         }
         try db.execute(sql: """

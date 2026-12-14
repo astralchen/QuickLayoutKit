@@ -138,6 +138,8 @@ extension ChatMessageRepository {
                 SELECT local_id FROM message WHERE conversation_id=? AND direction=2 AND is_deleted=0
                 ORDER BY sort_bucket DESC,sort_seq DESC,local_id DESC LIMIT 1
                 """, arguments: [conversation]) == latest else { return }
+            try db.execute(sql: "UPDATE conversation_local_state SET manual_unread=0 WHERE conversation_id=? AND manual_unread=1",
+                           arguments: [conversation])
             try db.execute(sql: "UPDATE message SET read_status=1 WHERE conversation_id=? AND direction=2 AND read_status=0",
                            arguments: [conversation])
             try db.execute(sql: "UPDATE conversation SET unread_count=0 WHERE conversation_id=? AND unread_count>0",

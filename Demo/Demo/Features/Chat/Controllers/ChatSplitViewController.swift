@@ -166,11 +166,7 @@ final class ChatSection: NavigationSection {
         let chat = sessions.removeValue(forKey: contact)
         chat?.endConversation()
         if let environment {
-            Task { [weak self] in
-                do {
-                    try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
-                } catch { self?.directory.observe(environment) }
-            }
+            directory.removeFromDatabase(contact, environment: environment)
         } else if ChatViewController.usesPersistentDrafts {
             let operation = ChatDraftStore.shared.remove(conversationID: contact.draftID)
             Task { [weak self] in
