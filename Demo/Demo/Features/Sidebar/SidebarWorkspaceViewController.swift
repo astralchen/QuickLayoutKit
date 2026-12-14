@@ -113,9 +113,6 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
             // 主页与侧栏底面直接相接，留白由侧栏内容自身的边距提供。
             presentation.presentingViewSpacing = 0
             presentation.presentingViewDimmingTarget = self?.viewIfLoaded
-            if self?.traitCollection.userInterfaceIdiom == .pad {
-                presentation.detent = .fractional(1)
-            }
         })
     }
 
@@ -194,7 +191,7 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
 
     private func makeSidebar() -> UIViewController {
         view.endEditing(true)
-        let sidebar = WorkspaceSidebarViewController(threads: threads, selectedID: selectedID, onSelect: { [weak self] id in
+        return WorkspaceSidebarViewController(threads: threads, selectedID: selectedID, onSelect: { [weak self] id in
             self?.showThread(id)
         }, onCreate: { [weak self] in
             guard let self else { return }
@@ -202,10 +199,6 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
             threads.insert(thread, at: 0)
             showThread(thread.id)
         })
-        if traitCollection.userInterfaceIdiom == .phone {
-            sidebar.preferredContentSize.width = 300 + WorkspaceSidebarViewController.contentInsetAtPageEdge
-        }
-        return sidebar
     }
 
     private func showThread(_ id: String) {

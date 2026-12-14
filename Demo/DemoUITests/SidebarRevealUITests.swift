@@ -15,7 +15,7 @@ final class SidebarRevealUITests: XCTestCase {
         XCTAssertTrue(menu.isHittable)
         XCTAssertEqual(menu.frame.minX, window.frame.minX, accuracy: 1)
         XCTAssertEqual(peek.frame.minX, menu.frame.maxX, accuracy: 1)
-        XCTAssertEqual(peek.frame.width, max(48, window.frame.width - 310), accuracy: 1)
+        XCTAssertGreaterThanOrEqual(peek.frame.width, window.frame.width * 0.2 - 1)
         XCTAssertEqual(peek.frame.maxX, window.frame.maxX, accuracy: 1)
         addScreenshot("Dispatch-Sidebar-Open", app: app)
         peek.tap()
@@ -211,9 +211,13 @@ final class SidebarRevealUITests: XCTestCase {
             XCTAssertTrue(newThread.waitForExistence(timeout: 4))
             let scale = newThread.frame.width / 44
             XCTAssertGreaterThan(scale, 0)
-            let logicalWidth = strip.width / scale
-            print("SIDEBAR_IPAD \(state) window=\(viewport) peek=\(strip) logicalWidth=\(logicalWidth)")
-            XCTAssertEqual(logicalWidth, 48, accuracy: 1, state)
+            let windowWidth = viewport.width / scale
+            let sidebarWidth = (strip.minX - viewport.minX) / scale
+            print("SIDEBAR_IPAD \(state) window=\(viewport) sidebarWidth=\(sidebarWidth)")
+            XCTAssertGreaterThanOrEqual(strip.width / scale, windowWidth * 0.2 - 1, state)
+            if windowWidth >= 960 {
+                XCTAssertEqual(sidebarWidth, 480, accuracy: 1, state)
+            }
             XCTAssertEqual(strip.maxX, viewport.maxX, accuracy: 1, state)
             XCTAssertEqual(strip.minY, viewport.minY, accuracy: 1, state)
             XCTAssertEqual(strip.maxY, viewport.maxY, accuracy: 1, state)
@@ -259,7 +263,6 @@ final class SidebarRevealUITests: XCTestCase {
         peek.tap()
         XCTAssertTrue(menu.waitForNonExistence(timeout: 4))
         verifyHome(landscape, named: "Landscape-tap-closed")
-        verifyOpeningCancellation(landscape, named: "Landscape")
 
         open.tap()
         rotate(.portrait)
@@ -269,6 +272,7 @@ final class SidebarRevealUITests: XCTestCase {
         peek.tap()
         XCTAssertTrue(menu.waitForNonExistence(timeout: 4))
         verifyHome(portrait, named: "Portrait-tap-closed")
+        // 竖屏单栏时，窗口左边缘属于工作区。横屏双栏的窗口左边缘属于目录。
         verifyOpeningCancellation(portrait, named: "Portrait")
     }
 
@@ -282,7 +286,7 @@ final class SidebarRevealUITests: XCTestCase {
         let catalog = app.collectionViews.firstMatch
         let route = app.cells["demo.sidebarReveal.title"]
         XCTAssertTrue(catalog.waitForExistence(timeout: 8))
-        for _ in 0..<8 where !route.isHittable { catalog.swipeUp() }
+        for _ in 0..<8 where !route.isHittable { catalog.swipeUp(velocity: .slow) }
         XCTAssertTrue(route.isHittable)
         route.tap()
         XCTAssertTrue(app.buttons["sidebar.open"].waitForExistence(timeout: 5))

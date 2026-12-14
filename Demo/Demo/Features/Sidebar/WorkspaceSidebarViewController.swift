@@ -3,7 +3,7 @@ import QuickLayoutKit
 import UIKit
 
 final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingController, UISearchBarDelegate {
-    static let contentInsetAtPageEdge: CGFloat = 10
+    private static let contentInsetAtPageEdge: CGFloat = 10
 
     private enum Section: Hashable {
         case pinned, recent, search
