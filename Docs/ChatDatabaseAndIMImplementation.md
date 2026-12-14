@@ -76,6 +76,41 @@ TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcwo
 - ChatLegacyMigrationTests、ChatMediaPersistenceTests、ChatStoredInteractionTests、ChatProviderContractTests 覆盖隔离迁移、媒体持久化、消息交互及模拟通信约定。ChatTextDetectionTests、ChatMessageMenuTests、ChatMessageMenuPreviewTests 验证识别与菜单逻辑。ChatWindowTests 只选两个订阅窗口共享提交结果与草稿文件复用。此处没有启动两个系统窗口。
 - ChatLivePhotoTests 选取 9 项，覆盖包内配对文件重建与导出、实况标记、资源包优先级、失败和取消清理、循环与倒放帧、保存后重开及预览菜单。真机未执行系统选择器或完整 UI 回归。
 
+## P1-A · 百万条消息基准
+
+[ChatScaleTests](../Demo/DemoTests/ChatScaleTests.swift) 只在模拟器编译，须显式启用。测试在独立临时目录建库，退出清理，不读取现有账号。1,000 个会话中主会话 10 万条，其余共 90 万条。写入后校验会话、消息、文本和主会话总量，再重开数据库。中文短文本约每十条命中一次「聊天」。
+
+### 复跑
+
+第一次 Release 构建未能运行测试。DemoTests 中 16 个文件引用了仅 Debug 提供的预览数据。以下命令仅为这次基准排除这些测试文件，应用代码保持 Release 优化，开启测试访问。未修改工程的默认构建设置。先在仓库根目录设置专用模拟器的 `SIMULATOR_ID`，执行后检查日志包含两组首次耗时和 20 次 P95，不能把未启用时的跳过计为通过。
+
+```sh
+fixtures=$(git grep -lE 'VoiceRoomPreviewData|ConversationPreviewData|appendSavePreviewAttachment|applyPreviewFixture|AttachmentSavePreviewFixtures' -- 'Demo/DemoTests/*.swift' | sed 's|.*/||' | tr '\n' ' ')
+TEST_RUNNER_QLK_CHAT_SCALE=1 xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo \
+  -configuration Release -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO \
+  -jobs 4 ENABLE_TESTABILITY=YES "EXCLUDED_SOURCE_FILE_NAMES=$fixtures" \
+  -only-testing:DemoTests/ChatScaleTests test
+```
+
+### 计时口径
+
+- 重开连接时系统仍可能缓存文件。首次取页单独记录。首次索引耗时包含派生库创建、已有消息的全量索引与第一次检索。均不计入后续 P95。
+- 连续测 20 轮，每项升序取第 19 个样本。首页读最新 38 条，历史用首页游标读更早 20 条，文本事务含待发送任务，会话列表计时到首次订阅返回全部 1,000 行。检索包含新消息索引和返回 50 条匹配结果，并检查首个结果是本轮新写入的消息。
+- 只测本地数据层。未测真实进程冷启动、界面绘制、真实设备存储、媒体混合负载或网络。Demo 的 `UIApplicationSupportsMultipleScenes` 仍为关闭，两个数据库订阅和 iPad 单窗口缩放不能证明双 Scene 同时运行。
+
+### 2026-12-14 · 优化前
+
+iPhone 17 Pro 模拟器 iOS 26.5，Release。三轮分别新建临时库，后两轮复用同一构建，同时执行 ChatSearchIndexTests 和 ChatWindowTests。五项功能及万条基准用例两轮均通过。下表单位为毫秒，首次建索引列单独使用秒。
+
+| 轮次 | 重开 | 首次取页 | 首次建索引含检索（秒） | 首页 P95 | 历史 P95 | 写入 P95 | 检索 P95 | 列表 P95 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 预算 | — | — | — | 50 | 30 | 20 | 200 | 50 |
+| 1 | 7.12 | 0.74 | 86.85 | 1.27 | 0.24 | 9.02 | 153.78 | 13.42 |
+| 2 | 7.54 | 1.07 | 86.23 | 4.82 | 0.44 | 2.10 | **316.31** | **168.47** |
+| 3 | 148.63 | 1.71 | 97.59 | 11.05 | 0.69 | 12.10 | **359.63** | 43.54 |
+
+百万条用例首轮通过，后两轮失败。检索两次超预算，列表一次超预算。首次搜索先在主库为每条可见消息建立索引任务，再逐批改写派生库并删除主库任务。搜索常用词时还会逐个读取其他会话的命中内容来过滤会话。
+
 ## 首轮结论
 
 已分阶段提交数据库与模拟 IM 的首轮实现。调试入口可运行，默认入口继续使用原流程。阶段 8 和 9 仅完成下表注明的部分，发布前检查项仍然有效。所有新增业务实现都在 Demo 内。没有接入真实 IM 服务，也没有迁移用户正式数据。
@@ -100,7 +135,7 @@ TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcwo
 | 5 | 草稿及导入定向通过 | 草稿、偏好、背景、旧数据及一次性示例导入 | 迁移可重入，失败保留原件，发送不覆盖新编辑 |
 | 6 | 删除与恢复定向通过 | 删除、清空、恢复、离线补拉 | 迟到回调不复活删除项，重启无重复，无悬空任务 |
 | 7 | 数据层检索定向通过 | FTS5、文件反查及定位 | 中文检索、转写更新、删除过滤、派生库重建 |
-| 8 | 多订阅与万条基准通过，待设备验收 | 多 Scene、性能及设备回归 | 同账号数据同步，选择和阅读位置独立，性能实测 |
+| 8 | 多订阅通过，百万条基准见 P1-A，待双 Scene 验收 | 多 Scene、性能及设备回归 | 同账号数据同步，选择和阅读位置独立，性能实测 |
 | 9 | 替代适配器定向通过，未切换默认路径 | 更换测试适配器、清理旧路径 | 统一契约复测，无密钥离线 Demo，完整交互回归 |
 
 每阶段先运行领域测试，再按影响面复跑原有单元与 UI 测试。发现新增回归先修复再切换默认路径。阶段 3 至 5 未贯通时，受控开发入口用于集成验证，默认路径须能完整发送和恢复现有内容。不能把旧路径的通过结果作为新路径已通过的证据。
@@ -164,7 +199,7 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -destination "id=$
 1. 在同一版本上串行复跑完整对照，关注金额换算的稳定性。另行核对切换语言后的示例文本和真实多窗口的阅读锚点。
 2. 校验已有 v3 媒体记录的展示与清理、磁盘空间不足和真机导入回滚。P0-C 只绑定 Demo 的固定本机账号。保留旧数据，明确实际账号归属后再启动正式迁移。
 3. 检查连续序号缺口和无序号服务的排序策略，补全账号退出、授权刷新、媒体上传下载、远程已读及跨设备同步。当前测试替身只验证约定的最小能力。
-4. 补测冷启动、超大历史分页和百万行 Release 性能，再决定窗口大小、检索索引更新时机和媒体目录回收策略。最后才评估默认入口切换及旧路径清理。
+4. 依据 P1-A 复测检索和列表延迟，补测应用冷启动与深分页，再决定窗口大小、检索索引更新时机和媒体目录回收策略。最后才评估默认入口切换及旧路径清理。
 
 ## 数据边界
 
