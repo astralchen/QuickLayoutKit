@@ -137,7 +137,7 @@ iPhone 17 Pro 模拟器 iOS 26.5，Release。三轮分别新建临时库，后�
 
 | 阶段 | 状态 | 本阶段交付 | 完成条件 |
 |---|---|---|---|
-| P1-C 数据保护 | C1 已复现，待修复 | 旧媒体兼容、写入失败回滚、异常退出恢复 | 旧库可读，原件不丢，失败可重试，已提交记录不重复 |
+| P1-C 数据保护 | C1 至 C3 已验证 | 旧媒体兼容、写入失败回滚、异常退出恢复 | 旧库可读，原件不丢，失败可重试，已提交记录不重复 |
 | P1-D 多窗口 | 待实施 | 同账号共享服务，每个窗口保留自己的选择、阅读位置和编辑状态 | 两个实际窗口的并发编辑、关闭与重开验证通过 |
 | P1-E 性能 | 待实施 | 应用冷启动、深分页、搜索进度与取消 | 三轮 Release 基准达标，另有 UI 耗时、锚点和取消恢复记录 |
 | P1-F 账号生命周期 | 待实施 | 注销、切换、重新登录和旧回调隔离 | A → B → A 跨进程验证无串号、无重复订阅 |
@@ -168,6 +168,18 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo \
 #### C1 · 2026-12-14 复现旧媒体回收与读取失败
 
 [ChatLegacyMediaTests](../Demo/DemoTests/ChatLegacyMediaTests.swift) 用包内 JPEG、CAF、MP4、PDF 和视频缩略图创建临时 v3 库。两条图片消息共享一个原件，资源 ID 与文件名不同。初次构建修正 Swift Testing 与 Demo 的 Attachment 类型重名。iPhone 14 模拟器 iOS 26.5 在修复前运行一个参数化用例，直接升级和 v4 重开均失败。每组有 5 处文件内容校验失败及一次分页 unsupported，共 12 处问题。仅删除了隔离库中的测试副本。
+
+#### C2 · 2026-12-14 旧媒体兼容与保护
+
+[启动清理](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift) 同时检查旧关联表、媒体组、实况配对、缩略图、消息载荷与草稿。仅回收受管理的普通文件，保留共享原件和子目录。删除消息同步清除旧图片、视频关联。[旧媒体读取](../Demo/Demo/Features/Chat/Storage/ChatLegacyMedia.swift) 在同一数据库快照内按需补读，使用消息身份派生稳定 UUID，支持旧语音转写。缺少时长的音视频按文件预览。缺件或路径不安全时仅该条显示已有的本地化提示，不覆盖原记录。没有重写旧库或改变主库版本。
+
+iPhone 14 模拟器 iOS 26.5，Debug。基线 5 套件加 ChatLegacyMediaTests、ChatTimelineTests，首轮 18 项通过，补充路径测试后 19 项通过。C1 两组均按原断言通过，覆盖文件内容、消息顺序、列表、分页、上下文、重开、共享保留及最终回收。另测子目录、越界、绝对路径、符号链接、缺件恢复和迟到转写。这里验证读取结果和文件，页面预览另见 C4。
+
+#### C3 · 2026-12-14 写入失败与异常退出恢复
+
+[ChatMediaStorage](../Demo/Demo/Features/Chat/Storage/ChatMediaStorage.swift) 允许在单个实例替换复制与移动操作，默认仍使用 FileManager。[ChatMediaRecoveryTests](../Demo/DemoTests/ChatMediaRecoveryTests.swift) 将文字、PDF 和实况配对组成同一批次。在配对视频写入时注入部分复制、空间不足、移动失败三种错误，另用数据库触发器在更新会话摘要时拒绝事务。检查失败后的原件内容、暂存目录、草稿修订号和引用、消息、任务及摘要，解除故障后同批重试，再开库检查只有三条消息和三个发送任务。另在隔离库保留 .part 文件与已落盘未提交的副本，重新开库清理两次，确认已提交语音和发件任务仍在。
+
+iPhone 14 模拟器 iOS 26.5，Debug。初次构建因并发闭包捕获 FileManager 而失败，改为在闭包内使用默认实例。ChatMediaRecoveryTests、ChatStoredDraftTests、ChatMediaPersistenceTests、ChatLegacyMediaTests 和 ChatServiceTests 共 14 项通过。这里模拟空间不足及中断后的文件状态，未填满真实磁盘或在写入中途强杀应用。
 
 ### P1-D 至 P1-H · 实施顺序与验收范围
 

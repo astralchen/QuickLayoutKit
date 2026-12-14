@@ -4,8 +4,17 @@ import Foundation
 struct ChatMediaStorage: Sendable {
     let root: URL
 
-    init(database: ChatDatabase) {
+    // 将复制和同卷移动限制在当前存储实例，测试可精确复现写入中断，无需耗尽整台设备的空间。
+    typealias FileOperation = @Sendable (URL, URL) throws -> Void
+    private let copy: FileOperation
+    private let move: FileOperation
+
+    init(database: ChatDatabase,
+         copy: @escaping FileOperation = { try FileManager.default.copyItem(at: $0, to: $1) },
+         move: @escaping FileOperation = { try FileManager.default.moveItem(at: $0, to: $1) }) {
         root = database.directory.appendingPathComponent("Media", isDirectory: true)
+        self.copy = copy
+        self.move = move
     }
 
     /// 媒体引用只允许本模块生成的单段文件名，不能从消息载荷指定任意文件路径。
@@ -41,8 +50,8 @@ struct ChatMediaStorage: Sendable {
             try manager.createDirectory(at: storage.root, withIntermediateDirectories: true)
             let temporary = storage.root.appendingPathComponent(name + ".part")
             defer { try? manager.removeItem(at: temporary) }
-            try manager.copyItem(at: source, to: temporary)
-            try manager.moveItem(at: temporary, to: destination)
+            try storage.copy(source, temporary)
+            try storage.move(temporary, destination)
             created[source] = token
             return token
         }
