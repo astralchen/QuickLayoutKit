@@ -13,6 +13,10 @@
 | P0-C | 旧目录、UserDefaults、个人背景的一次性导入及冲突保护 | 63 项通过，使用隔离数据 |
 | P0-D | 原入口、数据库入口的全套结果和故障复测 | 本阶段两组各 94 项通过、7 项共同失败 |
 | P0-E | 修复系统选择器实况资源包导入 | 25 项单元测试通过，双入口各 3 项 UI 通过 |
+| P0-F | 恢复系统文本识别操作，保留消息菜单 | 21 项单元测试通过，双入口各 9 项 UI 通过 |
+| P0-G | iPhone 14 真机隔离测试和包内媒体 | 9 个套件，41 项通过，0 失败，0 跳过 |
+
+**2026-12-14 验收结果**　按每个方法的最后一次完整验证统计，[101 项模拟器 UI 对照](ChatRegressionP0Results.md)在原入口和数据库入口各通过 101 项。结果来自多轮定向复测和不同设备，未在最终版本一次性重跑全套。真机的 41 项单独统计。默认入口保持不变，数据库仍通过开发开关启用，通信继续使用模拟服务。
 
 ### P0-A · 回归入口与数据准备
 
@@ -43,7 +47,7 @@ TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcwo
 
 ### P0-D · 双入口回归
 
-**截至 P0-D 的对照结果** 原入口首轮 76 项通过、21 项失败、4 项跳过，数据库首轮 81 项通过、17 项失败、3 项跳过。按每个方法最后一次结果统计，两组均为 94 项通过、7 项失败、0 项跳过。剩余的 6 项系统文本操作及 1 项相册实况导入在两组均失败。未发现仅在数据库入口失败的用例。当前保留原交互、原断言和默认入口，真机验证及共同失败仍需单独处理。
+**截至 P0-D 的对照结果** 原入口首轮 76 项通过、21 项失败、4 项跳过，数据库首轮 81 项通过、17 项失败、3 项跳过。按每个方法最后一次结果统计，两组均为 94 项通过、7 项失败、0 项跳过。剩余的 6 项系统文本操作及 1 项相册实况导入在两组均失败。未发现仅在数据库入口失败的用例。后续修复及验证见 P0-E 至 P0-G。
 
 - 2026-12-14 在 iOS 26.5 串行执行每套 ChatRegression。原入口首轮为 iPhone 14 上的 `4153e3a`，数据库入口首轮为 iPhone 17 Pro 上的 `7deea45`。首轮硬件和相册内容不同，不能把结果差异直接归因于数据库。复测使用本轮实现及更新后的测试代码，原入口无数据库参数。按测试方法统计，同一用例的多处断言失败只算一项。完整记录见[双入口逐项对照](ChatRegressionP0Results.md)。
 - 两台首次录音时都出现了麦克风提示，XCTest 在下一项才处理弹窗。系统照片选择器的首次使用说明也会遮住网格。测试复用同一套面板坐标换算与说明关闭流程，依据输入栏中可见的真实缩略图位置点击，继续检查进入预览、退出及删除。
@@ -59,6 +63,18 @@ TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcwo
 - [LivePhotoImportRequest](../Demo/Demo/Features/Chat/Support/LivePhotoImportRequest.swift) 优先处理系统声明的配对包。在临时目录回调结束前只复制唯一一组普通图片和视频文件，忽略符号链接。用 PhotoKit 验证可重建后交给原有草稿流程。复制失败、重建失败或取消时清理副本。对象型实况和已有的原件恢复流程仍可用。包导入路径不请求额外相册权限。
 - iPhone 14 模拟器 iOS 26.5 的 ChatLivePhotoTests、ChatLegacyMigrationTests、ChatMediaPersistenceTests、ChatStoredInteractionTests 共 25 项通过。新增用例验证包与静态图同时提供、临时目录释放、配对重建、异常文件及写入冲突。
 - 同一模拟器的原入口和数据库入口分别运行 3 项 UI，均通过。系统相册导入后验证实况标记、按住播放、松开恢复、循环和来回播放的实际画面变化。另测草稿转消息以及普通图片和 GIF 不显示实况标记。未在真机读取个人相册。
+
+### P0-F · 系统识别操作和消息菜单
+
+- iOS 17 起，[消息正文](../Demo/Demo/Features/Chat/Views/Chat/MessageBodyTextView.swift)原先在消息菜单启用时一律拒绝 UIKit 的文本项菜单。现在保留 HTTP、HTTPS、邮件和普通文字的消息菜单，其他带协议的识别项交给 UIKit。文字选择模式仍使用系统编辑菜单。
+- 排查时曾放开长按手势，导致普通网址长按没有显示消息菜单，已撤回该尝试。金额换算也曾两次未显示，最终版本两组均按原断言看到系统换算结果。保留测试的交互步骤与断言。
+- iOS 26.5 模拟器上，iPhone 17 Pro 的 ChatTextDetectionTests、ChatMessageMenuTests、ChatMessageMenuPreviewTests 共 21 项通过。iPhone 14 原入口、iPhone 17 Pro 数据库入口各通过 9 项 UI，包含日期、航班、金额、电话、快递、单位换算，以及单击网址打开浏览器、长按网址显示消息菜单、文字复制删除取消与选择。原入口首次为 8 项通过，长按网址用例在进入会话等待输入框时超时，尚未执行长按。用同一构建单独复测通过。数据库组逐项核对启动标记。
+
+### P0-G · iPhone 14 真机隔离验证
+
+- 2026-12-14，iPhone 14 真机 iOS 27.2.1，Xcode 结果包确认 9 个套件 41 项通过，0 失败，0 跳过。范围限临时库、独立偏好、测试替身和包内资源。没有在真机上录音、读写系统相册或迁移个人聊天数据。
+- ChatLegacyMigrationTests、ChatMediaPersistenceTests、ChatStoredInteractionTests、ChatProviderContractTests 覆盖隔离迁移、媒体持久化、消息交互及模拟通信约定。ChatTextDetectionTests、ChatMessageMenuTests、ChatMessageMenuPreviewTests 验证识别与菜单逻辑。ChatWindowTests 只选两个订阅窗口共享提交结果与草稿文件复用。此处没有启动两个系统窗口。
+- ChatLivePhotoTests 选取 9 项，覆盖包内配对文件重建与导出、实况标记、资源包优先级、失败和取消清理、循环与倒放帧、保存后重开及预览菜单。真机未执行系统选择器或完整 UI 回归。
 
 ## 首轮结论
 
@@ -145,7 +161,7 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -destination "id=$
 
 ### 下次切换前的工作
 
-1. 依据 P0-D 清单处理剩余失败与不适用项。另行核对切换语言后的示例文本和真实多窗口的阅读锚点。
+1. 在同一版本上串行复跑完整对照，关注金额换算的稳定性。另行核对切换语言后的示例文本和真实多窗口的阅读锚点。
 2. 校验已有 v3 媒体记录的展示与清理、磁盘空间不足和真机导入回滚。P0-C 只绑定 Demo 的固定本机账号。保留旧数据，明确实际账号归属后再启动正式迁移。
 3. 检查连续序号缺口和无序号服务的排序策略，补全账号退出、授权刷新、媒体上传下载、远程已读及跨设备同步。当前测试替身只验证约定的最小能力。
 4. 补测冷启动、超大历史分页和百万行 Release 性能，再决定窗口大小、检索索引更新时机和媒体目录回收策略。最后才评估默认入口切换及旧路径清理。
@@ -295,4 +311,4 @@ iPhone Duo 模拟器 iOS 27.2 在阶段 7 的十个套件上增加 ChatWindowTes
 - iPhone 14 的 18 个套件包括阶段 0 的 8 个、ChatAudioAttachmentTests 和本轮新增的 9 个。UI 用例在原基线上追加 ChatAttachmentPreviewUITests.testLivePhotoMessageBadges、ChatMessageMenuUITests.testTextCopyDeleteCancelAndSelection 及 ChatDatabaseUITests。该轮构建早于最后一次设置按钮刷新与 Duo 测试调整。Debug 万条消息热查询基准同上，P95 依次为 2.04、1.36、2.26、10.46 ms。
 - 会话目录和详情观察顺序不固定，详情删除后补一次设置按钮刷新。Duo 使用同一套断言分别验证两个入口的备注、静音、置顶、壁纸、清空取消与确认、重启和草稿发送。数据库入口使用独立账号及真实包内示例。
 - Duo 首次退后台测试失败。将后台挂起纳入检查后仍失败，日志显示应用保持前台。现在仅在按主屏幕按钮后仍处于前台时切换到系统设置，不修改任何选项。单独重跑确认已进入后台，终止进程、重开草稿、发送和输入框清空全部通过。未删除原有内容断言。
-- 上述是不同阶段和设备的定向结果，存在重复用例，不应相加。iPad 的历史锚点基线失败仍在阶段 1 记录中。首轮未执行全套 ChatRegression 或真机验证。追加的模拟器结果见 P0-D。
+- 上述是不同阶段和设备的定向结果，存在重复用例，不应相加。iPad 的历史锚点基线失败仍在阶段 1 记录中。首轮未执行全套 ChatRegression 或真机验证。追加的模拟器和真机结果见 P0-D 至 P0-G。

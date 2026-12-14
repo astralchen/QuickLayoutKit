@@ -11,8 +11,9 @@
 | 原入口，P0-D | 下文所列设备 | 94 | 7 | 0 |
 | 数据库入口，P0-D | 下文所列设备 | 94 | 7 | 0 |
 | 两组分别统计，P0-E | iPhone 14 等 | 95 | 6 | 0 |
+| 两组分别统计，P0-F | iPhone 14、iPhone 17 Pro 及前述设备 | 101 | 0 | 0 |
 
-首轮数字用 `xcresulttool get test-results summary` 核对。每一行是 101 个不同的 XCTest 方法，失败项保留。定向复测在 Demo scheme 使用 `-only-testing:DemoUITests/类名/方法名`，依据每个方法最后一次结果汇总，没有把不同轮次相加。该汇总不能代表一次完整运行全部通过。数据库用例检查独立账号启动标记。首轮不同设备的结果不能用于性能比较。
+首轮数字用 `xcresulttool get test-results summary` 核对。每一行是 101 个不同的 XCTest 方法，失败项保留。定向复测在 Demo scheme 使用 `-only-testing:DemoUITests/类名/方法名`，依据每个方法最后一次结果汇总，没有把不同轮次相加。箭头记录首轮和各阶段的回归结果，不计排查期间的临时版本。该汇总不能代表一次完整运行全部通过。真机隔离验证另见实施方案的 P0-G。数据库用例检查独立账号启动标记。首轮不同设备的结果不能用于性能比较。
 
 - iPhone 14 上复测两种入口的照片选择、键盘、音频、预览、录音提示与相册保存。原入口另测方向恢复后受影响的消息菜单。iPhone 17 Pro 补测数据库入口的相册选择、音频与链接。两台测试相册均导入包内的横向视频、两张照片和实况配对样例。开启写入开关的测试还会向模拟器相册保存实况和 GIF。
 - iPad Pro 13 英寸 M5，iPadOS 27.2。首轮手机不适用的系统缩放和横屏窄面板在这里复测。缩到窄窗时检查草稿可编辑，展开后检查文本保持、列表可见及选中。面板检查实际间距以及关闭后输入栏恢复。
@@ -22,7 +23,7 @@
 
 | 范围 | 观察 | 后续验收 |
 |---|---|---|
-| 6 项文本识别 | 日期、航班、金额、电话、快递、单位的正文都在两组可访问性快照中标为 Link，但没有出现用例要求的原生操作。当前正文启用消息菜单时会接管长按，普通网址的单击与长按测试仍通过。 | 分别核实系统操作和聊天菜单的触发手势。保留现有断言，单独验证原生操作可见性和消息菜单兼容性。 |
+| 6 项文本识别 | 日期、航班、金额、电话、快递、单位的正文都在两组可访问性快照中标为 Link，但没有出现用例要求的原生操作。当时正文启用消息菜单时会接管长按，普通网址的单击与长按测试仍通过。 | P0-F 按链接类型恢复 UIKit 菜单，两个入口的 6 项系统操作和 3 项网址、文字菜单复测均通过。 |
 | 1 项相册导入 | 选择器的实况照片可作为图片进入预览，缺少 `imessage.preview.live` 按钮，后续按压、循环和来回播放未验证。两组在同一台手机模拟器复现。 | P0-E 已处理选择器实际返回的配对资源包。原入口和数据库入口的系统相册导入及动态播放均在 iPhone 14 模拟器复测通过。真机只验证包内资源。 |
 
 在上述范围内，没有发现只在数据库入口失败的用例。保留原入口和独立开发开关，暂不进行默认路径切换。
@@ -90,12 +91,12 @@
 | ChatFullscreenUITests | testFullScreenThroughKeyboardAndBack | 通过 | 通过 |
 | ChatFullscreenUITests | testHorizontalDraggingPreservesMessagePosition | 通过 | 通过 |
 | ChatFullscreenUITests | testPullingDownAfterReturningToBottomMovesMessages | 通过 | 通过 |
-| ChatKeyboardUITests | testDetectedDateMenu | 失败 | 失败 |
-| ChatKeyboardUITests | testDetectedFlightPreview | 失败 | 失败 |
-| ChatKeyboardUITests | testDetectedMoneyConversion | 失败 | 失败 |
-| ChatKeyboardUITests | testDetectedPhoneMenu | 失败 | 失败 |
-| ChatKeyboardUITests | testDetectedShipmentMenu | 失败 | 失败 |
-| ChatKeyboardUITests | testDetectedUnitConversion | 失败 | 失败 |
+| ChatKeyboardUITests | testDetectedDateMenu | 失败 → 通过 | 失败 → 通过 |
+| ChatKeyboardUITests | testDetectedFlightPreview | 失败 → 通过 | 失败 → 通过 |
+| ChatKeyboardUITests | testDetectedMoneyConversion | 失败 → 通过 | 失败 → 通过 |
+| ChatKeyboardUITests | testDetectedPhoneMenu | 失败 → 通过 | 失败 → 通过 |
+| ChatKeyboardUITests | testDetectedShipmentMenu | 失败 → 通过 | 失败 → 通过 |
+| ChatKeyboardUITests | testDetectedUnitConversion | 失败 → 通过 | 失败 → 通过 |
 | ChatKeyboardUITests | testDraftShowsRecordingHintAndRestoresKeyboard | 通过 | 通过 |
 | ChatKeyboardUITests | testFormattedTextMenuAndSending | 通过 | 通过 |
 | ChatKeyboardUITests | testHistoryPaginationArabic | 通过 | 通过 |
@@ -113,8 +114,8 @@
 | ChatMessageMenuUITests | testBlankRowAreaDoesNotOpenMenuWithKeyboardVisible | 通过 | 通过 |
 | ChatMessageMenuUITests | testChineseMenu | 通过 | 通过 |
 | ChatMessageMenuUITests | testCurrentMediaCardSurvivesMenuAndNormalOpen | 通过 | 通过 |
-| ChatMessageMenuUITests | testDetectedLinkLongPressUsesMessageMenu | 通过 | 通过 |
-| ChatMessageMenuUITests | testDetectedLinkSingleTapOpensSystemBrowser | 通过 | 通过 |
+| ChatMessageMenuUITests | testDetectedLinkLongPressUsesMessageMenu | 通过 → 失败 → 通过 | 通过 → 通过 |
+| ChatMessageMenuUITests | testDetectedLinkSingleTapOpensSystemBrowser | 通过 → 通过 | 通过 → 通过 |
 | ChatMessageMenuUITests | testFailureMenuRetriesSameMessage | 通过 | 通过 |
 | ChatMessageMenuUITests | testFileCardsStayOriginalAndOpenOnNormalTap | 通过 | 通过 |
 | ChatMessageMenuUITests | testFileSharePresentsSystemSheet | 通过 | 通过 |
@@ -129,7 +130,7 @@
 | ChatMessageMenuUITests | testOutgoingTextRepeatedMenuDismissalRestoresBubble | 失败 → 通过 | 通过 |
 | ChatMessageMenuUITests | testSaveCurrentLivePhotoAndGIFToPhotos | 跳过 → 失败 → 通过 | 跳过 → 失败 → 通过 |
 | ChatMessageMenuUITests | testSentTextRepeatedMenuDismissalWithKeyboard | 失败 → 通过 | 通过 |
-| ChatMessageMenuUITests | testTextCopyDeleteCancelAndSelection | 通过 | 通过 |
+| ChatMessageMenuUITests | testTextCopyDeleteCancelAndSelection | 通过 → 通过 | 通过 → 通过 |
 | ChatMessageMenuUITests | testVideoAndLivePhotoKeepOriginalCardsDuringMenu | 通过 | 通过 |
 | ConversationNavigationUITests | testCreateSendSearchAndReopen | 通过 | 通过 |
 | ConversationNavigationUITests | testFirstCompactAlexPresentation | 通过 | 通过 |

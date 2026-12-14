@@ -48,7 +48,14 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     @available(iOS 17.0, *)
     func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem,
                   defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
-        usesMessageMenu && !isSelectingMessageText ? nil : .init(menu: defaultMenu)
+        // 普通网址长按仍显示消息菜单。日期、电话、航班和换算等识别项由 UIKit 提供原生操作。
+        // 不改变普通点击的行为，也不拦截「选择文本」模式下的系统菜单。
+        if usesMessageMenu && !isSelectingMessageText {
+            guard case let .link(url) = textItem.content,
+                  let scheme = url.scheme?.lowercased(), scheme != "http", scheme != "https",
+                  scheme != "mailto" else { return nil }
+        }
+        return .init(menu: defaultMenu)
     }
 
     init() {
