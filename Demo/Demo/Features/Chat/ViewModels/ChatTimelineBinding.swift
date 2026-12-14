@@ -1,0 +1,83 @@
+import Foundation
+import GRDB
+
+/// 把数据库查询结果转换为现有时间线的更新原因。订阅随详情释放，发送队列由账号持有。
+@MainActor
+@available(iOS 26.0, *)
+final class ChatTimelineBinding {
+    private weak var model: ChatViewModel?
+    private let environment: ChatEnvironment
+    private let conversation: String
+    private var task: Task<Void, Never>?
+    private var previous: ChatTimeline?
+    private var limit = 38
+
+    init(model: ChatViewModel, environment: ChatEnvironment, conversation: String) {
+        self.model = model
+        self.environment = environment
+        self.conversation = conversation
+    }
+
+    deinit { task?.cancel() }
+
+    func observe(loadingEarlier: Bool = false) {
+        guard let model else { return }
+        if loadingEarlier {
+            guard previous?.older != nil, model.historyState != .loading else { return }
+            limit += 20
+        }
+        task?.cancel()
+        model.historyState = .loading
+        model.publish(reason: .historyStatus)
+        task = Task { [weak self, environment, conversation, limit] in
+            do {
+                let service = try await environment.service.value
+                var older = loadingEarlier
+                for try await snapshot in service.repository.timeline(conversation, limit: limit) {
+                    guard !Task.isCancelled, let self, let model = self.model else { return }
+                    let reason: ChatViewModel.UpdateReason
+                    if self.previous == nil { reason = .historyLoaded }
+                    else if older { reason = .olderHistoryLoaded }
+                    else if let newest = snapshot.messages.last, !model.messages.contains(where: { $0.id == newest.id }) {
+                        reason = newest.direction == .incoming ? .receivedMessage : .sentMessage
+                    } else if snapshot.messages.count < model.messages.count { reason = .messageDeleted }
+                    else { reason = .messageStatus }
+                    self.previous = snapshot
+                    older = false
+                    model.historyState = snapshot.older == nil ? .exhausted : .idle
+                    model.messages = snapshot.messages
+                    model.publish(reason: reason)
+                }
+            } catch {
+                guard !Task.isCancelled, let model = self?.model else { return }
+                model.historyState = .failed
+                model.publish(reason: .historyStatus)
+            }
+        }
+    }
+
+    func send(_ contents: [MessageContent]) async throws {
+        let bodies = try contents.map { content -> IMBody in
+            switch content {
+            case .userText(let value): return .text(value)
+            case .richText(let value): return .rich(value)
+            case .localized, .attachment: throw IMFailure.unsupported
+            }
+        }
+        try await environment.service.value.send(bodies, to: conversation)
+    }
+
+    func retry(_ localID: Int) async throws {
+        let service = try await environment.service.value
+        let id = try await service.repository.retryIdentity(localID, in: conversation)
+        try await service.retry(id)
+    }
+
+    func delete(_ localID: Int?) async throws {
+        try await environment.service.value.repository.delete(in: conversation, localID: localID)
+    }
+
+    func markRead(_ latest: Int) async throws {
+        try await environment.service.value.repository.markRead(conversation, through: latest)
+    }
+}

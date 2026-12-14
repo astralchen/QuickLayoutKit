@@ -5,7 +5,8 @@ import UIKit
 /// 聊天 Tab 的原生双列容器。目录保存业务身份，控制器管理列、导航转场和活动页面。
 @available(iOS 26.0, *)
 final class ChatSection: NavigationSection {
-    let directory = ConversationDirectory(preferencesStore: .init(defaults: ChatViewController.usesPersistentDrafts ? .standard : nil))
+    private let environment: ChatEnvironment?
+    let directory: ConversationDirectory
     private let inbox: ConversationListController
     /// 本地目录规模有限，按需保留已打开的详情。切换联系人时沿用原模型、编辑器及附件租约。
     private var sessions: [ChatContact: ChatViewController] = [:]
@@ -19,6 +20,9 @@ final class ChatSection: NavigationSection {
     var selectedChat: ChatViewController? { directory.selected.flatMap { sessions[$0] } }
 
     init() {
+        environment = ChatEnvironment.preview
+        let persistent = environment == nil && ChatViewController.usesPersistentDrafts
+        directory = ConversationDirectory(preferencesStore: .init(defaults: persistent ? .standard : nil))
         inbox = ConversationListController(directory: directory)
         super.init(list: UINavigationController(rootViewController: inbox), placeholder: ConversationPlaceholder())
         inbox.choose = { [weak self] in self?.select($0) }
@@ -38,7 +42,13 @@ final class ChatSection: NavigationSection {
             inbox.directoryDidChange(deferUntilVisible: isCollapsed && compactDetail)
             if let chat = selectedChat { chat.refreshSettings() }
         }
-        restoreDraftSummaries()
+        directory.observationFailed = { [weak self] in
+            let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.restoreFailed"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
+            self?.host?.present(alert, animated: true)
+        }
+        if let environment { directory.observe(environment) }
+        else { restoreDraftSummaries() }
     }
 
     override var hasDetail: Bool { selectedChat != nil }
@@ -80,11 +90,16 @@ final class ChatSection: NavigationSection {
         } else {
             guard let entry = directory.entries[contact] else { return }
             chat = ChatViewController(contact: contact, entry: entry)
+            if let environment {
+                chat.draftStore = nil
+                chat.databaseTimeline = ChatTimelineBinding(model: chat.viewModel, environment: environment,
+                                                           conversation: contact.rawValue)
+            }
             chat.directory = directory
             sessions[contact] = chat
             chat.sessionChanged = { [weak self, weak chat] reason in
                 // 删除后重新创建的会话可复用联系人 ID，实例身份用于拒绝旧页面迟到的回复。
-                guard let self, let chat, sessions[contact] === chat else { return }
+                guard let self, let chat, sessions[contact] === chat, environment == nil else { return }
                 directory.update(contact) { entry in
                     if reason == .receivedMessage { entry.unread += 1 }
                     if let last = chat.viewModel.messages.last { entry.lastMessage = last }
@@ -97,7 +112,10 @@ final class ChatSection: NavigationSection {
             }
             chat.readLatest = { [weak self, weak chat] in
                 guard let self, let chat, selectedChat === chat, manualUnread != contact else { return }
-                directory.update(contact) { $0.unread = 0 }
+                if let binding = chat.databaseTimeline, let latest = chat.viewModel.messages.last(where: { $0.direction == .incoming }) {
+                    guard directory.entries[contact]?.unread != 0 else { return }
+                    chat.performDatabaseAction { try await binding.markRead(latest.id) }
+                } else { directory.update(contact) { $0.unread = 0 } }
             }
             chat.didShow = { [weak self] in
                 guard let self else { return }
@@ -144,7 +162,13 @@ final class ChatSection: NavigationSection {
         let wasSelected = directory.selected == contact
         let chat = sessions.removeValue(forKey: contact)
         chat?.endConversation()
-        if ChatViewController.usesPersistentDrafts {
+        if let environment {
+            Task { [weak self] in
+                do {
+                    try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
+                } catch { self?.directory.observe(environment) }
+            }
+        } else if ChatViewController.usesPersistentDrafts {
             let operation = ChatDraftStore.shared.remove(conversationID: contact.draftID)
             Task { [weak self] in
                 guard case .failure = await operation.result, let self else { return }

@@ -1,0 +1,33 @@
+import XCTest
+
+final class ChatDatabaseUITests: XCTestCase {
+    /// 两次冷启动共享测试账号，数据库中的消息应只出现一次，输入框应保持为空。
+    @MainActor func testTextMessagePersistsAcrossProcessRestart() throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("聊天页面需要 iOS 26") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let session = UUID().uuidString
+        app.launchArguments = ["-chat-database-session", session, "-quicklayoutkit.demo.locale.identifier", "en"]
+        let message = "Saved " + session.prefix(6)
+        for attempt in 0...1 {
+            app.launch()
+            let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
+            XCTAssertTrue(route.waitForExistence(timeout: 10))
+            route.tap()
+            app.openAlexFromInbox()
+            let editor = app.textViews["imessage.composer.text"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            if attempt == 0 {
+                editor.tap()
+                editor.typeText(message)
+                app.buttons["imessage.composer.send"].tap()
+            }
+            let matches = app.textViews.matching(identifier: "imessage.message.text").matching(
+                NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", message, message))
+            XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertEqual(matches.count, 1)
+            XCTAssertEqual(editor.value as? String ?? "", "")
+            app.terminate()
+        }
+    }
+}

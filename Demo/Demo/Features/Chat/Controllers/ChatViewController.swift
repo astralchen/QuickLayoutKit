@@ -41,6 +41,8 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 
     /// 保存消息并生成时间线展示状态的视图模型。
     let viewModel: ChatViewModel
+    var databaseTimeline: ChatTimelineBinding?
+    var submittingToDatabase = false
     /// 呈现消息时间线和单元格交互的会话视图。
     let conversationView = ConversationView()
     #if DEBUG
@@ -280,6 +282,10 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     ///
     /// 来源与页面共享附件目录，并使用模型时钟作为所有分页消息的固定时间基准。
     private func loadInitialHistory() {
+        if let databaseTimeline {
+            databaseTimeline.observe()
+            return
+        }
         guard loadsInitialHistory else { return }
         viewModel.configureHistory(source: SampleHistoryLoader(
             store: attachmentStore, localizer: viewModel.localizer, referenceDate: viewModel.clock()))
@@ -355,8 +361,14 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         conversationView.menuSaveState = { [weak self] in self?.menuSaveCoordinator.state(for: $0) ?? .available }
         menuSaveCoordinator.failed = { [weak self] in self?.presentAttachmentSaveFailure($0) }
         menuSaveCoordinator.changed = { [weak self] in self?.conversationView.refreshMenuAccessibility() }
-        conversationView.loadEarlierHistory = { [weak self] in self?.viewModel.loadHistory() }
-        conversationView.retryHistory = { [weak self] in self?.viewModel.loadHistory(retrying: true) }
+        conversationView.loadEarlierHistory = { [weak self] in
+            if let binding = self?.databaseTimeline { binding.observe(loadingEarlier: true) }
+            else { self?.viewModel.loadHistory() }
+        }
+        conversationView.retryHistory = { [weak self] in
+            if let binding = self?.databaseTimeline { binding.observe() }
+            else { self?.viewModel.loadHistory(retrying: true) }
+        }
         configureInteractions()
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
@@ -417,7 +429,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
             }
         }
         #endif
-        if loadsInitialHistory {
+        if loadsInitialHistory || databaseTimeline != nil {
             conversationView.initialPresentation.waitForHistory(in: conversationView)
         }
         bindViewModel()

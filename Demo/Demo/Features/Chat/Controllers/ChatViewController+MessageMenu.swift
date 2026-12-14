@@ -102,6 +102,8 @@ extension ChatViewController {
         guard conversationView.message(for: target) != nil else { return }
         if audioController.playbackState.messageID == target.messageID { audioController.stopPlayback() }
         conversationView.endMessageSelection()
-        viewModel.deleteMessage(id: target.messageID)
+        if let databaseTimeline {
+            performDatabaseAction { try await databaseTimeline.delete(target.messageID) }
+        } else { viewModel.deleteMessage(id: target.messageID) }
     }
 }

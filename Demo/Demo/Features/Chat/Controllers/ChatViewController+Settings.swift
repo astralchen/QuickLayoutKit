@@ -35,6 +35,10 @@ extension ChatViewController {
         audioController.stopPlayback()
         audioTranscription.cancelPending()
         hasNewMessages = false
+        if let databaseTimeline {
+            performDatabaseAction { try await databaseTimeline.delete(nil) }
+            return
+        }
         (attachmentStore as? PageAttachmentStore)?.clearMessageFiles(viewModel.messages)
         viewModel.clearHistory()
         conversationView.initialPresentation.finishWaitingForHistory()

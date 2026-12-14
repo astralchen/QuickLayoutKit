@@ -1,4 +1,5 @@
 import UIKit
+import GRDB
 
 /// 本地联系人使用稳定标识。切换界面语言只更新展示名，已保存的草稿仍能归到原会话。
 enum ChatContact: String, CaseIterable {
@@ -85,6 +86,38 @@ struct ConversationEntry: Equatable {
 @available(iOS 16.0, *)
 final class ConversationDirectory {
     private(set) var entries: [ChatContact: ConversationEntry] = [:]
+    private var observation: Task<Void, Never>?
+    deinit { observation?.cancel() }
+
+    /// 同一账号的所有窗口订阅同一主库，选中位置和未提交的编辑仍归各自场景持有。
+    func observe(_ environment: ChatEnvironment) {
+        observation?.cancel()
+        entries.removeAll()
+        changed?()
+        observation = Task { [weak self] in
+            do {
+                let service = try await environment.service.value
+                for try await rows in service.repository.inbox() {
+                    guard !Task.isCancelled, let self else { return }
+                    var next: [ChatContact: ConversationEntry] = [:]
+                    for row in rows {
+                        guard let contact = ChatContact(rawValue: row.conversation) else { continue }
+                        var entry = self.entries[contact] ?? ConversationEntry(contact: contact)
+                        entry.lastMessage = row.last
+                        entry.unread = max(row.unread, row.manualUnread ? 1 : 0)
+                        entry.pinned = row.pinned
+                        entry.preferences.muted = row.muted
+                        next[contact] = entry
+                    }
+                    self.entries = next
+                    self.changed?()
+                }
+            } catch {
+                if !Task.isCancelled { self?.observationFailed?() }
+            }
+        }
+    }
+    var observationFailed: (() -> Void)?
     var selected: ChatContact?
     var changed: (() -> Void)?
 

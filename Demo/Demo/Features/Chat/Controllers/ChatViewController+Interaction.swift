@@ -14,6 +14,17 @@ import QuickLook
 @available(iOS 26.0, *)
 extension ChatViewController {
 
+    /// 提交失败时保留最后一份数据库快照，并通过页面现有的错误提示入口告知用户。
+    func performDatabaseAction(_ action: @escaping @MainActor () async throws -> Void) {
+        Task { [weak self] in
+            do { try await action() }
+            catch {
+                self?.pendingDraftNotice = "imessage.draft.saveFailed"
+                self?.presentPendingDraftNotice()
+            }
+        }
+    }
+
     /// 连接输入栏动作、媒体状态、文档插入和消息交互到页面控制器。
     func configureInteractions() {
         composerView.attachmentButton.menuVisibilityDidChange = { [weak self] visible in
@@ -247,6 +258,7 @@ extension ChatViewController {
             return true
 
         case .sendAttachmentDraft:
+            guard databaseTimeline == nil else { return false }
             guard composerView.canSendAudioDraft, photoController.draft == nil, documentController.drafts.isEmpty else { return false }
             guard let attachment = audioController.previewAttachment,
                   viewModel.sendAttachment(attachment) else {
@@ -315,6 +327,22 @@ extension ChatViewController {
                 }
             }
         }
+        if let databaseTimeline {
+            guard !submittingToDatabase else { return false }
+            let snapshot = composerView.persistentDraftSegments
+            submittingToDatabase = true
+            Task { [weak self] in
+                defer { self?.submittingToDatabase = false }
+                do {
+                    try await databaseTimeline.send(contents)
+                    self?.composerView.finishStoredSend(ifUnchanged: snapshot)
+                } catch {
+                    self?.presentMediaFailure(.mediaInvalid)
+                }
+            }
+            // 告知同步入口暂不清空，数据库提交成功后再消费这份快照。
+            return false
+        }
         guard viewModel.sendContents(contents) else {
             presentMediaFailure(.mediaInvalid)
             return false
@@ -359,7 +387,9 @@ extension ChatViewController {
         case .menu(let operation, let target):
             handleMenuAction(operation, target: target)
         case .retryMessage(let messageID):
-            viewModel.retryMessage(id: messageID)
+            if let databaseTimeline {
+                performDatabaseAction { try await databaseTimeline.retry(messageID) }
+            } else { viewModel.retryMessage(id: messageID) }
         case .saveAttachment(let messageID, let attachment):
             guard let message = viewModel.state.timeline.compactMap({ item -> MessagePresentation? in
                 guard case .message(let message) = item.content else { return nil }

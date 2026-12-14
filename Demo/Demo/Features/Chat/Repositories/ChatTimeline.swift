@@ -1,0 +1,124 @@
+import Foundation
+import GRDB
+
+/// 本地分页位置只在当前账号的会话中使用，不与远端同步游标互换。
+struct ChatTimeline: Equatable, Sendable {
+    struct Cursor: Equatable, Sendable {
+        let bucket: Int
+        let sequence: Int64
+        let row: Int64
+    }
+    let messages: [Message]
+    let older: Cursor?
+}
+
+struct ChatInboxRow: Equatable, Sendable {
+    let conversation: String
+    let last: Message?
+    let unread: Int
+    let manualUnread: Bool
+    let pinned: Bool
+    let muted: Bool
+}
+
+extension ChatMessageRepository {
+    /// 查询整页所需的正文与回执，避免逐条读取内容表。外连接保留空会话。
+    private static let fields = """
+        m.local_id,m.sort_bucket,m.sort_seq,m.direction,m.local_time,m.send_status,m.delivery_status,
+        m.msg_type,m.message_id,t.text,t.rich_text_json,t.localization_key,
+        EXISTS(SELECT 1 FROM message_receipt r WHERE r.message_id=m.message_id AND r.receipt_type=2) AS peer_read
+        """
+
+    private static func message(_ row: Row) throws -> Message {
+        let outgoing = row["direction"] as Int == 1
+        let state: MessageDeliveryState?
+        if !outgoing { state = nil }
+        else {
+            switch row["send_status"] as Int {
+            case 0, 1: state = .sending
+            case 3: state = .failed
+            default:
+                if row["peer_read"] as Bool { state = .read }
+                else if row["delivery_status"] as Int == 2 { state = .delivered }
+                else { state = nil }
+            }
+        }
+        let body: MessageContent
+        if let key: String = row["localization_key"] { body = .localized(key: key) }
+        else if let json: String = row["rich_text_json"] {
+            body = .richText(try JSONDecoder().decode(MessageText.self, from: Data(json.utf8)))
+        } else if let text: String = row["text"] { body = .userText(text) }
+        else { throw IMFailure.unsupported }
+        return Message(id: row["local_id"], direction: outgoing ? .outgoing : .incoming,
+                       content: body, sentAt: Date(timeIntervalSince1970: Double(row["local_time"] as Int64) / 1000),
+                       deliveryState: state)
+    }
+
+    /// 降序多读一行判断是否还有更早的记录，按界面需要的时间正序返回。
+    private static func page(_ db: Database, conversation: String, before: ChatTimeline.Cursor?,
+                             limit: Int) throws -> ChatTimeline {
+        guard (1...10000).contains(limit) else { throw IMFailure.invalidContent }
+        var filter = ""
+        var arguments: StatementArguments = [conversation]
+        if let before {
+            filter = "AND (m.sort_bucket,m.sort_seq,m.local_id)<(?,?,?)"
+            arguments += [before.bucket, before.sequence, before.row]
+        }
+        arguments += [limit + 1]
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT \(fields) FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
+            WHERE m.conversation_id=? AND m.is_deleted=0 \(filter)
+            ORDER BY m.sort_bucket DESC,m.sort_seq DESC,m.local_id DESC LIMIT ?
+            """, arguments: arguments)
+        var cursor: ChatTimeline.Cursor?
+        if rows.count > limit {
+            let last = rows[limit - 1]
+            cursor = .init(bucket: last["sort_bucket"], sequence: last["sort_seq"], row: last["local_id"])
+        }
+        return ChatTimeline(messages: try rows.prefix(limit).reversed().map(message), older: cursor)
+    }
+
+    func page(_ conversation: String, before: ChatTimeline.Cursor? = nil, limit: Int = 38) async throws -> ChatTimeline {
+        try await database.pool.read { try Self.page($0, conversation: conversation, before: before, limit: limit) }
+    }
+
+    func timeline(_ conversation: String, limit: Int) -> AsyncValueObservation<ChatTimeline> {
+        ValueObservation.tracking { db in
+            try Self.page(db, conversation: conversation, before: nil, limit: limit)
+        }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    func inbox() -> AsyncValueObservation<[ChatInboxRow]> {
+        ValueObservation.tracking { db in
+            try Row.fetchAll(db, sql: """
+                SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,
+                       coalesce(s.manual_unread,0) AS manual,\(Self.fields)
+                FROM conversation c
+                LEFT JOIN conversation_local_state s ON c.conversation_id=s.conversation_id
+                LEFT JOIN message m ON c.last_message_id=m.message_id
+                LEFT JOIN message_text t ON t.message_id=m.message_id
+                WHERE c.is_hidden=0
+                ORDER BY c.is_pinned DESC,c.sort_ts DESC,c.conversation_id
+                """).map { row in
+                    ChatInboxRow(conversation: row["conversation_id"],
+                                 last: (row["local_id"] as Int64?) == nil ? nil : try Self.message(row),
+                                 unread: row["unread_count"], manualUnread: row["manual"],
+                                 pinned: row["is_pinned"], muted: row["is_muted"])
+                }
+        }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    func markRead(_ conversation: String, through latest: Int) async throws {
+        try await database.pool.write { db in
+            // 仅本次可见的最新入站气泡可以推进阅读位置，避免清空刚到达的未读。
+            guard try Int.fetchOne(db, sql: """
+                SELECT local_id FROM message WHERE conversation_id=? AND direction=2 AND is_deleted=0
+                ORDER BY sort_bucket DESC,sort_seq DESC,local_id DESC LIMIT 1
+                """, arguments: [conversation]) == latest else { return }
+            try db.execute(sql: "UPDATE message SET read_status=1 WHERE conversation_id=? AND direction=2 AND read_status=0",
+                           arguments: [conversation])
+            try db.execute(sql: "UPDATE conversation SET unread_count=0 WHERE conversation_id=? AND unread_count>0",
+                           arguments: [conversation])
+        }
+    }
+}
