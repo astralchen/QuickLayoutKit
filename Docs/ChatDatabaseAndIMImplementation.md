@@ -2,7 +2,7 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前进度（2026-12-14）**　P0 和 P1-A、P1-B 已有分阶段验证记录。[后续工作计划](#后续工作计划)从 P1-C 开始。已完成既有测试基线与旧媒体风险核对，下一步先补旧媒体升级与清理的回归用例。默认入口和模拟 IM 继续沿用。
+**当前进度（2026-12-14）**　P0 及 P1-A 至 P1-C 已有分阶段验证记录。旧媒体误回收和读取失败已修复，首次贴底偏差复测通过，原因待跟踪。[后续工作计划](#后续工作计划)下一阶段为 P1-D 多窗口。默认入口和模拟 IM 继续沿用。
 
 ## P0 追加实施与追踪
 
@@ -137,7 +137,7 @@ iPhone 17 Pro 模拟器 iOS 26.5，Release。三轮分别新建临时库，后�
 
 | 阶段 | 状态 | 本阶段交付 | 完成条件 |
 |---|---|---|---|
-| P1-C 数据保护 | C1 至 C3 已验证 | 旧媒体兼容、写入失败回滚、异常退出恢复 | 旧库可读，原件不丢，失败可重试，已提交记录不重复 |
+| P1-C 数据保护 | C1 至 C4 定向验证通过 | 旧媒体兼容、写入失败回滚、异常退出恢复 | 旧库可读，原件不丢，失败可重试，已提交记录不重复 |
 | P1-D 多窗口 | 待实施 | 同账号共享服务，每个窗口保留自己的选择、阅读位置和编辑状态 | 两个实际窗口的并发编辑、关闭与重开验证通过 |
 | P1-E 性能 | 待实施 | 应用冷启动、深分页、搜索进度与取消 | 三轮 Release 基准达标，另有 UI 耗时、锚点和取消恢复记录 |
 | P1-F 账号生命周期 | 待实施 | 注销、切换、重新登录和旧回调隔离 | A → B → A 跨进程验证无串号、无重复订阅 |
@@ -180,6 +180,22 @@ iPhone 14 模拟器 iOS 26.5，Debug。基线 5 套件加 ChatLegacyMediaTests�
 [ChatMediaStorage](../Demo/Demo/Features/Chat/Storage/ChatMediaStorage.swift) 允许在单个实例替换复制与移动操作，默认仍使用 FileManager。[ChatMediaRecoveryTests](../Demo/DemoTests/ChatMediaRecoveryTests.swift) 将文字、PDF 和实况配对组成同一批次。在配对视频写入时注入部分复制、空间不足、移动失败三种错误，另用数据库触发器在更新会话摘要时拒绝事务。检查失败后的原件内容、暂存目录、草稿修订号和引用、消息、任务及摘要，解除故障后同批重试，再开库检查只有三条消息和三个发送任务。另在隔离库保留 .part 文件与已落盘未提交的副本，重新开库清理两次，确认已提交语音和发件任务仍在。
 
 iPhone 14 模拟器 iOS 26.5，Debug。初次构建因并发闭包捕获 FileManager 而失败，改为在闭包内使用默认实例。ChatMediaRecoveryTests、ChatStoredDraftTests、ChatMediaPersistenceTests、ChatLegacyMediaTests 和 ChatServiceTests 共 14 项通过。这里模拟空间不足及中断后的文件状态，未填满真实磁盘或在写入中途强杀应用。
+
+#### C4 · 2026-12-14 双入口定向回归及真机验证
+
+验证代码包含 `ff885d0` 和 `99ba6a4` 的实现。通过 Xcode 结果包核对。各轮存在相同方法，数字分别记录，均无跳过。
+
+| 环境 | 范围 | 结果 |
+|---|---|---|
+| iPhone 14 模拟器 iOS 26.5，Debug | 19 个单元测试套件与 7 项数据库 UI | 首轮 160/161，UI 7/7，单元 153/154 |
+| 同一模拟器、同一构建，移除数据库回归环境变量 | ChatHistoryTests 与 4 项原入口 UI | 24/24，历史 20/20，UI 4/4 |
+| 同一模拟器、同一构建，恢复数据库回归环境变量 | 首轮全部 19 个单元测试套件 | 154/154 |
+| iPhone 14 真机 iOS 27.2.1 | ChatDatabaseTests、ChatLegacyMediaTests、ChatMediaPersistenceTests、ChatMediaRecoveryTests | 9/9，含两种旧库状态及四个写入故障分支 |
+
+- 首轮 ChatHistoryTests.normalEntryKeepsEveryVisibleFrameAtBottom 在首屏可见后多帧偏离底部，62 处断言属于同一个用例。历史套件单独复测、19 套件整体复测均通过。未修改页面布局、滚动逻辑或断言，原因未确定，P1-H 继续关注。复测日志另有链接预览子资源 TLS 错误，未造成测试失败，外网可用性未验收。
+- 两种入口均跑 ChatAttachmentPreviewUITests 的 testBundledResourcesPreview、testPDFAndAudioFileUseCustomPreview、testLivePhotoBadgeMenuAndDraftToMessage，以及 ChatDraftUITests.testMixedMediaDraftRestoresAfterRelaunchAndCanPreviewAndSend。数据库组核对每个方法的启动标记，另用独立账号跑 ChatDatabaseUITests 两项与 ChatSettingsUITests.testDatabaseSettingsRoundTripAndClearKeepsDraft。覆盖包内图片、HEIC、视频、PDF、音频、实况及混合草稿预览发送，重启消息唯一、草稿恢复及清空保留。UI 使用原有样例，旧库兼容由 C1、C2 的仓库测试验证。未在本阶段重跑完整 101 项。
+- 首次真机构建缺少测试目标签名团队，使用命令行沿用此前团队后通过，未修改工程签名。仅用指定设备的临时账号和包内资源，未访问系统相册、录音或导入个人数据。原入口仍为默认值，可移除调试参数并重启回退。测试未进行数据库向原存储的反向迁移。
+- 复跑 19 个套件时，在上方基线命令的 test 前加入以下 14 个 `-only-testing:DemoTests/<套件名>` 选项。ChatLegacyMediaTests、ChatTimelineTests、ChatMediaRecoveryTests、ChatLivePhotoTests、ChatServiceTests、ChatStoredInteractionTests、ChatRecoveryTests、ChatMessageDeletionTests、ChatHistoryTests、ChatProviderContractTests、ChatWindowTests、ChatMediaTests、ChatDraftTests、ChatAudioAttachmentTests。
 
 ### P1-D 至 P1-H · 实施顺序与验收范围
 
