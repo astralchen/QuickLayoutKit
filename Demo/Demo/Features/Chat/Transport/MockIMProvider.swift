@@ -1,0 +1,136 @@
+import Foundation
+import GRDB
+
+/// 模拟服务拥有独立日志。确认丢失时只能查询该日志，不能通过客户端主库猜测是否发送成功。
+actor MockIMProvider: IMProvider {
+    enum Fault { case reject, loseConfirmation }
+    typealias Delay = @Sendable (Int) async throws -> Void
+    nonisolated let capabilities: IMCapabilities = [.idempotentSend, .continuousSequence, .receipts, .lookup]
+    nonisolated let events: AsyncStream<IMEvent>
+    private let output: AsyncStream<IMEvent>.Continuation
+    private let server: DatabaseQueue
+    private let delay: Delay
+    private let autoReply: Bool
+    private var connected = false
+    private var nextFault: Fault?
+    private var replies: [String: Task<Void, Never>] = [:]
+    private var epoch = UUID()
+
+    init(logURL: URL? = nil, autoReply: Bool = true, fault: Fault? = nil,
+         delay: @escaping Delay = { try await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }) throws {
+        (events, output) = AsyncStream.makeStream(of: IMEvent.self)
+        self.delay = delay
+        self.autoReply = autoReply
+        self.nextFault = fault
+        if let logURL {
+            server = try DatabaseQueue(path: logURL.path)
+        } else {
+            server = try DatabaseQueue()
+        }
+        try server.write { db in
+            try db.execute(sql: """
+                CREATE TABLE IF NOT EXISTS event (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, conversation TEXT NOT NULL,
+                    client TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL, envelope BLOB NOT NULL,
+                    UNIQUE(conversation, seq)
+                )
+                """)
+        }
+    }
+
+    func connect() {
+        connected = true
+        output.yield(.connection(true))
+    }
+
+    func disconnect() {
+        connected = false
+        epoch = UUID()
+        for task in replies.values { task.cancel() }
+        replies.removeAll()
+        output.yield(.connection(false))
+    }
+
+    func lookup(clientID: String) async throws -> IMEnvelope? {
+        guard connected else { throw IMFailure.offline }
+        return try await server.read { db in
+            try Self.existing(db, clientID)
+        }
+    }
+
+    private static func existing(_ db: Database, _ clientID: String) throws -> IMEnvelope? {
+        try Data.fetchOne(db, sql: "SELECT envelope FROM event WHERE client=?", arguments: [clientID])
+            .map { try JSONDecoder().decode(IMEnvelope.self, from: $0) }
+    }
+
+    /// 序号按会话分配，跨会话的同步游标则使用模拟服务自己的全局事件编号。
+    private func append(_ request: IMSendRequest) async throws -> (IMEnvelope, Bool) {
+        try await server.write { db in
+            if let previous = try Self.existing(db, request.clientID) {
+                guard previous.request == request else { throw IMFailure.identityConflict }
+                return (previous, false)
+            }
+            let seq = try Int64.fetchOne(db, sql: "SELECT max(seq) FROM event WHERE conversation=?",
+                                         arguments: [request.conversation]) ?? 0
+            let value = IMEnvelope(request: request, serverID: UUID().uuidString, sequence: seq + 1,
+                                   time: Int64(Date().timeIntervalSince1970 * 1000))
+            try db.execute(sql: "INSERT INTO event(conversation,client,seq,envelope) VALUES(?,?,?,?)",
+                           arguments: [request.conversation, request.clientID, seq + 1, try JSONEncoder().encode(value)])
+            return (value, true)
+        }
+    }
+
+    func send(_ request: IMSendRequest) async throws -> IMEnvelope {
+        guard connected else { throw IMFailure.offline }
+        let current = epoch
+        let fault = nextFault
+        nextFault = nil
+        try await delay(250)
+        try Task.checkCancellation()
+        guard current == epoch else { throw IMFailure.offline }
+        if fault == .reject { throw IMFailure.rejected }
+        let (message, inserted) = try await append(request)
+        guard current == epoch else { throw IMFailure.unknownResult }
+        output.yield(.delivered(conversation: request.conversation, clientID: request.clientID))
+        if autoReply && inserted {
+            let previous = replies[request.conversation]
+            replies[request.conversation] = Task { [weak self] in
+                await previous?.value
+                await self?.reply(to: request, epoch: current)
+            }
+        }
+        if fault == .loseConfirmation { throw IMFailure.unknownResult }
+        return message
+    }
+
+    private func reply(to request: IMSendRequest, epoch current: UUID) async {
+        let id = request.conversation
+        do {
+            try await delay(300)
+            guard current == epoch else { return }
+            output.yield(.read(conversation: id, clientID: request.clientID))
+            output.yield(.typing(conversation: id, active: true))
+            defer { if current == epoch { output.yield(.typing(conversation: id, active: false)) } }
+            try await delay(900)
+            guard current == epoch else { return }
+            let reply = IMSendRequest(conversation: id, sender: id, clientID: "reply-" + request.clientID,
+                                      body: .localized("imessage.reply.1"), time: Int64(Date().timeIntervalSince1970 * 1000),
+                                      automaticReplyTo: request.clientID)
+            let (message, _) = try await append(reply)
+            if current == epoch { output.yield(.message(message)) }
+        } catch {
+            if current == epoch { output.yield(.syncRequired) }
+        }
+    }
+
+    func changes(after cursor: String?, limit: Int) async throws -> IMBatch {
+        guard connected else { throw IMFailure.offline }
+        guard let last = Int64(cursor ?? "0"), last >= 0, limit > 0 else { throw IMFailure.invalidContent }
+        return try await server.read { db in
+            let rows = try Row.fetchAll(db, sql: "SELECT id,envelope FROM event WHERE id>? ORDER BY id LIMIT ?",
+                                        arguments: [last, limit])
+            return IMBatch(messages: try rows.map { try JSONDecoder().decode(IMEnvelope.self, from: $0["envelope"]) },
+                           cursor: rows.last.map { String($0["id"] as Int64) } ?? cursor)
+        }
+    }
+}

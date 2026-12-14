@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 0 | 定向基线通过 | 固定旧版本行为和测试入口 | 留下可复跑的基线、已知失败和环境 |
 | 1 | 数据库通过，已记录 iPad 基线问题 | Demo 独立依赖、账号目录、v3 基线与 v4 迁移 | 建库、重开、升级、回滚、隔离、外键和完整性通过 |
-| 2 | 待实施 | 仓库、发件队列、通信契约与 Mock | 无 UI 发送、回复、重试、回执、重复及乱序合并 |
+| 2 | 文本收发通过 | 仓库、发件队列、通信契约与 Mock | 无 UI 发送、回复、重试、回执、重复及乱序合并 |
 | 3 | 待实施 | 联系人、会话、文本、富文本、历史分页 | 重启保留状态，列表与详情一致，滚动锚点稳定 |
 | 4 | 待实施 | 持久化媒体、有序组、资源租约 | 重开原件、配对视频、封面、语音及转写，安全回收共享资源 |
 | 5 | 待实施 | 草稿、偏好、背景、旧数据及一次性示例导入 | 迁移可重入，失败保留原件，发送不覆盖新编辑 |
@@ -109,3 +109,9 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -destination "id=$
 - iPhone 14 模拟器 iOS 26.5 共 54/54 项通过。包括 ChatDatabaseTests 三项及 ChatDraftTests、ChatHistoryTests、ChatMessageStatusTests、ConversationDirectoryTests。
 - iPad Pro 13 英寸 M5 模拟器 iOS 27.2 同范围 53/54 项通过，三项数据库测试全部通过。ChatHistoryTests.historyInsertionKeepsAnchorAndSendingStillReachesBottom 在第 224 行超时。使用 183302e 的原始 xctestrun 单独复测历史套件为 19/20，同一断言失败。保持原断言，后续跟踪。
 - 初次默认缓存下载 GRDB 的可选 SQLiteCustom 子模块时出现检出冲突。独立 DerivedData 可以正常解析完整依赖并运行 iPad 测试。iPhone 本次构建使用进程级 Git 选项跳过可选子模块。未修改机器全局配置，未验证 iOS 15 运行时。
+
+### 2026-12-14 · 阶段 2
+
+加入账号服务、独立 mock.db 日志、IMProvider 契约、主库消息事务与发件队列。调用方可以注入其他 IMProvider。模拟投递、回执、自动回复异步产生；重复确认与增量补拉按客户端 ID、后台 ID、会话序号合并。离线任务保留，结果不确定时先按客户端身份核对。当前自动回复为文字，附件在下一阶段扩展。
+
+iPhone 14 模拟器 iOS 26.5 共 21/21 项单元测试通过，覆盖 ChatServiceTests、ChatDatabaseTests、ChatTimelineTests、ChatMessageStatusTests 及 ChatMessageDeletionTests。含批次回滚、失败重试、确认丢失、断线恢复、重复推送、身份冲突回滚、乱序到达、跨进程所需的日志重开和无页面自动回复。仍需在阶段 6 和 9 完成中断任务及其他适配器验证。

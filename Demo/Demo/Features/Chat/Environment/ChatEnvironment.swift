@@ -1,0 +1,51 @@
+import Foundation
+import GRDB
+
+/// 每个账号共享同一次开库、迁移和连接任务。页面只订阅账号服务，不拥有发送任务。
+@MainActor
+final class ChatEnvironment {
+    private static var accounts: [String: ChatEnvironment] = [:]
+    let service: Task<ChatService, Error>
+
+    /// 在媒体和旧数据迁移完成前，显式的调试会话使用独立目录，不触碰正式草稿及设置。
+    static var preview: ChatEnvironment? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-chat-database-session"), args.indices.contains(index+1) else { return nil }
+        let id = args[index+1]
+        guard !id.isEmpty else { return nil }
+        if let existing = accounts[id] { return existing }
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Chat/Development")
+        let instance = ChatEnvironment(account: id, root: root, failFirst: args.contains("-imessage-fail-first-send"))
+        accounts[id] = instance
+        return instance
+        #else
+        return nil
+        #endif
+    }
+
+    init(account: String, root: URL, failFirst: Bool = false) {
+        let contacts = ChatContact.allCases.map(\.rawValue)
+        let visible = [ChatContact.alex.rawValue, ChatContact.lin.rawValue, ChatContact.chen.rawValue]
+        service = Task.detached(priority: .userInitiated) {
+            let database = try ChatDatabase(account: account, root: root)
+            let provider = try MockIMProvider(logURL: database.directory.appendingPathComponent("mock.db"),
+                                              fault: failFirst ? .reject : nil)
+            let service = ChatService(database: database, provider: provider)
+            try await database.pool.write { db in
+                guard try Int.fetchOne(db, sql: "SELECT 1 FROM migration_meta WHERE key='contacts.v1'") == nil else { return }
+                for id in contacts {
+                    try db.execute(sql: "INSERT OR IGNORE INTO contact(contact_id,user_id,wxid,type) VALUES(?,?,?,1)",
+                                   arguments: [id, account, id])
+                    if let index = visible.firstIndex(of: id) {
+                        try ChatMessageRepository.ensureConversation(db, account: account, id: id, time: Int64(3-index))
+                    }
+                }
+                try db.execute(sql: "INSERT INTO migration_meta(key,value) VALUES ('contacts.v1','1')")
+            }
+            try await service.start()
+            return service
+        }
+    }
+}

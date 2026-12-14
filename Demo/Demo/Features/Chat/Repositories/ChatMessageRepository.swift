@@ -1,0 +1,171 @@
+import Foundation
+import GRDB
+
+/// 发送队列和消息记录共用主库。调用者只能在事务提交后请求传输。
+struct ChatMessageRepository: Sendable {
+    let database: ChatDatabase
+
+    static var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    static func ensureConversation(_ db: Database, account: String, id: String, time: Int64) throws {
+        guard !id.isEmpty, id != account else { throw IMFailure.invalidContent }
+        try db.execute(sql: """
+            INSERT INTO contact(contact_id,user_id,wxid,type,created_at) VALUES(?,?,?,1,?)
+            ON CONFLICT(contact_id) DO NOTHING
+            """, arguments: [id, account, id, time])
+        try db.execute(sql: """
+            INSERT INTO conversation(conversation_id,user_id,biz_type,target_id,sort_ts,created_at)
+            VALUES(?,?,1,?,?,?) ON CONFLICT(conversation_id) DO NOTHING
+            """, arguments: [id, account, id, time, time])
+        try db.execute(sql: "INSERT OR IGNORE INTO conversation_local_state(conversation_id) VALUES (?)", arguments: [id])
+    }
+
+    /// 只投影最后一条可见消息。未读根据实际新插入的入站消息递增，重放不会重复计数。
+    static func refresh(_ db: Database, conversation: String, unreadDelta: Int = 0) throws {
+        let last = try Row.fetchOne(db, sql: """
+            SELECT m.message_id, coalesce(m.server_time,m.local_time) AS sent, t.text
+            FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
+            WHERE m.conversation_id=? AND m.is_deleted=0
+            ORDER BY m.sort_bucket DESC,m.sort_seq DESC,m.local_id DESC LIMIT 1
+            """, arguments: [conversation])
+        let id: String? = last?["message_id"]
+        let time: Int64? = last?["sent"]
+        let text: String? = last?["text"]
+        try db.execute(sql: """
+            UPDATE conversation SET last_message_id=?, last_message_time=?, last_message_digest=?,
+                sort_ts=coalesce(?,created_at,0), unread_count=max(0,unread_count+?)
+            WHERE conversation_id=?
+            """, arguments: [id, time, text, time, unreadDelta, conversation])
+    }
+
+    /// 同一批次在同一事务里校验、插入并建立任务。文本内部空白及样式保持原样。
+    @discardableResult
+    func enqueue(_ bodies: [IMBody], to conversation: String, draftRevision: Int64? = nil) async throws -> [String] {
+        guard !bodies.isEmpty else { throw IMFailure.invalidContent }
+        let time = Self.now
+        return try await database.pool.write { db in
+            try Self.ensureConversation(db, account: database.account, id: conversation, time: time)
+            try db.execute(sql: "UPDATE conversation SET is_hidden=0 WHERE conversation_id=?", arguments: [conversation])
+            var ids: [String] = []
+            for body in bodies {
+                let request = IMSendRequest(conversation: conversation, sender: database.account,
+                                            clientID: UUID().uuidString, body: body, time: time)
+                let id = try Self.insert(db, request, incoming: false)
+                try db.execute(sql: "INSERT INTO pending_job(job_id,job_type,ref_id,created_at) VALUES(?,1,?,?)",
+                               arguments: [UUID().uuidString, id, time])
+                ids.append(id)
+            }
+            if let draftRevision {
+                try db.execute(sql: "DELETE FROM draft WHERE conversation_id=? AND revision=?",
+                               arguments: [conversation, draftRevision])
+            }
+            try Self.refresh(db, conversation: conversation)
+            return ids
+        }
+    }
+
+    private static func insert(_ db: Database, _ request: IMSendRequest, incoming: Bool) throws -> String {
+        guard !request.clientID.isEmpty, !request.body.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw IMFailure.invalidContent }
+        let id = UUID().uuidString
+        let text = request.body.summary
+        var rich: String?
+        var key: String?
+        switch request.body {
+        case .text: break
+        case .localized(let value): key = value
+        case .rich(let value): rich = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+        case .custom: throw IMFailure.unsupported
+        }
+        try db.execute(sql: """
+            INSERT INTO message(message_id,conversation_id,sender_id,client_msg_id,msg_type,direction,send_status,local_time)
+            VALUES(?,?,?,?,1,?,?,?)
+            """, arguments: [id, request.conversation, request.sender, request.clientID,
+                             incoming ? 2 : 1, incoming ? 2 : 0, request.time])
+        try db.execute(sql: "INSERT INTO message_text(message_id,text,rich_text_json,localization_key) VALUES (?,?,?,?)",
+                       arguments: [id, text, rich, key])
+        return id
+    }
+
+    /// 三个幂等键必须指向同一条记录。确认、推送与补拉共用此入口，身份冲突时整批回滚。
+    func merge(_ messages: [IMEnvelope], cursor: String? = nil) async throws {
+        try await database.pool.write { db in
+            for item in messages { try merge(db, item) }
+            if let cursor {
+                try db.execute(sql: """
+                    INSERT INTO sync_checkpoint(biz_key,cursor,updated_at) VALUES ('message',?,?)
+                    ON CONFLICT(biz_key) DO UPDATE SET cursor=excluded.cursor,updated_at=excluded.updated_at
+                    """, arguments: [cursor, Self.now])
+            }
+        }
+    }
+
+    private func merge(_ db: Database, _ item: IMEnvelope) throws {
+        let request = item.request
+        let c = request.conversation
+        let incoming = request.sender != database.account
+        guard !item.serverID.isEmpty, !request.clientID.isEmpty,
+              !incoming || request.sender == c, (item.sequence ?? 1) > 0 else { throw IMFailure.invalidContent }
+        // 模拟回复与原消息有因果关联，已经删除的原消息不再触发旧回复。
+        if incoming, let original = request.automaticReplyTo,
+           try Int.fetchOne(db, sql: "SELECT is_deleted FROM message WHERE conversation_id=? AND client_msg_id=?",
+                            arguments: [c, original]) == 1 { return }
+        let rows = try Row.fetchAll(db, sql: """
+            SELECT * FROM message WHERE client_msg_id=?
+            OR (conversation_id=? AND server_msg_id=?) OR (conversation_id=? AND seq=?)
+            """, arguments: [request.clientID, c, item.serverID, c, item.sequence])
+        let id: String
+        if let row = rows.first {
+            let remote: String? = row["server_msg_id"]
+            let client: String? = row["client_msg_id"]
+            let seq: Int64? = row["seq"]
+            guard rows.count == 1, row["conversation_id"] as String == c, row["sender_id"] as String == request.sender,
+                  row["direction"] as Int == (incoming ? 2 : 1),
+                  client == nil || client == request.clientID, remote == nil || remote == item.serverID,
+                  seq == nil || item.sequence == nil || seq == item.sequence else { throw IMFailure.identityConflict }
+            if row["is_deleted"] as Bool { return }
+            id = row["message_id"]
+        } else {
+            try Self.ensureConversation(db, account: database.account, id: c, time: item.time)
+            id = try Self.insert(db, request, incoming: incoming)
+        }
+        try db.execute(sql: """
+            UPDATE message SET server_msg_id=?, client_msg_id=?, seq=coalesce(?,seq),
+                sort_bucket=CASE WHEN coalesce(?,seq) IS NULL THEN 1 ELSE 0 END,
+                sort_seq=coalesce(?,seq,0),server_time=?,send_status=2,delivery_status=max(delivery_status,?)
+            WHERE message_id=?
+            """, arguments: [item.serverID, request.clientID, item.sequence, item.sequence, item.sequence,
+                             item.time, incoming ? 0 : 1, id])
+        try db.execute(sql: "DELETE FROM pending_job WHERE job_type=1 AND ref_id=?", arguments: [id])
+        try Self.refresh(db, conversation: c, unreadDelta: incoming && rows.isEmpty ? 1 : 0)
+    }
+
+    func receipt(conversation: String, clientID: String, read: Bool) async throws {
+        try await database.pool.write { db in
+            // 回执可能先于服务端确认到达，保留证据，只有确认后才向页面展示。
+            guard let id = try String.fetchOne(db, sql: """
+                SELECT message_id FROM message WHERE client_msg_id=? AND conversation_id=?
+                AND direction=1 AND is_deleted=0 AND send_status<>3
+                """, arguments: [clientID, conversation]) else { return }
+            try db.execute(sql: """
+                INSERT OR IGNORE INTO message_receipt(message_id,recipient_id,receipt_type,receipt_time)
+                VALUES (?,?,?,?)
+                """, arguments: [id, conversation, read ? 2 : 1, Self.now])
+            try db.execute(sql: "UPDATE message SET delivery_status=2 WHERE message_id=? AND delivery_status<2", arguments: [id])
+        }
+    }
+
+    static func request(_ row: Row) throws -> IMSendRequest {
+        let body: IMBody
+        if let key: String = row["localization_key"] {
+            body = .localized(key)
+        } else if let json: String = row["rich_text_json"] {
+            body = .rich(try JSONDecoder().decode(MessageText.self, from: Data(json.utf8)))
+        } else {
+            body = .text(row["text"])
+        }
+        guard let client: String = row["client_msg_id"] else { throw IMFailure.invalidContent }
+        return IMSendRequest(conversation: row["conversation_id"], sender: row["sender_id"],
+                             clientID: client, body: body, time: row["local_time"])
+    }
+}

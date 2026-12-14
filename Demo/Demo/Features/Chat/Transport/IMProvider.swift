@@ -1,0 +1,92 @@
+import Foundation
+
+/// 网络层只接收可传输的语义，不暴露 GRDB 行、页面对象或本机文件路径。
+enum IMBody: Codable, Equatable, Sendable {
+    case text(String)
+    case rich(MessageText)
+    case localized(String)
+    case custom(type: String, version: Int, payload: Data)
+
+    var summary: String {
+        switch self {
+        case .text(let value), .localized(let value): value
+        case .rich(let value): value.text
+        case .custom(let type, _, _): type
+        }
+    }
+}
+
+struct IMSendRequest: Codable, Equatable, Sendable {
+    let conversation: String
+    let sender: String
+    let clientID: String
+    let body: IMBody
+    let time: Int64
+    /// 模拟自动回复可以关联原发送请求，删除后不展示迟到的合成内容。
+    var automaticReplyTo: String? = nil
+}
+
+/// 后台确认只代表服务端接受。设备送达和阅读由独立事件推进。
+struct IMEnvelope: Codable, Equatable, Sendable {
+    let request: IMSendRequest
+    let serverID: String
+    let sequence: Int64?
+    let time: Int64
+}
+
+enum IMEvent: Sendable, Equatable {
+    case message(IMEnvelope)
+    case delivered(conversation: String, clientID: String)
+    case read(conversation: String, clientID: String)
+    case typing(conversation: String, active: Bool)
+    case connection(Bool)
+    case syncRequired
+}
+
+enum IMFailure: Error, Equatable {
+    case offline, rejected, unknownResult, identityConflict, unsupported, invalidContent
+}
+
+struct IMCapabilities: OptionSet, Sendable {
+    let rawValue: Int
+    static let idempotentSend = Self(rawValue: 1)
+    static let continuousSequence = Self(rawValue: 2)
+    static let receipts = Self(rawValue: 4)
+    static let lookup = Self(rawValue: 8)
+}
+
+struct IMBatch: Sendable {
+    let messages: [IMEnvelope]
+    let cursor: String?
+}
+
+/// 一个账号只有一个事件消费者。适配器负责将厂商回调或 WebSocket 数据包转为业务事件。
+protocol IMProvider: Sendable {
+    var capabilities: IMCapabilities { get }
+    var events: AsyncStream<IMEvent> { get }
+    func connect() async throws
+    func disconnect() async
+    func send(_ request: IMSendRequest) async throws -> IMEnvelope
+    func lookup(clientID: String) async throws -> IMEnvelope?
+    func changes(after cursor: String?, limit: Int) async throws -> IMBatch
+}
+
+/// 凭证交给适配器，业务库不持有厂商密钥。
+protocol IMAuthentication: Sendable {
+    func login(account: String, credential: Data) async throws
+    func refreshCredential() async throws
+    func logout() async
+}
+
+protocol IMHistoryTransport: Sendable {
+    func history(conversation: String, before cursor: String?, limit: Int) async throws -> IMBatch
+}
+
+protocol IMReceiptTransport: Sendable {
+    func markRead(conversation: String, through serverID: String) async throws
+}
+
+protocol IMMediaTransport: Sendable {
+    func upload(file: URL, resourceID: String) async throws -> String
+    func download(remoteID: String, to destination: URL) async throws
+}

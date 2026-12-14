@@ -1,0 +1,112 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Demo
+
+/// 所有测试独占账号目录，模拟服务的日志与客户端数据库分别创建。
+struct ChatServiceTests {
+    private func run(_ body: (ChatDatabase) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try ChatDatabase(account: "me", root: root)
+        try await body(database)
+    }
+
+    @Test func batchRollsBackAndRetryPreservesIdentity() async throws {
+        try await run { db in
+            let provider = try MockIMProvider(autoReply: false, fault: .reject, delay: { _ in })
+            let service = ChatService(database: db, provider: provider)
+            let repo = service.repository
+            await #expect(throws: IMFailure.invalidContent) {
+                try await repo.enqueue([.text("取消整批"), .text("  ")], to: "alex")
+            }
+            let ids = try await repo.enqueue([.text("第一条"), .rich(.init(runs: [.init("第二条", style: .bold)]))], to: "alex")
+            try await service.start()
+            let original = try await db.pool.read { db throws -> String? in
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message") == 2)
+                #expect(try Int.fetchOne(db, sql: "SELECT send_status FROM message WHERE message_id=?", arguments: [ids[0]]) == 3)
+                #expect(try Int.fetchOne(db, sql: "SELECT send_status FROM message WHERE message_id=?", arguments: [ids[1]]) == 2)
+                return try String.fetchOne(db, sql: "SELECT client_msg_id FROM message WHERE message_id=?", arguments: [ids[0]])
+            }
+            try await service.retry(ids[0])
+            try await service.retry(ids[0])
+            try await service.synchronize()
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE send_status=2") == 2)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM pending_job WHERE job_type=1") == 0)
+                #expect(try String.fetchOne(db, sql: "SELECT client_msg_id FROM message WHERE message_id=?", arguments: [ids[0]]) == original)
+            }
+            let remote = try await provider.changes(after: nil, limit: 10)
+            #expect(remote.messages.count == 2)
+            #expect(remote.messages.first?.request.body == .rich(.init(runs: [.init("第二条", style: .bold)])))
+            await service.stop()
+        }
+    }
+
+    @Test func offlineAndLostConfirmationRecoverWithoutDuplicates() async throws {
+        try await run { db in
+            let url = db.directory.appendingPathComponent("mock.db")
+            let mock = try MockIMProvider(logURL: url, autoReply: false, fault: .loseConfirmation, delay: { _ in })
+            let service = ChatService(database: db, provider: mock)
+            try await service.start()
+            await mock.disconnect()
+            try await service.repository.enqueue([.text("保留")], to: "alex")
+            try await service.drain()
+            let queued = try await db.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM pending_job WHERE status=0") }
+            #expect(queued == 1)
+            try await service.reconnect()
+            await service.stop()
+            let reopened = try MockIMProvider(logURL: url, autoReply: false, delay: { _ in })
+            let resumed = ChatService(database: db, provider: reopened)
+            try await resumed.start()
+            let batch = try await reopened.changes(after: nil, limit: 10)
+            #expect(batch.messages.count == 1)
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE send_status=2") == 1)
+                #expect(try String.fetchOne(db, sql: "SELECT cursor FROM sync_checkpoint") == "1")
+            }
+            await resumed.stop()
+        }
+    }
+
+    @Test func replayAndConflictingIdentityDoNotCorruptProjection() async throws {
+        try await run { db in
+            let repo = ChatMessageRepository(database: db)
+            func message(_ seq: Int64, client: String) -> IMEnvelope {
+                let request = IMSendRequest(conversation: "alex", sender: "alex", clientID: client,
+                                            body: .text(client), time: seq)
+                return IMEnvelope(request: request, serverID: String(seq), sequence: seq, time: seq)
+            }
+            try await repo.merge([message(2, client: "B"), message(1, client: "A"), message(2, client: "B")], cursor: "ok")
+            await #expect(throws: IMFailure.identityConflict) {
+                try await repo.merge([message(3, client: "C"), message(2, client: "A")], cursor: "wrong")
+            }
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation") == 2)
+                #expect(try String.fetchOne(db, sql: "SELECT last_message_digest FROM conversation") == "B")
+                #expect(try String.fetchOne(db, sql: "SELECT cursor FROM sync_checkpoint") == "ok")
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message") == 2)
+            }
+        }
+    }
+
+    @Test func repliesAndReceiptsSurviveWithoutAViewModel() async throws {
+        try await run { db in
+            let service = ChatService(database: db, provider: try MockIMProvider(delay: { _ in }))
+            try await service.start()
+            try await service.send([.text("你好")], to: "alex")
+            for _ in 0..<200 {
+                let count = try await db.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM message WHERE direction=2") }
+                if count == 1 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt") == 2)
+                #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation") == 1)
+                #expect(try Int.fetchOne(db, sql: "SELECT delivery_status FROM message WHERE direction=1") == 2)
+                #expect(try String.fetchOne(db, sql: "SELECT localization_key FROM message_text WHERE localization_key IS NOT NULL") == "imessage.reply.1")
+            }
+            await service.stop()
+        }
+    }
+}
