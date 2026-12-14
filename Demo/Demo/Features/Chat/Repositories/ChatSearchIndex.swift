@@ -14,11 +14,25 @@ actor ChatSearchIndex {
         if let search { return search }
         let path = database.directory.appendingPathComponent("Database/search.db")
         let queue = try DatabaseQueue(path: path.path)
-        let ready = try queue.read { try Int.fetchOne($0, sql: "PRAGMA user_version") == 1 }
-        if !ready {
+        let version = try queue.read { try Int.fetchOne($0, sql: "PRAGMA user_version") }
+        let scope = "CREATE TABLE message_scope(local_id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL)"
+        switch version {
+        case 2: break
+        case 1:
+            // 旧索引保留分词和排序权重，只补齐行号到会话的映射。未处理的增量任务仍由原流程消费。
+            try queue.write { db in
+                // 旧版重新建库时只替换全文表。降级后再升级须丢弃上次遗留的派生映射。
+                try db.execute(sql: "DROP TABLE IF EXISTS message_scope")
+                try db.execute(sql: scope)
+                try db.execute(sql: "INSERT INTO message_scope SELECT rowid,conversation_id FROM fts_message")
+                try db.execute(sql: "PRAGMA user_version=2")
+            }
+        case 0:
             try queue.write { db in
                 try db.execute(sql: "DROP TABLE IF EXISTS fts_message")
                 try db.execute(sql: ChatSchema.search)
+                try db.execute(sql: "DROP TABLE IF EXISTS message_scope")
+                try db.execute(sql: scope)
             }
             try database.pool.write { db in
                 for (name, event) in [("insert", "AFTER INSERT ON message"),
@@ -36,14 +50,12 @@ actor ChatSearchIndex {
                         END
                         """)
                 }
-                try db.execute(sql: """
-                    INSERT INTO pending_job(job_id,job_type,ref_id,payload_json)
-                    SELECT lower(hex(randomblob(16))),6,message_id,cast(local_id AS TEXT) FROM message WHERE is_deleted=0
-                    ON CONFLICT(ref_id) WHERE job_type=6 DO UPDATE SET
-                        job_id=excluded.job_id,payload_json=excluded.payload_json,status=0
-                    """)
             }
-            try queue.write { try $0.execute(sql: "PRAGMA user_version=1") }
+            // 先安装触发器再扫描，扫描期间的变动在首次查询前重放。未完成时保留版本 0，下次重建。
+            try rebuild(queue)
+            try queue.write { try $0.execute(sql: "PRAGMA user_version=2") }
+        default:
+            throw ChatDatabase.Failure.unsupportedSchema
         }
         search = queue
         return queue
@@ -62,12 +74,78 @@ actor ChatSearchIndex {
         return result
     }
 
+    private static let contentJoins = """
+        LEFT JOIN message_text t ON t.message_id=m.message_id
+        LEFT JOIN message_file f ON f.message_id=m.message_id
+        LEFT JOIN message_voice v ON v.message_id=m.message_id
+        LEFT JOIN message_payload p ON p.message_id=m.message_id AND m.msg_type=12 AND p.schema_version=2
+        """
+
     private struct Job {
-        let version: String
+        let version: String?
         let id: String
         let row: Int64
         let conversation: String?
         let content: String?
+
+        init(_ source: Row) throws {
+            version = source["job_id"]
+            id = source["ref_id"]
+            row = source["local_id"]
+            conversation = source["conversation_id"]
+            var text: String? = source["text"] ?? source["file_name"] ?? source["transcript"]
+            if let json: String = source["payload_json"],
+               case .link(let link) = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType,
+                                                                        version: 1, payload: Data(json.utf8))) {
+                text = [link.title, link.url.absoluteString].compactMap { $0 }.joined(separator: " ")
+            }
+            content = text
+        }
+    }
+
+    /// 只扫描启用索引时已有的行，避免持续收信导致重建永远无法结束。按主键翻页，不持有长读事务。
+    private func rebuild(_ queue: DatabaseQueue) throws {
+        let upper = try database.pool.read { try Int64.fetchOne($0, sql: "SELECT max(local_id) FROM message") }
+        guard let upper else { return }
+        var cursor = Int64.min
+        while true {
+            try Task.checkCancellation()
+            let lower = cursor
+            let jobs = try database.pool.read { db in
+                try Row.fetchAll(db, sql: """
+                    SELECT NULL AS job_id,m.message_id AS ref_id,m.local_id,m.conversation_id,
+                           t.text,f.file_name,v.transcript,p.payload_json
+                    FROM message m
+                    \(Self.contentJoins)
+                    WHERE m.local_id>=? AND m.local_id<=? AND m.is_deleted=0 AND m.revoke_status=0
+                    ORDER BY m.local_id LIMIT 2000
+                    """, arguments: [lower, upper]).map(Job.init)
+            }
+            guard let last = jobs.last else { break }
+            try Self.apply(jobs, to: queue)
+            guard last.row < upper else { break }
+            cursor = last.row + 1
+        }
+    }
+
+    /// 初次扫描按行号顺序直接插入。增量覆盖时先删旧记录，索引和会话映射必须同一事务提交。
+    private static func apply(_ jobs: [Job], to queue: DatabaseQueue) throws {
+        try queue.write { db in
+            let insert = try db.cachedStatement(sql: """
+                INSERT INTO fts_message(rowid,message_id,conversation_id,content) VALUES(?,?,?,?)
+                """)
+            let locate = try db.cachedStatement(sql: "INSERT INTO message_scope VALUES(?,?)")
+            for job in jobs {
+                if job.version != nil {
+                    try db.execute(sql: "DELETE FROM fts_message WHERE rowid=?", arguments: [job.row])
+                    try db.execute(sql: "DELETE FROM message_scope WHERE local_id=?", arguments: [job.row])
+                }
+                if let text = job.content, let conversation = job.conversation {
+                    try insert.execute(arguments: [job.row, job.id, conversation, tokens(text)])
+                    try locate.execute(arguments: [job.row, conversation])
+                }
+            }
+        }
     }
 
     /// 索引事务先于主库任务确认。进程在两次提交之间退出，下一次仍可按行号幂等重放。
@@ -80,33 +158,12 @@ actor ChatSearchIndex {
                            m.conversation_id,t.text,f.file_name,v.transcript,p.payload_json
                     FROM pending_job j
                     LEFT JOIN message m ON m.message_id=j.ref_id AND m.is_deleted=0 AND m.revoke_status=0
-                    LEFT JOIN message_text t ON t.message_id=m.message_id
-                    LEFT JOIN message_file f ON f.message_id=m.message_id
-                    LEFT JOIN message_voice v ON v.message_id=m.message_id
-                    LEFT JOIN message_payload p ON p.message_id=m.message_id AND m.msg_type=12 AND p.schema_version=2
+                    \(Self.contentJoins)
                     WHERE j.job_type=6 LIMIT 200
-                    """).map { row -> Job in
-                        var text: String? = row["text"] ?? row["file_name"] ?? row["transcript"]
-                        if let json: String = row["payload_json"],
-                           case .link(let link) = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType,
-                                                                                    version: 1, payload: Data(json.utf8))) {
-                            text = [link.title, link.url.absoluteString].compactMap { $0 }.joined(separator: " ")
-                        }
-                        return Job(version: row["job_id"], id: row["ref_id"], row: row["local_id"],
-                                   conversation: row["conversation_id"], content: text)
-                    }
+                    """).map(Job.init)
             }
             guard !jobs.isEmpty else { return }
-            try queue.write { db in
-                for job in jobs {
-                    try db.execute(sql: "DELETE FROM fts_message WHERE rowid=?", arguments: [job.row])
-                    if let text = job.content, let conversation = job.conversation {
-                        try db.execute(sql: """
-                            INSERT INTO fts_message(rowid,message_id,conversation_id,content) VALUES(?,?,?,?)
-                            """, arguments: [job.row, job.id, conversation, Self.tokens(text)])
-                    }
-                }
-            }
+            try Self.apply(jobs, to: queue)
             try database.pool.write { db in
                 for job in jobs {
                     try db.execute(sql: "DELETE FROM pending_job WHERE job_type=6 AND job_id=?", arguments: [job.version])
@@ -121,10 +178,13 @@ actor ChatSearchIndex {
         let queue = try open()
         try consume(queue)
         let phrase = "\"" + Self.tokens(query).replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        // 由全文命中行号查小表，过滤其他会话时无需逐条读取正文。保留原有相关度和同分排序。
         let ids = try queue.read { db in
             try Int64.fetchAll(db, sql: """
-                SELECT rowid FROM fts_message WHERE fts_message MATCH ? AND conversation_id=?
-                ORDER BY rank,rowid DESC LIMIT ?
+                SELECT fts_message.rowid FROM fts_message
+                CROSS JOIN message_scope s ON s.local_id=fts_message.rowid
+                WHERE fts_message MATCH ? AND s.conversation_id=?
+                ORDER BY rank,fts_message.rowid DESC LIMIT ?
                 """, arguments: [phrase, conversation, limit])
         }
         guard !ids.isEmpty else { return [] }
