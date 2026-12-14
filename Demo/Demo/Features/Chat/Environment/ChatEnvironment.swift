@@ -51,7 +51,6 @@ final class ChatEnvironment {
                 try db.execute(sql: "INSERT INTO migration_meta(key,value) VALUES ('contacts.v1','1')")
             }
             try await legacy?.migrate(into: database)
-            try await ChatMediaStorage(database: database).sweepBeforeOpening(database)
             let repository = ChatMessageRepository(database: database)
             if seed, transport == nil, #available(iOS 16, *) { try await repository.importSamples() }
             // SDK 或自建服务由宿主注入。示例编号只交给本地模拟服务。
@@ -59,12 +58,20 @@ final class ChatEnvironment {
             if let transport {
                 provider = transport
             } else {
+                let audioReply: MockIMProvider.AudioReply?
+                if #available(iOS 26, *) {
+                    let media = ChatMediaStorage(database: database)
+                    audioReply = { try await MockVoiceReply.generate(in: media) }
+                } else {
+                    audioReply = nil
+                }
                 provider = try MockIMProvider(logURL: database.directory.appendingPathComponent("mock.db"),
                                               fault: failFirst ? .reject : nil,
-                                              sequenceFloor: try await repository.sampleSequenceFloor())
+                                              sequenceFloor: try await repository.sampleSequenceFloor(),
+                                              audioReply: audioReply)
             }
             let service = ChatService(database: database, provider: provider)
-            try await service.start()
+            try await service.start(reclaimMedia: transport == nil)
             return service
         }
     }

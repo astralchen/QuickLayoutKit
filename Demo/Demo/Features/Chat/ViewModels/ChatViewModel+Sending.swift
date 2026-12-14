@@ -67,21 +67,7 @@ extension ChatViewModel {
     /// 全批验证后按文档顺序一次性发布；失败不写入部分消息，正文不裁剪。
     @discardableResult
     func sendContents(_ contents: [MessageContent]) -> Bool {
-        var ids: Set<UUID> = []
-        var payloads: [MessageContent] = []
-        for content in contents {
-            switch content {
-            case .attachment(let attachment):
-                guard validates(attachment), ids.insert(attachment.id).inserted else { return false }
-                payloads.append(content)
-            case .userText(let text):
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payloads.append(content) }
-            case .richText(let text):
-                if !text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payloads.append(content) }
-            case .localized: return false
-            }
-        }
-        guard !payloads.isEmpty else { return false }
+        guard let payloads = validatedContents(contents) else { return false }
         let sentAt = clock()
         let firstID = nextMessageID
         for content in payloads {
@@ -95,6 +81,25 @@ extension ChatViewModel {
         publish(reason: .sentMessage)
         for id in firstID..<nextMessageID { startSending(messageID: id) }
         return true
+    }
+
+    /// 两种存储入口共用文档校验和空白片段过滤，不能因数据库拒绝空正文而丢掉同批附件。
+    func validatedContents(_ contents: [MessageContent]) -> [MessageContent]? {
+        var ids: Set<UUID> = []
+        var payloads: [MessageContent] = []
+        for content in contents {
+            switch content {
+            case .attachment(let attachment):
+                guard validates(attachment), ids.insert(attachment.id).inserted else { return nil }
+                payloads.append(content)
+            case .userText(let text):
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payloads.append(content) }
+            case .richText(let text):
+                if !text.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { payloads.append(content) }
+            case .localized: return nil
+            }
+        }
+        return payloads.isEmpty ? nil : payloads
     }
 
     /// 验证附件是否满足进入消息时间线的最低条件。

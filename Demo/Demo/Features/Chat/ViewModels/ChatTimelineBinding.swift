@@ -74,7 +74,9 @@ final class ChatTimelineBinding {
                     self.limit = requestedLimit
                     self.previous = snapshot
                     older = false
-                    model.historyState = snapshot.older == nil ? .exhausted : .idle
+                    // 短会话和空会话沿用原排版，仅在真正翻过页后显示「没有更多历史记录」。
+                    if snapshot.older != nil { model.historyState = .idle }
+                    else { model.historyState = requestedLimit > 38 && !snapshot.messages.isEmpty ? .exhausted : .disabled }
                     model.messages = snapshot.messages
                     model.publish(reason: reason)
                 }

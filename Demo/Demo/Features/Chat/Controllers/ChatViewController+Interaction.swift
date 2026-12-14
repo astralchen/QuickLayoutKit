@@ -270,7 +270,7 @@ extension ChatViewController {
             guard composerView.canSendAudioDraft, photoController.draft == nil, documentController.drafts.isEmpty else { return false }
             guard let attachment = audioController.previewAttachment else { return false }
             if let databaseTimeline {
-                guard !submittingToDatabase else { return false }
+                guard !submittingToDatabase, viewModel.validatedContents([.attachment(attachment)]) != nil else { return false }
                 let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
                 submittingToDatabase = true
                 draftCoordinator?.flush()
@@ -350,12 +350,16 @@ extension ChatViewController {
         }
         if let databaseTimeline {
             guard !submittingToDatabase else { return false }
+            guard let payloads = viewModel.validatedContents(contents) else {
+                presentMediaFailure(.mediaInvalid)
+                return false
+            }
             let snapshot = composerView.persistentDraftSegments
             let media = photoController.draftAttachment
             let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
             submittingToDatabase = true
             draftCoordinator?.flush()
-            let operation = databaseTimeline.submit(contents)
+            let operation = databaseTimeline.submit(payloads)
             Task { [weak self] in
                 defer { release?(); self?.submittingToDatabase = false }
                 do {

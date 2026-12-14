@@ -4,6 +4,9 @@ import GRDB
 /// 模拟服务拥有独立日志。确认丢失时只能查询该日志，不能通过客户端主库猜测是否发送成功。
 actor MockIMProvider: IMProvider {
     enum Fault { case reject, loseConfirmation }
+    /// 合成器由本地演示环境提供。只接收已持久化的资源编号，不持有页面音频控制器。
+    typealias AudioReply = @Sendable () async throws -> IMBody
+    private let audioReply: AudioReply?
     typealias Delay = @Sendable (Int) async throws -> Void
     nonisolated let capabilities: IMCapabilities = [.idempotentSend, .continuousSequence, .receipts, .lookup]
     nonisolated let events: AsyncStream<IMEvent>
@@ -18,9 +21,11 @@ actor MockIMProvider: IMProvider {
     private var epoch = UUID()
 
     init(logURL: URL? = nil, autoReply: Bool = true, fault: Fault? = nil,
-         sequenceFloor: [String: Int64] = [:], delay: @escaping Delay = { try await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }) throws {
+         sequenceFloor: [String: Int64] = [:], audioReply: AudioReply? = nil,
+         delay: @escaping Delay = { try await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }) throws {
         (events, output) = AsyncStream.makeStream(of: IMEvent.self)
         self.sequenceFloor = sequenceFloor
+        self.audioReply = audioReply
         self.delay = delay
         self.autoReply = autoReply
         self.nextFault = fault
@@ -111,19 +116,26 @@ actor MockIMProvider: IMProvider {
             try await delay(300)
             guard current == epoch else { return }
             output.yield(.read(conversation: id, clientID: request.clientID))
+            let attachment: Attachment?
+            if case .custom = request.body { attachment = try ChatMediaStorage.decode(request.body) }
+            else { attachment = nil }
+            if attachment == nil { output.yield(.typing(conversation: id, active: true)) }
+            defer { if attachment == nil && current == epoch { output.yield(.typing(conversation: id, active: false)) } }
+            // 合成与模拟阅读后的等待并行，回复队列仍按原发送顺序提交。
+            async let wait: Void = delay(900)
             let body: IMBody
-            let typing: Bool
-            if case .custom = request.body {
-                body = try ChatMediaStorage.encode(ChatMediaStorage.decode(request.body).simulatedReply())
-                typing = false
+            if let attachment {
+                if case .audio = attachment, let audioReply, let generated = try? await audioReply(),
+                   let value = try? ChatMediaStorage.decode(generated), case .audio = value {
+                    body = generated
+                } else {
+                    body = try ChatMediaStorage.encode(attachment.simulatedReply())
+                }
             } else {
                 body = .localized("imessage.reply.1")
-                typing = true
-                output.yield(.typing(conversation: id, active: true))
             }
-            defer { if typing && current == epoch { output.yield(.typing(conversation: id, active: false)) } }
-            try await delay(900)
-            guard current == epoch else { return }
+            try await wait
+            guard current == epoch, !Task.isCancelled else { return }
             let reply = IMSendRequest(conversation: id, sender: id, clientID: "reply-" + request.clientID,
                                       body: body, time: Int64(Date().timeIntervalSince1970 * 1000),
                                       automaticReplyTo: request.clientID)

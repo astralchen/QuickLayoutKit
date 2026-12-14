@@ -9,7 +9,7 @@
 | 阶段 | 工作内容 | 进度 |
 |---|---|---|
 | P0-A | 让 ChatRegression 全部用例可选择数据库入口，补齐样例、翻页和重试 | 28 项单元测试、3 项 UI 通过 |
-| P0-B | 混合媒体、语音合成及回退、预览、键盘、侧滑取消 | 实施中 |
+| P0-B | 混合媒体、语音合成及回退、预览、键盘、侧滑取消 | 45 项单元通过，UI 见 P0-D |
 | P0-C | 旧目录、UserDefaults、个人背景的一次性导入及冲突保护 | 待验证 |
 | P0-D | 原入口、数据库入口的全套结果和故障复测 | 对照测试中 |
 
@@ -27,6 +27,12 @@ TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcwo
 - 首次编译发现包内资源导入器需要 iOS 17，已给调试样例补上可用性判断。iPhone 17 Pro 模拟器 iOS 26.5 通过 ChatHistoryTests、ChatStoredDraftTests、ChatServiceTests 共 28 项单元测试。
 
 - 同一台模拟器的三项数据库 UI 用例通过。混合媒体草稿经重启恢复后可预览和发送。中文分页实际出现失败、重试、更早记录、到达开头和发送成功五个检查点。长按失败消息可以原位重试，重试后不再显示「重新发送」。日志确认三次均走独立数据库账号。
+
+### P0-B · 混合发送与模拟语音
+
+- 文档发送复用原有校验，跳过纯空白片段，拒绝重复附件和无效文件。短会话不额外显示历史结束提示。草稿、预览、取消返回及键盘继续使用原 UI。
+- 模拟服务通过可注入的语音回复接口调用 AudioController。每条语音单独使用临时目录，将合成文件保存为账号内资源。声线或文件生成失败时复用原件并分配新的附件身份。进程恢复时先补拉再回收孤立文件，防止刚生成但未显示的回复被误删。
+- iPhone 17 Pro 模拟器 iOS 26.5 的 ChatStoredInteractionTests、ChatMediaPersistenceTests、ChatAudioAttachmentTests、ChatEquivalentReplyTests、ChatServiceTests、ChatTimelineTests、ChatDraftTests、ChatMessageStatusTests 共 45 项通过。新用例验证合成成功与失败回退、重开后文件内容、顺序、补拉前文件保护、混合文档校验。可控合成器使用测试字节，不能证明真机声线和录音质量。
 
 ## 首轮结论
 

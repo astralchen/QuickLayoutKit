@@ -40,7 +40,7 @@ actor ChatService {
 
     deinit { listener?.cancel() }
 
-    func start() async throws {
+    func start(reclaimMedia: Bool = false) async throws {
         guard listener == nil else { return }
         let current = epoch
         let stream = provider.events
@@ -54,6 +54,11 @@ actor ChatService {
             try await provider.connect()
             guard current == epoch else { throw CancellationError() }
             try await synchronize()
+            // 模拟端可能已提交合成语音，但客户端进程在收到事件前结束。先补拉再清理，最后才恢复发送。
+            if reclaimMedia {
+                let db = repository.database
+                try await ChatMediaStorage(database: db).sweepBeforeOpening(db)
+            }
             try await recover()
             try await drain()
         } catch {
