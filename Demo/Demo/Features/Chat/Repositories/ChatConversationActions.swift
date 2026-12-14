@@ -1,6 +1,24 @@
+import Foundation
 import GRDB
 
 extension ChatMessageRepository {
+    /// 迟到的转写只更新当前会话中同一条未删除的语音，不重复启动发送或自动回复。
+    func transcribe(_ localID: Int, conversation: String, attachmentID: UUID, text: String) async throws {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        try await database.pool.write { db in
+            guard let row = try Row.fetchOne(db, sql: """
+                SELECT message_id,payload_json FROM message JOIN message_payload USING(message_id)
+                WHERE local_id=? AND conversation_id=? AND msg_type=3 AND is_deleted=0
+                """, arguments: [localID, conversation]) else { return }
+            let payload: String = row["payload_json"]
+            let stored = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8)))
+            guard stored.id == attachmentID else { return }
+            try db.execute(sql: "UPDATE message_voice SET transcript=?,transcript_status=1 WHERE message_id=? AND transcript IS NULL",
+                           arguments: [text, row["message_id"] as String])
+        }
+    }
+
     func retryIdentity(_ localID: Int, in conversation: String) async throws -> String {
         try await database.pool.read { db in
             guard let id = try String.fetchOne(db, sql: """
@@ -22,7 +40,9 @@ extension ChatMessageRepository {
                 SELECT count(*) FROM message WHERE conversation_id=? AND is_deleted=0 AND direction=2 AND read_status=0
                 """ + filter, arguments: args) ?? 0
             try db.execute(sql: "DELETE FROM pending_job WHERE job_type=1 AND ref_id IN (\(targets))", arguments: args)
-            try db.execute(sql: "DELETE FROM message_text WHERE message_id IN (\(targets))", arguments: args)
+            for table in ["message_text", "message_payload", "message_media_item", "message_voice", "message_file"] {
+                try db.execute(sql: "DELETE FROM \(table) WHERE message_id IN (\(targets))", arguments: args)
+            }
             try db.execute(sql: "UPDATE message SET is_deleted=1 WHERE conversation_id=? AND is_deleted=0" + filter, arguments: args)
             try Self.refresh(db, conversation: conversation, unreadDelta: -unread)
             if localID == nil {

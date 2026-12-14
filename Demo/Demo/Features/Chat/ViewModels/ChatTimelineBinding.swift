@@ -57,14 +57,16 @@ final class ChatTimelineBinding {
     }
 
     func send(_ contents: [MessageContent]) async throws {
-        let bodies = try contents.map { content -> IMBody in
-            switch content {
-            case .userText(let value): return .text(value)
-            case .richText(let value): return .rich(value)
-            case .localized, .attachment: throw IMFailure.unsupported
-            }
+        let service = try await environment.service.value
+        let storage = ChatMediaStorage(database: service.repository.database)
+        try await storage.prepare(contents) { [conversation] bodies in
+            try await service.send(bodies, to: conversation)
         }
-        try await environment.service.value.send(bodies, to: conversation)
+    }
+
+    func transcribe(_ localID: Int, attachmentID: UUID, text: String) async throws {
+        let service = try await environment.service.value
+        try await service.repository.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
     }
 
     func retry(_ localID: Int) async throws {

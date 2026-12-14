@@ -142,8 +142,9 @@ actor ChatService {
     private func claim() async throws -> Attempt? {
         try await repository.database.pool.write { db -> Attempt? in
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT m.*,t.text,t.rich_text_json,t.localization_key,j.job_id FROM pending_job j
-                JOIN message m ON m.message_id=j.ref_id JOIN message_text t ON m.message_id=t.message_id
+                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.job_id FROM pending_job j
+                JOIN message m ON m.message_id=j.ref_id LEFT JOIN message_text t ON m.message_id=t.message_id
+                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
                 WHERE j.job_type=1 AND j.status=0 AND m.is_deleted=0 AND m.send_status=0
                 AND (j.next_retry_at IS NULL OR j.next_retry_at<=?) ORDER BY m.local_id LIMIT 1
                 """, arguments: [ChatMessageRepository.now]) else { return nil }

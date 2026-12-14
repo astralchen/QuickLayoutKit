@@ -258,10 +258,20 @@ extension ChatViewController {
             return true
 
         case .sendAttachmentDraft:
-            guard databaseTimeline == nil else { return false }
             guard composerView.canSendAudioDraft, photoController.draft == nil, documentController.drafts.isEmpty else { return false }
-            guard let attachment = audioController.previewAttachment,
-                  viewModel.sendAttachment(attachment) else {
+            guard let attachment = audioController.previewAttachment else { return false }
+            if let databaseTimeline {
+                guard !submittingToDatabase else { return false }
+                let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
+                submittingToDatabase = true
+                performDatabaseAction { [weak self] in
+                    defer { release?(); self?.submittingToDatabase = false }
+                    try await databaseTimeline.send([.attachment(attachment)])
+                    _ = self?.audioController.commitPreviewAttachment(id: attachment.id)
+                }
+                return false
+            }
+            guard viewModel.sendAttachment(attachment) else {
                 return false
             }
             return audioController.commitPreviewAttachment(id: attachment.id)
@@ -330,12 +340,19 @@ extension ChatViewController {
         if let databaseTimeline {
             guard !submittingToDatabase else { return false }
             let snapshot = composerView.persistentDraftSegments
+            let media = photoController.draftAttachment
+            let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
             submittingToDatabase = true
             Task { [weak self] in
-                defer { self?.submittingToDatabase = false }
+                defer { release?(); self?.submittingToDatabase = false }
                 do {
                     try await databaseTimeline.send(contents)
-                    self?.composerView.finishStoredSend(ifUnchanged: snapshot)
+                    guard let self, !hasCleanedUpChat else { return }
+                    if media != nil && photoController.draftAttachment == media { _ = photoController.commitDraft() }
+                    if composerView.persistentDraftSegments == snapshot {
+                        documentController.commit(ids)
+                        composerView.finishStoredSend(ifUnchanged: snapshot)
+                    }
                 } catch {
                     self?.presentMediaFailure(.mediaInvalid)
                 }

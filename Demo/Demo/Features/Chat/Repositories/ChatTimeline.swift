@@ -25,11 +25,11 @@ extension ChatMessageRepository {
     /// 查询整页所需的正文与回执，避免逐条读取内容表。外连接保留空会话。
     private static let fields = """
         m.local_id,m.sort_bucket,m.sort_seq,m.direction,m.local_time,m.send_status,m.delivery_status,
-        m.msg_type,m.message_id,t.text,t.rich_text_json,t.localization_key,
+        m.msg_type,m.message_id,p.payload_json,v.transcript,t.text,t.rich_text_json,t.localization_key,
         EXISTS(SELECT 1 FROM message_receipt r WHERE r.message_id=m.message_id AND r.receipt_type=2) AS peer_read
         """
 
-    private static func message(_ row: Row) throws -> Message {
+    private func message(_ row: Row) throws -> Message {
         let outgoing = row["direction"] as Int == 1
         let state: MessageDeliveryState?
         if !outgoing { state = nil }
@@ -44,7 +44,16 @@ extension ChatMessageRepository {
             }
         }
         let body: MessageContent
-        if let key: String = row["localization_key"] { body = .localized(key: key) }
+        if let payload: String = row["payload_json"] {
+            let media = ChatMediaStorage(database: database)
+            let stored = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8)))
+            var attachment = try stored.mappingDraftFiles(media.resolve)
+            if case .audio(var audio) = attachment, let transcript: String = row["transcript"] {
+                audio.transcript = transcript
+                attachment = .audio(audio)
+            }
+            body = .attachment(attachment)
+        } else if let key: String = row["localization_key"] { body = .localized(key: key) }
         else if let json: String = row["rich_text_json"] {
             body = .richText(try JSONDecoder().decode(MessageText.self, from: Data(json.utf8)))
         } else if let text: String = row["text"] { body = .userText(text) }
@@ -55,7 +64,7 @@ extension ChatMessageRepository {
     }
 
     /// 降序多读一行判断是否还有更早的记录，按界面需要的时间正序返回。
-    private static func page(_ db: Database, conversation: String, before: ChatTimeline.Cursor?,
+    private func page(_ db: Database, conversation: String, before: ChatTimeline.Cursor?,
                              limit: Int) throws -> ChatTimeline {
         guard (1...10000).contains(limit) else { throw IMFailure.invalidContent }
         var filter = ""
@@ -66,7 +75,9 @@ extension ChatMessageRepository {
         }
         arguments += [limit + 1]
         let rows = try Row.fetchAll(db, sql: """
-            SELECT \(fields) FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
+            SELECT \(Self.fields) FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
+            LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
+            LEFT JOIN message_voice v ON v.message_id=m.message_id
             WHERE m.conversation_id=? AND m.is_deleted=0 \(filter)
             ORDER BY m.sort_bucket DESC,m.sort_seq DESC,m.local_id DESC LIMIT ?
             """, arguments: arguments)
@@ -79,12 +90,12 @@ extension ChatMessageRepository {
     }
 
     func page(_ conversation: String, before: ChatTimeline.Cursor? = nil, limit: Int = 38) async throws -> ChatTimeline {
-        try await database.pool.read { try Self.page($0, conversation: conversation, before: before, limit: limit) }
+        try await database.pool.read { try self.page($0, conversation: conversation, before: before, limit: limit) }
     }
 
     func timeline(_ conversation: String, limit: Int) -> AsyncValueObservation<ChatTimeline> {
         ValueObservation.tracking { db in
-            try Self.page(db, conversation: conversation, before: nil, limit: limit)
+            try self.page(db, conversation: conversation, before: nil, limit: limit)
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -97,11 +108,13 @@ extension ChatMessageRepository {
                 LEFT JOIN conversation_local_state s ON c.conversation_id=s.conversation_id
                 LEFT JOIN message m ON c.last_message_id=m.message_id
                 LEFT JOIN message_text t ON t.message_id=m.message_id
+                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
+                LEFT JOIN message_voice v ON v.message_id=m.message_id
                 WHERE c.is_hidden=0
                 ORDER BY c.is_pinned DESC,c.sort_ts DESC,c.conversation_id
                 """).map { row in
                     ChatInboxRow(conversation: row["conversation_id"],
-                                 last: (row["local_id"] as Int64?) == nil ? nil : try Self.message(row),
+                                 last: (row["local_id"] as Int64?) == nil ? nil : try self.message(row),
                                  unread: row["unread_count"], manualUnread: row["manual"],
                                  pinned: row["is_pinned"], muted: row["is_muted"])
                 }

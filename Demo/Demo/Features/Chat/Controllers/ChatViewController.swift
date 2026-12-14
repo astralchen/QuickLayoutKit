@@ -145,7 +145,9 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     lazy var audioTranscription = AudioTranscriptionCoordinator(
         transcriber: audioFileTranscriber
     ) { [weak self] messageID, attachmentID, text in
-        self?.viewModel.updateAudioTranscript(text, messageID: messageID, attachmentID: attachmentID)
+        if let binding = self?.databaseTimeline {
+            self?.performDatabaseAction { try await binding.transcribe(messageID, attachmentID: attachmentID, text: text) }
+        } else { self?.viewModel.updateAudioTranscript(text, messageID: messageID, attachmentID: attachmentID) }
     }
 
     /// 提供系统键盘可见性、几何和动画上下文的观察对象。

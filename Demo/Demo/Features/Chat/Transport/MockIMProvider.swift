@@ -109,12 +109,21 @@ actor MockIMProvider: IMProvider {
             try await delay(300)
             guard current == epoch else { return }
             output.yield(.read(conversation: id, clientID: request.clientID))
-            output.yield(.typing(conversation: id, active: true))
-            defer { if current == epoch { output.yield(.typing(conversation: id, active: false)) } }
+            let body: IMBody
+            let typing: Bool
+            if case .custom = request.body {
+                body = try ChatMediaStorage.encode(ChatMediaStorage.decode(request.body).simulatedReply())
+                typing = false
+            } else {
+                body = .localized("imessage.reply.1")
+                typing = true
+                output.yield(.typing(conversation: id, active: true))
+            }
+            defer { if typing && current == epoch { output.yield(.typing(conversation: id, active: false)) } }
             try await delay(900)
             guard current == epoch else { return }
             let reply = IMSendRequest(conversation: id, sender: id, clientID: "reply-" + request.clientID,
-                                      body: .localized("imessage.reply.1"), time: Int64(Date().timeIntervalSince1970 * 1000),
+                                      body: body, time: Int64(Date().timeIntervalSince1970 * 1000),
                                       automaticReplyTo: request.clientID)
             let (message, _) = try await append(reply)
             if current == epoch { output.yield(.message(message)) }

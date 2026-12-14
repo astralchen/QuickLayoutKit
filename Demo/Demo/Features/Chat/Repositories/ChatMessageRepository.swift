@@ -71,17 +71,22 @@ struct ChatMessageRepository: Sendable {
         let text = request.body.summary
         var rich: String?
         var key: String?
+        var attachment: Attachment?
         switch request.body {
         case .text: break
         case .localized(let value): key = value
         case .rich(let value): rich = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
-        case .custom: throw IMFailure.unsupported
+        case .custom: attachment = try ChatMediaStorage.decode(request.body)
         }
         try db.execute(sql: """
             INSERT INTO message(message_id,conversation_id,sender_id,client_msg_id,msg_type,direction,send_status,local_time)
-            VALUES(?,?,?,?,1,?,?,?)
+            VALUES(?,?,?,?,?,?,?,?)
             """, arguments: [id, request.conversation, request.sender, request.clientID,
-                             incoming ? 2 : 1, incoming ? 2 : 0, request.time])
+                             attachment?.databaseType ?? 1, incoming ? 2 : 1, incoming ? 2 : 0, request.time])
+        if let attachment, case .custom(_, _, let payload) = request.body {
+            try ChatMediaStorage.register(attachment, messageID: id, payload: payload, db: db)
+            return id
+        }
         try db.execute(sql: "INSERT INTO message_text(message_id,text,rich_text_json,localization_key) VALUES (?,?,?,?)",
                        arguments: [id, text, rich, key])
         return id
@@ -157,12 +162,15 @@ struct ChatMessageRepository: Sendable {
 
     static func request(_ row: Row) throws -> IMSendRequest {
         let body: IMBody
-        if let key: String = row["localization_key"] {
+        if let payload: String = row["payload_json"] {
+            body = .custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8))
+        } else if let key: String = row["localization_key"] {
             body = .localized(key)
         } else if let json: String = row["rich_text_json"] {
             body = .rich(try JSONDecoder().decode(MessageText.self, from: Data(json.utf8)))
         } else {
-            body = .text(row["text"])
+            guard let text: String = row["text"] else { throw IMFailure.invalidContent }
+            body = .text(text)
         }
         guard let client: String = row["client_msg_id"] else { throw IMFailure.invalidContent }
         return IMSendRequest(conversation: row["conversation_id"], sender: row["sender_id"],

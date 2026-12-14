@@ -44,6 +44,7 @@ final class ChatEnvironment {
                 }
                 try db.execute(sql: "INSERT INTO migration_meta(key,value) VALUES ('contacts.v1','1')")
             }
+            try await ChatMediaStorage(database: database).sweepBeforeOpening(database)
             try await service.start()
             return service
         }
