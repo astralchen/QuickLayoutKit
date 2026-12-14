@@ -1,0 +1,103 @@
+# QuickLayoutKit 聊天模块数据库化及 IM 架构实施方案
+
+分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
+
+## 目标与边界
+
+让 Demo 私聊在没有网络、账户密钥和第三方 SDK 时完整运行。用自有数据库管理消息、会话、未读、草稿、设置和媒体引用。保持 UIKit 的布局、键盘、菜单、预览、滚动锚点、导航和语言切换。语音房公屏、视频模块、真实后台、APNs、云备份及正式密钥管理另立项目。框架根 Package.swift 不依赖聊天模块。
+
+- [v3 数据字典及迁移设计](mobile_wechat_database_design_field_comments.md)
+- [独立 GRDB / SQLCipher 验证工程](../Experiments/DatabaseDesignValidation/README.md)
+- [现有交互规格](ChatUIDesignSpec-2026-11-04.md)
+
+## 里程碑
+
+| 阶段 | 状态 | 范围与交付 | 通过条件 |
+|---|---|---|---|
+| 0 | 定向基线通过 | 固定旧版本行为和测试入口 | 留下可复跑的基线、已知失败和环境 |
+| 1 | 待实施 | Demo 独立依赖、账号目录、v3 基线与 v4 迁移 | 建库、重开、升级、回滚、隔离、外键和完整性通过 |
+| 2 | 待实施 | 仓库、发件队列、通信契约与 Mock | 无 UI 发送、回复、重试、回执、重复及乱序合并 |
+| 3 | 待实施 | 联系人、会话、文本、富文本、历史分页 | 重启保留状态，列表与详情一致，滚动锚点稳定 |
+| 4 | 待实施 | 持久化媒体、有序组、资源租约 | 重开原件、配对视频、封面、语音及转写，安全回收共享资源 |
+| 5 | 待实施 | 草稿、偏好、背景、旧数据及一次性示例导入 | 迁移可重入，失败保留原件，发送不覆盖新编辑 |
+| 6 | 待实施 | 删除、清空、恢复、离线补拉 | 迟到回调不复活删除项，重启无重复，无悬空任务 |
+| 7 | 待实施 | FTS5、文件反查及定位 | 中文检索、转写更新、删除过滤、派生库重建 |
+| 8 | 待实施 | 多 Scene、性能及设备回归 | 同账号数据同步，选择和阅读位置独立，性能实测 |
+| 9 | 待实施 | 更换测试适配器、清理旧路径 | 统一契约复测，无密钥离线 Demo，完整交互回归 |
+
+每阶段先运行领域测试，再按影响面复跑原有单元与 UI 测试。发现新增回归先修复再切换默认路径。阶段 3 至 5 未贯通时，受控开发入口用于集成验证，默认路径须能完整发送和恢复现有内容。不能把旧路径的通过结果作为新路径已通过的证据。
+
+## 数据边界
+
+```mermaid
+flowchart LR
+    V[Scene 及聊天界面] -->|命令| S[账号级聊天服务]
+    S --> R[仓库及事务]
+    R --> DB[(main.db)]
+    DB -->|观察查询结果| V
+    S <-->|请求及事件| P[IMProvider]
+    P --> M[本地模拟]
+    P -.-> T[第三方 SDK]
+    P -.-> C[自建 HTTP 或 WebSocket]
+    R --> F[媒体持久化目录]
+    DB --> J[持久化任务]
+    J --> I[可重建索引]
+```
+
+- 账号持有连接池、通信、同步服务和任务处理器。切换账号取消旧订阅并校验代次。Scene 独立持有目录选择、导航、键盘、菜单、正在输入、阅读位置。退出页面只结束展示工作。
+- 数据库写入串行，查询和文件准备离开主线程。事务中禁止等待网络及媒体解码。跨并发域只传业务值。页面只保存已加载的消息窗口。
+- 主库按账号分目录。search.db 和 file_index.db 可删除重建。强一致数据全部在主库提交。派生任务可以重复执行，结果返回前回查主库有效性。
+- 版本 v3 按已有主库 39 张表冻结。v4 保留历史身份和索引，支持媒体组、语音波形、语义文本、草稿修订号、附件关系、手动未读及清空边界。结构版本、旧数据导入和示例初始化各有独立标记。未知或损坏的库应报错，禁止自动覆盖。
+- 账号、联系人、会话使用稳定业务 ID。message_id 对应消息，local_id 对应本机行号，client_msg_id 在重试时不变。查询客户端身份、会话内后台身份和序号，若命中多个不同记录，整批回滚并核对。消息确认、回执、入站阅读分开记录。
+- 沿用 (sort_bucket, sort_seq, local_id) 复合游标，首页 38 条，再向前每页 20 条。查询返回原始 ID 和真实状态。收到确认后按 ID 保持阅读锚点。历史分页、远端增量游标、会话连续序号分别管理。无连续序号的服务需实现独立排序和补拉策略。
+
+## 写入与恢复
+
+1. 提交时捕获发送批次、编辑版本及附件身份。按文档顺序校验所有载荷，准备文件后，在主库一次提交消息、内容、资源关系、发件任务、会话摘要和对应版本的草稿消费。失败时保留输入和原件。
+2. 账号服务领取任务，执行传输，在新事务中按尝试身份确认。失败重试保留原时间及身份。若结果未知，先查询或同步，缺少幂等保证时禁止盲目重发。收到消息只增加一次未读，送达与已读只前进。阅读条件保留“当前活动且最新入站气泡可见”。
+3. 同一会话的手动未读与真实未读分离。摘要优先显示非空草稿，草稿编辑不改变最后消息时间。删除最后消息时回退上一条。清空保留草稿和设置，删除会话清理二者并隐藏入口。保留必要身份、代次及清除边界，拒绝旧请求和重放。
+4. 编辑器继续使用 300 ms 防抖。附件就绪、清空、离开页面、切换会话及进入后台立即提交。草稿按修订号写入，旧任务不能覆盖新编辑。导入旧 draft.json、UserDefaults、壁纸及 historyCleared 后校验，成功前保留源数据。旧进程已丢失的内存消息无法找回。
+5. 临时文件由页面管理。持久化文件先暂存、校验并转入账号目录，再提交相对路径。回滚或重启时检查孤立文件。所有消息、草稿和预览租约均释放后才可物理删除。混合媒体保留顺序、缩略图和 Live Photo 配对视频。语言切换仅重新解析系统和示例语义。
+6. 全文检索覆盖文字、富文本、文件名、链接和语音转写。索引使用主库 local_id，按会话过滤，定位时查询目标附近窗口。缓存清理不能影响持久化原件。
+
+## 通信契约与故障演练
+
+连接、收发、事件、凭证、历史、回执和媒体通过业务协议隔离。统一确认包含客户端 ID、后台 ID、时间、可选序号。额外能力按适配器声明，不能把后台接受当成对方送达。模拟服务不直接修改客户端主库或页面。默认沿用约 250 ms 发送、300 ms 已读和 900 ms 回复准备，保留同类附件回复、语音合成回退和首次失败参数。
+
+测试要覆盖离线重连、延迟、明确失败、ACK 丢失、推送重放、乱序、回执先到、分页重叠、历史缺口、上传中断、进程重启、资源缺失及会话删除后迟到回复。使用第二套受限适配器验证不支持撤回、查询或连续序号时的行为。真实服务能力需接入后单独验收。
+
+## 上线前验证清单
+
+- [ ] 文字、富文本、混合附件、Live Photo、文件、链接、语音、波形与转写重启恢复。
+- [ ] 失败重试、强制退出、磁盘写入失败、切换账号和多窗口并发编辑。
+- [ ] 草稿、背景、置顶、免打扰、备注、未读、清空和重建会话。
+- [ ] 消息菜单、键盘、取消侧滑、历史加载、预览、聊天设置和分栏切换。
+- [ ] iPhone 小屏、iPhone 14、Duo、iPad 多窗口，另测真机语音、相册和 Live Photo。模拟器与真机分别记录。
+- [ ] Release 冷热测试分开测量，目标 1,000 会话、单会话 10 万、全库 100 万行。首屏 38 条及会话列表 P95 ≤ 50 ms，历史 20 条 ≤ 30 ms，文本事务 ≤ 20 ms，常用词检索 ≤ 200 ms。分开记录数据库与 UI 耗时。
+- [ ] 运行 Demo 的聊天单元测试、ChatRegression 及未包含在该 scheme 中的历史分页和设置 UI 测试。检查 Swift Package 自身未引入 GRDB。
+
+## 实施记录
+
+### 2026-12-14 · 阶段 0
+
+在 183302e 原始应用产物、iPhone 14 模拟器（iOS 26.5）上，Swift Testing 共 137 项通过。套件为 ChatDraftTests、ChatHistoryTests（含分页扩展）、ChatLivePhotoTests、ChatMediaTests、ChatMessageDeletionTests、ChatMessageStatusTests、ChatRichTextTests、ConversationDirectoryTests。
+
+另有 4 项 UI 测试通过。分页用例属于 ChatKeyboardUITests，首次按文件名筛选时未选中，已使用原 xctestrun 单独补跑。以下是同范围复测命令，替换目标设备 ID 即可。
+
+```sh
+xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO test \
+  -only-testing:DemoTests/ChatMessageStatusTests \
+  -only-testing:DemoTests/ChatMessageDeletionTests \
+  -only-testing:DemoTests/ChatHistoryTests \
+  -only-testing:DemoTests/ChatDraftTests \
+  -only-testing:DemoTests/ConversationDirectoryTests \
+  -only-testing:DemoTests/ChatMediaTests \
+  -only-testing:DemoTests/ChatLivePhotoTests \
+  -only-testing:DemoTests/ChatRichTextTests \
+  -only-testing:DemoUITests/ConversationNavigationUITests/testCreateSendSearchAndReopen \
+  -only-testing:DemoUITests/ChatDraftUITests/testDraftSurvivesBackAndRelaunchThenSendingClearsIt \
+  -only-testing:DemoUITests/ChatSettingsUITests/testSettingsRoundTripAndClearKeepsDraft \
+  -only-testing:DemoUITests/ChatKeyboardUITests/testHistoryPaginationChineseWithRetry
+```
+
+这组用例不等于完整 ChatRegression。旧代码将页面退出视为发送结束，迁移时要单独覆盖账号任务的存活和显式删除后的取消。
