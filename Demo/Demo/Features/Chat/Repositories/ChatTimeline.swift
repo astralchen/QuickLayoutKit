@@ -29,7 +29,7 @@ extension ChatMessageRepository {
         EXISTS(SELECT 1 FROM message_receipt r WHERE r.message_id=m.message_id AND r.receipt_type=2) AS peer_read
         """
 
-    private func message(_ row: Row) throws -> Message {
+    private func message(_ row: Row, in db: Database) throws -> Message {
         let outgoing = row["direction"] as Int == 1
         let state: MessageDeliveryState?
         if !outgoing { state = nil }
@@ -57,7 +57,13 @@ extension ChatMessageRepository {
         else if let json: String = row["rich_text_json"] {
             body = .richText(try JSONDecoder().decode(MessageText.self, from: Data(json.utf8)))
         } else if let text: String = row["text"] { body = .userText(text) }
-        else { throw IMFailure.unsupported }
+        else if let value = try ChatMediaStorage(database: database).legacyAttachment(
+            db, messageID: row["message_id"], type: row["msg_type"]
+        ) {
+            body = .attachment(value)
+        } else if (2...5).contains(row["msg_type"] as Int) {
+            body = .localized(key: "imessage.preview.unavailable")
+        } else { throw IMFailure.unsupported }
         return Message(id: row["local_id"], direction: outgoing ? .outgoing : .incoming,
                        content: body, sentAt: Date(timeIntervalSince1970: Double(row["local_time"] as Int64) / 1000),
                        deliveryState: state)
@@ -86,7 +92,7 @@ extension ChatMessageRepository {
             let last = rows[limit - 1]
             cursor = .init(bucket: last["sort_bucket"], sequence: last["sort_seq"], row: last["local_id"])
         }
-        return ChatTimeline(messages: try rows.prefix(limit).reversed().map(message), older: cursor)
+        return ChatTimeline(messages: try rows.prefix(limit).reversed().map { try message($0, in: db) }, older: cursor)
     }
 
     func page(_ conversation: String, before: ChatTimeline.Cursor? = nil, limit: Int = 38) async throws -> ChatTimeline {
@@ -124,7 +130,7 @@ extension ChatMessageRepository {
                                                       pinned: row["is_pinned"], wallpaper: wallpaper ?? .system,
                                                       historyCleared: (row["cleared_at"] as Int64?) != nil)
                     return ChatInboxRow(conversation: id,
-                                 last: (row["local_id"] as Int64?) == nil ? nil : try self.message(row),
+                                 last: (row["local_id"] as Int64?) == nil ? nil : try self.message(row, in: db),
                                  unread: row["unread_count"], manualUnread: row["manual"],
                                  preferences: preferences, draft: try draft.map { try ChatDraftRepository.decode($0, for: id) })
                 }
@@ -146,7 +152,7 @@ extension ChatMessageRepository {
                 LEFT JOIN message_voice v ON v.message_id=m.message_id
                 WHERE m.conversation_id=? AND m.is_deleted=0 AND (m.sort_bucket,m.sort_seq,m.local_id)>=(?,?,?)
                 ORDER BY m.sort_bucket,m.sort_seq,m.local_id LIMIT ?
-                """, arguments: [conversation, cursor.bucket, cursor.sequence, localID, radius + 1]).map(self.message)
+                """, arguments: [conversation, cursor.bucket, cursor.sequence, localID, radius + 1]).map { try self.message($0, in: db) }
             return earlier + newer
         }
     }

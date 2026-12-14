@@ -60,14 +60,35 @@ extension ChatMediaStorage {
                 let attachment = try Self.decode(.custom(type: Self.payloadType, version: 1, payload: Data(json.utf8)))
                 keep.formUnion(attachment.localFileURLs.map(\.lastPathComponent))
             }
-            keep.formUnion(try String.fetchAll(db, sql: "SELECT media_id FROM draft_attachment"))
+            // 旧版图片、语音、视频、文档只有结构化关联。资源 ID 不一定是文件名，缩略图也可能共享。
+            let resources = try Row.fetchCursor(db, sql: """
+                WITH refs AS (
+                    SELECT message_id,media_id FROM message_image
+                    UNION ALL SELECT message_id,media_id FROM message_voice
+                    UNION ALL SELECT message_id,media_id FROM message_video
+                    UNION ALL SELECT message_id,media_id FROM message_file
+                    UNION ALL SELECT message_id,media_id FROM message_media_item
+                    UNION ALL SELECT message_id,paired_video_media_id FROM message_media_item
+                ), live AS (
+                    SELECT refs.media_id FROM refs JOIN message USING(message_id) WHERE message.is_deleted=0
+                    UNION ALL SELECT media_id FROM draft_attachment
+                )
+                SELECT r.local_path,r.thumb_path FROM live JOIN media_resource r USING(media_id)
+                """)
+            while let row = try resources.next() {
+                if let path: String = row["local_path"] { keep.insert(path) }
+                if let thumb: String = row["thumb_path"] { keep.insert(thumb) }
+            }
             return keep
         }
-        guard FileManager.default.fileExists(atPath: root.path) else { return }
+        guard FileManager.default.fileExists(atPath: root.path),
+              try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { return }
         for url in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
             let token = url.pathExtension == "part" ? url.deletingPathExtension() : url
+            // 只回收本模块生成的普通文件，不能递归删除恰好以 UUID 命名的旧资源子目录。
             guard UUID(uuidString: token.deletingPathExtension().lastPathComponent) != nil,
-                  !live.contains(url.lastPathComponent) else { continue }
+                  !live.contains(url.lastPathComponent),
+                  try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
             try FileManager.default.removeItem(at: url)
         }
     }

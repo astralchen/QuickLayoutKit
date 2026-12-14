@@ -8,12 +8,15 @@ extension ChatMessageRepository {
         guard !text.isEmpty else { return }
         try await database.pool.write { db in
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT message_id,payload_json FROM message JOIN message_payload USING(message_id)
+                SELECT message_id,payload_json FROM message LEFT JOIN message_payload USING(message_id)
                 WHERE local_id=? AND conversation_id=? AND msg_type=3 AND is_deleted=0
                 """, arguments: [localID, conversation]) else { return }
-            let payload: String = row["payload_json"]
-            let stored = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8)))
-            guard stored.id == attachmentID else { return }
+            if let payload: String = row["payload_json"] {
+                let stored = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8)))
+                guard stored.id == attachmentID else { return }
+            } else {
+                guard ChatMediaStorage.legacyID(row["message_id"]) == attachmentID else { return }
+            }
             try db.execute(sql: "UPDATE message_voice SET transcript=?,transcript_status=1 WHERE message_id=? AND transcript IS NULL",
                            arguments: [text, row["message_id"] as String])
         }
@@ -40,7 +43,8 @@ extension ChatMessageRepository {
                 SELECT count(*) FROM message WHERE conversation_id=? AND is_deleted=0 AND direction=2 AND read_status=0
                 """ + filter, arguments: args) ?? 0
             try db.execute(sql: "DELETE FROM pending_job WHERE job_type=1 AND ref_id IN (\(targets))", arguments: args)
-            for table in ["message_text", "message_payload", "message_media_item", "message_voice", "message_file"] {
+            for table in ["message_text", "message_payload", "message_media_item", "message_image", "message_video",
+                          "message_voice", "message_file"] {
                 try db.execute(sql: "DELETE FROM \(table) WHERE message_id IN (\(targets))", arguments: args)
             }
             try db.execute(sql: "UPDATE message SET is_deleted=1 WHERE conversation_id=? AND is_deleted=0" + filter, arguments: args)
