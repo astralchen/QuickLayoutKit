@@ -257,6 +257,17 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         app.buttons["imessage.media.preview.close"].tap()
     }
 
+    /// 照片面板打开时系统会把下层按钮标成不可命中，用窗口坐标点击输入栏内可见的缩略图。
+    @MainActor private func tapVisibleDraft(_ preview: XCUIElement, in app: XCUIApplication) {
+        let frame = preview.frame
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let window = app.windows.firstMatch
+        let composer = app.otherElements["imessage.composer"].frame
+        XCTAssertTrue(composer.contains(center), "缩略图必须位于输入栏内")
+        window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: center.x - window.frame.minX, dy: center.y - window.frame.minY)).tap()
+    }
+
     /// 经过系统选择器导入真实相册实况，输入栏和全屏预览都必须保持照片身份。
     @MainActor func testSystemLivePhotoSelectionKeepsPhotoDraft() throws {
         let app = chat(fixture: "none")
@@ -266,14 +277,20 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 15))
         let live = photos.matching(NSPredicate(format: "label CONTAINS[c] %@ OR label CONTAINS[c] %@", "实况", "Live Photo")).firstMatch
         guard live.exists else { throw XCTSkip("当前照片选择器可见范围内没有实况照片") }
-        live.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+        let grabber = app.buttons["表单控制柄"]
+        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return }
+        pickerCoordinate(for: live, in: sheet, app: app).tap()
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         // 首次读取原始实况时由设备使用者选择相册授权范围。
         XCTAssertTrue(preview.waitForExistence(timeout: 120))
         XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "imessage.composer.media.", "视频")).count, 0)
+        // 缩略图可能早于原件和配对视频就绪，须等输入栏完成导入再打开。
+        expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: app.buttons["imessage.composer.send"])
+        waitForExpectations(timeout: 20)
         captureLivePhoto(app, "系统实况导入-输入栏")
-        preview.tap()
+        tapVisibleDraft(preview, in: app)
         // 允许读取所选原始资源后，循环效果照片也应保留真正的实况配对。
         XCTAssertTrue(app.staticTexts["图片"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["imessage.preview.live"].waitForExistence(timeout: 15))
@@ -1103,6 +1120,38 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         capture(app, "文字高度-发送后收起")
     }
 
+    /// 首次使用时说明页会遮住照片。先关闭说明，再读取网格落稳后的坐标。
+    @MainActor private func photoPickerSheet(in app: XCUIApplication, grabber: XCUIElement) -> XCUIElement? {
+        let sheet = app.otherElements.allElementsBoundByIndex.first {
+            let frame = $0.frame
+            return frame.minY > grabber.frame.minY && frame.minY < grabber.frame.maxY
+                && frame.width < app.frame.width && frame.width > app.frame.width * 0.8 && frame.height > 200
+        }
+        XCTAssertNotNil(sheet)
+        guard let sheet else { return nil }
+        if app.textViews["私密访问照片"].exists {
+            let confirmation = app.buttons["好"]
+            XCTAssertTrue(confirmation.exists)
+            pickerCoordinate(for: confirmation, in: sheet, app: app).tap()
+            XCTAssertTrue(app.textViews["私密访问照片"].waitForNonExistence(timeout: 5))
+        }
+        return sheet
+    }
+
+    /// 系统照片扩展可能返回面板内坐标，按实际宿主宽度映射到屏幕。
+    @MainActor private func pickerCoordinate(
+        for element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication
+    ) -> XCUICoordinate {
+        let frame = element.frame
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let scale = sheet.frame.width / app.frame.width
+        let point = sheet.frame.contains(center) ? center : CGPoint(
+            x: sheet.frame.minX + center.x * scale, y: sheet.frame.minY + center.y * scale
+        )
+        return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x, dy: point.y))
+    }
+
     /// 从系统照片面板真实连续选图，覆盖首次展开、追加与清空。
     @MainActor func testMediaDraftSelectionAnimationFromPhotoSheet() {
         let app = chat(fixture: "empty")
@@ -1114,45 +1163,14 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview."))
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.remove."))
         let send = app.buttons["imessage.composer.send"]
-        // Photos 扩展的 AX frame 是面板内坐标；先从真实宿主 frame 映射到屏幕。
-        // 不假设列数，系统可按设备和版本显示三列或五列。
         let photos = app.images.matching(identifier: "PXGGridLayout-Info")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "照片"))
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 5))
-        let sheet = app.otherElements.allElementsBoundByIndex.first {
-            let frame = $0.frame
-            return frame.minY > grabber.frame.minY && frame.minY < grabber.frame.maxY
-                && frame.width < app.frame.width && frame.width > app.frame.width * 0.8 && frame.height > 200
-        }
-        XCTAssertNotNil(sheet)
-        guard let sheet else { return }
-        // 新安装的系统选择器会先显示隐私说明；关闭说明后才可点击背后的照片。
-        if app.textViews["私密访问照片"].exists {
-            let confirmation = app.buttons["好"]
-            XCTAssertTrue(confirmation.exists)
-            let frame = confirmation.frame
-            let scale = sheet.frame.width / app.frame.width
-            let center = CGPoint(x: frame.midX, y: frame.midY)
-            let point = sheet.frame.contains(center) ? center : CGPoint(
-                x: sheet.frame.minX + center.x * scale,
-                y: sheet.frame.minY + center.y * scale
-            )
-            app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
-            XCTAssertTrue(app.textViews["私密访问照片"].waitForNonExistence(timeout: 5))
-        }
+        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return }
         for column in 0..<3 {
             let photo = photos.element(boundBy: column)
             XCTAssertTrue(photo.exists)
-            let frame = photo.frame
-            let scale = sheet.frame.width / app.frame.width
-            let center = CGPoint(x: frame.midX, y: frame.midY)
-            let screenPoint = sheet.frame.contains(center) ? center : CGPoint(
-                x: sheet.frame.minX + frame.midX * scale,
-                y: sheet.frame.minY + frame.midY * scale
-            )
-            app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
-                dx: screenPoint.x, dy: screenPoint.y
-            )).tap()
+            pickerCoordinate(for: photo, in: sheet, app: app).tap()
             XCTAssertTrue(preview.firstMatch.waitForExistence(timeout: 15))
             expectation(for: NSPredicate(format: "enabled == true"), evaluatedWith: send)
             waitForExpectations(timeout: 20)
@@ -1166,7 +1184,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
             composerFrame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
         }
         XCTAssertNotNil(source)
-        source?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if let source { tapVisibleDraft(source, in: app) }
         XCTAssertTrue(app.buttons["imessage.media.preview.close"].waitForExistence(timeout: 10))
         app.buttons["imessage.media.preview.close"].tap()
         XCTAssertTrue(grabber.waitForExistence(timeout: 5))
@@ -1280,20 +1298,8 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let photo = app.images.matching(identifier: "PXGGridLayout-Info")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "照片")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        let frame = photo.frame
-        let sheet = app.otherElements.allElementsBoundByIndex.first {
-            let f = $0.frame
-            return f.minY > grabber.frame.minY && f.minY < grabber.frame.maxY
-                && f.width < app.frame.width && f.width > app.frame.width * 0.8 && f.height > 200
-        }
-        XCTAssertNotNil(sheet)
-        guard let sheet else { return }
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let scale = sheet.frame.width / app.frame.width
-        let point = sheet.frame.contains(center) ? center : CGPoint(
-            x: sheet.frame.minX + frame.midX * scale, y: sheet.frame.minY + frame.midY * scale)
-        let coordinate = app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: point.x, dy: point.y))
+        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return }
+        let coordinate = pickerCoordinate(for: photo, in: sheet, app: app)
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.remove.")).firstMatch
         // 同一网格项目再次点击取消勾选，不使用输入栏的删除按钮。
@@ -1324,19 +1330,8 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let videos = app.images.matching(identifier: "PXGGridLayout-Info")
             .matching(NSPredicate(format: "label BEGINSWITH %@", "视频"))
         XCTAssertTrue(videos.firstMatch.waitForExistence(timeout: 10))
-        let frame = videos.firstMatch.frame
-        let sheet = app.otherElements.allElementsBoundByIndex.first {
-            let f = $0.frame
-            return f.minY > grabber.frame.minY && f.minY < grabber.frame.maxY
-                && f.width < app.frame.width && f.width > app.frame.width * 0.8 && f.height > 200
-        }
-        XCTAssertNotNil(sheet)
-        guard let sheet else { return }
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let scale = sheet.frame.width / app.frame.width
-        let point = sheet.frame.contains(center) ? center : CGPoint(x: sheet.frame.minX + frame.midX * scale,
-                                                                    y: sheet.frame.minY + frame.midY * scale)
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return }
+        pickerCoordinate(for: videos.firstMatch, in: sheet, app: app).tap()
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 20))
         XCTAssertGreaterThan(preview.frame.width, preview.frame.height)
@@ -1345,11 +1340,11 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
 
     /// 在真实系统开关开启时验证预览，并在任何退出路径恢复测试前的设置。
     @MainActor func testSystemReducedMotionAndTransparency() throws {
-        // XCTest 的立即中止会绕过 Swift defer；保留失败记录并让设置恢复代码执行。
+        // 点击失败时 XCTest 可能直接中止用例。清理块按注册逆序恢复两个开关，最后退出设置。
         continueAfterFailure = true
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
-        defer { settings.terminate() }
+        addTeardownBlock { @MainActor in settings.terminate() }
 
         /// 等待页面加载并双向查找；目标还须避开导航栏和底部搜索栏的遮挡。
         func reveal(_ element: XCUIElement) -> Bool {
@@ -1423,7 +1418,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         guard openPage(motionPage) else { throw XCTSkip("Settings Motion entry unavailable") }
         let reduceMotion = toggle(motionNames)
         let motionWasOn = try XCTUnwrap(state(reduceMotion), "无法读取减弱动态效果初始状态")
-        defer {
+        addTeardownBlock { @MainActor in
             if openPage(motionPage) {
                 set(toggle(motionNames), to: motionWasOn, name: "恢复减弱动态效果")
             } else {
@@ -1439,7 +1434,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         }
         let transparency = toggle(transparencyNames)
         let transparencyWasOn = try XCTUnwrap(state(transparency), "无法读取降低透明度初始状态")
-        defer {
+        addTeardownBlock { @MainActor in
             if openPage(displayPage) {
                 set(toggle(transparencyNames), to: transparencyWasOn, name: "恢复降低透明度")
             } else {

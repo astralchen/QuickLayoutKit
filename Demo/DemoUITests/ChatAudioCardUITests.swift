@@ -115,12 +115,18 @@ final class ChatAudioCardUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         let body = (text.value as? String)?.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\n", with: "")
         XCTAssertTrue(body?.contains("Keep") == true)
+        // 链接从占位符变为完整卡片后宽度会改变。大字号下先把右上角滚入编辑器的可见范围。
+        for _ in 0..<3 where card.frame.minY + 22 < text.frame.minY {
+            text.swipeDown()
+        }
         let before = XCTAttachment(screenshot: app.screenshot())
         before.name = "原生粘贴与右上角删除-\(language)"
         before.lifetime = .keepAlways
         add(before)
-        // 删除按钮物理右上角有独立的 44pt 命中区域；VO 以卡片自定义动作提供。
-        card.coordinate(withNormalizedOffset: .zero).withOffset(.init(dx: card.frame.width - 26, dy: 26)).tap()
+        let remove = card.coordinate(withNormalizedOffset: .init(dx: 1, dy: 0))
+            .withOffset(.init(dx: -22, dy: 22))
+        XCTAssertTrue(text.frame.contains(remove.screenPoint), "删除按钮应在编辑器可见区域")
+        remove.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
         XCTAssertTrue((text.value as? String)?.contains("Keep") == true)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
@@ -299,7 +305,7 @@ final class ChatAudioCardUITests: XCTestCase {
             for index in 1...2 {
                 photos.element(boundBy: index).coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
             }
-            text.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.98)).tap()
+            app.focusTextBesideAttachment(text, card: card)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
             text.typeText("The only")
             app.buttons["imessage.composer.send"].tap()
@@ -335,8 +341,10 @@ final class ChatAudioCardUITests: XCTestCase {
         picture.lifetime = .keepAlways
         add(picture)
         // 关闭照片面板后，通过真实键盘移动到附件后并删除附件字符。
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        app.focusTextBesideAttachment(text, card: card, rtl: language == "ar")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        // 大字模式只露出附件顶端，点按可能把光标放到附件之前。用系统键盘将光标移到文末。
+        if largeText { text.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: .command) }
         text.typeText("a")
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
         text.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
@@ -346,5 +354,22 @@ final class ChatAudioCardUITests: XCTestCase {
         deleted.name = "键盘删除音频后保留照片-\(language)"
         deleted.lifetime = .keepAlways
         add(deleted)
+    }
+}
+
+extension XCUIApplication {
+    /// 高度受限时，附件可能占满可见文本行。点卡片末端与编辑器边界间的留白，避免进入附件预览。
+    @MainActor func focusTextBesideAttachment(_ editor: XCUIElement, card: XCUIElement, rtl: Bool = false) {
+        let frame = editor.frame
+        let attachment = card.frame
+        let x = rtl ? (frame.minX + attachment.minX) / 2 : (frame.maxX + attachment.maxX) / 2
+        // RTL 大字号时发送按钮的命中区域延伸到左下角，使用同一侧上方留白。
+        let send = buttons["imessage.composer.send"].frame.insetBy(dx: -6, dy: -6)
+        var point = CGPoint(x: x, y: frame.maxY - 2)
+        if send.contains(point) { point.y = frame.minY + 4 }
+        XCTAssertTrue(frame.contains(point) && !attachment.contains(point) && !send.contains(point),
+                      "须点击附件和发送按钮之外的编辑区域")
+        editor.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - frame.minX, dy: point.y - frame.minY)).tap()
     }
 }

@@ -303,12 +303,10 @@ final class AdaptiveNavigationUITests: XCTestCase {
         guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("需要 iPadOS 26 的窗口缩放控件")
         }
-        let app = launch()
+        // 上次中断后系统会记住窄窗口，先用真实窗口控件恢复可展示双栏的尺寸。
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = try launchWideMediaWindow()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        // 先等旋转后的窗口几何生效，再用系统坐标拖动真正的窗口角。
-        defer { XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        waitFor(app) { app.windows.firstMatch.frame.width >= 760 && app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
         app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
@@ -341,6 +339,13 @@ final class AdaptiveNavigationUITests: XCTestCase {
         XCTAssertFalse(row.exists && row.isHittable)
         capture(app, "聊天-系统窄窗口")
         resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8))
+        // 部分系统会将拖动吸附到窄窗口，在没有越过双栏阈值时使用系统放大按钮。
+        if window.frame.width <= 760 {
+            system.buttons["window-controls:com.sondra.Demo"].tap()
+            let zoom = system.buttons["Zoom-button"].firstMatch
+            XCTAssertTrue(zoom.waitForExistence(timeout: 5))
+            zoom.tap()
+        }
         waitFor(app) { row.exists && row.isHittable && window.frame.width > 760 }
         XCTAssertEqual(editor.value as? String, "Window draft")
         XCTAssertTrue(row.isSelected)

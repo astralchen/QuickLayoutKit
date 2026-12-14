@@ -125,7 +125,7 @@ final class ChatKeyboardUITests: XCTestCase {
             // Measure the loaded link card, not its shorter URL-only placeholder.
             expectation(for: NSPredicate(format: "label CONTAINS %@", "Apple"), evaluatedWith: card)
             waitForExpectations(timeout: 25)
-            text.coordinate(withNormalizedOffset: .init(dx: 0.15, dy: 0.98)).tap()
+            app.focusTextBesideAttachment(text, card: card)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         }
         let originalText = text.value as? String
