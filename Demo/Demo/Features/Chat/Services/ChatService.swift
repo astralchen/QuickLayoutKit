@@ -4,6 +4,7 @@ import GRDB
 /// 账号级收发服务。消息一旦提交，即使页面释放也由发件队列负责确认或恢复。
 actor ChatService {
     nonisolated let repository: ChatMessageRepository
+    nonisolated let index: ChatSearchIndex
     let provider: any IMProvider
     private var listener: Task<Void, Never>?
     private var epoch = UUID()
@@ -11,10 +12,29 @@ actor ChatService {
     private var needsDrain = false
     private var syncing = false
     private(set) var lastError: (any Error)?
-    private(set) var typing: Set<String> = []
+    private var subscribers: [UUID: AsyncStream<Set<String>>.Continuation] = [:]
+    private(set) var typing: Set<String> = [] {
+        didSet {
+            guard typing != oldValue else { return }
+            for subscriber in subscribers.values { subscriber.yield(typing) }
+        }
+    }
+
+    /// 每个窗口单独订阅临时输入状态，后加入的窗口先收到当前快照。
+    func typingUpdates() -> AsyncStream<Set<String>> {
+        let id = UUID()
+        let (stream, output) = AsyncStream.makeStream(of: Set<String>.self, bufferingPolicy: .bufferingNewest(1))
+        output.onTermination = { [weak self] _ in Task { await self?.removeSubscriber(id) } }
+        subscribers[id] = output
+        output.yield(typing)
+        return stream
+    }
+
+    private func removeSubscriber(_ id: UUID) { subscribers[id] = nil }
 
     init(database: ChatDatabase, provider: any IMProvider) {
         repository = ChatMessageRepository(database: database)
+        index = ChatSearchIndex(database: database)
         self.provider = provider
     }
 
@@ -47,6 +67,8 @@ actor ChatService {
         listener?.cancel()
         listener = nil
         typing.removeAll()
+        for subscriber in subscribers.values { subscriber.finish() }
+        subscribers.removeAll()
         await provider.disconnect()
     }
 
@@ -113,13 +135,21 @@ actor ChatService {
                 UPDATE message SET send_status=? WHERE message_id IN
                 (SELECT ref_id FROM pending_job WHERE job_type=1 AND status=1) AND send_status=1
                 """, arguments: [safe ? 0 : 3])
-            try db.execute(sql: "UPDATE pending_job SET status=?,attempt_id=NULL WHERE job_type=1 AND status=1",
-                           arguments: [safe ? 0 : 3])
+            try db.execute(sql: """
+                UPDATE pending_job SET status=?,attempt_id=CASE WHEN ? THEN NULL ELSE coalesce(attempt_id,job_id) END
+                WHERE job_type=1 AND status=1
+                """, arguments: [safe ? 0 : 3, safe])
         }
     }
 
     func retry(_ messageID: String) async throws {
+        let safe = provider.capabilities.contains(.idempotentSend)
+        if !safe { try await synchronize() }
         try await repository.database.pool.write { db in
+            // 缺少幂等能力且上次结果未知时，手动重试也要等待补拉确认。
+            if !safe, try Int.fetchOne(db, sql: """
+                SELECT 1 FROM pending_job WHERE job_type=1 AND ref_id=? AND status=3 AND attempt_id IS NOT NULL
+                """, arguments: [messageID]) != nil { throw IMFailure.unknownResult }
             try db.execute(sql: """
                 UPDATE message SET send_status=0 WHERE message_id=? AND direction=1 AND send_status=3 AND is_deleted=0
                 """, arguments: [messageID])
@@ -158,12 +188,12 @@ actor ChatService {
         }
     }
 
-    private func finish(_ attempt: Attempt, deferred: Bool) async throws {
+    private func finish(_ attempt: Attempt, deferred: Bool, uncertain: Bool = false) async throws {
         try await repository.database.pool.write { db in
             let state = deferred ? 0 : 3
             try db.execute(sql: """
-                UPDATE pending_job SET status=?,attempt_id=NULL WHERE job_type=1 AND ref_id=? AND attempt_id=?
-                """, arguments: [state, attempt.id, attempt.token])
+                UPDATE pending_job SET status=?,attempt_id=? WHERE job_type=1 AND ref_id=? AND attempt_id=?
+                """, arguments: [state, uncertain ? attempt.token : nil, attempt.id, attempt.token])
             guard db.changesCount == 1 else { return }
             try db.execute(sql: "UPDATE message SET send_status=? WHERE message_id=? AND send_status=1",
                            arguments: [state, attempt.id])
@@ -193,13 +223,13 @@ actor ChatService {
                        let known = try? await provider.lookup(clientID: attempt.request.clientID) {
                         confirmation = known
                     } else {
-                        try await finish(attempt, deferred: false)
+                        try await finish(attempt, deferred: false, uncertain: error as? IMFailure != .rejected)
                         continue
                     }
                 }
                 guard current == epoch else { return }
                 guard confirmation.request == attempt.request else {
-                    try await finish(attempt, deferred: false)
+                    try await finish(attempt, deferred: false, uncertain: true)
                     throw IMFailure.identityConflict
                 }
                 try await repository.merge([confirmation])

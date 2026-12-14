@@ -27,7 +27,8 @@ final class ChatEnvironment {
         #endif
     }
 
-    init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, legacy: ChatLegacyImport? = nil) {
+    init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, legacy: ChatLegacyImport? = nil,
+         transport: (any IMProvider)? = nil) {
         wallpapers = ChatDatabase.directory(for: account, root: root).appendingPathComponent("Wallpapers")
         let contacts = ChatContact.allCases.map(\.rawValue)
         let visible = [ChatContact.alex.rawValue, ChatContact.lin.rawValue, ChatContact.chen.rawValue]
@@ -47,10 +48,16 @@ final class ChatEnvironment {
             try await legacy?.migrate(into: database)
             try await ChatMediaStorage(database: database).sweepBeforeOpening(database)
             let repository = ChatMessageRepository(database: database)
-            if seed, #available(iOS 16, *) { try await repository.importSamples() }
-            let provider = try MockIMProvider(logURL: database.directory.appendingPathComponent("mock.db"),
+            if seed, transport == nil, #available(iOS 16, *) { try await repository.importSamples() }
+            // SDK 或自建服务由宿主注入。示例编号只交给本地模拟服务。
+            let provider: any IMProvider
+            if let transport {
+                provider = transport
+            } else {
+                provider = try MockIMProvider(logURL: database.directory.appendingPathComponent("mock.db"),
                                               fault: failFirst ? .reject : nil,
                                               sequenceFloor: try await repository.sampleSequenceFloor())
+            }
             let service = ChatService(database: database, provider: provider)
             try await service.start()
             return service

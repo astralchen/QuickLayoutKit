@@ -10,6 +10,7 @@ final class ChatTimelineBinding {
     let drafts: DatabaseDraftStore
     private let conversation: String
     private var task: Task<Void, Never>?
+    private var typingTask: Task<Void, Never>?
     private var previous: ChatTimeline?
     private var limit = 38
 
@@ -20,10 +21,25 @@ final class ChatTimelineBinding {
         self.conversation = conversation
     }
 
-    deinit { task?.cancel() }
+    deinit {
+        task?.cancel()
+        typingTask?.cancel()
+    }
 
     func observe(loadingEarlier: Bool = false) {
         guard let model else { return }
+        if typingTask == nil {
+            typingTask = Task { [weak model, environment, conversation] in
+                guard let service = try? await environment.service.value else { return }
+                for await active in await service.typingUpdates() {
+                    guard let model, !Task.isCancelled else { return }
+                    let typing = active.contains(conversation)
+                    guard model.isTyping != typing else { continue }
+                    model.isTyping = typing
+                    model.publish(reason: .messageStatus)
+                }
+            }
+        }
         if loadingEarlier {
             guard previous?.older != nil, model.historyState != .loading else { return }
             limit += 20
