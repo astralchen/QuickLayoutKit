@@ -8,8 +8,19 @@ final class ChatEnvironment {
     let service: Task<ChatService, Error>
     let wallpapers: URL
 
-    /// 在媒体和旧数据迁移完成前，显式的调试会话使用独立目录，不触碰正式草稿及设置。
-    static var preview: ChatEnvironment? {
+    /// 旧版 Demo 的草稿和偏好只有一个本地所有者，不能分发给任意调试账号或第三方账号。
+    @available(iOS 16, *)
+    static func localDemo(support: URL, defaults: UserDefaults) -> ChatEnvironment {
+        let legacy = ChatLegacyImport.localDemo(support: support, defaults: defaults)
+        return ChatEnvironment(account: "local-demo", root: support.appendingPathComponent("Chat/Accounts"),
+                               seed: true, legacy: legacy)
+    }
+
+    @available(iOS 16, *)
+    private static let sharedLocalDemo = localDemo(support: .applicationSupportDirectory, defaults: .standard)
+
+    /// 调试账号与本机旧版数据完全隔离。仅显式进入本机账号时执行一次性导入。
+    static var current: ChatEnvironment? {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         let regression = ProcessInfo.processInfo.environment["QLK_CHAT_REGRESSION_ACCOUNT"]
@@ -18,6 +29,8 @@ final class ChatEnvironment {
             id = "regression-" + regression
         } else if let index = args.firstIndex(of: "-chat-database-session"), args.indices.contains(index + 1) {
             id = args[index + 1]
+        } else if #available(iOS 16, *), args.contains("-chat-database-local"), !args.contains("-chat-draft-session") {
+            return sharedLocalDemo
         } else { return nil }
         guard !id.isEmpty else { return nil }
         if let existing = accounts[id] { return existing }

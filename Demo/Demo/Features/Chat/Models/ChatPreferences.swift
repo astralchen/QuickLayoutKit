@@ -46,22 +46,23 @@ struct ChatPreferences: Codable, Equatable {
     var historyCleared = false
 }
 
-/// Each contact has its own defaults record. Photo files are immutable so replacing one
-/// cannot corrupt an applied background if an import fails partway.
+/// 旧入口按联系人保存偏好，图片不可变，导入中断也不应破坏正在使用的背景。
 @MainActor
 @available(iOS 16.0, *)
 struct ChatPreferencesStore {
     let defaults: UserDefaults?
     var photoDirectory = URL.applicationSupportDirectory.appending(path: "ChatWallpapers")
 
+    static func key(for id: String) -> String { "chat.preferences." + id }
+
     func read(_ contact: ChatContact) -> ChatPreferences {
-        guard let data = defaults?.data(forKey: "chat.preferences." + contact.draftID),
+        guard let data = defaults?.data(forKey: Self.key(for: contact.draftID)),
               let preferences = try? JSONDecoder().decode(ChatPreferences.self, from: data) else { return .init() }
         return preferences
     }
 
     func save(_ preferences: ChatPreferences, for contact: ChatContact) {
-        defaults?.set(try? JSONEncoder().encode(preferences), forKey: "chat.preferences." + contact.draftID)
+        defaults?.set(try? JSONEncoder().encode(preferences), forKey: Self.key(for: contact.draftID))
     }
 
     func photoURL(_ wallpaper: ChatWallpaper) -> URL? {

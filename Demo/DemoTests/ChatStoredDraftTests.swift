@@ -68,13 +68,21 @@ struct ChatStoredDraftTests {
         }
         let name = photo.uuidString + ".jpg"
         try Data([3, 5]).write(to: root.appendingPathComponent(name))
+        do {
+            try await source.migrate(into: db)
+            Issue.record("损坏壁纸不应提交迁移标记")
+        } catch IMFailure.invalidContent {}
+        let image = try #require(Bundle.main.url(forResource: "preview-image-03", withExtension: "jpg",
+                                                 subdirectory: "AttachmentPreviewResources.bundle"))
+        let photoData = try Data(contentsOf: image)
+        try photoData.write(to: root.appendingPathComponent(name))
         try await source.migrate(into: db)
         let repo = ChatMessageRepository(database: db)
         var inbox = repo.inbox().makeAsyncIterator()
         let rows = try await inbox.next()
         #expect(rows?.first?.preferences == preferences)
         #expect(rows?.first?.draft?.segments == draft.segments)
-        #expect(try Data(contentsOf: db.directory.appendingPathComponent("Wallpapers/" + name)) == Data([3, 5]))
+        #expect(try Data(contentsOf: db.directory.appendingPathComponent("Wallpapers/" + name)) == photoData)
         try await repo.update("b", preferences: .init(alias: "新备注"), manualUnread: true)
         try await source.migrate(into: db)
         var updated = repo.inbox().makeAsyncIterator()

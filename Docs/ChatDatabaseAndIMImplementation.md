@@ -10,7 +10,7 @@
 |---|---|---|
 | P0-A | 让 ChatRegression 全部用例可选择数据库入口，补齐样例、翻页和重试 | 28 项单元测试、3 项 UI 通过 |
 | P0-B | 混合媒体、语音合成及回退、预览、键盘、侧滑取消 | 45 项单元通过，UI 见 P0-D |
-| P0-C | 旧目录、UserDefaults、个人背景的一次性导入及冲突保护 | 待验证 |
+| P0-C | 旧目录、UserDefaults、个人背景的一次性导入及冲突保护 | 63 项通过，使用隔离数据 |
 | P0-D | 原入口、数据库入口的全套结果和故障复测 | 对照测试中 |
 
 ### P0-A · 回归入口与数据准备
@@ -33,6 +33,13 @@ TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcwo
 - 文档发送复用原有校验，跳过纯空白片段，拒绝重复附件和无效文件。短会话不额外显示历史结束提示。草稿、预览、取消返回及键盘继续使用原 UI。
 - 模拟服务通过可注入的语音回复接口调用 AudioController。每条语音单独使用临时目录，将合成文件保存为账号内资源。声线或文件生成失败时复用原件并分配新的附件身份。进程恢复时先补拉再回收孤立文件，防止刚生成但未显示的回复被误删。
 - iPhone 17 Pro 模拟器 iOS 26.5 的 ChatStoredInteractionTests、ChatMediaPersistenceTests、ChatAudioAttachmentTests、ChatEquivalentReplyTests、ChatServiceTests、ChatTimelineTests、ChatDraftTests、ChatMessageStatusTests 共 45 项通过。新用例验证合成成功与失败回退、重开后文件内容、顺序、补拉前文件保护、混合文档校验。可控合成器使用测试字节，不能证明真机声线和录音质量。
+
+### P0-C · 本机数据导入
+
+- 单独使用 Debug 参数 `-chat-database-local` 启动时，固定账号 `local-demo` 首次开库自动读取 Application Support/ChatDrafts、ChatWallpapers 和标准 UserDefaults 的 `chat.preferences.<联系人原始 ID>`。新库位于 Application Support/Chat/Accounts 下的账号摘要目录。未提供该参数时继续使用原入口。指定测试账号时优先进入隔离的开发库。
+- 原 Demo 没有登录账号归属记录，因此只允许这一个本机入口绑定旧数据。正式多账号接入仍需由宿主提供账号归属。按联系人提交偏好、草稿引用和完成标记。保留原始目录和偏好，不覆盖数据库中已有的新设置、草稿或清空边界。若壁纸损坏、附件不全或旧偏好无法解析，当前联系人不标记完成，修复源文件后重启可继续。移除启动参数可回到原流程，数据库新写入不会反向同步到旧存储。
+- iPhone 17 Pro 模拟器 iOS 26.5 共 15 个套件 63 项通过。ChatLegacyMigrationTests 通过正式建库函数读取隔离的 UserDefaults 套件和临时目录，使用随包 JPEG 和 Live Photo 配对文件，覆盖重复启动、跨目录隔离、保留清空状态、坏偏好中断与重试、已有内容优先。ChatStoredDraftTests 另测缺失及损坏壁纸。未对用户真实文件执行迁移。
+- 初次测试编译中 Swift Testing 宏无法展开带尾随闭包的可选断言。将候选数组和取首项断言拆开后，构建及复测通过。
 
 ## 首轮结论
 
@@ -70,7 +77,8 @@ TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcwo
 | 运行方式 | 参数 | 预期 |
 |---|---|---|
 | 默认入口 | 不添加参数 | 使用原有会话、草稿与样例行为 |
-| 独立本地账号 | `-chat-database-session qa-alice` | 初始有三个空会话，重启保留自己的数据 |
+| 旧数据自动导入 | `-chat-database-local` | 固定本机账号，只读原目录，详见 P0-C |
+| 独立测试账号 | `-chat-database-session qa-alice` | 初始有三个空会话，重启保留自己的数据 |
 | 样例及媒体 | 在账号参数后追加 `-chat-database-samples` | 导入未清空的空会话，重启不重复 |
 | 模拟首发失败 | 在账号参数后追加 `-imessage-fail-first-send` | 本次进程首次传输明确失败，点击重试复用原身份 |
 | 账号隔离 | 将账号名改为 `qa-bob` | 不显示 qa-alice 的消息、背景或草稿 |
@@ -108,6 +116,8 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -destination "id=$
   -only-testing:DemoTests/ChatMessageStatusTests \
   -only-testing:DemoTests/ChatSearchIndexTests \
   -only-testing:DemoTests/ChatWindowTests \
+  -only-testing:DemoTests/ChatLegacyMigrationTests \
+  -only-testing:DemoTests/ChatStoredInteractionTests \
   -only-testing:DemoTests/ChatProviderContractTests \
   -only-testing:DemoUITests/ChatDatabaseUITests \
   -only-testing:DemoUITests/ChatSettingsUITests/testDatabaseSettingsRoundTripAndClearKeepsDraft \

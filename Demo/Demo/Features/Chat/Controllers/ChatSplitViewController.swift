@@ -20,7 +20,7 @@ final class ChatSection: NavigationSection {
     var selectedChat: ChatViewController? { directory.selected.flatMap { sessions[$0] } }
 
     init() {
-        environment = ChatEnvironment.preview
+        environment = ChatEnvironment.current
         let persistent = environment == nil && ChatViewController.usesPersistentDrafts
         var preferences = ChatPreferencesStore(defaults: persistent ? .standard : nil)
         if let environment { preferences.photoDirectory = environment.wallpapers }
