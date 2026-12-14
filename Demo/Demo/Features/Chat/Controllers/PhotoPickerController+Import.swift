@@ -23,7 +23,7 @@ extension PhotoPickerController {
             && provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
             && provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
         // 直接检查提供者声明的类型；部分系统运行时查询 PHLivePhoto 的可读类型会抛出 Objective-C 异常。
-        if provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier) || canRecoverOriginal {
+        if LivePhotoImportRequest.supports(provider) || canRecoverOriginal {
             beginLivePhotoImport(provider: provider, entry: entry, generation: generation)
             return
         }
@@ -104,7 +104,7 @@ extension PhotoPickerController {
             do {
                 let makeURL: (String) -> URL = { store.makeFileURL(prefix: "live-photo", pathExtension: $0) }
                 let resources: LivePhotoImportRequest.Resources?
-                if provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier) {
+                if LivePhotoImportRequest.supports(provider) {
                     resources = try await request.load(provider: provider, makeURL: makeURL)
                 } else if let identifier = entry?.assetIdentifier {
                     resources = try await request.loadOriginalIfAvailable(assetIdentifier: identifier, makeURL: makeURL)

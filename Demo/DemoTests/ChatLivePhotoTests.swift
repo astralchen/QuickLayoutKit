@@ -105,6 +105,67 @@ struct ChatLivePhotoTests {
         controller.discardDraft()
     }
 
+    /// 模拟选择器同时交付实况包和静态照片，验证不申请相册权限也能恢复配对。
+    @Test func bundledLivePhotoTakesPrecedenceOverStillImage() async throws {
+        let (photo, video) = try fixture()
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let bundle = root.appendingPathComponent("asset.pvt")
+        try manager.createDirectory(at: bundle, withIntermediateDirectories: true)
+        try manager.copyItem(at: photo, to: bundle.appendingPathComponent("IMG.JPG"))
+        try manager.copyItem(at: video, to: bundle.appendingPathComponent("IMG.MOV"))
+        try Data().write(to: bundle.appendingPathComponent("Metadata.plist"))
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(forTypeIdentifier: LivePhotoImportRequest.bundleIdentifier,
+                                            fileOptions: [], visibility: .all) { completion in
+            completion(bundle, false, nil)
+            return nil
+        }
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.jpeg.identifier, visibility: .all) { completion in
+            completion(Data(), nil)
+            return nil
+        }
+        #expect(LivePhotoImportRequest.supports(provider))
+        let target = root.appendingPathComponent("output")
+        let request = LivePhotoImportRequest()
+        let pair = try await request.load(provider: provider) { target.appendingPathExtension($0) }
+        try manager.removeItem(at: bundle)
+        #expect(try Data(contentsOf: pair.photo) == Data(contentsOf: photo))
+        #expect(try Data(contentsOf: pair.video) == Data(contentsOf: video))
+        _ = try await reconstruct(pair.photo, pair.video)
+    }
+
+    /// 不完整、多组或指向包外的文件不能进入草稿。视频写入冲突时只删除本次创建的照片。
+    @Test func bundleFailureDoesNotLeakOrOverwriteFiles() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let bundle = root.appendingPathComponent("source.pvt")
+        try manager.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let photo = bundle.appendingPathComponent("IMG.JPG")
+        let video = bundle.appendingPathComponent("IMG.MOV")
+        let target = root.appendingPathComponent("output")
+        let existing = target.appendingPathExtension("mov")
+        try Data([1]).write(to: photo)
+        try Data([2]).write(to: existing)
+        func checkRejected() throws {
+            #expect(throws: (any Error).self) { try LivePhotoImportRequest.copyPair(in: bundle, target: target) }
+            #expect(!manager.fileExists(atPath: target.appendingPathExtension("jpg").path))
+            #expect(try Data(contentsOf: existing) == Data([2]))
+        }
+        try checkRejected()
+        try manager.createSymbolicLink(at: video, withDestinationURL: existing)
+        try checkRejected()
+        try manager.removeItem(at: video)
+        try Data([3]).write(to: video)
+        try checkRejected()
+        try manager.copyItem(at: photo, to: bundle.appendingPathComponent("extra.jpg"))
+        #expect(throws: (any Error).self) {
+            try LivePhotoImportRequest.copyPair(in: bundle, target: root.appendingPathComponent("ambiguous"))
+        }
+    }
+
     @Test func partialExportAndCancellationRemoveUnclaimedResources() async throws {
         let (photo, video) = try fixture()
         let live = try await reconstruct(photo, video)

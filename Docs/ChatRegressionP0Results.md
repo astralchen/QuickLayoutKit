@@ -8,8 +8,9 @@
 |---|---|---:|---:|---:|
 | 原入口首轮，`4153e3a` | iPhone 14，iOS 26.5 | 76 | 21 | 4 |
 | 数据库首轮，`7deea45` | iPhone 17 Pro，iOS 26.5 | 81 | 17 | 3 |
-| 原入口，含定向复测 | 下文所列设备 | 94 | 7 | 0 |
-| 数据库入口，含定向复测 | 下文所列设备 | 94 | 7 | 0 |
+| 原入口，P0-D | 下文所列设备 | 94 | 7 | 0 |
+| 数据库入口，P0-D | 下文所列设备 | 94 | 7 | 0 |
+| 两组分别统计，P0-E | iPhone 14 等 | 95 | 6 | 0 |
 
 首轮数字用 `xcresulttool get test-results summary` 核对。每一行是 101 个不同的 XCTest 方法，失败项保留。定向复测在 Demo scheme 使用 `-only-testing:DemoUITests/类名/方法名`，依据每个方法最后一次结果汇总，没有把不同轮次相加。该汇总不能代表一次完整运行全部通过。数据库用例检查独立账号启动标记。首轮不同设备的结果不能用于性能比较。
 
@@ -17,12 +18,12 @@
 - iPad Pro 13 英寸 M5，iPadOS 27.2。首轮手机不适用的系统缩放和横屏窄面板在这里复测。缩到窄窗时检查草稿可编辑，展开后检查文本保持、列表可见及选中。面板检查实际间距以及关闭后输入栏恢复。
 - 两轮复测中有三个用例在读取原剪贴板前遇到跨应用授权弹窗，终止阻塞的测试后由 XCTest 继续剩余用例。表中「中断」表示该方法没有完成断言。两种入口最后在单独创建的空白 iPhone 14 模拟器上完成两项原生粘贴测试。验证完成后已删除该临时模拟器。
 
-## 待处理的共同失败
+## P0-D 共同失败与后续复测
 
 | 范围 | 观察 | 后续验收 |
 |---|---|---|
 | 6 项文本识别 | 日期、航班、金额、电话、快递、单位的正文都在两组可访问性快照中标为 Link，但没有出现用例要求的原生操作。当前正文启用消息菜单时会接管长按，普通网址的单击与长按测试仍通过。 | 分别核实系统操作和聊天菜单的触发手势。保留现有断言，单独验证原生操作可见性和消息菜单兼容性。 |
-| 1 项相册导入 | 选择器的实况照片可作为图片进入预览，缺少 `imessage.preview.live` 按钮，后续按压、循环和来回播放未验证。两组在同一台手机模拟器复现。 | 用真机和真实实况原件核对选择器返回的资源类型、配对视频与读取授权。包内实况显示、播放及写入成功不能替代从系统相册导入的结果。 |
+| 1 项相册导入 | 选择器的实况照片可作为图片进入预览，缺少 `imessage.preview.live` 按钮，后续按压、循环和来回播放未验证。两组在同一台手机模拟器复现。 | P0-E 已处理选择器实际返回的配对资源包。原入口和数据库入口的系统相册导入及动态播放均在 iPhone 14 模拟器复测通过。真机只验证包内资源。 |
 
 在上述范围内，没有发现只在数据库入口失败的用例。保留原入口和独立开发开关，暂不进行默认路径切换。
 
@@ -34,7 +35,7 @@
 |---|---|---|---|
 | AdaptiveNavigationUITests | testChatDraftAcrossSystemWindowResize | 跳过 → 失败 → 通过 | 跳过 → 失败 → 通过 |
 | ChatAttachmentPreviewUITests | testBundledResourcesPreview | 通过 | 通过 |
-| ChatAttachmentPreviewUITests | testComposerLivePhotoBadgesExcludeGIFAndStillImages | 通过 | 通过 |
+| ChatAttachmentPreviewUITests | testComposerLivePhotoBadgesExcludeGIFAndStillImages | 通过 → 通过 | 通过 → 通过 |
 | ChatAttachmentPreviewUITests | testComposerTextHeightChangesWithKeyboard | 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testContinuousLeftDragFromZoomedImageDoesNotPage | 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testContinuousRightDragFromZoomedImageDoesNotPage | 通过 | 通过 |
@@ -46,7 +47,7 @@
 | ChatAttachmentPreviewUITests | testLandscapeComposerFollowsBottomPhotoPicker | 跳过 → 跳过 → 通过 | 跳过 → 跳过 → 通过 |
 | ChatAttachmentPreviewUITests | testLandscapeVideoDraftInitialSize | 失败 → 通过 | 失败 → 通过 |
 | ChatAttachmentPreviewUITests | testLargeTextDocumentClearsGlassHeader | 通过 | 通过 |
-| ChatAttachmentPreviewUITests | testLivePhotoBadgeMenuAndDraftToMessage | 通过 | 通过 |
+| ChatAttachmentPreviewUITests | testLivePhotoBadgeMenuAndDraftToMessage | 通过 → 通过 | 通过 → 通过 |
 | ChatAttachmentPreviewUITests | testLivePhotoLandscapeRTLAndLargeText | 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testLivePhotoLoopAndBouncePreview | 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testLivePhotoMessageBadges | 通过 | 通过 |
@@ -65,7 +66,7 @@
 | ChatAttachmentPreviewUITests | testSentVideoActuallyRendersMovingFrames | 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testSentVideoUninterruptedPlaybackForRecording | 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testSingleImageZoomAndControls | 通过 | 通过 |
-| ChatAttachmentPreviewUITests | testSystemLivePhotoSelectionKeepsPhotoDraft | 跳过 → 失败 → 失败 | 失败 → 失败 → 失败 |
+| ChatAttachmentPreviewUITests | testSystemLivePhotoSelectionKeepsPhotoDraft | 跳过 → 失败 → 失败 → 通过 | 失败 → 失败 → 失败 → 通过 |
 | ChatAttachmentPreviewUITests | testSystemReducedMotionAndTransparency | 失败 → 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testThumbnailFilmstripGeometryScrubbingAndImmersion | 失败 → 通过 | 通过 |
 | ChatAttachmentPreviewUITests | testVideoPlaysInlineAndSeeks | 失败 → 通过 | 通过 |
