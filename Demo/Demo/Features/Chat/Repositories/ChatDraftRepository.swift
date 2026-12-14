@@ -29,11 +29,24 @@ struct ChatDraftRepository: Sendable {
     }
 
     func save(_ snapshot: ChatDraftSnapshot, expected: Int64) async throws -> Int64 {
+        try await persist(snapshot, expected: expected, reusing: [:]).revision
+    }
+
+    /// 同一编辑页内已就绪的附件文件不可变。只复用上一份成功提交的映射，失败时仅清理新增资源。
+    func persist(_ snapshot: ChatDraftSnapshot, expected: Int64, reusing files: [URL: URL]) async throws
+        -> (revision: Int64, files: [URL: URL]) {
         let id = snapshot.conversationID
         var batch = ChatMediaStorage.Batch(storage: .init(database: database))
         do {
-            let stored = try snapshot.mappingFiles { try batch.stage($0) }
-            return try await database.pool.write { db in
+            var retained: [URL: URL] = [:]
+            let stored = try snapshot.mappingFiles { source in
+                if let token = files[source], FileManager.default.fileExists(atPath: try batch.storage.resolve(token).path) {
+                    retained[source] = token
+                    return token
+                }
+                return try batch.stage(source)
+            }
+            let next = try await database.pool.write { db in
                 try ChatMessageRepository.ensureConversation(db, account: database.account, id: id, time: ChatMessageRepository.now)
                 try db.execute(sql: """
                     UPDATE conversation_local_state SET draft_revision=draft_revision+1
@@ -44,6 +57,7 @@ struct ChatDraftRepository: Sendable {
                 if !stored.isEmpty { try Self.insert(stored, revision: expected + 1, db: db) }
                 return expected + 1
             }
+            return (next, retained.merging(batch.created) { _, new in new })
         } catch {
             batch.discard()
             throw error
@@ -89,6 +103,7 @@ final class DatabaseDraftStore: ChatDraftStoring {
     let environment: ChatEnvironment
     private var tail: Task<Void, Never>?
     private var revision: Int64 = 0
+    private var files: [URL: URL] = [:]
 
     init(environment: ChatEnvironment) { self.environment = environment }
 
@@ -108,13 +123,16 @@ final class DatabaseDraftStore: ChatDraftStoring {
         enqueue { [self] repo in
             let result = try await repo.load(conversationID, into: directory)
             revision = result.1
+            files.removeAll()
             return result.0
         }
     }
 
     func save(_ snapshot: ChatDraftSnapshot) -> Task<Void, Error> {
         enqueue { [self] repo in
-            revision = try await repo.save(snapshot, expected: revision)
+            let saved = try await repo.persist(snapshot, expected: revision, reusing: files)
+            revision = saved.revision
+            files = saved.files
         }
     }
 
@@ -127,6 +145,7 @@ final class DatabaseDraftStore: ChatDraftStoring {
         enqueue { [self] _ in
             try await action(revision)
             revision += 1
+            files.removeAll()
         }
     }
 }

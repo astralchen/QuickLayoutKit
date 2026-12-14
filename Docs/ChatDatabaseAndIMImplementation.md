@@ -22,10 +22,38 @@
 | 5 | 草稿及导入定向通过 | 草稿、偏好、背景、旧数据及一次性示例导入 | 迁移可重入，失败保留原件，发送不覆盖新编辑 |
 | 6 | 删除与恢复定向通过 | 删除、清空、恢复、离线补拉 | 迟到回调不复活删除项，重启无重复，无悬空任务 |
 | 7 | 数据层检索定向通过 | FTS5、文件反查及定位 | 中文检索、转写更新、删除过滤、派生库重建 |
-| 8 | 待实施 | 多 Scene、性能及设备回归 | 同账号数据同步，选择和阅读位置独立，性能实测 |
+| 8 | 多订阅与万条基准通过，待设备验收 | 多 Scene、性能及设备回归 | 同账号数据同步，选择和阅读位置独立，性能实测 |
 | 9 | 待实施 | 更换测试适配器、清理旧路径 | 统一契约复测，无密钥离线 Demo，完整交互回归 |
 
 每阶段先运行领域测试，再按影响面复跑原有单元与 UI 测试。发现新增回归先修复再切换默认路径。阶段 3 至 5 未贯通时，受控开发入口用于集成验证，默认路径须能完整发送和恢复现有内容。不能把旧路径的通过结果作为新路径已通过的证据。
+
+## 本轮如何验收
+
+使用 QuickLayoutKit.xcworkspace 的 Demo scheme，选择 iOS 26 及以上模拟器。在 Run 的 Arguments Passed On Launch 中按需加入下列参数。使用新的模拟账号可以从干净数据开始，重复使用同一账号可检验跨进程恢复。
+
+| 运行方式 | 参数 | 预期 |
+|---|---|---|
+| 默认入口 | 不添加参数 | 使用原有会话、草稿与样例行为 |
+| 独立本地账号 | `-chat-database-session qa-alice` | 初始有三个空会话，重启保留自己的数据 |
+| 样例及媒体 | 在账号参数后追加 `-chat-database-samples` | 导入未清空的空会话，重启不重复 |
+| 模拟首发失败 | 在账号参数后追加 `-imessage-fail-first-send` | 本次进程首次传输明确失败，点击重试复用原身份 |
+| 账号隔离 | 将账号名改为 `qa-bob` | 不显示 qa-alice 的消息、背景或草稿 |
+
+数据库入口只在 Debug 开放。模拟账号名请避开联系人 ID。回到原入口只需移除上述参数并重启，不需要删除或覆盖任何数据。调试文件在应用容器 `Application Support/Chat/Development/<账号 SHA256>/` 下，主库在 Database/main.db，模拟端独立使用 mock.db，持久化附件与背景分别位于 Media、Wallpapers。两个派生库按需创建。当前数据库未加密，只使用测试数据。
+
+### 接入点
+
+| 代码 | 责任 |
+|---|---|
+| [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) | 创建账号服务、选择模拟或外部适配器、隔离旧数据来源 |
+| [ChatDatabase](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift) | 开库、版本迁移与连接配置 |
+| [IMProvider](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) | 第三方 SDK 或自建服务共同实现的收发协议，另有登录、历史、回执、媒体扩展接口 |
+| [ChatService](../Demo/Demo/Features/Chat/Services/ChatService.swift) | 账号事件订阅、离线补拉、发件队列及确认 |
+| [ChatMessageRepository](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift) | 消息身份、事务、未读和会话投影 |
+| [ChatTimelineBinding](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) | 把查询结果交给原有页面，维护当前窗口的历史加载状态 |
+| [ChatSearchIndex](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift) | 全文索引、按版本确认索引任务、文件反查 |
+
+要验证外部适配器，在创建 ChatEnvironment 时通过 transport 注入 IMProvider，给每种服务分配独立的测试账号目录。优先验证断线补拉、客户端消息 ID、后台 ID 和序号的映射，再接凭证、上传下载及回执。真实适配器必须将媒体资源名转换成有权限的远端资源标识。当前模拟传输只支持单机使用。
 
 ## 数据边界
 
@@ -149,3 +177,9 @@ iPhone 14 模拟器 iOS 26.5，阶段 0 八个套件加 ChatDatabaseTests、Chat
 首次搜索时创建 search.db 及主库的索引任务触发器。中文按字切分并绑定短语，每批 200 条，按本机行号写入并按任务版本确认。搜索时校验主库可见性，context 按实际复合游标返回前后消息。file_index.db 按查询路径从资源表和磁盘更新，未做全量预热。没有改变现有列表搜索交互，尚未增加消息搜索页面。
 
 iPad Pro 13 英寸 M5 模拟器 iOS 27.2 的 ChatSearchIndexTests、ChatRecoveryTests、ChatMessageDeletionTests、ChatMessageStatusTests 及阶段 5 的六个套件共 42/42 项通过。实测中文短语、富文本、文件名、链接、转写变更、命中定位、会话隔离、删除过滤、文件丢失和移除 search.db 后重建。
+
+### 2026-12-14 · 阶段 8
+
+优化了同一编辑页的草稿附件复用。只复用上一轮成功保存的不可变资源，附件被移除或发送成功后释放映射。ChatWindowTests 覆盖双订阅的独立分页窗口、关闭一个订阅后继续接收、反复保存时复用同一文件，以及热查询计时。
+
+iPhone Duo 模拟器 iOS 27.2 上与阶段 9 合跑共 47/47 项单元测试通过。Debug、单会话 10,000 条，20 次样本的 P95 为首页 38 条 2.31 ms、历史 20 条 1.42 ms、文本写入 1.68 ms、中文检索含增量更新 10.78 ms。计时不含首次建索引及页面渲染。这是小规模开发基准，尚未完成 Release 百万行、真实双 Scene 窗口或真机验收。
