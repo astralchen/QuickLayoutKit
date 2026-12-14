@@ -131,6 +131,26 @@ extension ChatMessageRepository {
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 
+    /// 从命中行的真实复合排序位置取前后邻居，避免按行号猜测乱序消息的位置。
+    func context(_ localID: Int64, in conversation: String, radius: Int = 10) async throws -> [Message] {
+        guard (1...100).contains(radius) else { throw IMFailure.invalidContent }
+        return try await database.pool.read { db in
+            guard let target = try Row.fetchOne(db, sql: """
+                SELECT sort_bucket,sort_seq FROM message WHERE local_id=? AND conversation_id=? AND is_deleted=0 AND revoke_status=0
+                """, arguments: [localID, conversation]) else { return [] }
+            let cursor = ChatTimeline.Cursor(bucket: target["sort_bucket"], sequence: target["sort_seq"], row: localID)
+            let earlier = try self.page(db, conversation: conversation, before: cursor, limit: radius).messages
+            let newer = try Row.fetchAll(db, sql: """
+                SELECT \(Self.fields) FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
+                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
+                LEFT JOIN message_voice v ON v.message_id=m.message_id
+                WHERE m.conversation_id=? AND m.is_deleted=0 AND (m.sort_bucket,m.sort_seq,m.local_id)>=(?,?,?)
+                ORDER BY m.sort_bucket,m.sort_seq,m.local_id LIMIT ?
+                """, arguments: [conversation, cursor.bucket, cursor.sequence, localID, radius + 1]).map(self.message)
+            return earlier + newer
+        }
+    }
+
     func markRead(_ conversation: String, through latest: Int) async throws {
         try await database.pool.write { db in
             // 仅本次可见的最新入站气泡可以推进阅读位置，避免清空刚到达的未读。
