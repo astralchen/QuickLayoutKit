@@ -12,7 +12,7 @@ final class ChatAudioCardUITests: XCTestCase {
     @MainActor
     func testTypingAfterTwoLoadedLinkPreviews() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -78,7 +78,7 @@ final class ChatAudioCardUITests: XCTestCase {
         defer {
             if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
         }
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", language]
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -153,7 +153,7 @@ final class ChatAudioCardUITests: XCTestCase {
     @MainActor
     func testLinkCardAndTextSendAsSeparateMessages() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -194,7 +194,7 @@ final class ChatAudioCardUITests: XCTestCase {
     @MainActor
     func testInterleavedTextAndAttachmentsSendInEditorOrder() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -249,7 +249,7 @@ final class ChatAudioCardUITests: XCTestCase {
         largeText: Bool = false, preview: Bool = true, sendMixed: Bool = false
     ) throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-quicklayoutkit.demo.locale.identifier", language]
         if largeText {

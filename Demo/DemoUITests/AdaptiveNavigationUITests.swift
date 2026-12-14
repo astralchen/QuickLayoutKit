@@ -642,7 +642,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
 
     @MainActor private func launch() -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en-US",
                                 "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
         app.launch()

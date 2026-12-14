@@ -25,7 +25,7 @@ extension ChatKeyboardUITests {
     ///   - failOnce: 是否启用仅一次的更早页故障，并要求实际点击重试按钮。
     @MainActor private func verifyHistoryPagination(locale: String, exhausted: String, failOnce: Bool = false) throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", locale]
         if failOnce { app.launchArguments += ["-imessage-history-fail-once"] }
         app.launch()

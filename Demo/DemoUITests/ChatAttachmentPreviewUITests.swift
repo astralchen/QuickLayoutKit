@@ -10,7 +10,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         continueAfterFailure = false
     }
     @MainActor private func chat(fixture: String? = nil, locale: String = "zh-Hans", extra: [String] = []) -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         if let fixture { app.launchArguments += ["-imessage-save-fixture", fixture] }
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", locale] + extra
         app.launch()

@@ -2,7 +2,33 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-## 本轮结论
+## P0 追加实施与追踪
+
+从 `4153e3a` 继续。保留原入口，对照测试使用相同的 ChatRegression scheme、应用操作和交互断言。下表记录本轮最新进度，首轮记录保留当时的验证范围。
+
+| 阶段 | 工作内容 | 进度 |
+|---|---|---|
+| P0-A | 让 ChatRegression 全部用例可选择数据库入口，补齐样例、翻页和重试 | 28 项单元测试、3 项 UI 通过 |
+| P0-B | 混合媒体、语音合成及回退、预览、键盘、侧滑取消 | 实施中 |
+| P0-C | 旧目录、UserDefaults、个人背景的一次性导入及冲突保护 | 待验证 |
+| P0-D | 原入口、数据库入口的全套结果和故障复测 | 对照测试中 |
+
+### P0-A · 回归入口与数据准备
+
+所有测试共用原有 Xcode scheme。先给 SIMULATOR_ID 赋值，再分别执行以下命令。第二次执行时，测试进程向应用传入独立账号。每个 XCUIApplication 实例使用一个 UUID，同一实例启动多次保留数据。测试运行日志需包含「聊天回归使用数据库入口」。没有这个标记的结果不计为数据库入口。
+
+```sh
+xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme ChatRegression -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO test
+TEST_RUNNER_CHAT_REGRESSION_DATABASE=1 xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme ChatRegression -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO test
+```
+
+- 101 个用例包括附件预览 38、音频卡片 9、草稿 3、全屏 6、键盘及历史和文本检测 19、消息菜单 22、会话导航 3、系统窗口缩放 1。系统窗口缩放需要 iPad。相册写入项延续原有显式开关。
+- 已提交的菜单、视频、文件及媒体组测试样例先入库，编辑中的预览草稿仍通过输入栏导入。普通样例包含最近 38 条和早期 60 条，每次向前读取 20 条。中文故障演练只让首次较早页读取失败，重试成功后才扩大窗口。长按菜单和失败图标都交由同一重试入口处理。
+- 首次编译发现包内资源导入器需要 iOS 17，已给调试样例补上可用性判断。iPhone 17 Pro 模拟器 iOS 26.5 通过 ChatHistoryTests、ChatStoredDraftTests、ChatServiceTests 共 28 项单元测试。
+
+- 同一台模拟器的三项数据库 UI 用例通过。混合媒体草稿经重启恢复后可预览和发送。中文分页实际出现失败、重试、更早记录、到达开头和发送成功五个检查点。长按失败消息可以原位重试，重试后不再显示「重新发送」。日志确认三次均走独立数据库账号。
+
+## 首轮结论
 
 已分阶段提交数据库与模拟 IM 的首轮实现。调试入口可运行，默认入口继续使用原流程。阶段 8 和 9 仅完成下表注明的部分，发布前检查项仍然有效。所有新增业务实现都在 Demo 内。没有接入真实 IM 服务，也没有迁移用户正式数据。
 

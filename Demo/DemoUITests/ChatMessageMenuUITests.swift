@@ -16,7 +16,7 @@ final class ChatMessageMenuUITests: XCTestCase {
     /// - Returns: 已进入聊天页面的测试应用。
     @MainActor private func open(_ arguments: [String] = ["-imessage-menu-fixture"], locale: String = "en") -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += arguments + ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", locale]
         app.launch()
         XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))

@@ -11,7 +11,7 @@ final class ChatKeyboardUITests: XCTestCase {
     @MainActor
     func testFormattedTextMenuAndSending() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
@@ -87,7 +87,7 @@ final class ChatKeyboardUITests: XCTestCase {
         linkTitle: String? = nil
     ) throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += [
             "-AppleLanguages", "(\(language))",
@@ -165,7 +165,7 @@ final class ChatKeyboardUITests: XCTestCase {
         let original = device.orientation
         defer { device.orientation = original }
         device.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",

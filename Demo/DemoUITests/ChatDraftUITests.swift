@@ -125,7 +125,7 @@ final class ChatDraftUITests: XCTestCase {
     ///   - fixture: 是否在首次启动时安装本地混合媒体样例；默认为 `false`，恢复验证时不再注入。
     /// - Returns: 已完成聊天入口导航的应用实例。
     @MainActor private func launch(session: String, fixture: Bool = false) -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments = arguments(session: session)
         if fixture { app.launchArguments += ["-imessage-save-fixture", "resources-live", "-imessage-preview-draft"] }
         app.launch()

@@ -12,14 +12,19 @@ final class ChatEnvironment {
     static var preview: ChatEnvironment? {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        guard let index = args.firstIndex(of: "-chat-database-session"), args.indices.contains(index+1) else { return nil }
-        let id = args[index+1]
+        let regression = ProcessInfo.processInfo.environment["QLK_CHAT_REGRESSION_ACCOUNT"]
+        let id: String
+        if let regression, UUID(uuidString: regression) != nil {
+            id = "regression-" + regression
+        } else if let index = args.firstIndex(of: "-chat-database-session"), args.indices.contains(index + 1) {
+            id = args[index + 1]
+        } else { return nil }
         guard !id.isEmpty else { return nil }
         if let existing = accounts[id] { return existing }
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Chat/Development")
         let instance = ChatEnvironment(account: id, root: root, failFirst: args.contains("-imessage-fail-first-send"),
-                                       seed: args.contains("-chat-database-samples"))
+                                       seed: regression != nil || args.contains("-chat-database-samples"))
         accounts[id] = instance
         return instance
         #else

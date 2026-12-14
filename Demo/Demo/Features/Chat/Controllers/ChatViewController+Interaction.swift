@@ -25,6 +25,15 @@ extension ChatViewController {
         }
     }
 
+    /// 失败标记和长按菜单必须重试同一条消息，数据库路径复用原有发件任务。
+    func retrySend(_ messageID: Int) {
+        if let databaseTimeline {
+            performDatabaseAction { try await databaseTimeline.retry(messageID) }
+        } else {
+            viewModel.retryMessage(id: messageID)
+        }
+    }
+
     /// 连接输入栏动作、媒体状态、文档插入和消息交互到页面控制器。
     func configureInteractions() {
         composerView.attachmentButton.menuVisibilityDidChange = { [weak self] visible in
@@ -408,9 +417,7 @@ extension ChatViewController {
         case .menu(let operation, let target):
             handleMenuAction(operation, target: target)
         case .retryMessage(let messageID):
-            if let databaseTimeline {
-                performDatabaseAction { try await databaseTimeline.retry(messageID) }
-            } else { viewModel.retryMessage(id: messageID) }
+            retrySend(messageID)
         case .saveAttachment(let messageID, let attachment):
             guard let message = viewModel.state.timeline.compactMap({ item -> MessagePresentation? in
                 guard case .message(let message) = item.content else { return nil }

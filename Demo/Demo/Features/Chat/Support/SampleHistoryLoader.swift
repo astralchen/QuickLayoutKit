@@ -38,6 +38,21 @@ final class SampleHistoryLoader: MessageHistoryLoading {
         #endif
     }
 
+    /// 原入口与数据库示例导入使用同一批早期记录，保持时间分组、方向、富文本及语言一致。
+    static func earlier(_ range: Range<Int>, referenceDate: Date, localizer: Localizer = .live) -> [HistoryMessage] {
+        range.map { index in
+            let text = localizer.text("imessage.history.sample", index + 1)
+            let content: MessageContent = index.isMultiple(of: 5)
+                ? .richText(.init(runs: [.init(text, style: [.bold, .italic]),
+                                       .init("\n" + localizer.text("imessage.seed.text.plain"))]))
+                : .userText(text)
+            // 六分钟的间隔超过时间分组阈值；最晚的更早样例仍早于首屏全部消息。
+            return HistoryMessage(sourceID: "older-\(index)",
+                sentAt: referenceDate.addingTimeInterval(Double(index - 60) * 360 - 38),
+                direction: index.isMultiple(of: 2) ? .incoming : .outgoing, content: content)
+        }
+    }
+
     /// 首次返回完整类型展示集，随后通过数字游标向前读取 60 条更早的文字样例。
     ///
     /// 首屏正常包含 38 条消息，单项附件失败时沿用 `SampleChatHistory` 的跳过策略。
@@ -64,17 +79,7 @@ final class SampleHistoryLoader: MessageHistoryLoading {
             #endif
             // 从区间末端向前切页，页内仍按时间正序交付，供模型直接插入列表开头。
             let start = max(0, end - limit)
-            let messages = (start..<end).map { index in
-                let text = localizer.text("imessage.history.sample", index + 1)
-                let content: MessageContent = index.isMultiple(of: 5)
-                    ? .richText(.init(runs: [.init(text, style: [.bold, .italic]),
-                                           .init("\n" + localizer.text("imessage.seed.text.plain"))]))
-                    : .userText(text)
-                // 六分钟的间隔超过时间分组阈值；最晚的更早样例仍早于首屏全部消息。
-                return HistoryMessage(sourceID: "older-\(index)",
-                    sentAt: referenceDate.addingTimeInterval(Double(index - 60) * 360 - 38),
-                    direction: index.isMultiple(of: 2) ? .incoming : .outgoing, content: content)
-            }
+            let messages = Self.earlier(start..<end, referenceDate: referenceDate, localizer: localizer)
             return HistoryPage(messages: messages, nextCursor: start == 0 ? nil : String(start))
         }
         // 最新页是完整的类型展示集，正常入口以 38 为 limit；失败的单项仍沿用样例降级策略。

@@ -20,7 +20,7 @@ extension ChatViewController {
                 }
             }
         case .selectText: conversationView.selectMessageText(target)
-        case .retry: viewModel.retryMessage(id: target.messageID)
+        case .retry: retrySend(target.messageID)
         case .openLink:
             if case .link(let link) = target.attachment(in: message) {
                 viewIfLoaded?.window?.windowScene?.open(link.url, options: nil, completionHandler: nil)

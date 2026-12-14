@@ -1,6 +1,16 @@
 import XCTest
 
 extension XCUIApplication {
+    /// 两种入口共用 ChatRegression 的选例、操作和断言。每个应用实例独享账号，同一实例重启仍读原库。
+    @MainActor static func chatRegression() -> XCUIApplication {
+        let app = XCUIApplication()
+        if ProcessInfo.processInfo.environment["CHAT_REGRESSION_DATABASE"] == "1" {
+            app.launchEnvironment["QLK_CHAT_REGRESSION_ACCOUNT"] = UUID().uuidString
+            print("聊天回归使用数据库入口")
+        }
+        return app
+    }
+
     /// Duo 横向外屏的系统栏会把操作收到「更多」。通过原生菜单走完同一个撰写流程。
     @MainActor func composeFromInbox(file: StaticString = #filePath, line: UInt = #line) {
         let button = buttons["chats.compose"]
@@ -34,7 +44,7 @@ extension XCUIApplication {
 final class ConversationNavigationUITests: XCTestCase {
     @MainActor func testFirstCompactAlexPresentation() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launch()
         let chatTab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
@@ -55,7 +65,7 @@ final class ConversationNavigationUITests: XCTestCase {
     @MainActor func testManageConversationAndConfirmDeletion() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en", "-imessage-basic-history"]
         app.launch()
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
@@ -104,7 +114,7 @@ final class ConversationNavigationUITests: XCTestCase {
     @MainActor func testCreateSendSearchAndReopen() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history", "-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()

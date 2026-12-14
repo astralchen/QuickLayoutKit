@@ -21,24 +21,48 @@ extension ChatMessageRepository {
             defer { store.removeAll() }
             let history: [MessageHistoryEntry]
             let age: Int64
+            let earlier: [HistoryMessage]
             switch contact {
             case .alex:
-                history = try await SampleChatHistory.load(store: store)
                 age = 0
+                #if DEBUG
+                let args = ProcessInfo.processInfo.arguments
+                let fixture = !SampleChatHistory.isEnabled(arguments: args) || args.contains("preview-video-file")
+                if fixture {
+                    history = try await AttachmentSavePreviewFixtures.committedHistory(store: store)
+                    earlier = []
+                    break
+                }
+                #endif
+                let latest = try await SampleChatHistory.load(store: store)
+                earlier = SampleHistoryLoader.earlier(0..<60, referenceDate: Date(timeIntervalSince1970: Double(time) / 1000))
+                history = earlier.map { MessageHistoryEntry(direction: $0.direction, content: $0.content) } + latest
             case .lin:
                 history = [.init(direction: .incoming, content: .localized(key: "chats.hello"))]
+                earlier = []
                 age = 240_000
             case .chen:
                 history = ["chats.meet", "chats.arrived"].map { .init(direction: .incoming, content: .localized(key: $0)) }
+                earlier = []
                 age = 1_200_000
             default: continue
             }
             try await ChatMediaStorage(database: database).prepare(history.map(\.content)) { bodies in
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("preview-unavailable") {
+                    for body in bodies {
+                        guard case .custom = body, case .file(let file) = try ChatMediaStorage.decode(body) else { continue }
+                        try FileManager.default.removeItem(at: ChatMediaStorage(database: database).resolve(file.fileURL))
+                    }
+                }
+                #endif
                 try await database.pool.write { db in
                     for (index, body) in bodies.enumerated() {
                         let incoming = history[index].direction == .incoming
                         let client = "\(key).\(index)"
-                        let stamp = time - age - Int64(bodies.count - index - 1) * 1000
+                        let stamp = earlier.indices.contains(index)
+                            ? Int64(earlier[index].sentAt.timeIntervalSince1970 * 1000)
+                            : time - age - Int64(bodies.count - index - 1) * 1000
                         let request = IMSendRequest(conversation: id, sender: incoming ? id : database.account,
                                                     clientID: client, body: body, time: stamp)
                         try merge(db, .init(request: request, serverID: client, sequence: Int64(index + 1), time: stamp))

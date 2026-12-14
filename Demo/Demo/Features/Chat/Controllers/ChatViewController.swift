@@ -294,6 +294,55 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         viewModel.loadHistory()
     }
 
+    #if DEBUG
+    /// 只在调试构建下安装测试指定的照片、文件及视频。
+    private func installPreviewFixtures(_ arguments: [String]) {
+        if let index = arguments.firstIndex(of: "-imessage-save-fixture"),
+           arguments.indices.contains(index + 1),
+           AttachmentSavePreviewFixtures.bundledNames.contains(arguments[index + 1]) {
+            resourceFixtureTask = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let fixture = try await AttachmentSavePreviewFixtures.resourceAttachment(
+                        named: arguments[index + 1], store: attachmentStore)
+                    guard !Task.isCancelled, !hasCleanedUpChat else { return }
+                    if arguments.contains("-imessage-preview-draft") {
+                        if case .mediaGroup(let group) = fixture { photoController.applyPreviewFixture(group) }
+                        else if case .file(let file) = fixture { documentController.importDocument(file.fileURL) }
+                    } else { viewModel.appendSavePreviewAttachment(fixture) }
+                } catch is CancellationError {
+                    // 页面退出属于正常取消，导入器负责回收部分文件。
+                } catch {
+                    if ChatDiagnostics.isEnabled {
+                        Self.logger.error("[AttachmentPreviewFixture] import failed: \(String(describing: error), privacy: .public)")
+                    }
+                }
+            }
+        }
+        if let fixture = try? AttachmentSavePreviewFixtures.attachment(store: attachmentStore) {
+            if ProcessInfo.processInfo.arguments.contains("-imessage-preview-draft") {
+                if case .mediaGroup(let group) = fixture { photoController.applyPreviewFixture(group) }
+                else if case .file(let file) = fixture { documentController.importDocument(file.fileURL) }
+            } else {
+                viewModel.appendSavePreviewAttachment(fixture,
+                    direction: arguments.contains("-imessage-menu-audio-outgoing") ? .outgoing : .incoming)
+            }
+        }
+        let previewVideoFile = ProcessInfo.processInfo.arguments.contains("preview-video-file")
+        if ProcessInfo.processInfo.arguments.contains("preview-video") || previewVideoFile {
+            Task { [weak self] in
+                guard let self, let fixture = try? await AttachmentSavePreviewFixtures.videoAttachment(
+                    store: attachmentStore, transform: previewVideoFile ? CGAffineTransform(rotationAngle: .pi / 2) : .identity),
+                    !hasCleanedUpChat else { return }
+                if previewVideoFile, let item = fixture.mediaGroup?.items.first {
+                    viewModel.appendSavePreviewAttachment(.file(.init(id: UUID(), fileURL: item.originalFileURL,
+                        displayName: "Portrait.mov", typeIdentifier: "com.apple.quicktime-movie", byteCount: 0)))
+                } else { viewModel.appendSavePreviewAttachment(fixture) }
+            }
+        }
+    }
+    #endif
+
     /// 定义 `ChatViewController` 的布局层级、间距和对齐方式。
     override var body: Layout {
         ZStack(alignment: .bottom) {
@@ -374,61 +423,13 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         configureInteractions()
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-imessage-menu-long-text") {
-            viewModel.insertInitialHistory([.init(direction: .outgoing, content: .userText(
-                String(repeating: "Long message keeps its original bubble. 长按保留原消息气泡与排版。\n", count: 12)))])
-        } else if arguments.contains("-imessage-menu-fixture") {
-            viewModel.insertInitialHistory([
-                .init(direction: .incoming, content: .userText("Menu text https://www.apple.com")),
-                .init(direction: .outgoing, content: .richText(.init(runs: [.init("Bold menu text", style: .bold)])))
-            ])
+        if databaseTimeline == nil {
+            let entries = AttachmentSavePreviewFixtures.menuEntries(arguments)
+            if !entries.isEmpty { viewModel.insertInitialHistory(entries) }
         }
-        if arguments.contains("-imessage-menu-web") {
-            let url = URL(string: "https://www.apple.com")!
-            viewModel.appendSavePreviewAttachment(.link(.init(url: url, title: "Apple")))
-        }
-        if let index = arguments.firstIndex(of: "-imessage-save-fixture"),
-           arguments.indices.contains(index + 1),
-           ["resources", "resources-video", "resources-pdf", "resources-heic", "resources-draft", "resources-live", "resources-live-single", "resources-live-audio"].contains(arguments[index + 1]) {
-            resourceFixtureTask = Task { [weak self] in
-                guard let self else { return }
-                do {
-                    let fixture = try await AttachmentSavePreviewFixtures.resourceAttachment(
-                        named: arguments[index + 1], store: attachmentStore)
-                    guard !Task.isCancelled, !hasCleanedUpChat else { return }
-                    if arguments.contains("-imessage-preview-draft") {
-                        if case .mediaGroup(let group) = fixture { photoController.applyPreviewFixture(group) }
-                        else if case .file(let file) = fixture { documentController.importDocument(file.fileURL) }
-                    } else { viewModel.appendSavePreviewAttachment(fixture) }
-                } catch is CancellationError {
-                    // 页面退出属于正常取消，导入器负责回收部分文件。
-                } catch {
-                    if ChatDiagnostics.isEnabled {
-                        Self.logger.error("[AttachmentPreviewFixture] import failed: \(String(describing: error), privacy: .public)")
-                    }
-                }
-            }
-        }
-        if let fixture = try? AttachmentSavePreviewFixtures.attachment(store: attachmentStore) {
-            if ProcessInfo.processInfo.arguments.contains("-imessage-preview-draft") {
-                if case .mediaGroup(let group) = fixture { photoController.applyPreviewFixture(group) }
-                else if case .file(let file) = fixture { documentController.importDocument(file.fileURL) }
-            } else {
-                viewModel.appendSavePreviewAttachment(fixture,
-                    direction: arguments.contains("-imessage-menu-audio-outgoing") ? .outgoing : .incoming)
-            }
-        }
-        let previewVideoFile = ProcessInfo.processInfo.arguments.contains("preview-video-file")
-        if ProcessInfo.processInfo.arguments.contains("preview-video") || previewVideoFile {
-            Task { [weak self] in
-                guard let self, let fixture = try? await AttachmentSavePreviewFixtures.videoAttachment(
-                    store: attachmentStore, transform: previewVideoFile ? CGAffineTransform(rotationAngle: .pi / 2) : .identity),
-                    !hasCleanedUpChat else { return }
-                if previewVideoFile, let item = fixture.mediaGroup?.items.first {
-                    viewModel.appendSavePreviewAttachment(.file(.init(id: UUID(), fileURL: item.originalFileURL,
-                        displayName: "Portrait.mov", typeIdentifier: "com.apple.quicktime-movie", byteCount: 0)))
-                } else { viewModel.appendSavePreviewAttachment(fixture) }
-            }
+        // 已提交的测试消息由数据库初始化。输入栏中的待发草稿仍走页面原有的导入和预览路径。
+        if databaseTimeline == nil || arguments.contains("-imessage-preview-draft") {
+            installPreviewFixtures(arguments)
         }
         #endif
         if loadsInitialHistory || databaseTimeline != nil {

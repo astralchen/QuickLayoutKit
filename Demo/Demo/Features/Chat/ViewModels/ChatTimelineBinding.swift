@@ -13,6 +13,9 @@ final class ChatTimelineBinding {
     private var typingTask: Task<Void, Never>?
     private var previous: ChatTimeline?
     private var limit = 38
+    #if DEBUG
+    private var failNextPage = ProcessInfo.processInfo.arguments.contains("-imessage-history-fail-once")
+    #endif
 
     init(model: ChatViewModel, environment: ChatEnvironment, conversation: String) {
         self.model = model
@@ -40,18 +43,26 @@ final class ChatTimelineBinding {
                 }
             }
         }
-        if loadingEarlier {
+        // 失败重试沿用原窗口，只有成功收到更早一页才扩大已读取的范围。
+        let expanding = loadingEarlier || (model.historyState == .failed && previous?.older != nil)
+        if expanding {
             guard previous?.older != nil, model.historyState != .loading else { return }
-            limit += 20
         }
+        let requestedLimit = expanding ? limit + 20 : limit
         task?.cancel()
         model.historyState = .loading
         model.publish(reason: .historyStatus)
-        task = Task { [weak self, environment, conversation, limit] in
+        task = Task { [weak self, environment, conversation] in
             do {
                 let service = try await environment.service.value
-                var older = loadingEarlier
-                for try await snapshot in service.repository.timeline(conversation, limit: limit) {
+                #if DEBUG
+                if expanding, self?.failNextPage == true {
+                    self?.failNextPage = false
+                    throw URLError(.networkConnectionLost)
+                }
+                #endif
+                var older = expanding
+                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit) {
                     guard !Task.isCancelled, let self, let model = self.model else { return }
                     let reason: ChatViewModel.UpdateReason
                     if self.previous == nil { reason = .historyLoaded }
@@ -60,6 +71,7 @@ final class ChatTimelineBinding {
                         reason = newest.direction == .incoming ? .receivedMessage : .sentMessage
                     } else if snapshot.messages.count < model.messages.count { reason = .messageDeleted }
                     else { reason = .messageStatus }
+                    self.limit = requestedLimit
                     self.previous = snapshot
                     older = false
                     model.historyState = snapshot.older == nil ? .exhausted : .idle

@@ -6,6 +6,58 @@ import UIKit
 @available(iOS 16.0, *)
 @MainActor
 enum AttachmentSavePreviewFixtures {
+    static let bundledNames = ["resources", "resources-video", "resources-pdf", "resources-heic", "resources-draft",
+                               "resources-live", "resources-live-single", "resources-live-audio"]
+
+    /// 原入口和数据库回归共用菜单样例，避免直接往已订阅的消息数组追加临时记录。
+    static func menuEntries(_ arguments: [String]) -> [MessageHistoryEntry] {
+        var entries: [MessageHistoryEntry] = []
+        if arguments.contains("-imessage-menu-long-text") {
+            entries = [.init(direction: .outgoing, content: .userText(
+                String(repeating: "Long message keeps its original bubble. 长按保留原消息气泡与排版。\n", count: 12)))]
+        } else if arguments.contains("-imessage-menu-fixture") {
+            entries = [
+                .init(direction: .incoming, content: .userText("Menu text https://www.apple.com")),
+                .init(direction: .outgoing, content: .richText(.init(runs: [.init("Bold menu text", style: .bold)])))
+            ]
+        }
+        if arguments.contains("-imessage-menu-web") {
+            let url = URL(string: "https://www.apple.com")!
+            entries.append(.init(direction: .incoming, content: .attachment(.link(.init(url: url, title: "Apple")))))
+        }
+        return entries
+    }
+
+    /// 数据库测试的已提交附件由账号在首次开库时导入，预览草稿仍由输入栏负责。
+    static func committedHistory(store: any AttachmentStoring) async throws -> [MessageHistoryEntry] {
+        let args = ProcessInfo.processInfo.arguments
+        var entries = menuEntries(args)
+        guard !args.contains("-imessage-preview-draft") else { return entries }
+        let fixture: Attachment?
+        if #available(iOS 17, *), let index = args.firstIndex(of: "-imessage-save-fixture"), args.indices.contains(index + 1),
+           bundledNames.contains(args[index + 1]) {
+            fixture = try await resourceAttachment(named: args[index + 1], store: store)
+        } else if args.contains("preview-video") || args.contains("preview-video-file") {
+            let file = args.contains("preview-video-file")
+            let video = try await videoAttachment(store: store, transform: file ? CGAffineTransform(rotationAngle: .pi / 2) : .identity)
+            if file, let item = video.mediaGroup?.items.first {
+                fixture = .file(.init(id: UUID(), fileURL: item.originalFileURL, displayName: "Portrait.mov",
+                                     typeIdentifier: "com.apple.quicktime-movie", byteCount: 0))
+            } else { fixture = video }
+        } else {
+            fixture = try attachment(store: store)
+        }
+        if let fixture {
+            if args.contains("preview-unavailable"), case .file(let missing) = fixture {
+                // 先完成真实入库，再删除本次样例的原件，模拟预览时文件已经丢失。
+                try Data().write(to: missing.fileURL)
+            }
+            entries.append(.init(direction: args.contains("-imessage-menu-audio-outgoing") ? .outgoing : .incoming,
+                                 content: .attachment(fixture)))
+        }
+        return entries
+    }
+
     /// 从随包资源创建页面独立副本；逐项导入，取消或失败时删除部分产物。
     ///
     /// `resources` 使用全部 20 张图片，`resources-video` 使用 6 段视频，

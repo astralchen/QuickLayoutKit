@@ -37,7 +37,7 @@ extension ChatKeyboardUITests {
     @MainActor
     private func verifyDetectedItem(_ text: String, name: String, tap: Bool, expected: [String]) throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history", "-AppleLanguages", "(en)",
                                 "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
