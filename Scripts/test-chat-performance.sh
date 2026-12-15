@@ -45,13 +45,29 @@ if [[ "$mode" == build ]]; then
     run_test build build-for-testing "ARCHS=$(uname -m)"
     exit 0
 fi
+if [[ "$mode" == launch ]]; then
+    export TEST_RUNNER_QLK_CHAT_LAUNCH_FIXTURE="$(uuidgen)"
+    fixture='-only-testing:DemoTests/ChatScaleTests/launchFixture()'
+    cleanup() {
+        export TEST_RUNNER_QLK_CHAT_CLEANUP=1
+        run_test cleanup test-without-building "$fixture" || exit 1
+        grep -q '1 test in 1 suite passed' "$out/cleanup.log" || exit 1
+    }
+    trap cleanup EXIT
+    run_test prepare test "$fixture"
+    grep -q '1 test in 1 suite passed' "$out/prepare.log"
+    run_test launch test-without-building -only-testing:DemoUITests/ChatLaunchBenchmarkUITests
+    [[ $(grep -c 'P1-E 冷启动第' "$out/launch.log") -eq 3 ]]
+    exit 0
+fi
+
 export TEST_RUNNER_QLK_CHAT_SCALE=1
 if [[ "$mode" == deep ]]; then
     run_test deep test -only-testing:DemoTests/ChatDeepPagingTests
     grep -q 'P1-E 深分页 5000 页' "$out/deep.log"
     exit 0
 fi
-[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数或 deep" >&2; exit 2; }
+[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数、deep 或 launch" >&2; exit 2; }
 suites=('-only-testing:DemoTests/ChatScaleTests/millionMessages()')
 for suite in ChatDatabaseTests ChatSearchIndexTests ChatServiceTests ChatTimelineTests ChatWindowTests; do
     suites+=("-only-testing:DemoTests/$suite")

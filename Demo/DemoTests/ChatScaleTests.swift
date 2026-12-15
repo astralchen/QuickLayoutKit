@@ -9,11 +9,11 @@ struct ChatScaleTests {
     private var now: Double { ProcessInfo.processInfo.systemUptime * 1_000 }
 
     /// 首页会话 10 万条，其余 999 个会话合计 90 万条。按会话提交以限制单次写入规模。
-    private func prepare(at root: URL) async throws {
+    private func prepare(at root: URL, forLaunch: Bool = false) async throws {
         let database = try ChatDatabase(account: "benchmark", root: root)
         for index in 0..<1_000 {
             try Task.checkCancellation()
-            let id = "room-\(index)"
+            let id = forLaunch && index < 3 ? ["demo.chat", "chat.lin", "chat.chen"][index] : "room-\(index)"
             let count = index == 0 ? 100_000 : (index <= 900 ? 901 : 900)
             try await database.pool.write { db in
                 try ChatMessageRepository.ensureConversation(db, account: database.account, id: id, time: 1)
@@ -35,9 +35,27 @@ struct ChatScaleTests {
             try [Int.fetchOne(db, sql: "SELECT count(*) FROM conversation"),
                  Int.fetchOne(db, sql: "SELECT count(*) FROM message"),
                  Int.fetchOne(db, sql: "SELECT count(*) FROM message_text"),
-                 Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE conversation_id='room-0'")]
+                 Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE conversation_id=?",
+                              arguments: [forLaunch ? "demo.chat" : "room-0"])]
         }
         try #require(totals == [1_000, 1_000_000, 1_000_000, 100_000])
+    }
+
+    /// UI 计时前由宿主测试一次性准备独立数据库，防止把写入一百万行的耗时算进冷启动。
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["QLK_CHAT_LAUNCH_FIXTURE"] != nil))
+    func launchFixture() async throws {
+        let value = try #require(ProcessInfo.processInfo.environment["QLK_CHAT_LAUNCH_FIXTURE"])
+        let token = try #require(UUID(uuidString: value))
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Chat/Performance").appendingPathComponent(token.uuidString)
+        if ProcessInfo.processInfo.environment["QLK_CHAT_CLEANUP"] == "1" {
+            if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
+            #expect(!FileManager.default.fileExists(atPath: root.path))
+            return
+        }
+        try #require(!FileManager.default.fileExists(atPath: root.path))
+        try await prepare(at: root, forLaunch: true)
+        try Data().write(to: root.appendingPathComponent("prepared"))
     }
 
     /// 首次开库、首次构建索引与后续查询分别计时。重开连接不代表系统文件缓存已清空。

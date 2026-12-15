@@ -21,6 +21,9 @@ final class ChatEnvironment {
 
     /// 调试账号与本机旧版数据完全隔离。仅显式进入本机账号时执行一次性导入。
     static var current: ChatEnvironment? {
+        #if targetEnvironment(simulator)
+        if let benchmark = ChatLaunchBenchmark.environment { return benchmark }
+        #endif
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         let regression = ProcessInfo.processInfo.environment["QLK_CHAT_REGRESSION_ACCOUNT"]

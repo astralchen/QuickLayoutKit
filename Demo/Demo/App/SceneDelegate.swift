@@ -42,6 +42,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         Localization.register(window: window)
         window.makeKeyAndVisible()
+        #if targetEnvironment(simulator)
+        if #available(iOS 26, *) { ChatLaunchBenchmark.measure(window) }
+        #endif
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
