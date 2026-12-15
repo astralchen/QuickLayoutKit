@@ -137,9 +137,12 @@ struct ChatMessageRepository: Sendable {
         guard !item.serverID.isEmpty, !request.clientID.isEmpty,
               !incoming || request.sender == c, (item.sequence ?? 1) > 0 else { throw IMFailure.invalidContent }
         // 模拟回复与原消息有因果关联，已经删除的原消息不再触发旧回复。
-        if incoming, let original = request.automaticReplyTo,
-           try Int.fetchOne(db, sql: "SELECT is_deleted FROM message WHERE conversation_id=? AND client_msg_id=?",
-                            arguments: [c, original]) == 1 { return }
+        let ignoreReply: Bool
+        if incoming, let original = request.automaticReplyTo {
+            ignoreReply = try Int.fetchOne(db, sql: """
+                SELECT is_deleted FROM message WHERE conversation_id=? AND client_msg_id=? AND direction=1
+                """, arguments: [c, original]) == 1
+        } else { ignoreReply = false }
         let rows = try Row.fetchAll(db, sql: """
             SELECT * FROM message WHERE client_msg_id=?
             OR (conversation_id=? AND server_msg_id=?) OR (conversation_id=? AND seq=?)
@@ -153,9 +156,30 @@ struct ChatMessageRepository: Sendable {
                   row["direction"] as Int == (incoming ? 2 : 1),
                   client == nil || client == request.clientID, remote == nil || remote == item.serverID,
                   seq == nil || item.sequence == nil || seq == item.sequence else { throw IMFailure.identityConflict }
-            if row["is_deleted"] as Bool { return }
             id = row["message_id"]
+            if row["is_deleted"] as Bool {
+                // 已删除的发送仍可能迟到确认。只补齐身份，避免后续补拉把该序号当成缺口。
+                if let sequence = item.sequence, seq == nil {
+                    try db.execute(sql: """
+                        UPDATE message SET server_msg_id=?,seq=?,sort_bucket=0,sort_seq=? WHERE message_id=?
+                        """, arguments: [item.serverID, sequence, sequence, id])
+                }
+                return
+            }
+            if ignoreReply { return }
         } else {
+            if ignoreReply {
+                // 只留序号和去重身份，不创建正文、附件或未读，也不重新显示已隐藏的会话。
+                if let sequence = item.sequence {
+                    try db.execute(sql: """
+                        INSERT INTO message(message_id,conversation_id,sender_id,client_msg_id,server_msg_id,
+                            msg_type,direction,send_status,is_deleted,local_time,seq,sort_bucket,sort_seq)
+                        VALUES(?,?,?,?,?,1,2,2,1,?,?,0,?)
+                        """, arguments: [UUID().uuidString, c, request.sender, request.clientID, item.serverID,
+                                         request.time, sequence, sequence])
+                }
+                return
+            }
             // 补拉可能填补清空之前的空洞。优先使用会话序号，无序号的服务按服务端时间过滤。
             if let state = try Row.fetchOne(db, sql: """
                 SELECT cleared_through_seq,cleared_at FROM conversation_local_state WHERE conversation_id=?
@@ -184,7 +208,9 @@ struct ChatMessageRepository: Sendable {
             // 回执可能先于服务端确认到达，保留证据，只有确认后才向页面展示。
             guard let id = try String.fetchOne(db, sql: """
                 SELECT message_id FROM message WHERE client_msg_id=? AND conversation_id=?
-                AND direction=1 AND is_deleted=0 AND send_status<>3
+                AND direction=1 AND is_deleted=0 AND (send_status<>3 OR EXISTS (
+                    SELECT 1 FROM pending_job WHERE job_type=1 AND ref_id=message.message_id
+                    AND status=3 AND attempt_id IS NOT NULL))
                 """, arguments: [clientID, conversation]) else { return }
             try db.execute(sql: """
                 INSERT OR IGNORE INTO message_receipt(message_id,recipient_id,receipt_type,receipt_time)

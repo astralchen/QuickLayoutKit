@@ -396,6 +396,12 @@ Scripts/test-chat-scenes.sh "$IPAD_ID"
 
 首轮修复后合跑 26/27 通过。自动重连和显式重连同时恢复发件队列时，第二个调用可能过早返回，导致重开后检查点断言失败。同步和发送现分别等待同一在途任务，补查或补发请求由当前任务继续消费。新增 MockIMProvider 独立历史接口测试，覆盖已越过缺口的全局游标、跨页重叠、已删除消息重放。基线六套件加 ChatDatabaseTests、ChatStoredInteractionTests，复跑 28/28 通过，另单跑 ChatServiceTests 和 ChatProviderContractTests 9/9 通过，均失败 0、跳过 0。
 
+#### P1-G3 · 2026-12-15 确认丢失、乱序回执和删除
+
+从 G2 `db28c99` 扩充 [ChatProviderContractTests](../Demo/DemoTests/ChatProviderContractTests.swift)。iPhone Duo 模拟器 iOS 27.3，首次 4/6 通过，2 项失败。只有幂等能力时重开触发重复提交，只有查询能力时未查询，结果未知期间收到的已读被忽略。
+
+服务先补拉并按客户端身份查询在途请求。只有同时声明幂等和查询、查询正常返回未找到时才允许自动重放。查询失败、身份不符或能力不足时留存原尝试身份。明确拒绝仍可按原交互重试。未知状态下保留回执，确认前不提前展示已读，迟到送达不能覆盖已读。已删除请求的迟到确认和关联回复只补齐去重身份及序号，不恢复内容、未读或会话。G2 八套件加 ChatMessageStatusTests 和 ChatMessageDeletionTests，43/43 通过，失败 0、跳过 0。
+
 ### P1-D 至 P1-H · 实施顺序与验收范围
 
 1. **P1-D 多窗口。** D1 至 D6 隔离验收通过。后续回归继续使用独立配置验证双 Scene，单窗口缩放单列。普通 Demo 保留原入口和单窗口配置。

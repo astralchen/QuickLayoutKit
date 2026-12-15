@@ -221,18 +221,42 @@ actor ChatService {
         }
     }
 
-    /// 崩溃时正在发送的请求可能已被后台接受。只让支持幂等提交的服务自动重放。
+    /// 先补拉，再逐条核对进程中断时的发送。只有可查询且幂等的服务允许自动重放。
     private func recover() async throws {
-        let safe = provider.capabilities.contains(.idempotentSend)
-        try await repository.database.pool.write { db in
+        let interrupted = try await repository.database.pool.write { db in
             try db.execute(sql: """
-                UPDATE message SET send_status=? WHERE message_id IN
-                (SELECT ref_id FROM pending_job WHERE job_type=1 AND status=1) AND send_status=1
-                """, arguments: [safe ? 0 : 3])
-            try db.execute(sql: """
-                UPDATE pending_job SET status=?,attempt_id=CASE WHEN ? THEN NULL ELSE coalesce(attempt_id,job_id) END
+                UPDATE pending_job SET attempt_id=coalesce(attempt_id,job_id)
                 WHERE job_type=1 AND status=1
-                """, arguments: [safe ? 0 : 3, safe])
+                """)
+            return try Row.fetchAll(db, sql: """
+                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.attempt_id
+                FROM pending_job j JOIN message m ON m.message_id=j.ref_id
+                LEFT JOIN message_text t ON t.message_id=m.message_id
+                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
+                WHERE j.job_type=1 AND j.status=1 AND m.is_deleted=0 ORDER BY m.local_id
+                """).map { row in
+                    Attempt(token: row["attempt_id"], id: row["message_id"], request: try ChatMessageRepository.request(row))
+                }
+        }
+        for attempt in interrupted {
+            try requireSession()
+            var replay = false
+            if provider.capabilities.contains(.lookup) {
+                do {
+                    let confirmation = try await provider.lookup(clientID: attempt.request.clientID)
+                    try requireSession()
+                    if let confirmation {
+                        guard confirmation.request == attempt.request else { throw IMFailure.identityConflict }
+                        try await accept(confirmation)
+                        continue
+                    }
+                    replay = provider.capabilities.contains(.idempotentSend)
+                } catch {
+                    try requireSession()
+                    lastError = error
+                }
+            }
+            try await finish(attempt, deferred: replay, uncertain: !replay)
         }
     }
 

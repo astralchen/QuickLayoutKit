@@ -5,13 +5,17 @@ import Testing
 
 /// 仅有发送和补拉能力的替代实现，用于检查业务层是否隐式依赖模拟服务的专有能力。
 private actor LimitedProvider: IMProvider {
-    nonisolated let capabilities: IMCapabilities = []
+    nonisolated let capabilities: IMCapabilities
+    private(set) var lookups = 0
     nonisolated let events: AsyncStream<IMEvent>
     nonisolated let output: AsyncStream<IMEvent>.Continuation
     private(set) var requests: [IMSendRequest] = []
     private var available = false
 
-    init() { (events, output) = AsyncStream.makeStream(of: IMEvent.self) }
+    init(capabilities: IMCapabilities = []) {
+        self.capabilities = capabilities
+        (events, output) = AsyncStream.makeStream(of: IMEvent.self)
+    }
 
     func connect() {}
     func disconnect() { output.finish() }
@@ -21,6 +25,8 @@ private actor LimitedProvider: IMProvider {
     }
 
     func lookup(clientID: String) throws -> IMEnvelope? {
+        lookups += 1
+        if capabilities.contains(.lookup) { return nil }
         Issue.record("未声明查询能力时不应发起单条查询")
         throw IMFailure.unsupported
     }
@@ -84,6 +90,68 @@ private actor PagedProvider: IMProvider, IMHistoryTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 已读可以早于确认，送达也可能重放。仅当确认入库后才向页面显示回执。
+    @Test(arguments: [true, false]) func receiptsOnlyAdvance(useMock: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let limited = LimitedProvider()
+        let provider: any IMProvider
+        if useMock {
+            provider = try MockIMProvider(autoReply: false, fault: .loseConfirmation, delay: { _ in })
+        } else { provider = limited }
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        let repo = service.repository
+        try await repo.enqueue([.text("回执")], to: "a", lastClientID: "client")
+        if !useMock { try await service.drain() }
+        try await repo.receipt(conversation: "a", clientID: "client", read: true)
+        try await repo.receipt(conversation: "a", clientID: "client", read: false)
+        let pending = try await repo.page("a")
+        #expect(pending.messages.first?.deliveryState == (useMock ? .sending : .failed))
+        if useMock {
+            try await service.drain()
+        } else {
+            await limited.publishConfirmation()
+        }
+        try await service.synchronize()
+        try await repo.receipt(conversation: "a", clientID: "client", read: false)
+        let page = try await repo.page("a")
+        #expect(page.messages.count == 1)
+        #expect(page.messages.first?.deliveryState == .read)
+        try await db.pool.read { db throws in
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt") == 2)
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM pending_job WHERE job_type=1") == 0)
+        }
+        await service.stop()
+    }
+
+    /// 只有幂等能力或只有查询能力都不足以自动重发。先保留不确定状态，等后台确认。
+    @Test(arguments: [IMCapabilities.idempotentSend, .lookup, []])
+    func interruptedWithoutFullCapabilities(capabilities: IMCapabilities) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let provider = LimitedProvider(capabilities: capabilities)
+        let service = ChatService(database: db, provider: provider)
+        try await service.repository.enqueue([.text("待核对")], to: "a")
+        try await db.pool.write { db in
+            try db.execute(sql: "UPDATE message SET send_status=1")
+            try db.execute(sql: "UPDATE pending_job SET status=1,attempt_id='original' WHERE job_type=1")
+        }
+        try await service.start()
+        try await service.reconnect()
+        #expect(await provider.requests.isEmpty)
+        #expect(await provider.lookups == (capabilities.contains(.lookup) ? 1 : 0))
+        try await db.pool.read { db throws in
+            #expect(try String.fetchOne(db, sql: "SELECT attempt_id FROM pending_job WHERE status=3") == "original")
+            #expect(try Int.fetchOne(db, sql: "SELECT send_status FROM message") == 3)
+        }
+        await service.stop()
+    }
+
     /// 有连续序号时可用历史修补缺口。受限服务依赖实际增量，不能按时间差猜测缺失消息。
     @Test(arguments: [true, false]) func gapsReplayAndReconnect(sequenced: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

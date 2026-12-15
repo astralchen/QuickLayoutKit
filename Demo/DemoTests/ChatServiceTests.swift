@@ -5,6 +5,33 @@ import Testing
 
 /// 所有测试独占账号目录，模拟服务的日志与客户端数据库分别创建。
 struct ChatServiceTests {
+    /// 删除发送后，迟到的确认与模拟回复仍占用服务端序号。不能复活会话，也不能永久阻塞水位。
+    @Test func deletedRequestAndReplyRemainInvisibleAcrossReplay() async throws {
+        try await run { db in
+            let mock = try MockIMProvider(autoReply: false, delay: { _ in })
+            let service = ChatService(database: db, provider: mock)
+            try await service.start()
+            let repo = service.repository
+            try await repo.enqueue([.text("将删除")], to: "a", lastClientID: "removed")
+            try await repo.delete(in: "a", removeConversation: true)
+            _ = try await mock.send(.init(conversation: "a", sender: "me", clientID: "removed",
+                                         body: .text("将删除"), time: 1))
+            _ = try await mock.send(.init(conversation: "a", sender: "a", clientID: "reply",
+                                         body: .text("迟到回复"), time: 2, automaticReplyTo: "removed"))
+            try await service.synchronize()
+            let history = try await mock.history(conversation: "a", before: nil, limit: 10)
+            try await repo.merge(history.messages)
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT last_contiguous_seq FROM conversation_sync_state") == 2)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE is_deleted=0") == 0)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_text") == 0)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM pending_job WHERE job_type=1") == 0)
+                #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation WHERE is_hidden=1") == 0)
+            }
+            await service.stop()
+        }
+    }
+
     /// 增量检查点已越过缺口时，模拟服务仍需经独立历史接口找回消息。补页不得复活删除项。
     @Test func mockHistoryRepairsSkippedIncrement() async throws {
         try await run { db in
