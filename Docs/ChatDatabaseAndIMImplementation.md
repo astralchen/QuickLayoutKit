@@ -473,14 +473,20 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -configuration Deb
 
 iPhone 14 专用模拟器 iOS 26.5 (23F77)。首次样例导入和测试安装阻塞，重启后重新导入应用内 preview-video-01、preview-image-03 和 04、live-photo 照片和配对视频。仅在本次新建的模拟器设置照片和麦克风权限。原入口首次宿主未启动，未执行用例。首次有效运行 2/3，RTL 大字粘贴等待首页集合超时，日志记录应用终止，时间与设置模拟器权限重叠。数据库入口 3/3，逐项有标记。新增语言切换双入口选择、四次跨进程回退检查和百万行旧库升级探针，运行结果按后续阶段记录。
 
-在全新的专用模拟器上复跑时，先导入以上样例，使用同一份普通 Demo Debug 测试清单并为每次运行指定新输出目录。最后一组会保存测试实况与 GIF，应在依赖原相册顺序的用例之后执行。
+在全新的专用模拟器上复跑时，先导入以上样例，使用同一份普通 Demo Debug 测试清单并为每次运行指定新输出目录。首次使用应让预览组先运行，借助原有取消勾选用例处理系统「私密访问照片」说明，再测录音与选图组合。最后一组会保存测试实况与 GIF，应在依赖原相册顺序的用例之后执行。
 
 ```bash
 python3 Scripts/test-chat-regression.py --list
 python3 Scripts/test-chat-regression.py --run "$TESTRUN" --device "$PHONE" --output "$OUT/phone" \
-  --group smoke --group chat --group preview --group menu --group save --allow-save
+  --group smoke --group preview --group chat --group menu --group save --allow-save
 python3 Scripts/test-chat-regression.py --run "$TESTRUN" --device "$PAD" --output "$OUT/pad" --group pad
 ```
+
+#### P1-H2 · 2026-12-15 iPhone 双入口对照
+
+用 H1 固定产物按组串行执行。原入口不传账号，数据库入口用同一测试方法注入测试账号。先跑输入与历史组，原入口 32/37，数据库入口 31/37，均无跳过，标记分别为 0、37。两组的中、英、阿拉伯语历史首屏和分页、中文失败重试、草稿与全屏交互通过。
+
+两组有四项录音与选图组合及金额换算未通过。失败的辅助功能快照中，系统「私密访问照片」说明遮住网格。原入口金额截图显示正文可选中，菜单仅见复制、查询和翻译。数据库入口另有一次图文交错测试首条文字下缘 176.33 点，首张链接卡顶部 86.33 点，位置断言不成立。只读核对本轮测试库，行号 4 至 8、序号 1 至 5 依次是 Alpha、附件、Beta、附件、Gamma。数据库顺序正确，单凭数据库不能证明画面顺序。预览组的取消勾选用例随后关闭了说明页，且完成两次选中和取消。
 
 ### P1-D 至 P1-H · 实施顺序与验收范围
 
