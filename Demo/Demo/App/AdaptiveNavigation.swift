@@ -38,6 +38,7 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
                                    InterfaceOrientationPolicyContainer, UIKitLocalizationApplying {
     private(set) var section: NavigationSection
     private var expanded: Bool?
+    private weak var detailWithSuspendedNavigationBar: UINavigationController?
     var childForInterfaceOrientationPolicy: UIViewController? {
         isCollapsed ? viewControllers.last : section.detail
     }
@@ -74,6 +75,7 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
         next.host = self
         displayModeButtonVisibility = next.displayModeButtonVisibility
         setViewController(next.detail, for: .secondary)
+        restoreDetailNavigationBar()
         // 单栏时恢复上次所在的目录或详情；展开时让目录可见。具体转场由 UIKit 选择。
         if isCollapsed { show(next.restoresDetailInSingleColumn ? next.compactColumn : .primary) }
         else { show(.primary) }
@@ -126,11 +128,28 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
 
     /// UIKit 在折叠前询问哪一列应显示在最上面。已有详情就继续阅读，否则显示目录。
     func splitViewController(_ svc: UISplitViewController, topColumnForCollapsingToProposedTopColumn proposed: Column) -> Column {
-        section.compactColumn
+        let column = section.compactColumn
+        let detail = section.detail
+        if #available(iOS 27, *), column == .secondary, section is CatalogSection,
+           detail.viewIfLoaded?.window != nil, !detail.isNavigationBarHidden,
+           detailWithSuspendedNavigationBar == nil {
+            // 折叠会将详情导航栈推入主导航栈。先让详情栏释放滚动观察，再由主栈接管。
+            detailWithSuspendedNavigationBar = detail
+            detail.setNavigationBarHidden(true, animated: false)
+        }
+        return column
     }
     // 这两个代理回调通知分区按新的列布局更新列表选中态、工具栏等界面。
     func splitViewControllerDidCollapse(_ svc: UISplitViewController) { columnsChanged() }
-    func splitViewControllerDidExpand(_ svc: UISplitViewController) { columnsChanged() }
+    func splitViewControllerDidExpand(_ svc: UISplitViewController) {
+        restoreDetailNavigationBar()
+        columnsChanged()
+    }
+    private func restoreDetailNavigationBar() {
+        let detail = detailWithSuspendedNavigationBar
+        detailWithSuspendedNavigationBar = nil
+        detail?.setNavigationBarHidden(false, animated: false)
+    }
     private func columnsChanged() {
         section.didChangeColumns()
         invalidateInterfaceOrientationPolicy()

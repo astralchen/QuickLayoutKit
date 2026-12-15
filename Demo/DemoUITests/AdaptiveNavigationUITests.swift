@@ -21,7 +21,9 @@ final class AdaptiveNavigationUITests: XCTestCase {
             }
             waitFor(app) { isWide() }
         } else if !isWide() {
-            throw XCTSkip("Requires a wide landscape window to show both media columns")
+            // Duo 内屏的窗口方向由设备姿态决定，和 XCUIDevice 的方向值可能相差 90°。
+            XCUIDevice.shared.orientation = .portrait
+            try XCTSkipUnless(isWide(), "Requires a wide landscape window to show both media columns")
         }
         return app
     }
@@ -218,6 +220,42 @@ final class AdaptiveNavigationUITests: XCTestCase {
             XCTAssertGreaterThanOrEqual(increment.frame.minX, catalog.frame.maxX)
             XCTAssertLessThanOrEqual(increment.frame.maxX, window.maxX)
             capture(app, "split-column-drag-\(index)")
+        }
+    }
+
+    @MainActor func testExampleScrollViewAcrossColumnCollapseAndExpansion() throws {
+        let device = XCUIDevice.shared
+        let originalOrientation = device.orientation
+        defer { device.orientation = originalOrientation }
+        let app = try launchWideMediaWindow()
+        let wideOrientation = device.orientation
+        let narrowOrientation: UIDeviceOrientation = wideOrientation.isLandscape ? .portrait : .landscapeLeft
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("Counter")
+        let route = app.cells["demo.counter.title"]
+        route.tap()
+        let increment = app.buttons["counter.increment"]
+        XCTAssertTrue(increment.waitForExistence(timeout: 5))
+        increment.tap()
+        let count = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", "Log a glass", "4 of 8 glasses")).firstMatch
+        let navigationBar = app.navigationBars["Counter"].firstMatch
+        XCTAssertTrue(count.exists)
+
+        for orientation in [narrowOrientation, wideOrientation] {
+            device.orientation = orientation
+            waitFor(app) {
+                let frame = app.windows.firstMatch.frame
+                return orientation == wideOrientation ? frame.width > frame.height : frame.height > frame.width
+            }
+            XCTAssertTrue(count.exists)
+            XCTAssertTrue(navigationBar.isHittable)
+            if orientation == narrowOrientation {
+                XCTAssertFalse(route.exists && route.isHittable)
+            } else {
+                XCTAssertTrue(route.isHittable)
+                XCTAssertTrue(route.isSelected)
+            }
         }
     }
 
