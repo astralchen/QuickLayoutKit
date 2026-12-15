@@ -338,6 +338,14 @@ Debug 交互回归按结果包核对，两组均失败 0、跳过 0。
 
 [ChatAccountTests](../Demo/DemoTests/ChatAccountTests.swift) 在 iPhone Duo 模拟器 iOS 27.3 先复现旧服务退出后仍能重连、重新启动和写消息。首跑 1 项失败，8 处断言不符。修复后服务只归一次登录，重复停止共享断开与登出任务。授权失效事件终止服务，普通断线仍允许重连。已经提交的发送保留附件归属，迟到确认不能结束旧任务。新增挂起确认再停止的用例，与基线五套件在 Duo 合跑 16/16 通过，失败 0、跳过 0。
 
+#### P1-F2 · 2026-12-15 登录、授权过期与数据归属
+
+在 F1 `cb18c92` 上新增 [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift)。宿主复用 `ChatEnvironment.session`，用 `login(account:transport:credential:)` 登录或切换，用 `logout()` 退出。默认仍用模拟服务。凭证只交给实现 IMAuthentication 的适配器。登录失败保持未登录，旧环境按实例校验失效事件。退出保留账号目录，结束事件消费、输入状态、索引及主库连接。旧 Demo 导入只由固定本机入口触发。
+
+首次编译因测试读取闭包缺少显式 throws 失败，修正后在 iPhone Duo 模拟器 iOS 27.3 运行 F1 六套件及 ChatStoredDraftTests、ChatMediaRecoveryTests、ChatMediaPersistenceTests、ChatSearchIndexTests、ChatDatabaseTests，34/34 通过，失败 0、跳过 0。覆盖授权过期、错误凭证、重复登录、A → B → A 同会话标识下的消息、未读、草稿、壁纸、音频、检索、旧回执与发件队列恢复，另测延迟附件提交被拒后回收副本。
+
+基线和合跑都出现临时 SQLite 文件仍被占用的清理警告。单独复查时误用旧 Release 清单，执行 0 项，已排除。改用本次 Debug 产物，ChatAccountTests 4/4 通过，失败 0、跳过 0，未复现该警告。
+
 ### P1-D 至 P1-H · 实施顺序与验收范围
 
 1. **P1-D 多窗口。** D1 至 D6 隔离验收通过。后续回归继续使用独立配置验证双 Scene，单窗口缩放单列。普通 Demo 保留原入口和单窗口配置。

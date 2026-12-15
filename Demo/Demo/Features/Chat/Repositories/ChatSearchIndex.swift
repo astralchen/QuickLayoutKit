@@ -14,6 +14,14 @@ actor ChatSearchIndex {
     private let database: ChatDatabase
     private var search: DatabaseQueue?
     private var files: DatabaseQueue?
+    private var closed = false
+
+    /// 关闭派生库后，旧页面不能再通过持有的索引重新打开同一账号的数据。
+    func close() {
+        closed = true
+        search = nil
+        files = nil
+    }
 
     init(database: ChatDatabase) { self.database = database }
 
@@ -188,6 +196,7 @@ actor ChatSearchIndex {
     func matching(_ query: String, conversation: String, limit: Int = 50,
                   report: Report? = nil) throws -> [Int64] {
         try Task.checkCancellation()
+        guard !closed else { throw CancellationError() }
         guard (1...200).contains(limit), query.rangeOfCharacter(from: .alphanumerics) != nil else { return [] }
         let queue = try open(report: report)
         report?(.updating)
@@ -220,6 +229,7 @@ actor ChatSearchIndex {
 
     /// 文件索引只存相对路径。磁盘与主库均存在的资源才参与反查。
     func resources(at name: String) throws -> [String] {
+        guard !closed else { throw CancellationError() }
         guard !name.isEmpty, !name.contains("/"), name != ".", name != ".." else { return [] }
         let file = ChatMediaStorage(database: database).root.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }

@@ -41,6 +41,126 @@ private actor AccountProvider: IMProvider, IMAuthentication {
 }
 
 struct ChatAccountTests {
+    /// 过期和主动退出都撤销本次登录，重复登录同账号只建立一份事件流。
+    @MainActor @Test func expirationAndRelogin() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let provider = AccountProvider()
+        let a = try await session.login(account: "a", transport: provider, credential: Data([1]))
+        let same = try await session.login(account: "a")
+        #expect(a === same)
+        #expect(await provider.connections == 1)
+        #expect(await provider.logins == ["a"])
+        let service = try await a.service.value
+        var typing = await service.typingUpdates().makeAsyncIterator()
+        #expect(await typing.next() == [])
+        provider.output.yield(.typing(conversation: "alex", active: true))
+        #expect(await typing.next() == ["alex"])
+        provider.output.yield(.authorizationExpired)
+        for _ in 0..<500 where session.current != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.current == nil)
+        await session.logout()
+        #expect(await provider.logouts == 1)
+        #expect(await provider.disconnects == 1)
+        #expect(await typing.next() == [])
+        #expect(await typing.next() == nil)
+        do {
+            try await session.login(account: "a", transport: AccountProvider(), credential: Data())
+            Issue.record("无效凭证不能恢复登录")
+        } catch IMFailure.rejected {}
+        #expect(session.current == nil)
+        let fresh = try await session.login(account: "a")
+        #expect(a !== fresh)
+        let newService = try await fresh.service.value
+        provider.output.yield(.authorizationExpired)
+        provider.output.yield(.typing(conversation: "alex", active: true))
+        #expect(session.current === fresh)
+        #expect(await newService.typing.isEmpty)
+        await session.logout()
+    }
+
+    /// 两个账号使用相同会话标识。保留旧服务引用，验证迟到的媒体、回执和搜索不能污染新会话。
+    @MainActor @Test func switchAccountsKeepsDataAndJobsSeparate() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let provider = AccountProvider()
+        let a = try await session.login(account: "a", transport: provider, credential: Data([1]))
+        let first = try await a.service.value
+        let repo = first.repository
+        let id = "demo.chat"
+        let request = IMSendRequest(conversation: id, sender: id, clientID: "inbound", body: .text("苹果消息"), time: 100)
+        try await repo.merge([.init(request: request, serverID: "inbox", sequence: 1, time: 100)])
+        let wallpaper = UUID()
+        let image = a.wallpapers.appendingPathComponent(wallpaper.uuidString + ".jpg")
+        try FileManager.default.createDirectory(at: a.wallpapers, withIntermediateDirectories: true)
+        try Data([7]).write(to: image)
+        try await repo.update(id, preferences: .init(alias: "甲", wallpaper: .photo(wallpaper)), manualUnread: true)
+        let file = root.appendingPathComponent("sample.m4a")
+        try Data([1, 2, 3]).write(to: file)
+        let audio = AudioAttachment(fileURL: file, duration: 2, waveform: [0.5])
+        let draft = ChatDraftSnapshot(conversationID: id, segments: [.text("草稿甲")], audio: audio)
+        _ = try await ChatDraftRepository(database: repo.database).save(draft, expected: 0)
+        #expect(try await first.index.matching("苹果", conversation: id).count == 1)
+        try await repo.enqueue([.text("等待发送")], to: id)
+        let drain = Task { try await first.drain() }
+        for _ in 0..<500 where await provider.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let pending = try #require(await provider.requests.first)
+        let b = try await session.login(account: "b")
+        let second = try await b.service.value
+        #expect(!FileManager.default.fileExists(atPath: b.wallpapers.appendingPathComponent(image.lastPathComponent).path))
+        #expect(try await second.index.matching("苹果", conversation: id).isEmpty)
+        var inbox = second.repository.inbox().makeAsyncIterator()
+        let row = try await inbox.next()?.first { $0.conversation == id }
+        #expect(row?.preferences == ChatPreferences())
+        #expect(row?.unread == 0)
+        #expect(row?.draft == nil)
+        #expect(row?.last == nil)
+        let jobs = try await second.repository.database.pool.read {
+            try Int.fetchOne($0, sql: "SELECT count(*) FROM pending_job WHERE job_type=1")
+        }
+        #expect(jobs == 0)
+        do {
+            _ = try await first.index.matching("苹果", conversation: id)
+            Issue.record("旧索引不应继续提供搜索")
+        } catch is CancellationError {}
+        let media = ChatMediaStorage(database: repo.database)
+        let before = try FileManager.default.contentsOfDirectory(atPath: media.root.path).sorted()
+        do {
+            try await media.prepare([.attachment(.audio(audio))]) { bodies in
+                try await first.send(bodies, to: id)
+            }
+            Issue.record("迟到的附件不能提交")
+        } catch is CancellationError {}
+        #expect(try FileManager.default.contentsOfDirectory(atPath: media.root.path).sorted() == before)
+        try await second.repository.enqueue([.text("乙的消息")], to: id)
+        let next = try await session.login(account: "a", transport: MockIMProvider(autoReply: false, sequenceFloor: [id: 1], delay: { _ in }))
+        let restored = try await next.service.value
+        provider.output.yield(.read(conversation: id, clientID: pending.clientID))
+        await provider.release()
+        try await drain.value
+        #expect(try Data(contentsOf: image) == Data([7]))
+        var reopened = restored.repository.inbox().makeAsyncIterator()
+        let saved = try await reopened.next()?.first { $0.conversation == id }
+        #expect(saved?.preferences.wallpaper == .photo(wallpaper))
+        #expect(saved?.unread == 1)
+        #expect(saved?.manualUnread == true)
+        let (loaded, _) = try await ChatDraftRepository(database: restored.repository.database).load(id, into: root)
+        #expect(loaded.snapshot?.segments == draft.segments)
+        let recovered = try #require(loaded.snapshot?.audio)
+        #expect(try Data(contentsOf: recovered.fileURL) == Data([1, 2, 3]))
+        #expect(try await restored.index.matching("苹果", conversation: id).count == 1)
+        #expect(try await restored.index.matching("乙的消息", conversation: id).isEmpty)
+        try await restored.repository.database.pool.read { db throws in
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message") == 2)
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM pending_job WHERE job_type=1") == 0)
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE server_msg_id='late'") == 0)
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt WHERE receipt_type=2") == 0)
+        }
+        await session.logout()
+    }
+
     /// 确认返回前结束登录。旧任务保留原尝试标识，交给下一次登录按适配器能力恢复。
     @Test func delayedConfirmationCannotFinishAfterStop() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
