@@ -11,6 +11,14 @@ struct ChatTimeline: Equatable, Sendable {
     let messages: [Message]
     let older: Cursor?
     var newestClientID: String? = nil
+
+    // 详情页最多保留首页和十页历史。跨过这个范围后移动查询边界，不再累加 LIMIT。
+    static let step = 20
+    static let capacity = 38 + 10 * step
+    var upperBound: Cursor?
+    var earlierBound: Cursor?
+    var laterBound: Cursor?
+    var latestID: Int?
 }
 
 struct ChatInboxRow: Equatable, Sendable {
@@ -72,7 +80,7 @@ extension ChatMessageRepository {
 
     /// 降序多读一行判断是否还有更早的记录，按界面需要的时间正序返回。
     private func page(_ db: Database, conversation: String, before: ChatTimeline.Cursor?,
-                             limit: Int) throws -> ChatTimeline {
+                      limit: Int, observing: Bool = false) throws -> ChatTimeline {
         guard (1...10000).contains(limit) else { throw IMFailure.invalidContent }
         var filter = ""
         var arguments: StatementArguments = [conversation]
@@ -90,20 +98,49 @@ extension ChatMessageRepository {
             """, arguments: arguments)
         var cursor: ChatTimeline.Cursor?
         if rows.count > limit {
-            let last = rows[limit - 1]
-            cursor = .init(bucket: last["sort_bucket"], sequence: last["sort_seq"], row: last["local_id"])
+            cursor = Self.cursor(rows[limit - 1])
         }
-        return ChatTimeline(messages: try rows.prefix(limit).reversed().map { try message($0, in: db) },
-                            older: cursor, newestClientID: rows.first?["client_msg_id"])
+        var page = ChatTimeline(messages: try rows.prefix(limit).reversed().map { try message($0, in: db) },
+                                older: cursor, newestClientID: rows.first?["client_msg_id"])
+        guard observing else { return page }
+        page.latestID = page.messages.last?.id
+        if rows.count > ChatTimeline.capacity {
+            // 下一窗口的上界不包含该行，恰好让出最新的 20 条。
+            page.earlierBound = Self.cursor(rows[ChatTimeline.step - 1])
+        }
+        guard let before else { return page }
+        // 与当前页使用同一读快照。只在边界以后的记录中前进一页，删除了边界行也能继续。
+        let latest = try Row.fetchOne(db, sql: """
+            SELECT local_id,client_msg_id FROM message WHERE conversation_id=? AND is_deleted=0
+            ORDER BY sort_bucket DESC,sort_seq DESC,local_id DESC LIMIT 1
+            """, arguments: [conversation])
+        let latestID: Int? = latest?["local_id"]
+        if page.messages.isEmpty || latestID == page.messages.last?.id {
+            return try self.page(db, conversation: conversation, before: nil, limit: limit, observing: true)
+        }
+        page.upperBound = before
+        page.latestID = latestID
+        page.newestClientID = latest?["client_msg_id"]
+        let next = try Row.fetchOne(db, sql: """
+            SELECT sort_bucket,sort_seq,local_id FROM message WHERE conversation_id=? AND is_deleted=0
+              AND (sort_bucket,sort_seq,local_id)>=(?,?,?)
+            ORDER BY sort_bucket,sort_seq,local_id LIMIT 1 OFFSET ?
+            """, arguments: [conversation, before.bucket, before.sequence, before.row, ChatTimeline.step])
+        page.laterBound = next.map(Self.cursor)
+        return page
+    }
+
+    private static func cursor(_ row: Row) -> ChatTimeline.Cursor {
+        .init(bucket: row["sort_bucket"], sequence: row["sort_seq"], row: row["local_id"])
     }
 
     func page(_ conversation: String, before: ChatTimeline.Cursor? = nil, limit: Int = 38) async throws -> ChatTimeline {
         try await database.pool.read { try self.page($0, conversation: conversation, before: before, limit: limit) }
     }
 
-    func timeline(_ conversation: String, limit: Int) -> AsyncValueObservation<ChatTimeline> {
+    func timeline(_ conversation: String, limit: Int, before: ChatTimeline.Cursor? = nil) -> AsyncValueObservation<ChatTimeline> {
         ValueObservation.tracking { db in
-            try self.page(db, conversation: conversation, before: nil, limit: limit)
+            try self.page(db, conversation: conversation, before: before, limit: limit, observing: true)
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 

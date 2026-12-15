@@ -46,7 +46,12 @@ if [[ "$mode" == build ]]; then
     exit 0
 fi
 export TEST_RUNNER_QLK_CHAT_SCALE=1
-[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数" >&2; exit 2; }
+if [[ "$mode" == deep ]]; then
+    run_test deep test -only-testing:DemoTests/ChatDeepPagingTests
+    grep -q 'P1-E 深分页 5000 页' "$out/deep.log"
+    exit 0
+fi
+[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数或 deep" >&2; exit 2; }
 suites=('-only-testing:DemoTests/ChatScaleTests/millionMessages()')
 for suite in ChatDatabaseTests ChatSearchIndexTests ChatServiceTests ChatTimelineTests ChatWindowTests; do
     suites+=("-only-testing:DemoTests/$suite")

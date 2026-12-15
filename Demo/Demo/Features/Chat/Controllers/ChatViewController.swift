@@ -126,7 +126,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 
     /// 只有活动 Tab 中实际露出最新收到的消息时推进已读；仅选中列表行不会消除未读。
     func checkVisibleMessages() {
-        guard readLatest != nil, isActiveChatTab, isChatWindowActive,
+        guard readLatest != nil, databaseTimeline?.hasLaterMessages != true, isActiveChatTab, isChatWindowActive,
               presentedViewController == nil, !isBeingDismissed,
               let latest = viewModel.messages.last(where: { $0.direction == .incoming }),
               conversationView.isMessageVisible(latest.id) else { return }
@@ -377,8 +377,14 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         newMessagesButton.configuration = .glass()
         newMessagesButton.accessibilityIdentifier = "chats.newMessages"
         newMessagesButton.addAction(UIAction { [weak self] _ in
-            self?.conversationView.scrollToBottom(animated: !UIAccessibility.isReduceMotionEnabled)
+            if let binding = self?.databaseTimeline, binding.hasLaterMessages {
+                binding.loadLater(jumpToLatest: true)
+            } else {
+                self?.conversationView.scrollToBottom(animated: !UIAccessibility.isReduceMotionEnabled)
+            }
         }, for: .touchUpInside)
+        databaseTimeline?.activityOutsideWindow = { [weak self] in self?.hasNewMessages = true }
+        conversationView.loadLaterHistory = { [weak self] in self?.databaseTimeline?.loadLater() }
         conversationView.readingDidChange = { [weak self] in self?.checkVisibleMessages() }
         contactTitleView.sizeToFit()
         navigationItem.largeTitleDisplayMode = .never

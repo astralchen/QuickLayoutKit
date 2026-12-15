@@ -13,6 +13,10 @@ final class ChatTimelineBinding {
     private var typingTask: Task<Void, Never>?
     private var previous: ChatTimeline?
     private var limit = 38
+    private enum Move { case initial, earlier, later, latest }
+    private var retry: Move = .initial
+    var hasLaterMessages: Bool { previous?.upperBound != nil }
+    var activityOutsideWindow: (() -> Void)?
     /// 仅多场景需要区分同账号下的发送窗口；普通聊天保留原滚动语义。
     var readingAnchor: (() -> Int?)?
     private var pendingClientID: String?
@@ -41,6 +45,16 @@ final class ChatTimelineBinding {
     }
 
     func observe(loadingEarlier: Bool = false) {
+        move(loadingEarlier ? .earlier : (model?.historyState == .failed ? retry : .initial))
+    }
+
+    /// 仅在离开尾页后响应向下翻页或主动跳至最新消息。
+    func loadLater(jumpToLatest: Bool = false) {
+        guard hasLaterMessages else { return }
+        move(jumpToLatest ? .latest : .later)
+    }
+
+    private func move(_ direction: Move) {
         guard let model else { return }
         if typingTask == nil {
             typingTask = Task { [weak model, environment, conversation] in
@@ -54,12 +68,18 @@ final class ChatTimelineBinding {
                 }
             }
         }
-        // 失败重试沿用原窗口，只有成功收到更早一页才扩大已读取的范围。
-        let expanding = loadingEarlier || (model.historyState == .failed && previous?.older != nil)
-        if expanding {
-            guard previous?.older != nil, model.historyState != .loading else { return }
+        let expanding = direction == .earlier
+        let paging = expanding || direction == .later
+        if paging && model.historyState == .loading { return }
+        if expanding && previous?.older == nil { return }
+        retry = direction
+        let bound: ChatTimeline.Cursor?
+        switch direction {
+        case .earlier: bound = previous?.earlierBound
+        case .later: bound = previous?.laterBound
+        case .initial, .latest: bound = nil
         }
-        let requestedLimit = expanding ? limit + 20 : limit
+        let requestedLimit = expanding ? min(limit + ChatTimeline.step, ChatTimeline.capacity) : limit
         task?.cancel()
         model.historyState = .loading
         model.publish(reason: .historyStatus)
@@ -72,34 +92,44 @@ final class ChatTimelineBinding {
                     throw URLError(.networkConnectionLost)
                 }
                 #endif
-                var older = expanding
-                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit) {
+                var first = true
+                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit, before: bound) {
                     guard !Task.isCancelled, let self, let model = self.model else { return }
                     let reason: ChatViewModel.UpdateReason
+                    let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID
+                    if local { self.pendingClientID = nil }
+                    if snapshot.upperBound != nil, local {
+                        self.move(.latest)
+                        return
+                    }
+                    // 深处收信不移动历史窗口，用户发送或点提醒后才跳回尾页。
+                    if snapshot.upperBound != nil, let latest = snapshot.latestID,
+                       latest != self.previous?.latestID {
+                        self.activityOutsideWindow?()
+                    }
                     if self.previous == nil { reason = .historyLoaded }
-                    else if let newest = snapshot.messages.last, !model.messages.contains(where: { $0.id == newest.id }) {
-                        let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID
-                        if local { self.pendingClientID = nil }
+                    else if first && direction == .latest { reason = .sentMessage }
+                    else if first && paging { reason = .olderHistoryLoaded }
+                    else if snapshot.upperBound != nil {
+                        reason = snapshot.messages.map(\.id) == model.messages.map(\.id) ? .messageStatus : .messageDeleted
+                    } else if let newest = snapshot.messages.last, !model.messages.contains(where: { $0.id == newest.id }) {
                         if !local, let anchor = self.readingAnchor?() {
                             // 新消息可能把正在阅读的第一条挤出查询范围。沿用翻页的锚点恢复逻辑。
-                            if !older, snapshot.older != nil, self.previous?.older != nil, requestedLimit <= 9980,
+                            if snapshot.older != nil, self.previous?.older != nil,
                                !snapshot.messages.contains(where: { $0.id == anchor }) {
                                 self.observe(loadingEarlier: true)
                                 return
                             }
                             // 远端更新仍需通知用户，滚动锚点由视图按消息身份恢复。
                             reason = .receivedMessage
-                        } else if older && !local {
-                            reason = .olderHistoryLoaded
                         } else {
                             reason = newest.direction == .incoming ? .receivedMessage : .sentMessage
                         }
-                    } else if older { reason = .olderHistoryLoaded }
-                    else if snapshot.messages.count < model.messages.count { reason = .messageDeleted }
+                    } else if snapshot.messages.count < model.messages.count { reason = .messageDeleted }
                     else { reason = .messageStatus }
                     self.limit = requestedLimit
                     self.previous = snapshot
-                    older = false
+                    first = false
                     // 短会话和空会话沿用原排版，仅在真正翻过页后显示「没有更多历史记录」。
                     if snapshot.older != nil { model.historyState = .idle }
                     else { model.historyState = requestedLimit > 38 && !snapshot.messages.isEmpty ? .exhausted : .disabled }

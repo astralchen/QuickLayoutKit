@@ -106,6 +106,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     private var hasInteractedWithTimeline = false
     /// 用户向顶部翻看且满足阈值时请求下一页，由页面转交模型处理。
     var loadEarlierHistory: (() -> Void)?
+    var loadLaterHistory: (() -> Void)?
     /// 用户点击顶部失败提示时请求重试，区别于自动滚动触发。
     var retryHistory: (() -> Void)?
     /// 标记当前一次拖动及其减速过程是否已请求过历史，防止短列表连续自动翻页。
@@ -497,8 +498,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         }
         guard scrollView === collectionView, initialPresentation.isPresented,
               !isApplyingTimeline, !isUpdatingViewport, !pendingExplicitScroll,
-              scrollView.isDragging || scrollView.isDecelerating,
-              scrollView.contentOffset.y < previousScrollOffset,
+              scrollView.isDragging || scrollView.isDecelerating else { return }
+        // 在历史窗口内向下滚动时补回较新的消息，不拦截手势或程序化定位。
+        if scrollView.contentOffset.y > previousScrollOffset,
+           scrollView.contentOffset.y >= collectionView.bottomOffset - 120 {
+            loadLaterHistory?()
+            return
+        }
+        guard scrollView.contentOffset.y < previousScrollOffset,
               scrollView.contentOffset.y + scrollView.adjustedContentInset.top <= 120,
               !requestedHistoryDuringDrag, lastState?.historyState == .idle else { return }
         requestedHistoryDuringDrag = true
