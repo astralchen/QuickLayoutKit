@@ -266,6 +266,12 @@ iPhone 17 Pro 模拟器 iOS 26.5，使用 `43e1784` 业务代码的 Release 产�
 
 首次编译清单未包含新增启动探针，重新生成后编译成功。iPhone 14 模拟器未启动测试宿主，未计通过。iPhone Duo 模拟器 iOS 27.3 的 Debug 选用 ChatDeepPagingTests、ChatHistoryTests、ChatSearchIndexTests、ChatTimelineTests、ChatWindowTests，32/32 通过，失败 0、跳过 0。5,000 页共 6.40 秒，P95 2.91 毫秒，六次往返最大偏移 0 点。日志出现临时数据库被移除时连接未关的警告，已在结束观察和账号服务后显式关闭测试连接池。
 
+#### P1-E3 · 2026-12-15 索引进度、取消和并发收信
+
+[ChatSearchIndex](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift) 的 matching 可选报告扫描行号上界、批次提交位置、增量更新与就绪状态。进度为行号水位，删除后会有空号。取消调用方 Task 后在批次边界检查，未完成的首次扫描保留版本 0，下次打开重建。增量任务仍按版本确认。没有新增搜索页面或改动原会话列表过滤。正在进行的 SQLite 语句可执行完毕，取消不会返回半成品。
+
+[ChatSearchIndexTests](../Demo/DemoTests/ChatSearchIndexTests.swift) 新增 30,000 条历史的构建中断用例。首批 2,000 条落盘后取消，校验未完成版本与行数，删除旧消息并重新开库。在重建进度推进时并发合入同一条入站消息两次。首个常用词检索返回 50 份唯一结果，新消息排在首位，删除项缺席，索引队列清空且发送任务保留，热查结果一致。Duo 上该用例和 E2 的 32 项合跑通过，iPhone 17 Pro 模拟器 iOS 26.5 的 Debug 复测 21 套件 104/104 通过。
+
 ### P1-D 至 P1-H · 实施顺序与验收范围
 
 1. **P1-D 多窗口。** D1 至 D6 隔离验收通过。后续回归继续使用独立配置验证双 Scene，单窗口缩放单列。普通 Demo 保留原入口和单窗口配置。

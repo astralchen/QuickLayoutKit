@@ -3,6 +3,14 @@ import GRDB
 
 /// 每个账号只创建一个消费者。同步的数据库操作在此 actor 内串行执行，主线程只等待最终结果。
 actor ChatSearchIndex {
+    /// 进度使用主库本地行号的扫描边界，删除留下的空号不计作消息总量。
+    enum Progress: Equatable, Sendable {
+        case building(through: Int64, upperBound: Int64)
+        case updating
+        case ready
+    }
+    typealias Report = @Sendable (Progress) -> Void
+
     private let database: ChatDatabase
     private var search: DatabaseQueue?
     private var files: DatabaseQueue?
@@ -10,7 +18,7 @@ actor ChatSearchIndex {
     init(database: ChatDatabase) { self.database = database }
 
     /// 仅在首次使用时启用索引。任务和原数据一起提交，不同版本的任务不能相互确认。
-    private func open() throws -> DatabaseQueue {
+    private func open(report: Report?) throws -> DatabaseQueue {
         if let search { return search }
         let path = database.directory.appendingPathComponent("Database/search.db")
         let queue = try DatabaseQueue(path: path.path)
@@ -52,7 +60,8 @@ actor ChatSearchIndex {
                 }
             }
             // 先安装触发器再扫描，扫描期间的变动在首次查询前重放。未完成时保留版本 0，下次重建。
-            try rebuild(queue)
+            try rebuild(queue, report: report)
+            try Task.checkCancellation()
             try queue.write { try $0.execute(sql: "PRAGMA user_version=2") }
         default:
             throw ChatDatabase.Failure.unsupportedSchema
@@ -104,9 +113,10 @@ actor ChatSearchIndex {
     }
 
     /// 只扫描启用索引时已有的行，避免持续收信导致重建永远无法结束。按主键翻页，不持有长读事务。
-    private func rebuild(_ queue: DatabaseQueue) throws {
+    private func rebuild(_ queue: DatabaseQueue, report: Report?) throws {
         let upper = try database.pool.read { try Int64.fetchOne($0, sql: "SELECT max(local_id) FROM message") }
         guard let upper else { return }
+        report?(.building(through: 0, upperBound: upper))
         var cursor = Int64.min
         while true {
             try Task.checkCancellation()
@@ -123,6 +133,7 @@ actor ChatSearchIndex {
             }
             guard let last = jobs.last else { break }
             try Self.apply(jobs, to: queue)
+            report?(.building(through: last.row, upperBound: upper))
             guard last.row < upper else { break }
             cursor = last.row + 1
         }
@@ -173,10 +184,15 @@ actor ChatSearchIndex {
     }
 
     /// 只接受普通文本短语，用户输入中的引号和操作符不会被当作查询语法。
-    func matching(_ query: String, conversation: String, limit: Int = 50) throws -> [Int64] {
+    /// 取消调用方的 Task 即可停止后续批次。进度在索引执行器上回调，调用方不得阻塞此回调。
+    func matching(_ query: String, conversation: String, limit: Int = 50,
+                  report: Report? = nil) throws -> [Int64] {
+        try Task.checkCancellation()
         guard (1...200).contains(limit), query.rangeOfCharacter(from: .alphanumerics) != nil else { return [] }
-        let queue = try open()
+        let queue = try open(report: report)
+        report?(.updating)
         try consume(queue)
+        try Task.checkCancellation()
         let phrase = "\"" + Self.tokens(query).replacingOccurrences(of: "\"", with: "\"\"") + "\""
         // 由全文命中行号查小表，过滤其他会话时无需逐条读取正文。保留原有相关度和同分排序。
         let ids = try queue.read { db in
@@ -187,8 +203,9 @@ actor ChatSearchIndex {
                 ORDER BY rank,fts_message.rowid DESC LIMIT ?
                 """, arguments: [phrase, conversation, limit])
         }
-        guard !ids.isEmpty else { return [] }
-        return try database.pool.read { db in
+        try Task.checkCancellation()
+        let hits: [Int64] = try database.pool.read { db in
+            guard !ids.isEmpty else { return [] }
             let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
             let live = try Int64.fetchSet(db, sql: """
                 SELECT local_id FROM message WHERE local_id IN (\(placeholders))
@@ -196,6 +213,9 @@ actor ChatSearchIndex {
                 """, arguments: StatementArguments(ids) + [conversation])
             return ids.filter(live.contains)
         }
+        try Task.checkCancellation()
+        report?(.ready)
+        return hits
     }
 
     /// 文件索引只存相对路径。磁盘与主库均存在的资源才参与反查。

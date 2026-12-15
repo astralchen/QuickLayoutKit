@@ -4,6 +4,79 @@ import Testing
 @testable import Demo
 
 struct ChatSearchIndexTests {
+    /// 在已有批次落盘后取消真实的构建任务。重开主库后，重建与并发收信共用触发器补齐增量。
+    @Test func cancelDuringBuildThenReopenAndReceive() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = ChatDatabase.directory(for: "me", root: root).appendingPathComponent("Database/search.db").path
+        do {
+            let database = try ChatDatabase(account: "me", root: root)
+            try await database.pool.write { db in
+                try ChatMessageRepository.ensureConversation(db, account: "me", id: "a", time: 1)
+                try db.execute(sql: """
+                    WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM series WHERE n<30000)
+                    INSERT INTO message(message_id,conversation_id,sender_id,msg_type,direction,send_status,
+                                        local_time,seq,sort_bucket,sort_seq)
+                    SELECT 'item-'||n,'a','a',1,2,2,n,n,0,n FROM series;
+                    INSERT INTO message_text(message_id,text) SELECT message_id,'聊天记录' FROM message;
+                    """)
+                try ChatMessageRepository.refresh(db, conversation: "a")
+            }
+            let repo = ChatMessageRepository(database: database)
+            try await repo.enqueue([.text("待发送")], to: "b")
+            let index = ChatSearchIndex(database: database)
+            let build = Task {
+                try await index.matching("聊天", conversation: "a") { progress in
+                    if case .building(let through, let upper) = progress, through > 0, through < upper {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                }
+            }
+            do {
+                _ = try await build.value
+                Issue.record("已取消的构建不应返回部分命中")
+            } catch is CancellationError {}
+            let partial = try await DatabaseQueue(path: path).read { db in
+                try [Int.fetchOne(db, sql: "PRAGMA user_version"), Int.fetchOne(db, sql: "SELECT count(*) FROM message_scope")]
+            }
+            #expect(partial == [0, 2000])
+            try await repo.delete(in: "a", localID: 29_999)
+        }
+
+        let reopened = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: reopened)
+        let index = ChatSearchIndex(database: reopened)
+        let (events, output) = AsyncStream<ChatSearchIndex.Progress>.makeStream()
+        let search = Task {
+            defer { output.finish() }
+            return try await index.matching("聊天", conversation: "a") { output.yield($0) }
+        }
+        var reports: [ChatSearchIndex.Progress] = []
+        var received = false
+        for await progress in events {
+            reports.append(progress)
+            guard !received, case .building(let through, _) = progress, through > 0 else { continue }
+            let request = IMSendRequest(conversation: "a", sender: "a", clientID: "remote",
+                                        body: .text("聊天记录"), time: 30_002)
+            let item = IMEnvelope(request: request, serverID: "remote", sequence: 30_002, time: request.time)
+            try await repo.merge([item, item])
+            received = true
+        }
+        let hits = try await search.value
+        let newest = try await repo.page("a", limit: 1)
+        let last = try #require(newest.messages.first?.id)
+        #expect(received && hits.count == 50 && hits.first == Int64(last))
+        #expect(Set(hits).count == 50 && !hits.contains(29_999))
+        #expect(reports.first == .building(through: 0, upperBound: 30_001))
+        #expect(reports.suffix(2) == [.updating, .ready])
+        let pending = try await reopened.pool.read { db in
+            try Int.fetchAll(db, sql: "SELECT job_type FROM pending_job WHERE job_type IN (1,6)")
+        }
+        #expect(pending == [1])
+        let warm = try await index.matching("聊天", conversation: "a")
+        #expect(warm == hits)
+    }
+
     /// 旧派生库补齐会话映射后必须继续处理升级前排队的新增、删除，不能让其他会话占用结果名额。
     @Test(arguments: [false, true])
     func upgradeKeepsPendingChangesAndConversationRanking(afterDowngrade: Bool) async throws {
