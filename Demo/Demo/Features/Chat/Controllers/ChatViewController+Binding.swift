@@ -39,6 +39,9 @@ extension ChatViewController {
             .sink { [weak self] context in
                 guard let self, viewIfLoaded?.window != nil,
                       isActiveChatTab else { return }
+                // 键盘通知按进程广播。其他窗口编辑时不要让本页的输入栏和阅读位置跟随上移。
+                if databaseTimeline != nil, UIApplication.shared.supportsMultipleScenes, context.isVisible,
+                   !isChatWindowActive || !composerView.textView.isFirstResponder { return }
                 bottomObstructionCoordinator.updateKeyboard(context)
             }
             .store(in: &cancellables)

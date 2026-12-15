@@ -60,10 +60,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let window {
             Localization.synchronize(window: window)
         }
+        if #available(iOS 26, *), UIApplication.shared.supportsMultipleScenes {
+            chatSection?.windowDidActivate()
+        }
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
-        // 场景即将进入非活跃状态；来电等临时中断可能触发该回调。
+        // iPad 切换窗口时进程可能始终在前台，只保存失去活动状态的场景。
+        if #available(iOS 26, *), UIApplication.shared.supportsMultipleScenes {
+            chatSection?.windowWillDeactivate()
+        }
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {

@@ -115,11 +115,19 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         return tabs.selectedViewController === splitViewController || tabs.selectedViewController === navigationController
     }
 
+    /// 进程活跃不表示每个窗口都在前台。普通单窗口仍沿用应用的生命周期。
+    var isChatWindowActive: Bool {
+        guard let window = viewIfLoaded?.window else { return false }
+        if databaseTimeline != nil, UIApplication.shared.supportsMultipleScenes {
+            return window.windowScene?.activationState == .foregroundActive
+        }
+        return UIApplication.shared.applicationState == .active
+    }
+
     /// 只有活动 Tab 中实际露出最新收到的消息时推进已读；仅选中列表行不会消除未读。
     func checkVisibleMessages() {
-        guard readLatest != nil, isActiveChatTab, viewIfLoaded?.window != nil,
+        guard readLatest != nil, isActiveChatTab, isChatWindowActive,
               presentedViewController == nil, !isBeingDismissed,
-              UIApplication.shared.applicationState == .active,
               let latest = viewModel.messages.last(where: { $0.direction == .incoming }),
               conversationView.isMessageVisible(latest.id) else { return }
         readLatest?()

@@ -82,6 +82,32 @@ struct ChatSceneTests {
                 !a.isRestoringDraft && !b.isRestoringDraft
         }
         try #require(ready)
+
+        // 一个窗口向前翻页，另一个窗口保持自己的首页和选中项。
+        b.databaseTimeline?.observe(loadingEarlier: true)
+        let expanded = try await waitUntil { b.viewModel.messages.count == 58 && b.conversationView.initialPresentation.isPresented }
+        try #require(expanded)
+        #expect(a.viewModel.messages.count == 38)
+        let list = b.conversationView.collectionView
+        list.layoutIfNeeded()
+        list.scrollToItem(at: IndexPath(item: 18, section: 0), at: .centeredVertically, animated: false)
+        list.layoutIfNeeded()
+        let historyVisible = try await waitUntil { !b.conversationView.isNearBottom }
+        try #require(historyVisible)
+        let visible = try #require(b.viewModel.messages.first { b.conversationView.isMessageVisible($0.id) })
+        left.select(.lin)
+        #expect(left.directory.selected == .lin)
+        #expect(right.directory.selected == .alex)
+        #expect(b.conversationView.isMessageVisible(visible.id))
+        left.select(.alex)
+        #expect(left.selectedChat === a)
+        #expect(a.viewModel.messages.count == 38)
+        #expect(b.viewModel.messages.count == 58)
+        let foreground = try await waitUntil { b.isChatWindowActive }
+        try #require(foreground)
+        try #require(b.composerView.textView.becomeFirstResponder())
+        #expect(!a.composerView.textView.isFirstResponder)
+        b.composerView.textView.resignFirstResponder()
     }
 }
 #endif

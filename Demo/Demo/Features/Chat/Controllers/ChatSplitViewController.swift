@@ -76,6 +76,21 @@ final class ChatSection: NavigationSection {
         updatePresentation()
     }
 
+    func windowWillDeactivate() {
+        guard environment != nil, let chat = selectedChat, chat.isActiveChatTab,
+              chat.viewIfLoaded?.window != nil else { return }
+        chat.conversationView.rememberReadingPosition()
+        chat.flushDraftBeforeLeaving()
+    }
+
+    func windowDidActivate() {
+        guard environment != nil, let chat = selectedChat, chat.isActiveChatTab,
+              chat.viewIfLoaded?.window != nil else { return }
+        chat.conversationView.restoreReadingPosition()
+        chat.presentPendingDraftNotice()
+        chat.checkVisibleMessages()
+    }
+
     /// 场景断开时只释放本窗口的订阅和页面，其他窗口仍需接收该账号的发送回执。
     func disconnectWindow() {
         guard environment != nil else { return }

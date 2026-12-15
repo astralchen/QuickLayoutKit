@@ -128,7 +128,7 @@ extension ChatViewController {
     func presentPendingDraftNotice() {
         guard !hasCleanedUpChat, viewIfLoaded?.window != nil, !isRestoringDraft,
               isActiveChatTab,
-              UIApplication.shared.applicationState == .active, presentedViewController == nil else { return }
+              isChatWindowActive, presentedViewController == nil else { return }
         if pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(conversationID) {
             pendingDraftNotice = "imessage.draft.saveFailed"
         }
