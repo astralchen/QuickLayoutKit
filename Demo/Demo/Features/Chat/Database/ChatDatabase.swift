@@ -25,7 +25,32 @@ struct ChatDatabase: Sendable {
         config.foreignKeysEnabled = true
         let pool = try DatabasePool(path: databases.appendingPathComponent("main.db").path, configuration: config)
         try Self.migrate(pool, account: account)
+        try Self.installTimelineOrder(pool)
         self.pool = pool
+    }
+
+    /// v4 的 sort_seq 约束要求无序号时写零。额外的虚拟列只用于查询，不改变原有写入协议或行号。
+    /// 有序号时沿用序号，其他消息优先按服务端时间排列，未确认时使用本地时间。
+    static func installTimelineOrder(_ writer: any DatabaseWriter) throws {
+        try writer.write { db in
+            guard try Int.fetchOne(db, sql: """
+                SELECT 1 FROM pragma_table_xinfo('message') WHERE name='timeline_order'
+                """) == nil else { return }
+            try db.execute(sql: """
+                ALTER TABLE message ADD COLUMN timeline_order INTEGER
+                    GENERATED ALWAYS AS (coalesce(seq,server_time,local_time)) VIRTUAL;
+                DROP INDEX IF EXISTS idx_message_visible_page;
+                CREATE INDEX idx_message_visible_page ON message(
+                    conversation_id,sort_bucket DESC,timeline_order DESC,local_id DESC
+                ) WHERE is_deleted=0;
+                """)
+            // 旧无序号会话的末条摘要也要和升级后的时间线一致。
+            let affected = try String.fetchAll(db, sql: """
+                SELECT DISTINCT conversation_id FROM message
+                WHERE is_deleted=0 AND seq IS NULL AND server_time IS NOT NULL
+                """)
+            for id in affected { try ChatMessageRepository.refresh(db, conversation: id) }
+        }
     }
 
     static func migrate(_ writer: any DatabaseWriter, account: String) throws {

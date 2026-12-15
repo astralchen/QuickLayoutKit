@@ -5,6 +5,7 @@ import GRDB
 struct ChatTimeline: Equatable, Sendable {
     struct Cursor: Equatable, Sendable {
         let bucket: Int
+        /// 有序号时保存会话序号，无序号时保存时间排序值。
         let sequence: Int64
         let row: Int64
     }
@@ -33,7 +34,7 @@ struct ChatInboxRow: Equatable, Sendable {
 extension ChatMessageRepository {
     /// 查询整页所需的正文与回执，避免逐条读取内容表。外连接保留空会话。
     private static let fields = """
-        m.local_id,m.sort_bucket,m.sort_seq,m.direction,m.local_time,m.send_status,m.delivery_status,
+        m.local_id,m.sort_bucket,m.timeline_order,m.direction,m.local_time,m.send_status,m.delivery_status,
         m.msg_type,m.message_id,m.client_msg_id,p.payload_json,v.transcript,t.text,t.rich_text_json,t.localization_key,
         EXISTS(SELECT 1 FROM message_receipt r WHERE r.message_id=m.message_id AND r.receipt_type=2) AS peer_read
         """
@@ -85,7 +86,7 @@ extension ChatMessageRepository {
         var filter = ""
         var arguments: StatementArguments = [conversation]
         if let before {
-            filter = "AND (m.sort_bucket,m.sort_seq,m.local_id)<(?,?,?)"
+            filter = "AND (m.sort_bucket,m.timeline_order,m.local_id)<(?,?,?)"
             arguments += [before.bucket, before.sequence, before.row]
         }
         arguments += [limit + 1]
@@ -94,7 +95,7 @@ extension ChatMessageRepository {
             LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
             LEFT JOIN message_voice v ON v.message_id=m.message_id
             WHERE m.conversation_id=? AND m.is_deleted=0 \(filter)
-            ORDER BY m.sort_bucket DESC,m.sort_seq DESC,m.local_id DESC LIMIT ?
+            ORDER BY m.sort_bucket DESC,m.timeline_order DESC,m.local_id DESC LIMIT ?
             """, arguments: arguments)
         var cursor: ChatTimeline.Cursor?
         if rows.count > limit {
@@ -112,7 +113,7 @@ extension ChatMessageRepository {
         // 与当前页使用同一读快照。只在边界以后的记录中前进一页，删除了边界行也能继续。
         let latest = try Row.fetchOne(db, sql: """
             SELECT local_id,client_msg_id FROM message WHERE conversation_id=? AND is_deleted=0
-            ORDER BY sort_bucket DESC,sort_seq DESC,local_id DESC LIMIT 1
+            ORDER BY sort_bucket DESC,timeline_order DESC,local_id DESC LIMIT 1
             """, arguments: [conversation])
         let latestID: Int? = latest?["local_id"]
         if page.messages.isEmpty || latestID == page.messages.last?.id {
@@ -122,16 +123,16 @@ extension ChatMessageRepository {
         page.latestID = latestID
         page.newestClientID = latest?["client_msg_id"]
         let next = try Row.fetchOne(db, sql: """
-            SELECT sort_bucket,sort_seq,local_id FROM message WHERE conversation_id=? AND is_deleted=0
-              AND (sort_bucket,sort_seq,local_id)>=(?,?,?)
-            ORDER BY sort_bucket,sort_seq,local_id LIMIT 1 OFFSET ?
+            SELECT sort_bucket,timeline_order,local_id FROM message WHERE conversation_id=? AND is_deleted=0
+              AND (sort_bucket,timeline_order,local_id)>=(?,?,?)
+            ORDER BY sort_bucket,timeline_order,local_id LIMIT 1 OFFSET ?
             """, arguments: [conversation, before.bucket, before.sequence, before.row, ChatTimeline.step])
         page.laterBound = next.map(Self.cursor)
         return page
     }
 
     private static func cursor(_ row: Row) -> ChatTimeline.Cursor {
-        .init(bucket: row["sort_bucket"], sequence: row["sort_seq"], row: row["local_id"])
+        .init(bucket: row["sort_bucket"], sequence: row["timeline_order"], row: row["local_id"])
     }
 
     func page(_ conversation: String, before: ChatTimeline.Cursor? = nil, limit: Int = 38) async throws -> ChatTimeline {
@@ -181,16 +182,16 @@ extension ChatMessageRepository {
         guard (1...100).contains(radius) else { throw IMFailure.invalidContent }
         return try await database.pool.read { db in
             guard let target = try Row.fetchOne(db, sql: """
-                SELECT sort_bucket,sort_seq FROM message WHERE local_id=? AND conversation_id=? AND is_deleted=0 AND revoke_status=0
+                SELECT sort_bucket,timeline_order FROM message WHERE local_id=? AND conversation_id=? AND is_deleted=0 AND revoke_status=0
                 """, arguments: [localID, conversation]) else { return [] }
-            let cursor = ChatTimeline.Cursor(bucket: target["sort_bucket"], sequence: target["sort_seq"], row: localID)
+            let cursor = ChatTimeline.Cursor(bucket: target["sort_bucket"], sequence: target["timeline_order"], row: localID)
             let earlier = try self.page(db, conversation: conversation, before: cursor, limit: radius).messages
             let newer = try Row.fetchAll(db, sql: """
                 SELECT \(Self.fields) FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
                 LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
                 LEFT JOIN message_voice v ON v.message_id=m.message_id
-                WHERE m.conversation_id=? AND m.is_deleted=0 AND (m.sort_bucket,m.sort_seq,m.local_id)>=(?,?,?)
-                ORDER BY m.sort_bucket,m.sort_seq,m.local_id LIMIT ?
+                WHERE m.conversation_id=? AND m.is_deleted=0 AND (m.sort_bucket,m.timeline_order,m.local_id)>=(?,?,?)
+                ORDER BY m.sort_bucket,m.timeline_order,m.local_id LIMIT ?
                 """, arguments: [conversation, cursor.bucket, cursor.sequence, localID, radius + 1]).map { try self.message($0, in: db) }
             return earlier + newer
         }
@@ -201,7 +202,7 @@ extension ChatMessageRepository {
             // 仅本次可见的最新入站气泡可以推进阅读位置，避免清空刚到达的未读。
             guard try Int.fetchOne(db, sql: """
                 SELECT local_id FROM message WHERE conversation_id=? AND direction=2 AND is_deleted=0
-                ORDER BY sort_bucket DESC,sort_seq DESC,local_id DESC LIMIT 1
+                ORDER BY sort_bucket DESC,timeline_order DESC,local_id DESC LIMIT 1
                 """, arguments: [conversation]) == latest else { return }
             try db.execute(sql: "UPDATE conversation_local_state SET manual_unread=0 WHERE conversation_id=? AND manual_unread=1",
                            arguments: [conversation])

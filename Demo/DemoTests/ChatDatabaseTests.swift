@@ -4,6 +4,30 @@ import Testing
 @testable import Demo
 
 struct ChatDatabaseTests {
+    /// 在已有 v4 数据上补齐排序索引。旧消息行号、未读和 v4 写入约束必须保留。
+    @Test func installOrderOnExistingDatabase() throws {
+        let queue = try legacy()
+        try ChatDatabase.migrate(queue, account: "me")
+        try queue.write { db in
+            try db.execute(sql: """
+                UPDATE message SET server_time=20 WHERE message_id='one';
+                INSERT INTO message(message_id,conversation_id,sender_id,msg_type,direction,send_status,local_time,server_time)
+                VALUES ('late','c','c',1,2,2,30,10);
+                INSERT INTO message_text(message_id,text) VALUES ('late','迟到');
+                UPDATE conversation SET last_message_id='late',unread_count=1;
+                """)
+        }
+        try ChatDatabase.installTimelineOrder(queue)
+        try ChatDatabase.installTimelineOrder(queue)
+        try queue.read { db throws in
+            #expect(try Int.fetchAll(db, sql: "SELECT local_id FROM message ORDER BY timeline_order") == [3, 1])
+            #expect(try String.fetchOne(db, sql: "SELECT last_message_id FROM conversation") == "one")
+            #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation") == 1)
+            #expect(try String.fetchOne(db, sql: "PRAGMA integrity_check") == "ok")
+            try db.checkForeignKeys()
+        }
+    }
+
     /// 路径特殊字符也必须归入自己的账号目录，不得读取其他账号的数据。
     @Test func opensReopensAndIsolatesAccounts() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

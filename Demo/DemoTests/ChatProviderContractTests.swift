@@ -34,6 +34,39 @@ private actor LimitedProvider: IMProvider {
 }
 
 struct ChatProviderContractTests {
+    /// 无序号服务按服务端时间展示，同毫秒由稳定行号决定顺序。分页、定位、摘要和已读共用边界。
+    @Test func unorderedOverlappingPagesWithoutSequence() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        func incoming(_ key: String, _ time: Int64) -> IMEnvelope {
+            let request = IMSendRequest(conversation: "a", sender: "a", clientID: key, body: .text(key), time: 99)
+            return .init(request: request, serverID: key, sequence: nil, time: time)
+        }
+        let latest = incoming("末条", 30)
+        let middle = incoming("同刻一", 20)
+        try await repo.merge([latest, middle], cursor: "first")
+        try await repo.merge([middle, incoming("同刻二", 20), incoming("首条", 10)], cursor: "second")
+        let tail = try await repo.page("a", limit: 2)
+        let head = try await repo.page("a", before: try #require(tail.older), limit: 2)
+        let messages = head.messages + tail.messages
+        #expect(messages.map(\.content) == ["首条", "同刻一", "同刻二", "末条"].map(MessageContent.userText))
+        #expect(Set(messages.map(\.id)).count == 4)
+        #expect(head.older == nil)
+        let around = try await repo.context(2, in: "a", radius: 1)
+        #expect(around.map(\.id) == [4, 2, 3])
+        try await repo.markRead("a", through: 4)
+        try await db.pool.read { db throws in
+            #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation") == 4)
+            #expect(try String.fetchOne(db, sql: "SELECT last_message_digest FROM conversation") == "末条")
+        }
+        try await repo.markRead("a", through: 1)
+        let unread = try await db.pool.read { try Int.fetchOne($0, sql: "SELECT unread_count FROM conversation") }
+        #expect(unread == 0)
+    }
+
     /// 未声明幂等和查询能力时，等待同步结果。即使点了重试也不向后台发送第二份。
     @MainActor @Test func reconcileUnknownResultWithoutSequence() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -26,7 +26,7 @@ struct ChatMessageRepository: Sendable {
             SELECT m.message_id, coalesce(m.server_time,m.local_time) AS sent, t.text
             FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
             WHERE m.conversation_id=? AND m.is_deleted=0
-            ORDER BY m.sort_bucket DESC,m.sort_seq DESC,m.local_id DESC LIMIT 1
+            ORDER BY m.sort_bucket DESC,m.timeline_order DESC,m.local_id DESC LIMIT 1
             """, arguments: [conversation])
         let id: String? = last?["message_id"]
         let time: Int64? = last?["sent"]
@@ -154,7 +154,7 @@ struct ChatMessageRepository: Sendable {
         try db.execute(sql: """
             UPDATE message SET server_msg_id=?, client_msg_id=?, seq=coalesce(?,seq),
                 sort_bucket=CASE WHEN coalesce(?,seq) IS NULL THEN 1 ELSE 0 END,
-                sort_seq=coalesce(?,seq,0),server_time=?,send_status=2,delivery_status=max(delivery_status,?)
+                sort_seq=coalesce(?,seq,0),server_time=coalesce(server_time,?),send_status=2,delivery_status=max(delivery_status,?)
             WHERE message_id=?
             """, arguments: [item.serverID, request.clientID, item.sequence, item.sequence, item.sequence,
                              item.time, incoming ? 0 : 1, id])
