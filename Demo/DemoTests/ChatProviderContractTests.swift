@@ -33,7 +33,94 @@ private actor LimitedProvider: IMProvider {
     }
 }
 
+/// 用不透明游标制造重叠页、会话缺口和断线后的增量。历史游标不能写入全局进度。
+private actor PagedProvider: IMProvider, IMHistoryTransport {
+    nonisolated let capabilities: IMCapabilities
+    nonisolated let events: AsyncStream<IMEvent>
+    nonisolated let output: AsyncStream<IMEvent>.Continuation
+    private(set) var historyCalls = 0
+    private var ready = false
+    private var resumed = false
+    private var looping = false
+
+    init(sequenced: Bool) {
+        capabilities = sequenced ? [.continuousSequence] : []
+        (events, output) = AsyncStream.makeStream(of: IMEvent.self)
+    }
+    func connect() {}
+    func disconnect() { output.finish() }
+    func send(_ request: IMSendRequest) throws -> IMEnvelope { throw IMFailure.unsupported }
+    func lookup(clientID: String) throws -> IMEnvelope? { throw IMFailure.unsupported }
+    func setReady() { ready = true }
+    func resume() {
+        output.yield(.connection(false))
+        resumed = true
+        output.yield(.connection(true))
+    }
+    func breakCursor() { looping = true }
+
+    private func item(_ n: Int64) -> IMEnvelope {
+        let request = IMSendRequest(conversation: "a", sender: "a", clientID: "c\(n)", body: .text("第\(n)条"), time: n)
+        return .init(request: request, serverID: "s\(n)", sequence: capabilities.isEmpty ? nil : n, time: n)
+    }
+
+    func changes(after cursor: String?, limit: Int) -> IMBatch {
+        guard ready else { return .init(messages: [], cursor: cursor) }
+        switch cursor {
+        case nil: return .init(messages: [item(3), item(1)], cursor: "first")
+        case "first": return .init(messages: [item(3), item(4)], cursor: "second")
+        case "second" where resumed: return .init(messages: [item(4), item(5)], cursor: "resumed")
+        case "resumed" where looping: return .init(messages: [item(6)], cursor: "resumed")
+        default: return .init(messages: [], cursor: cursor)
+        }
+    }
+
+    func history(conversation: String, before cursor: String?, limit: Int) throws -> IMBatch {
+        guard !capabilities.isEmpty, conversation == "a" else { throw IMFailure.unsupported }
+        historyCalls += 1
+        if cursor == nil { return .init(messages: [item(4), item(3)], cursor: "older") }
+        return .init(messages: [item(3), item(2), item(1)], cursor: nil)
+    }
+}
+
 struct ChatProviderContractTests {
+    /// 有连续序号时可用历史修补缺口。受限服务依赖实际增量，不能按时间差猜测缺失消息。
+    @Test(arguments: [true, false]) func gapsReplayAndReconnect(sequenced: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let provider = PagedProvider(sequenced: sequenced)
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        await provider.setReady()
+        try await service.synchronize()
+        try await service.synchronize()
+        let page = try await service.repository.page("a")
+        let expected = sequenced ? [1, 2, 3, 4] : [1, 3, 4]
+        #expect(page.messages.map(\.content) == expected.map { .userText("第\($0)条") })
+        #expect(await provider.historyCalls == (sequenced ? 2 : 0))
+        try await db.pool.read { db throws in
+            #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation") == expected.count)
+            #expect(try String.fetchOne(db, sql: "SELECT cursor FROM sync_checkpoint") == "second")
+            #expect(try Int.fetchOne(db, sql: "SELECT last_contiguous_seq FROM conversation_sync_state") == (sequenced ? 4 : nil))
+        }
+        await provider.resume()
+        for _ in 0..<100 {
+            if try await service.repository.page("a").messages.count == expected.count + 1 { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let recovered = try await service.repository.page("a")
+        #expect(recovered.messages.last?.content == .userText("第5条"))
+        await provider.breakCursor()
+        await #expect(throws: IMFailure.invalidContent) { try await service.synchronize() }
+        try await db.pool.read { db throws in
+            #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation") == expected.count + 1)
+            #expect(try String.fetchOne(db, sql: "SELECT cursor FROM sync_checkpoint") == "resumed")
+        }
+        await service.stop()
+    }
+
     /// 无序号服务按服务端时间展示，同毫秒由稳定行号决定顺序。分页、定位、摘要和已读共用边界。
     @Test func unorderedOverlappingPagesWithoutSequence() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -50,7 +137,8 @@ struct ChatProviderContractTests {
         try await repo.merge([latest, middle], cursor: "first")
         try await repo.merge([middle, incoming("同刻二", 20), incoming("首条", 10)], cursor: "second")
         let tail = try await repo.page("a", limit: 2)
-        let head = try await repo.page("a", before: try #require(tail.older), limit: 2)
+        let cursor = try #require(tail.older)
+        let head = try await repo.page("a", before: cursor, limit: 2)
         let messages = head.messages + tail.messages
         #expect(messages.map(\.content) == ["首条", "同刻一", "同刻二", "末条"].map(MessageContent.userText))
         #expect(Set(messages.map(\.id)).count == 4)

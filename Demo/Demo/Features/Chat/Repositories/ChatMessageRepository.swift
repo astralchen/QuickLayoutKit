@@ -102,14 +102,31 @@ struct ChatMessageRepository: Sendable {
 
     /// 三个幂等键必须指向同一条记录。确认、推送与补拉共用此入口，身份冲突时整批回滚。
     func merge(_ messages: [IMEnvelope], cursor: String? = nil) async throws {
+        _ = try await commit(messages, cursor: cursor, continuous: false)
+    }
+
+    /// 连续序号只对声明该能力的服务生效。会话水位与增量游标必须和消息同事务提交。
+    func commit(_ messages: [IMEnvelope], cursor: String? = nil, continuous: Bool) async throws -> Bool {
         try await database.pool.write { db in
-            for item in messages { try merge(db, item) }
+            var conversations = Set<String>()
+            for item in messages {
+                if continuous {
+                    guard item.sequence != nil else { throw IMFailure.invalidContent }
+                    conversations.insert(item.request.conversation)
+                }
+                try merge(db, item)
+            }
             if let cursor {
                 try db.execute(sql: """
                     INSERT INTO sync_checkpoint(biz_key,cursor,updated_at) VALUES ('message',?,?)
                     ON CONFLICT(biz_key) DO UPDATE SET cursor=excluded.cursor,updated_at=excluded.updated_at
                     """, arguments: [cursor, Self.now])
             }
+            var gap = false
+            for id in conversations {
+                if try Self.advanceSequence(db, conversation: id) { gap = true }
+            }
+            return gap
         }
     }
 

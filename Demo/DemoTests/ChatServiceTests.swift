@@ -5,6 +5,40 @@ import Testing
 
 /// 所有测试独占账号目录，模拟服务的日志与客户端数据库分别创建。
 struct ChatServiceTests {
+    /// 增量检查点已越过缺口时，模拟服务仍需经独立历史接口找回消息。补页不得复活删除项。
+    @Test func mockHistoryRepairsSkippedIncrement() async throws {
+        try await run { db in
+            let mock = try MockIMProvider(autoReply: false, delay: { _ in })
+            await mock.connect()
+            var sent = [IMEnvelope]()
+            for n in 1...4 {
+                let request = IMSendRequest(conversation: "a", sender: "a", clientID: "remote-\(n)",
+                                            body: .text("来信\(n)"), time: Int64(n))
+                sent.append(try await mock.send(request))
+            }
+            let service = ChatService(database: db, provider: mock)
+            let repo = service.repository
+            try await repo.merge([sent[0]], cursor: "2")
+            try await service.start()
+            let page = try await repo.page("a")
+            #expect(page.messages.map(\.content) == sent.map { MessageContent.userText($0.request.body.summary) })
+            let second = try #require(page.messages.dropFirst().first)
+            try await repo.delete(in: "a", localID: second.id)
+            let remote = try await mock.history(conversation: "a", before: nil, limit: 2)
+            let older = try await mock.history(conversation: "a", before: remote.cursor, limit: 2)
+            #expect((remote.messages + older.messages).map(\.sequence) == [4, 3, 2, 1])
+            try await repo.merge(older.messages)
+            try await service.synchronize()
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT last_contiguous_seq FROM conversation_sync_state") == 4)
+                #expect(try String.fetchOne(db, sql: "SELECT cursor FROM sync_checkpoint") == "4")
+                #expect(try Int.fetchOne(db, sql: "SELECT unread_count FROM conversation") == 3)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE is_deleted=0") == 3)
+            }
+            await service.stop()
+        }
+    }
+
     private func run(_ body: (ChatDatabase) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

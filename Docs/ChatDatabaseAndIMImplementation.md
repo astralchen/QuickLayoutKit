@@ -390,6 +390,12 @@ Scripts/test-chat-scenes.sh "$IPAD_ID"
 
 新增 v4 重复安装、完整性与外键检查。原六套件加 ChatDatabaseTests、ChatLegacyMediaTests、ChatDeepPagingTests、ChatSearchIndexTests，开启 `TEST_RUNNER_QLK_CHAT_SCALE=1`，32/32 通过，失败 0、跳过 0。十万条消息 5,000 页共 2.70 秒，P95 为 0.96 毫秒。
 
+#### P1-G2 · 2026-12-15 连续序号缺口、重复页和重连
+
+在 G1 `57c660a` 上建立两种能力的分页用例。首次 iPhone Duo 模拟器 iOS 27.3 上 ChatProviderContractTests 3/4 通过。参数化测试中连续序号缺口未回补，两类服务都未响应断线后的恢复事件。全局增量与历史使用不同游标，同一页重复消息只计一次未读。连续序号服务用 [ChatSequenceRecovery](../Demo/Demo/Features/Chat/Repositories/ChatSequenceRecovery.swift) 在消息事务内推进会话水位，缺口经 IMHistoryTransport 查询，未填完的缺口保留到下次同步。无序号服务只按增量同步。重复游标直接报错，不提交异常页。
+
+首轮修复后合跑 26/27 通过。自动重连和显式重连同时恢复发件队列时，第二个调用可能过早返回，导致重开后检查点断言失败。同步和发送现分别等待同一在途任务，补查或补发请求由当前任务继续消费。新增 MockIMProvider 独立历史接口测试，覆盖已越过缺口的全局游标、跨页重叠、已删除消息重放。基线六套件加 ChatDatabaseTests、ChatStoredInteractionTests，复跑 28/28 通过，另单跑 ChatServiceTests 和 ChatProviderContractTests 9/9 通过，均失败 0、跳过 0。
+
 ### P1-D 至 P1-H · 实施顺序与验收范围
 
 1. **P1-D 多窗口。** D1 至 D6 隔离验收通过。后续回归继续使用独立配置验证双 Scene，单窗口缩放单列。普通 Demo 保留原入口和单窗口配置。

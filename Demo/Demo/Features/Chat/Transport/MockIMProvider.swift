@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// 模拟服务拥有独立日志。确认丢失时只能查询该日志，不能通过客户端主库猜测是否发送成功。
-actor MockIMProvider: IMProvider {
+actor MockIMProvider: IMProvider, IMHistoryTransport {
     enum Fault { case reject, loseConfirmation }
     /// 合成器由本地演示环境提供。只接收已持久化的资源编号，不持有页面音频控制器。
     typealias AudioReply = @Sendable () async throws -> IMBody
@@ -143,6 +143,21 @@ actor MockIMProvider: IMProvider {
             if current == epoch { output.yield(.message(message)) }
         } catch {
             if current == epoch { output.yield(.syncRequired) }
+        }
+    }
+
+    /// 历史分页按会话序号向前查询，与增量日志的全局行号分离。
+    func history(conversation: String, before cursor: String?, limit: Int) async throws -> IMBatch {
+        guard connected else { throw IMFailure.offline }
+        guard limit > 0, cursor == nil || cursor.flatMap(Int64.init) != nil else { throw IMFailure.invalidContent }
+        let boundary = cursor.flatMap(Int64.init)
+        return try await server.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT seq,envelope FROM event WHERE conversation=? AND (? IS NULL OR seq<?)
+                ORDER BY seq DESC LIMIT ?
+                """, arguments: [conversation, boundary, boundary, limit])
+            let messages = try rows.map { try JSONDecoder().decode(IMEnvelope.self, from: $0["envelope"]) }
+            return IMBatch(messages: messages, cursor: messages.count == limit ? messages.last?.sequence.map(String.init) : nil)
         }
     }
 

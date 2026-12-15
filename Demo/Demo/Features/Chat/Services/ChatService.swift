@@ -15,9 +15,12 @@ actor ChatService {
     private func requireSession() throws {
         guard shutdown == nil else { throw CancellationError() }
     }
-    private var draining = false
+    private var draining: Task<Void, Error>?
     private var needsDrain = false
-    private var syncing = false
+    private var syncing: Task<Void, Error>?
+    private var syncAgain = false
+    private var disconnected = false
+    private var continuous: Bool { provider.capabilities.contains(.continuousSequence) }
     private(set) var lastError: (any Error)?
     private var subscribers: [UUID: AsyncStream<Set<String>>.Continuation] = [:]
     private(set) var typing: Set<String> = [] {
@@ -94,6 +97,7 @@ actor ChatService {
         epoch = UUID()
         listener?.cancel()
         listener = nil
+        syncing?.cancel()
         typing.removeAll()
         for subscriber in subscribers.values { subscriber.finish() }
         subscribers.removeAll()
@@ -109,15 +113,21 @@ actor ChatService {
         guard current == epoch else { return }
         do {
             switch event {
-            case .message(let item): try await repository.merge([item])
+            case .message(let item): try await accept(item)
             case .delivered(let conversation, let client):
                 try await repository.receipt(conversation: conversation, clientID: client, read: false)
             case .read(let conversation, let client):
                 try await repository.receipt(conversation: conversation, clientID: client, read: true)
             case .typing(let conversation, let active):
                 if active { typing.insert(conversation) } else { typing.remove(conversation) }
-            case .connection(false): typing.removeAll()
-            case .connection(true): break
+            case .connection(false):
+                disconnected = true
+                typing.removeAll()
+            case .connection(true):
+                guard disconnected else { return }
+                disconnected = false
+                try await synchronize()
+                try await drain()
             case .syncRequired: try await synchronize()
             case .authorizationExpired:
                 expiration()
@@ -148,22 +158,66 @@ actor ChatService {
         try await drain()
     }
 
-    /// 每批消息和游标一起提交，事务失败时仍从上次成功的位置继续。
+    /// 同一账号只运行一条增量拉取链。并发触发时再查一次尾页，重连方等待补拉结束才恢复发送。
     func synchronize() async throws {
         try requireSession()
-        guard !syncing else { return }
-        syncing = true
-        defer { syncing = false }
-        let current = epoch
+        if let syncing {
+            syncAgain = true
+            return try await syncing.value
+        }
+        let task = Task {
+            defer { syncing = nil }
+            repeat {
+                syncAgain = false
+                try await pullChanges()
+            } while syncAgain
+        }
+        syncing = task
+        try await task.value
+    }
+
+    private func pullChanges() async throws {
         var cursor = try await repository.database.pool.read {
             try String.fetchOne($0, sql: "SELECT cursor FROM sync_checkpoint WHERE biz_key='message'")
         }
-        while current == epoch {
+        var seen = Set<String>()
+        if let cursor { seen.insert(cursor) }
+        while true {
+            try requireSession()
             let batch = try await provider.changes(after: cursor, limit: 100)
-            guard current == epoch, !batch.messages.isEmpty else { return }
-            guard let next = batch.cursor, next != cursor else { throw IMFailure.invalidContent }
-            try await repository.merge(batch.messages, cursor: next)
+            try requireSession()
+            guard !batch.messages.isEmpty else { break }
+            guard let next = batch.cursor, seen.insert(next).inserted else { throw IMFailure.invalidContent }
+            _ = try await repository.commit(batch.messages, cursor: next, continuous: continuous)
             cursor = next
+        }
+        guard continuous, let history = provider as? any IMHistoryTransport else { return }
+        for id in try await repository.incompleteSequences() {
+            try await repair(id, using: history)
+        }
+    }
+
+    /// 历史页允许与增量重叠。缺口未补齐就保留水位，下一次同步继续检查。
+    private func repair(_ conversation: String, using history: any IMHistoryTransport) async throws {
+        var cursor: String?
+        var seen = Set<String>()
+        repeat {
+            try requireSession()
+            let page = try await history.history(conversation: conversation, before: cursor, limit: 100)
+            try requireSession()
+            guard !page.messages.isEmpty else { return }
+            guard page.messages.allSatisfy({ $0.request.conversation == conversation }) else {
+                throw IMFailure.identityConflict
+            }
+            if let next = page.cursor, !seen.insert(next).inserted { throw IMFailure.invalidContent }
+            guard try await repository.commit(page.messages, continuous: true) else { return }
+            cursor = page.cursor
+        } while cursor != nil
+    }
+
+    private func accept(_ item: IMEnvelope) async throws {
+        if try await repository.commit([item], continuous: continuous) {
+            try await synchronize()
         }
     }
 
@@ -244,10 +298,21 @@ actor ChatService {
     /// actor 在 await 期间允许重入。记录新请求，防止在最后一次空查询和退出之间漏掉新消息。
     func drain() async throws {
         try requireSession()
-        guard !draining else { needsDrain = true; return }
-        draining = true
-        defer { draining = false }
+        if let draining {
+            needsDrain = true
+            return try await draining.value
+        }
+        let task = Task {
+            defer { draining = nil }
+            try await sendPending()
+        }
+        draining = task
+        try await task.value
+    }
+
+    private func sendPending() async throws {
         let current = epoch
+        try requireSession()
         repeat {
             needsDrain = false
             while current == epoch, let attempt = try await claim() {
@@ -275,7 +340,7 @@ actor ChatService {
                     try await finish(attempt, deferred: false, uncertain: true)
                     throw IMFailure.identityConflict
                 }
-                try await repository.merge([confirmation])
+                try await accept(confirmation)
             }
         } while needsDrain && current == epoch
     }
