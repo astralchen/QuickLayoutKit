@@ -5,6 +5,12 @@ import UIKit
 /// 连接聊天页面的草稿快照、批量恢复、后台提交及错误反馈生命周期。
 @available(iOS 26.0, *)
 extension ChatViewController {
+    /// 单窗口延迟提示按账号目录区分。同名联系人不能消费另一账号的错误提示。
+    private var draftNoticeKey: String {
+        guard let environment = databaseTimeline?.drafts.environment else { return conversationID }
+        return environment.wallpapers.deletingLastPathComponent().path + "/" + conversationID
+    }
+
     private var usesWindowDraftNotices: Bool {
         databaseTimeline != nil && UIApplication.shared.supportsMultipleScenes
     }
@@ -51,8 +57,8 @@ extension ChatViewController {
         }
         // 数据库窗口只在发生错误的编辑页提示，不能让同一联系人的其他窗口消费。
         let localNotice = usesWindowDraftNotices
-        coordinator.failed = { [weak self, conversationID] in
-            if !localNotice { ChatDraftCoordinator.pendingFailures.insert(conversationID) }
+        coordinator.failed = { [weak self, draftNoticeKey] in
+            if !localNotice { ChatDraftCoordinator.pendingFailures.insert(draftNoticeKey) }
             self?.pendingDraftNotice = "imessage.draft.saveFailed"
             self?.presentPendingDraftNotice()
         }
@@ -141,12 +147,12 @@ extension ChatViewController {
         guard !hasCleanedUpChat, viewIfLoaded?.window != nil, !isRestoringDraft,
               isActiveChatTab,
               isChatWindowActive, presentedViewController == nil else { return }
-        if !usesWindowDraftNotices, pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(conversationID) {
+        if !usesWindowDraftNotices, pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(draftNoticeKey) {
             pendingDraftNotice = "imessage.draft.saveFailed"
         }
         guard let key = pendingDraftNotice else { return }
         pendingDraftNotice = nil
-        if !usesWindowDraftNotices { ChatDraftCoordinator.pendingFailures.remove(conversationID) }
+        if !usesWindowDraftNotices { ChatDraftCoordinator.pendingFailures.remove(draftNoticeKey) }
         if let store = databaseTimeline?.drafts, let expected = store.conflictingRevision {
             let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.conflict"), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))

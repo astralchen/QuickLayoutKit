@@ -91,6 +91,18 @@ final class ConversationDirectory {
     private var observation: Task<Void, Never>?
     deinit { observation?.cancel() }
 
+    /// 让旧窗口中的迟到操作失去目标，同时保留已排队写入的等待句柄。
+    @discardableResult
+    func resetForLogout() -> Task<Void, Never>? {
+        stopObserving()
+        changed = nil
+        contactRemoved = nil
+        observationFailed = nil
+        selected = nil
+        entries.removeAll()
+        return settingsTask
+    }
+
     func stopObserving() {
         observation?.cancel()
         observation = nil
@@ -238,6 +250,7 @@ final class ConversationDirectory {
             do {
                 try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
             } catch {
+                guard self?.observation != nil else { return }
                 self?.observe(environment)
                 self?.observationFailed?()
             }

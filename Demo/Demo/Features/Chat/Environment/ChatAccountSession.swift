@@ -69,6 +69,7 @@ final class ChatAccountSession {
     }
 
     func logout() async {
+        guard managesAccounts else { return }
         request = UUID()
         await leave()
     }

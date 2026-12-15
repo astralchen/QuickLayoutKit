@@ -60,7 +60,7 @@ final class ChatEnvironment {
         let contacts = ChatContact.allCases.map(\.rawValue)
         let visible = [ChatContact.alex.rawValue, ChatContact.lin.rawValue, ChatContact.chen.rawValue]
         let expiration = self.expiration
-        let preparation = Task.detached(priority: .userInitiated) {
+        let preparation = Task.detached(priority: .userInitiated) { [weak expiration] in
             let database = try ChatDatabase(account: account, root: root)
             try await database.pool.write { db in
                 guard try Int.fetchOne(db, sql: "SELECT 1 FROM migration_meta WHERE key='contacts.v1'") == nil else { return }

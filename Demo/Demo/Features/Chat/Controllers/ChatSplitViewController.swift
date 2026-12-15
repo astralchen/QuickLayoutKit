@@ -4,11 +4,12 @@ import UIKit
 
 /// 聊天 Tab 的原生双列容器。目录保存业务身份，控制器管理列、导航转场和活动页面。
 @available(iOS 26.0, *)
-final class ChatSection: NavigationSection {
+final class ChatSection: NavigationSection, ChatAccountWindow {
+    private let accountSession: ChatAccountSession
     /// 每个场景单独持有导航和会话页，账号服务由各窗口复用。
-    let environment: ChatEnvironment?
-    let directory: ConversationDirectory
-    private let inbox: ConversationListController
+    private(set) var environment: ChatEnvironment?
+    private(set) var directory: ConversationDirectory
+    private var inbox: ConversationListController
     /// 本地目录规模有限，按需保留已打开的详情。切换联系人时沿用原模型、编辑器及附件租约。
     private var sessions: [ChatContact: ChatViewController] = [:]
     /// 标记本次启动已被打开或删除的联系人，阻止异步磁盘摘要覆盖用户的新操作。
@@ -20,14 +21,25 @@ final class ChatSection: NavigationSection {
     private var manualUnread: ChatContact?
     var selectedChat: ChatViewController? { directory.selected.flatMap { sessions[$0] } }
 
-    init() {
-        environment = ChatEnvironment.current
-        let persistent = environment == nil && ChatViewController.usesPersistentDrafts
+    init(accountSession: ChatAccountSession = ChatEnvironment.session) {
+        self.accountSession = accountSession
+        environment = accountSession.current
+        let persistent = !accountSession.managesAccounts && ChatViewController.usesPersistentDrafts
         var preferences = ChatPreferencesStore(defaults: persistent ? .standard : nil)
         if let environment { preferences.photoDirectory = environment.wallpapers }
         directory = ConversationDirectory(preferencesStore: preferences)
         inbox = ConversationListController(directory: directory)
         super.init(list: UINavigationController(rootViewController: inbox), placeholder: ConversationPlaceholder())
+        accountSession.attach(self)
+        if environment == nil && accountSession.managesAccounts {
+            directory.resetForLogout()
+            list.setViewControllers([ConversationPlaceholder()], animated: false)
+        } else {
+            bindInbox()
+        }
+    }
+
+    private func bindInbox() {
         inbox.choose = { [weak self] in self?.select($0) }
         inbox.compose = { [weak self] in self?.showContacts() }
         inbox.delete = { [weak self] in self?.confirmDelete($0) }
@@ -67,8 +79,9 @@ final class ChatSection: NavigationSection {
         guard ChatViewController.usesPersistentDrafts else { return }
         let contacts = ChatContact.allCases
         let operation = ChatDraftStore.shared.summaries(ids: contacts.map(\.draftID))
-        Task { [weak self] in
-            guard let drafts = try? await operation.value, let self else { return }
+        Task { [weak self, weak directory] in
+            guard let drafts = try? await operation.value, let self, let directory, self.directory === directory,
+                  !accountSession.managesAccounts else { return }
             for contact in contacts where !touched.contains(contact) {
                 if let draft = drafts[contact.draftID] { directory.restoreDraft(draft, for: contact) }
             }
@@ -97,10 +110,54 @@ final class ChatSection: NavigationSection {
 
     /// 场景断开时只释放本窗口的订阅和页面，其他窗口仍需接收该账号的发送回执。
     func disconnectWindow() {
+        accountSession.detach(self)
         guard environment != nil else { return }
         directory.stopObserving()
         for chat in sessions.values { chat.endConversation() }
         sessions.removeAll()
+    }
+
+    /// 切换账号前撤下详情、搜索、设置及弹窗。草稿在旧连接池关闭前提交。
+    func leaveAccount() -> [Task<Void, Never>] {
+        inbox.choose = nil
+        inbox.compose = nil
+        inbox.delete = nil
+        inbox.visibilityChanged = nil
+        inbox.didMarkUnread = nil
+        var writes = [Task<Void, Never>]()
+        if let settings = directory.resetForLogout() { writes.append(settings) }
+        for chat in sessions.values {
+            chat.endConversation()
+            if let save = chat.draftCoordinator?.operation { writes.append(save) }
+        }
+        sessions.removeAll()
+        touched.removeAll()
+        manualUnread = nil
+        compactDetail = false
+        focusDetail = false
+        environment = nil
+        if inbox.appTabs?.selectedFeature == .chat {
+            inbox.appTabs?.setTabBarHidden(false, animated: false)
+            host?.dismiss(animated: false)
+        }
+        // 换号期间避免旧详情的收起动画与新账号首次打开交叠。
+        UIView.performWithoutAnimation {
+            detail.setViewControllers([ConversationPlaceholder()], animated: false)
+            list.setViewControllers([ConversationPlaceholder()], animated: false)
+            if isCollapsed || host?.displayMode == .secondaryOnly { host?.show(.primary) }
+        }
+        return writes
+    }
+
+    func enterAccount(_ environment: ChatEnvironment) {
+        self.environment = environment
+        var preferences = ChatPreferencesStore(defaults: nil)
+        preferences.photoDirectory = environment.wallpapers
+        directory = ConversationDirectory(preferencesStore: preferences)
+        inbox = ConversationListController(directory: directory)
+        bindInbox()
+        list.setViewControllers([inbox], animated: false)
+        updatePresentation()
     }
 
     override func didAppear() {
@@ -110,6 +167,7 @@ final class ChatSection: NavigationSection {
 
     /// 同一联系人复用原详情。切换联系人先保存旧页状态，再绑定新页的消息和草稿回调。
     func select(_ contact: ChatContact) {
+        guard environment != nil || !accountSession.managesAccounts else { return }
         touched.insert(contact)
         manualUnread = nil
         if directory.selected != contact { selectedChat?.resignActiveTab() }
@@ -154,8 +212,8 @@ final class ChatSection: NavigationSection {
                     chat.performDatabaseAction { try await binding.markRead(latest.id) }
                 } else { directory.update(contact) { $0.unread = 0 } }
             }
-            chat.didShow = { [weak self] in
-                guard let self else { return }
+            chat.didShow = { [weak self, weak chat] in
+                guard let self, let chat, selectedChat === chat else { return }
                 compactDetail = true
                 updatePresentation()
             }
@@ -176,8 +234,11 @@ final class ChatSection: NavigationSection {
 
     private func showContacts() {
         let picker = ConversationListController(directory: directory, picker: true)
-        picker.choose = { [weak self] contact in
-            self?.host?.dismiss(animated: true) { self?.select(contact) }
+        picker.choose = { [weak self, weak directory] contact in
+            guard let self, let directory, self.directory === directory else { return }
+            host?.dismiss(animated: true) { [weak self] in
+                if self?.directory === directory { self?.select(contact) }
+            }
         }
         host?.present(UINavigationController(rootViewController: picker), animated: true)
     }
@@ -186,8 +247,9 @@ final class ChatSection: NavigationSection {
         let alert = UIAlertController(title: Localization.text("chats.deleteTitle", directory.entries[contact]?.displayName ?? contact.name),
                                       message: Localization.text("chats.deleteBody"), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.menu.delete"), style: .destructive) { [weak self] _ in
-            self?.remove(contact)
+        alert.addAction(UIAlertAction(title: Localization.text("imessage.menu.delete"), style: .destructive) { [weak self, weak directory] _ in
+            guard let self, let directory, self.directory === directory else { return }
+            remove(contact)
         })
         host?.present(alert, animated: true)
     }
@@ -195,6 +257,7 @@ final class ChatSection: NavigationSection {
     /// 数据库删除同时废弃当前草稿；文件存储仍先提交最后的草稿操作，再在同一队列删除。
     /// 删除当前会话还要撤下详情；删除另一行时保留正在阅读的聊天。
     func remove(_ contact: ChatContact) {
+        guard environment != nil || !accountSession.managesAccounts else { return }
         touched.insert(contact)
         closeSession(contact)
         if let environment {

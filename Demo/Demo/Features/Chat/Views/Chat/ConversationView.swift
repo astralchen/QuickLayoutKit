@@ -573,6 +573,12 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         // 结果提交时才捕获阅读位置，避免使用请求开始后已被用户滚动改变的旧位置。
         if reason == .olderHistoryLoaded {
             pendingHistoryAnchor = captureMessageAnchor(in: previousState)
+        } else if reason == .receivedMessage, pendingHistoryAnchor == nil,
+                  !pendingExplicitScroll, !isNearBottom,
+                  let saved = captureMessageAnchor(in: previousState),
+                  state.timeline.firstIndex(where: { $0.id == saved.id }) != saved.anchor.indexPath.item {
+            // 固定窗口收信时头部可能同时移出一条。回执紧随到达时仍要按原消息身份恢复。
+            pendingHistoryAnchor = saved
         }
         if reason == .messageDeleted { pendingExplicitScroll = false }
         lastState = state

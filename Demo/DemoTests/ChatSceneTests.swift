@@ -148,7 +148,15 @@ struct ChatSceneTests {
         #expect(replaced.1 == saved.1 + 1)
 
         // 另一窗口发送时，历史阅读窗口仍需按消息身份保持位置。
+        // 等键盘与草稿冲突提示的布局完成后记录第一条可见消息。
+        let settled = try await waitUntil {
+            b.presentedViewController == nil && b.transitionCoordinator == nil &&
+                b.conversationView.collectionView.layer.animationKeys()?.isEmpty != false
+        }
+        try #require(settled)
+        list.layoutIfNeeded()
         let reading = try #require(b.viewModel.messages.first { b.conversationView.isMessageVisible($0.id) })
+        let before = list.bounds
         try #require(!b.conversationView.isNearBottom)
         _ = try await service.send([.text("跨窗口同步")], to: id)
         let replicated = try await waitUntil {
@@ -164,7 +172,9 @@ struct ChatSceneTests {
         }
         try #require(received)
         #expect(b.hasNewMessages)
-        #expect(b.conversationView.isMessageVisible(reading.id))
+        // 数据模型先于列表差异提交更新。等待可见性恢复后仍须是原消息。
+        let anchored = try await waitUntil { b.conversationView.isMessageVisible(reading.id) }
+        #expect(anchored, "原消息 \(reading.id)，当前锚点 \(String(describing: b.conversationView.readingMessageID))，视口 \(before) → \(list.bounds)")
         #expect(!b.conversationView.isNearBottom)
         try await service.repository.delete(in: id, localID: sent.id)
         let deleted = try await waitUntil {
@@ -258,6 +268,66 @@ struct ChatSceneTests {
         let consumed = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
         #expect(consumed.0.snapshot == nil)
         #expect(b.viewModel.messages.isEmpty)
+
+        // 两个存活窗口同时换号，已经关闭的窗口不能再次参与订阅。
+        let session = ChatEnvironment.session
+        c.composerView.insertContents([.text("切换前的编辑")])
+        c.draftContentDidChange()
+        let previous = c.makeDraftSnapshot()
+        try #require(!previous.isEmpty)
+        let other = try await session.login(account: UUID().uuidString)
+        #expect(left.environment === other)
+        #expect(restored.environment === other)
+        #expect(right.environment !== other)
+        #expect(a.hasCleanedUpChat && c.hasCleanedUpChat)
+        #expect(left.selectedChat == nil && restored.selectedChat == nil)
+        let empty = try await waitUntil {
+            [left, restored].allSatisfy {
+                $0.directory.entries[.alex] != nil && $0.directory.entries[.alex]?.lastMessage == nil
+                    && $0.directory.entries[.alex]?.draft == nil
+            }
+        }
+        try #require(empty)
+        // 重开的场景位于前台，原场景此时可能已被系统移到后台。
+        let listShown = try await waitUntil {
+            restored.list.topViewController?.viewIfLoaded?.window != nil && restored.list.transitionCoordinator == nil &&
+                restored.host?.transitionCoordinator == nil && restored.detail.transitionCoordinator == nil
+        }
+        try #require(listShown, "列表窗口 \(restored.list.viewIfLoaded?.window != nil)，折叠 \(restored.isCollapsed)，场景 \(third.activationState.rawValue)")
+        restored.select(.alex)
+        let otherPage = try #require(restored.selectedChat)
+        let otherReady = try await waitUntil {
+            otherPage.viewIfLoaded?.window != nil && !otherPage.isRestoringDraft
+        }
+        try #require(otherReady, "折叠状态 \(restored.isCollapsed)，详情在窗口内 \(otherPage.viewIfLoaded?.window != nil)，草稿恢复中 \(otherPage.isRestoringDraft)")
+        #expect(otherPage.makeDraftSnapshot().isEmpty)
+        #expect(otherPage.viewModel.messages.isEmpty)
+        await session.logout()
+        #expect(otherPage.hasCleanedUpChat)
+        #expect(left.environment == nil && restored.environment == nil)
+        #expect(left.directory.entries.isEmpty && restored.directory.entries.isEmpty)
+        left.select(.alex)
+        #expect(left.selectedChat == nil)
+        let returned = try await session.login(account: account.account)
+        #expect(returned !== account)
+        #expect(left.environment === returned && restored.environment === returned)
+        let back = try await waitUntil {
+            left.directory.entries[.alex]?.draft?.segments == previous.segments &&
+                restored.directory.entries[.alex]?.draft?.segments == previous.segments
+        }
+        try #require(back)
+        let returnedList = try await waitUntil {
+            restored.list.topViewController?.viewIfLoaded?.window != nil && restored.host?.transitionCoordinator == nil
+        }
+        try #require(returnedList)
+        restored.select(.alex)
+        let finalPage = try #require(restored.selectedChat)
+        let editable = try await waitUntil {
+            finalPage.viewIfLoaded?.window != nil && !finalPage.isRestoringDraft &&
+                finalPage.makeDraftSnapshot().segments == previous.segments &&
+                finalPage.viewModel.messages.filter { $0.content == .userText(text) }.count == 1
+        }
+        #expect(editable)
     }
 }
 #endif
