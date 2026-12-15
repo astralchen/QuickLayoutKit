@@ -2,7 +2,7 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前进度（2026-12-15）**　P0、P1-A 至 P1-G 已有分阶段验证记录。P1-G 的模拟通信、附件中断和单窗口、双窗口定向回归通过。会话列表性能波动见 [G5](#p1-g5--2026-12-15-聊天交互与性能回归)。默认入口和模拟 IM 继续沿用。[后续工作计划](#后续工作计划)下一阶段为 P1-H 双入口完整回归和切换评估。
+**当前进度（2026-12-15）**　P0、P1-A 至 P1-G 已有分阶段验证记录。P1-G 的模拟通信、附件中断和单窗口、双窗口定向回归通过。会话列表性能波动见 [G5](#p1-g5--2026-12-15-聊天交互与性能回归)。默认入口和模拟 IM 继续沿用。[后续工作计划](#后续工作计划)正在执行 P1-H 双入口完整回归和切换评估。
 
 ## P0 追加实施与追踪
 
@@ -142,7 +142,7 @@ iPhone 17 Pro 模拟器 iOS 26.5，Release。三轮分别新建临时库，后�
 | P1-E 性能 | E1 至 E5 模拟器验收通过 | 应用冷启动、深分页、搜索进度与取消 | 三轮 Release 基准达标，另有 UI 耗时、锚点和取消恢复记录 |
 | P1-F 账号生命周期 | F1 至 F4 模拟器验收通过 | 注销、切换、重新登录和旧回调隔离 | A → B → A 跨进程验证无串号、无重复订阅 |
 | P1-G 通信契约 | G1 至 G5 模拟器定向验收通过，列表耗时继续跟踪 | 模拟后台和受限适配器的故障演练 | 两种适配器通过各自能力对应的同一组契约测试 |
-| P1-H 切换评估 | 待实施 | 同一版本双入口完整回归、风险清单及回退演练 | 有逐项对照和明确切换结论，单独记录未覆盖场景 |
+| P1-H 切换评估 | H1 已建基线，分组验证中 | 同一版本双入口完整回归、风险清单及回退演练 | 有逐项对照和明确切换结论，单独记录未覆盖场景 |
 
 ### P1-C · 先保护旧媒体，再验证失败恢复
 
@@ -461,6 +461,25 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -configuration Deb
   -destination "id=$SIMULATOR_ID" -parallel-testing-enabled NO -disableAutomaticPackageResolution \
   -only-testing:DemoTests/ChatProviderContractTests -only-testing:DemoTests/ChatServiceTests \
   -only-testing:DemoTests/ChatAccountTests -only-testing:DemoTests/ChatRecoveryTests test
+```
+
+### P1-H · 双入口完整回归与切换评估
+
+#### P1-H1 · 2026-12-15 固定样本与两种入口
+
+从 `0b593f7` 开始，沿用 P1-E 隔离工作区和依赖。只修改测试、脚本和文档。普通 Demo 使用单窗口配置，应用标识 `com.sondra.Demo`，启动开关和默认值不变。重新执行 Demo Debug 的 `build-for-testing`，应用和 UI 测试二进制 SHA-256 前 12 位分别为 `37ce61374436`、`9f22c9a31353`。使用同一份产物副本，临时测试清单中的单元测试宿主标识从上次双窗口构建遗留的 `.ChatScenes` 恢复为普通 Demo 标识。双窗口另用独立配置。Package.swift 和 Sources 均未引用 GRDB。
+
+[双入口回归脚本](../Scripts/test-chat-regression.py) 对照 ChatRegression 的选例、源码含跨文件扩展和 [P0 方法清单](ChatRegressionP0Results.md)。共 101 个方法，分为首屏和粘贴 3、输入和历史等 37、预览 37、菜单 21、相册写入 1、iPad 2。用 Demo 测试清单按方法串行执行，每个方法保留原语言、方向、字号及样例。原入口不得有数据库标记，数据库入口用独立 UUID 并在各方法的 XCTest 日志中核对启动标记。缺失、跳过、未匹配标记或宿主失败均不会判整组通过。
+
+iPhone 14 专用模拟器 iOS 26.5 (23F77)。首次样例导入和测试安装阻塞，重启后重新导入应用内 preview-video-01、preview-image-03 和 04、live-photo 照片和配对视频。仅在本次新建的模拟器设置照片和麦克风权限。原入口首次宿主未启动，未执行用例。首次有效运行 2/3，RTL 大字粘贴等待首页集合超时，日志记录应用终止，时间与设置模拟器权限重叠。数据库入口 3/3，逐项有标记。新增语言切换双入口选择、四次跨进程回退检查和百万行旧库升级探针，运行结果按后续阶段记录。
+
+在全新的专用模拟器上复跑时，先导入以上样例，使用同一份普通 Demo Debug 测试清单并为每次运行指定新输出目录。最后一组会保存测试实况与 GIF，应在依赖原相册顺序的用例之后执行。
+
+```bash
+python3 Scripts/test-chat-regression.py --list
+python3 Scripts/test-chat-regression.py --run "$TESTRUN" --device "$PHONE" --output "$OUT/phone" \
+  --group smoke --group chat --group preview --group menu --group save --allow-save
+python3 Scripts/test-chat-regression.py --run "$TESTRUN" --device "$PAD" --output "$OUT/pad" --group pad
 ```
 
 ### P1-D 至 P1-H · 实施顺序与验收范围
