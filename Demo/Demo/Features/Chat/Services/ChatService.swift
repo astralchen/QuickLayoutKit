@@ -8,6 +8,13 @@ actor ChatService {
     let provider: any IMProvider
     private var listener: Task<Void, Never>?
     private var epoch = UUID()
+    private var shutdown: Task<Void, Never>?
+    private let expiration: @Sendable () -> Void
+
+    /// 一个服务只服务于一次登录。旧引用不能重新连接或创建新的发件任务。
+    private func requireSession() throws {
+        guard shutdown == nil else { throw CancellationError() }
+    }
     private var draining = false
     private var needsDrain = false
     private var syncing = false
@@ -22,6 +29,7 @@ actor ChatService {
 
     /// 每个窗口单独订阅临时输入状态，后加入的窗口先收到当前快照。
     func typingUpdates() -> AsyncStream<Set<String>> {
+        guard shutdown == nil else { return AsyncStream { $0.finish() } }
         let id = UUID()
         let (stream, output) = AsyncStream.makeStream(of: Set<String>.self, bufferingPolicy: .bufferingNewest(1))
         output.onTermination = { [weak self] _ in Task { await self?.removeSubscriber(id) } }
@@ -32,7 +40,8 @@ actor ChatService {
 
     private func removeSubscriber(_ id: UUID) { subscribers[id] = nil }
 
-    init(database: ChatDatabase, provider: any IMProvider) {
+    init(database: ChatDatabase, provider: any IMProvider, expiration: @escaping @Sendable () -> Void = {}) {
+        self.expiration = expiration
         repository = ChatMessageRepository(database: database)
         index = ChatSearchIndex(database: database)
         self.provider = provider
@@ -41,6 +50,7 @@ actor ChatService {
     deinit { listener?.cancel() }
 
     func start(reclaimMedia: Bool = false) async throws {
+        try requireSession()
         guard listener == nil else { return }
         let current = epoch
         let stream = provider.events
@@ -54,13 +64,16 @@ actor ChatService {
             try await provider.connect()
             guard current == epoch else { throw CancellationError() }
             try await synchronize()
+            try requireSession()
             // 模拟端可能已提交合成语音，但客户端进程在收到事件前结束。先补拉再清理，最后才恢复发送。
             if reclaimMedia {
                 let db = repository.database
                 try await ChatMediaStorage(database: db).sweepBeforeOpening(db)
             }
+            try requireSession()
             try await recover()
             try await drain()
+            try requireSession()
         } catch {
             if current == epoch { await stop() }
             throw error
@@ -68,13 +81,19 @@ actor ChatService {
     }
 
     func stop() async {
+        if let shutdown { await shutdown.value; return }
         epoch = UUID()
         listener?.cancel()
         listener = nil
         typing.removeAll()
         for subscriber in subscribers.values { subscriber.finish() }
         subscribers.removeAll()
-        await provider.disconnect()
+        let task = Task { [provider] in
+            await provider.disconnect()
+            await (provider as? any IMAuthentication)?.logout()
+        }
+        shutdown = task
+        await task.value
     }
 
     private func handle(_ event: IMEvent, epoch current: UUID) async {
@@ -91,6 +110,9 @@ actor ChatService {
             case .connection(false): typing.removeAll()
             case .connection(true): break
             case .syncRequired: try await synchronize()
+            case .authorizationExpired:
+                expiration()
+                await stop()
             }
         } catch { lastError = error }
     }
@@ -99,8 +121,10 @@ actor ChatService {
     @discardableResult
     func send(_ bodies: [IMBody], to conversation: String, draftRevision: Int64? = nil,
               lastClientID: String = UUID().uuidString) async throws -> [String] {
+        try requireSession()
         let ids = try await repository.enqueue(bodies, to: conversation, draftRevision: draftRevision, lastClientID: lastClientID)
-        Task { [weak self] in await self?.resumeQueue() }
+        // 已提交的附件仍归事务所有，退出期间不能让调用方按失败路径删除文件。
+        if shutdown == nil { Task { [weak self] in await self?.resumeQueue() } }
         return ids
     }
 
@@ -110,6 +134,7 @@ actor ChatService {
 
     /// 显式处理从断线到重连的状态，先同步已确认的消息，再重放仍在等待的任务。
     func reconnect() async throws {
+        try requireSession()
         try await provider.connect()
         try await synchronize()
         try await drain()
@@ -117,6 +142,7 @@ actor ChatService {
 
     /// 每批消息和游标一起提交，事务失败时仍从上次成功的位置继续。
     func synchronize() async throws {
+        try requireSession()
         guard !syncing else { return }
         syncing = true
         defer { syncing = false }
@@ -151,6 +177,7 @@ actor ChatService {
     func retry(_ messageID: String) async throws {
         let safe = provider.capabilities.contains(.idempotentSend)
         if !safe { try await synchronize() }
+        try requireSession()
         try await repository.database.pool.write { db in
             // 缺少幂等能力且上次结果未知时，手动重试也要等待补拉确认。
             if !safe, try Int.fetchOne(db, sql: """
@@ -208,6 +235,7 @@ actor ChatService {
 
     /// actor 在 await 期间允许重入。记录新请求，防止在最后一次空查询和退出之间漏掉新消息。
     func drain() async throws {
+        try requireSession()
         guard !draining else { needsDrain = true; return }
         draining = true
         defer { draining = false }
@@ -229,6 +257,7 @@ actor ChatService {
                        let known = try? await provider.lookup(clientID: attempt.request.clientID) {
                         confirmation = known
                     } else {
+                        guard current == epoch else { return }
                         try await finish(attempt, deferred: false, uncertain: error as? IMFailure != .rejected)
                         continue
                     }

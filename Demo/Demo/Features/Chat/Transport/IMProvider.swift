@@ -41,6 +41,8 @@ enum IMEvent: Sendable, Equatable {
     case typing(conversation: String, active: Bool)
     case connection(Bool)
     case syncRequired
+    /// 凭证已失效，必须结束本次登录。普通断线仍可重连。
+    case authorizationExpired
 }
 
 enum IMFailure: Error, Equatable {
