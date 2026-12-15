@@ -326,7 +326,13 @@ final class ChatAudioCardUITests: XCTestCase {
                 return !keyboard.exists || keyboard.frame.intersection(app.frame).height < 100
             }, object: app)
             XCTAssertEqual(XCTWaiter.wait(for: [keyboardHidden], timeout: 5), .completed)
-            for _ in 0..<3 where !reply.isHittable { timeline.swipeUp() }
+            // 高图组可能覆盖列表中心，直接从中心滑动会命中可翻页的媒体。
+            // 从收到的图片右侧留白向上拖动列表，仍在真实画面核对三条回复和间距。
+            let start = timeline.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.76))
+            let end = timeline.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.25))
+            for _ in 0..<3 where !reply.isHittable {
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
             XCTAssertTrue(reply.waitForExistence(timeout: 15))
             let files = app.buttons.matching(identifier: "imessage.attachment.file.card")
                 .allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
@@ -349,11 +355,21 @@ final class ChatAudioCardUITests: XCTestCase {
         // 关闭照片面板后，通过真实键盘移动到附件后并删除附件字符。
         app.focusTextBesideAttachment(text, card: card, rtl: language == "ar")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        // 大字模式只露出附件顶端，点按可能把光标放到附件之前。用系统键盘将光标移到文末。
-        if largeText { text.typeKey(XCUIKeyboardKey.downArrow, modifierFlags: .command) }
-        text.typeText("a")
+        // 点按附件侧边时光标可能在卡片前，也可能在分隔符前。
+        // 通过已聚焦的系统键盘移到卡片后的空行，验证真实插入位置。
+        app.typeKey(.downArrow, modifierFlags: .command)
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeText("a")
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
-        text.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        // 逐次按退格，区分光标落在附件前、键盘尚未提交文字和实际删除失败。
+        // 音频附件后有一个段落分隔符，三个按键依次删除文字、分隔符和附件。
+        XCTAssertEqual(text.value as? String, "\u{FFFC}\na")
+        for expected in ["\u{FFFC}\n", "\u{FFFC}"] {
+            text.typeText(XCUIKeyboardKey.delete.rawValue)
+            let deleted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: text)
+            XCTAssertEqual(XCTWaiter.wait(for: [deleted], timeout: 3), .completed, "退格后内容为 \(String(describing: text.value))")
+        }
+        text.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
         let deleted = XCTAttachment(screenshot: app.screenshot())

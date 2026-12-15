@@ -107,6 +107,11 @@ final class ChatKeyboardUITests: XCTestCase {
         }
         XCTAssertTrue(route.exists)
         route.tap()
+        // 大字号下前两条会话就可能占满首屏。只在目标尚未显示时滚动真实会话列表。
+        let inbox = app.collectionViews["chats.list"]
+        let alex = app.cells["chats.row.demo.chat"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !alex.exists || !alex.isHittable { inbox.swipeUp() }
         app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
