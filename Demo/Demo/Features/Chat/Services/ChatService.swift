@@ -229,17 +229,22 @@ actor ChatService {
                 WHERE job_type=1 AND status=1
                 """)
             return try Row.fetchAll(db, sql: """
-                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.attempt_id
+                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.attempt_id,j.payload_json AS upload_json
                 FROM pending_job j JOIN message m ON m.message_id=j.ref_id
                 LEFT JOIN message_text t ON t.message_id=m.message_id
                 LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
                 WHERE j.job_type=1 AND j.status=1 AND m.is_deleted=0 ORDER BY m.local_id
                 """).map { row in
-                    Attempt(token: row["attempt_id"], id: row["message_id"], request: try ChatMessageRepository.request(row))
+                    try Attempt(row: row, token: row["attempt_id"])
                 }
         }
         for attempt in interrupted {
             try requireSession()
+            // 只完成了部分上传，消息尚未提交。受限服务也可以从已完成资源继续。
+            if attempt.upload?.submitted == false {
+                try await finish(attempt, deferred: true)
+                continue
+            }
             var replay = false
             if provider.capabilities.contains(.lookup) {
                 do {
@@ -285,25 +290,40 @@ actor ChatService {
     private struct Attempt: Sendable {
         let token: String
         let id: String
-        let request: IMSendRequest
+        var request: IMSendRequest
+        let upload: ChatUploadProgress?
+
+        init(row: Row, token: String, requiresUpload: Bool = false) throws {
+            self.token = token
+            id = row["message_id"]
+            request = try ChatMessageRepository.request(row)
+            if let stored = try ChatUploadProgress.decode(row["upload_json"]) {
+                upload = stored
+                if stored.submitted { request.remoteResources = stored.resources }
+            } else if requiresUpload, case .custom = request.body {
+                upload = ChatUploadProgress()
+            } else { upload = nil }
+        }
     }
 
     private func claim() async throws -> Attempt? {
-        try await repository.database.pool.write { db -> Attempt? in
+        let requiresUpload = provider is any IMMediaTransport
+        return try await repository.database.pool.write { db -> Attempt? in
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.job_id FROM pending_job j
+                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.job_id,j.payload_json AS upload_json FROM pending_job j
                 JOIN message m ON m.message_id=j.ref_id LEFT JOIN message_text t ON m.message_id=t.message_id
                 LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
                 WHERE j.job_type=1 AND j.status=0 AND m.is_deleted=0 AND m.send_status=0
                 AND (j.next_retry_at IS NULL OR j.next_retry_at<=?) ORDER BY m.local_id LIMIT 1
                 """, arguments: [ChatMessageRepository.now]) else { return nil }
             let token = UUID().uuidString
-            let id: String = row["message_id"]
             let job: String = row["job_id"]
-            let request = try ChatMessageRepository.request(row)
-            try db.execute(sql: "UPDATE pending_job SET status=1,attempt_id=? WHERE job_id=?", arguments: [token, job])
-            try db.execute(sql: "UPDATE message SET send_status=1 WHERE message_id=?", arguments: [id])
-            return Attempt(token: token, id: id, request: request)
+            let attempt = try Attempt(row: row, token: token, requiresUpload: requiresUpload)
+            let json = try attempt.upload.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
+            try db.execute(sql: "UPDATE pending_job SET status=1,attempt_id=?,payload_json=? WHERE job_id=?",
+                           arguments: [token, json, job])
+            try db.execute(sql: "UPDATE message SET send_status=1 WHERE message_id=?", arguments: [attempt.id])
+            return attempt
         }
     }
 
@@ -334,12 +354,52 @@ actor ChatService {
         try await task.value
     }
 
+    /// 同一条消息的原件、缩略图和配对视频都完成后，才允许进入可能产生未知结果的提交阶段。
+    private func upload(_ attempt: Attempt, progress: ChatUploadProgress) async throws -> [String: String] {
+        guard let transport = provider as? any IMMediaTransport else { throw IMFailure.unsupported }
+        let database = repository.database
+        let storage = ChatMediaStorage(database: database)
+        let attachment = try ChatMediaStorage.decode(attempt.request.body)
+        var state = progress
+        for token in attachment.localFileURLs {
+            let name = token.lastPathComponent
+            guard state.resources[name] == nil else { continue }
+            try requireSession()
+            let file = try storage.resolve(token)
+            guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw IMFailure.invalidContent
+            }
+            let remote = try await transport.upload(file: file, resourceID: name)
+            try requireSession()
+            guard !remote.isEmpty, !remote.hasPrefix("/"), !remote.hasPrefix("file:") else {
+                throw IMFailure.invalidContent
+            }
+            state.resources[name] = remote
+            try await state.save(in: database, id: attempt.id, token: attempt.token, resource: name)
+        }
+        state.submitted = true
+        try await state.save(in: database, id: attempt.id, token: attempt.token)
+        return state.resources
+    }
+
     private func sendPending() async throws {
         let current = epoch
         try requireSession()
         repeat {
             needsDrain = false
-            while current == epoch, let attempt = try await claim() {
+            while current == epoch, var attempt = try await claim() {
+                guard current == epoch else { return }
+                if let progress = attempt.upload {
+                    do {
+                        attempt.request.remoteResources = try await upload(attempt, progress: progress)
+                    } catch {
+                        guard current == epoch else { return }
+                        let offline = error as? IMFailure == .offline
+                        try await finish(attempt, deferred: offline)
+                        if offline { return }
+                        continue
+                    }
+                }
                 guard current == epoch else { return }
                 let confirmation: IMEnvelope
                 do {

@@ -89,7 +89,115 @@ private actor PagedProvider: IMProvider, IMHistoryTransport {
     }
 }
 
+/// 附件传输故障替身。提交消息仍通过真实的模拟日志，便于检查是否重复发送。
+private actor UploadProvider: IMProvider, IMMediaTransport {
+    nonisolated let capabilities: IMCapabilities = []
+    nonisolated let events: AsyncStream<IMEvent>
+    private let mock: MockIMProvider
+    private var waiting: CheckedContinuation<Void, Never>?
+    private let pause: Bool
+    private(set) var uploaded: [String] = []
+    private(set) var sent: [IMSendRequest] = []
+
+    init(mock: MockIMProvider, pause: Bool) {
+        self.mock = mock
+        self.pause = pause
+        events = mock.events
+    }
+    func connect() async { await mock.connect() }
+    func disconnect() async { await mock.disconnect() }
+    func changes(after cursor: String?, limit: Int) async throws -> IMBatch {
+        try await mock.changes(after: cursor, limit: limit)
+    }
+    func upload(file: URL, resourceID: String) async throws -> String {
+        guard file.lastPathComponent == resourceID, try !Data(contentsOf: file).isEmpty else {
+            throw IMFailure.invalidContent
+        }
+        uploaded.append(resourceID)
+        if uploaded.count == 2 {
+            if pause { await withCheckedContinuation { waiting = $0 } }
+            else { throw IMFailure.offline }
+        }
+        return "remote-" + resourceID
+    }
+    func resume() {
+        waiting?.resume()
+        waiting = nil
+    }
+    func download(remoteID: String, to destination: URL) throws { throw IMFailure.unsupported }
+    func lookup(clientID: String) throws -> IMEnvelope? { throw IMFailure.unsupported }
+    func send(_ request: IMSendRequest) async throws -> IMEnvelope {
+        sent.append(request)
+        return try await mock.send(request)
+    }
+}
+
 struct ChatProviderContractTests {
+    /// 原件已上传、缩略图未完成时分别重连、删除和重开。恢复只补缺失资源，旧回调不能提交。
+    @Test(arguments: ["reconnect", "delete", "restart"])
+    func interruptedAttachment(action: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let mock = try MockIMProvider(autoReply: false, delay: { _ in })
+        let provider = UploadProvider(mock: mock, pause: action != "reconnect")
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        let file = root.appendingPathComponent("file.pdf")
+        let thumb = root.appendingPathComponent("thumb.jpg")
+        try Data([1, 2, 3]).write(to: file)
+        try Data([4]).write(to: thumb)
+        let attachment = FileAttachment(id: UUID(), fileURL: file, displayName: "示例.pdf",
+                                        typeIdentifier: "com.adobe.pdf", byteCount: 3, thumbnailURL: thumb)
+        try await ChatMediaStorage(database: db).prepare([.attachment(.file(attachment))]) { bodies in
+            try await service.repository.enqueue(bodies, to: "a", lastClientID: "file")
+        }
+        let drain = Task { try await service.drain() }
+        for _ in 0..<300 where await provider.uploaded.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        let initial = await provider.uploaded
+        try #require(initial.count == 2)
+        #expect(await provider.sent.isEmpty)
+        let sender: UploadProvider
+        switch action {
+        case "delete":
+            try await service.repository.delete(in: "a")
+            await provider.resume()
+            try await drain.value
+            sender = provider
+        case "restart":
+            await service.stop()
+            let reopened = try ChatDatabase(account: "me", root: root)
+            sender = UploadProvider(mock: try MockIMProvider(autoReply: false, delay: { _ in }), pause: false)
+            let resumed = ChatService(database: reopened, provider: sender)
+            try await resumed.start()
+            await provider.resume()
+            try await drain.value
+            #expect(await provider.sent.isEmpty)
+            #expect(await sender.uploaded == [initial[1]])
+            await resumed.stop()
+            try reopened.pool.close()
+        default:
+            try await drain.value
+            try await service.reconnect()
+            sender = provider
+            #expect(await sender.uploaded == initial + [initial[1]])
+        }
+        let sent = await sender.sent
+        if action == "delete" {
+            #expect(sent.isEmpty)
+        } else {
+            #expect(sent.count == 1)
+            #expect(sent.first?.clientID == "file")
+            #expect(sent.first?.remoteResources == Dictionary(uniqueKeysWithValues: initial.map { ($0, "remote-" + $0) }))
+        }
+        try await db.pool.read { db throws in
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM pending_job WHERE job_type=1") == 0)
+            #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE is_deleted=0 AND send_status=2") == (action == "delete" ? 0 : 1))
+        }
+        await service.stop()
+    }
+
     /// 已读可以早于确认，送达也可能重放。仅当确认入库后才向页面显示回执。
     @Test(arguments: [true, false]) func receiptsOnlyAdvance(useMock: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

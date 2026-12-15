@@ -24,6 +24,8 @@ struct IMSendRequest: Codable, Equatable, Sendable {
     let time: Int64
     /// 模拟自动回复可以关联原发送请求，删除后不展示迟到的合成内容。
     var automaticReplyTo: String? = nil
+    /// 可选上传适配器将载荷中的资源名映射到远端标识。只在传输时携带，禁止使用沙盒路径。
+    var remoteResources: [String: String]? = nil
 }
 
 /// 后台确认只代表服务端接受。设备送达和阅读由独立事件推进。
@@ -89,6 +91,7 @@ protocol IMReceiptTransport: Sendable {
 }
 
 protocol IMMediaTransport: Sendable {
+    /// 同一账号下相同 resourceID 可重复提交。实现应返回稳定的远端标识。
     func upload(file: URL, resourceID: String) async throws -> String
     func download(remoteID: String, to destination: URL) async throws
 }
