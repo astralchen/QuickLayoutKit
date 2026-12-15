@@ -49,6 +49,16 @@ actor ChatService {
 
     deinit { listener?.cancel() }
 
+    /// 适配器可能忽略任务取消，在登出后才完成建连。旧连接必须立即断开。
+    private func connect() async throws {
+        try requireSession()
+        try await provider.connect()
+        if shutdown != nil {
+            await provider.disconnect()
+            throw CancellationError()
+        }
+    }
+
     func start(reclaimMedia: Bool = false) async throws {
         try requireSession()
         guard listener == nil else { return }
@@ -61,8 +71,7 @@ actor ChatService {
             }
         }
         do {
-            try await provider.connect()
-            guard current == epoch else { throw CancellationError() }
+            try await connect()
             try await synchronize()
             try requireSession()
             // 模拟端可能已提交合成语音，但客户端进程在收到事件前结束。先补拉再清理，最后才恢复发送。
@@ -134,8 +143,7 @@ actor ChatService {
 
     /// 显式处理从断线到重连的状态，先同步已确认的消息，再重放仍在等待的任务。
     func reconnect() async throws {
-        try requireSession()
-        try await provider.connect()
+        try await connect()
         try await synchronize()
         try await drain()
     }

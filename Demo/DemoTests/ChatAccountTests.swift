@@ -15,7 +15,13 @@ private actor AccountProvider: IMProvider, IMAuthentication {
     private var pending: CheckedContinuation<Void, Never>?
     private(set) var requests: [IMSendRequest] = []
 
-    init() { (events, output) = AsyncStream.makeStream(of: IMEvent.self) }
+    private let delayConnection: Bool
+    private(set) var connected = false
+
+    init(delayConnection: Bool = false) {
+        self.delayConnection = delayConnection
+        (events, output) = AsyncStream.makeStream(of: IMEvent.self)
+    }
 
     func login(account: String, credential: Data) throws {
         guard !credential.isEmpty else { throw IMFailure.rejected }
@@ -23,8 +29,16 @@ private actor AccountProvider: IMProvider, IMAuthentication {
     }
     func refreshCredential() {}
     func logout() { logouts += 1 }
-    func connect() { connections += 1 }
-    func disconnect() { disconnects += 1 }
+    func connect() async {
+        connections += 1
+        if delayConnection { await withCheckedContinuation { pending = $0 } }
+        connected = true
+    }
+
+    func disconnect() {
+        disconnects += 1
+        connected = false
+    }
     func lookup(clientID: String) -> IMEnvelope? { nil }
     func changes(after cursor: String?, limit: Int) -> IMBatch { .init(messages: [], cursor: cursor) }
 
@@ -41,6 +55,27 @@ private actor AccountProvider: IMProvider, IMAuthentication {
 }
 
 struct ChatAccountTests {
+    /// 在第一次登录仍等待网络时切到另一账号。旧连接迟到后不能接管当前窗口。
+    @MainActor @Test func delayedConnectCannotRestorePreviousAccount() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let delayed = AccountProvider(delayConnection: true)
+        let login = Task { try await session.login(account: "a", transport: delayed, credential: Data([1])) }
+        for _ in 0..<500 where await delayed.connections == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(await delayed.connections == 1)
+        let b = try await session.login(account: "b")
+        await delayed.release()
+        do {
+            _ = try await login.value
+            Issue.record("旧登录不应成功")
+        } catch is CancellationError {}
+        #expect(session.current === b)
+        #expect(await delayed.connected == false)
+        #expect(await delayed.logouts == 1)
+        await session.logout()
+    }
+
     /// 过期和主动退出都撤销本次登录，重复登录同账号只建立一份事件流。
     @MainActor @Test func expirationAndRelogin() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -1,6 +1,56 @@
 import XCTest
 
 final class ChatDatabaseUITests: XCTestCase {
+    /// 使用相同联系人跨三个应用进程收发。返回甲时只恢复甲的消息和未发送编辑。
+    @MainActor func testAccountRoundTripAcrossProcesses() throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("聊天页面需要 iOS 26") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let accounts = [UUID().uuidString, UUID().uuidString]
+        let markers = accounts.map { "Sent " + $0.prefix(8) }
+        let drafts = accounts.map { "Draft " + $0.prefix(8) }
+        func bubbles(_ text: String) -> XCUIElementQuery {
+            app.textViews.matching(identifier: "imessage.message.text").matching(
+                NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text))
+        }
+
+        for (step, index) in [0, 1, 0].enumerated() {
+            app.launchArguments = ["-chat-database-session", accounts[index], "-quicklayoutkit.demo.locale.identifier", "en"]
+            app.launch()
+            let tab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 12))
+            tab.tap()
+            app.openAlexFromInbox()
+            let editor = app.textViews["imessage.composer.text"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            if step < 2 {
+                XCTAssertEqual(editor.value as? String ?? "", "")
+                editor.tap()
+                editor.typeText(markers[index])
+                app.buttons["imessage.composer.send"].tap()
+                XCTAssertTrue(bubbles(markers[index]).firstMatch.waitForExistence(timeout: 10))
+                editor.tap()
+                editor.typeText(drafts[index])
+                XCTAssertEqual(editor.value as? String, drafts[index])
+            } else {
+                let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", drafts[index]), object: editor)
+                wait(for: [restored], timeout: 10)
+                XCTAssertTrue(bubbles(markers[index]).firstMatch.waitForExistence(timeout: 10))
+            }
+            XCTAssertEqual(bubbles(markers[index]).count, 1)
+            XCTAssertEqual(bubbles(markers[1 - index]).count, 0)
+            if step < 2 {
+                app.returnToInboxIfCollapsed()
+                let row = app.cells["chats.row.demo.chat"]
+                XCTAssertTrue(row.waitForExistence(timeout: 10))
+                XCUIDevice.shared.press(.home)
+                XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+            }
+            app.terminate()
+            XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
+        }
+    }
+
     /// 两次冷启动共享测试账号，数据库中的消息应只出现一次，输入框应保持为空。
     @MainActor func testTextMessagePersistsAcrossProcessRestart() throws {
         guard #available(iOS 26, *) else { throw XCTSkip("聊天页面需要 iOS 26") }

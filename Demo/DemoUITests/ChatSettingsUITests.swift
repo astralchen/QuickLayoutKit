@@ -133,6 +133,12 @@ final class ChatSettingsUITests: XCTestCase {
         clear.tap()
         XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "June")).firstMatch.exists)
         app.alerts.buttons["Clear History"].tap()
+        if database {
+            // 删除事务完成后，详情订阅才刷新按钮。弹窗消失并不代表主库已提交。
+            let disabled = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == YES AND enabled == NO"), object: clear)
+            wait(for: [disabled], timeout: 5)
+        }
         XCTAssertFalse(clear.isEnabled)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Chat settings after clearing history"
