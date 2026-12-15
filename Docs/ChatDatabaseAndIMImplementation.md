@@ -197,6 +197,10 @@ iPhone 14 模拟器 iOS 26.5，Debug。初次构建因并发闭包捕获 FileMan
 - 首次真机构建缺少测试目标签名团队，使用命令行沿用此前团队后通过，未修改工程签名。仅用指定设备的临时账号和包内资源，未访问系统相册、录音或导入个人数据。原入口仍为默认值，可移除调试参数并重启回退。测试未进行数据库向原存储的反向迁移。
 - 复跑 19 个套件时，在上方基线命令的 test 前加入以下 14 个 `-only-testing:DemoTests/<套件名>` 选项。ChatLegacyMediaTests、ChatTimelineTests、ChatMediaRecoveryTests、ChatLivePhotoTests、ChatServiceTests、ChatStoredInteractionTests、ChatRecoveryTests、ChatMessageDeletionTests、ChatHistoryTests、ChatProviderContractTests、ChatWindowTests、ChatMediaTests、ChatDraftTests、ChatAudioAttachmentTests。
 
+#### P1-D1 · 2026-12-15 隔离双窗口
+
+iPhone 14 模拟器 iOS 26.5 的 ChatWindowTests、ChatStoredDraftTests、ChatRecoveryTests、ConversationDirectoryTests、ChatTimelineTests 基线为 22/22。使用 [隔离脚本](../Scripts/test-chat-scenes.sh) 在 iPad Pro 13 英寸 M5 模拟器 iPadOS 27.3 运行 [ChatSceneTests](../Demo/DemoTests/ChatSceneTests.swift)。仓库根目录执行 `Scripts/test-chat-scenes.sh "$IPAD_SIMULATOR_ID"`。脚本生成临时清单、独立应用标识 com.sondra.Demo.ChatScenes 和随机测试账号。正常构建沿用原标识、原清单。首次构建发现 Swift Testing 不接受给整个套件标注系统版本，移到辅助方法与测试入口后通过 1/1。核实两个系统会话 ID、独立根控制器和跨 Tab 导航。以下 D2 至 D6 使用同一流程逐步扩充场景测试。
+
 ### P1-D 至 P1-H · 实施顺序与验收范围
 
 1. **P1-D 多窗口。** Demo 的 `UIApplicationSupportsMultipleScenes` 目前关闭。先在隔离的 iPad 模拟器配置验证两个 Scene，检查聊天以外的导航和窗口生命周期。分别打开相同及不同会话，交错执行翻页、编辑、发送、清空、关闭窗口和恢复。用 ChatWindowTests、ChatStoredDraftTests 验证订阅及修订冲突，再用双窗口验证锚点和输入焦点。单窗口缩放结果单列。
