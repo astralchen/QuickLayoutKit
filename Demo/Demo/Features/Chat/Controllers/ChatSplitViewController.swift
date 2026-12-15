@@ -50,6 +50,10 @@ final class ChatSection: NavigationSection {
             alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
             self?.host?.present(alert, animated: true)
         }
+        directory.contactRemoved = { [weak self] contact in
+            // 数据库已提交删除，只清理本窗口，不再触发第二笔删除事务。
+            self?.closeSession(contact)
+        }
         if let environment { directory.observe(environment) }
         else { restoreDraftSummaries() }
     }
@@ -121,6 +125,12 @@ final class ChatSection: NavigationSection {
                                                            conversation: contact.rawValue)
                 chat.conversationID = contact.rawValue
                 chat.draftStore = chat.databaseTimeline?.drafts
+                if UIApplication.shared.supportsMultipleScenes {
+                    chat.databaseTimeline?.readingAnchor = { [weak chat] in
+                        guard let chat, chat.isViewLoaded, !chat.conversationView.isNearBottom else { return nil }
+                        return chat.viewModel.messages.first { chat.conversationView.isMessageVisible($0.id) }?.id
+                    }
+                }
             }
             chat.directory = directory
             sessions[contact] = chat
@@ -182,13 +192,11 @@ final class ChatSection: NavigationSection {
         host?.present(alert, animated: true)
     }
 
-    /// 先停止页面任务并提交最后的草稿操作，再把持久化删除排到同一存储队列末尾。
+    /// 数据库删除同时废弃当前草稿；文件存储仍先提交最后的草稿操作，再在同一队列删除。
     /// 删除当前会话还要撤下详情；删除另一行时保留正在阅读的聊天。
     func remove(_ contact: ChatContact) {
         touched.insert(contact)
-        let wasSelected = directory.selected == contact
-        let chat = sessions.removeValue(forKey: contact)
-        chat?.endConversation()
+        closeSession(contact)
         if let environment {
             directory.removeFromDatabase(contact, environment: environment)
         } else if ChatViewController.usesPersistentDrafts {
@@ -201,7 +209,15 @@ final class ChatSection: NavigationSection {
             }
         }
         directory.remove(contact)
-        if wasSelected {
+    }
+
+    private func closeSession(_ contact: ChatContact) {
+        let chat = sessions.removeValue(forKey: contact)
+        chat?.endConversation(savingDraft: environment == nil)
+        if manualUnread == contact { manualUnread = nil }
+        if directory.selected == contact {
+            directory.selected = nil
+            chat?.presentedViewController?.dismiss(animated: false)
             compactDetail = false
             focusDetail = false
             host?.show(.primary)

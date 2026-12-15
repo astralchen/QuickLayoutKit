@@ -40,16 +40,19 @@ struct ChatMessageRepository: Sendable {
 
     /// 同一批次在同一事务里校验、插入并建立任务。文本内部空白及样式保持原样。
     @discardableResult
-    func enqueue(_ bodies: [IMBody], to conversation: String, draftRevision: Int64? = nil) async throws -> [String] {
+    func enqueue(_ bodies: [IMBody], to conversation: String, draftRevision: Int64? = nil,
+                 lastClientID: String = UUID().uuidString) async throws -> [String] {
         guard !bodies.isEmpty else { throw IMFailure.invalidContent }
         let time = Self.now
         return try await database.pool.write { db in
             try Self.ensureConversation(db, account: database.account, id: conversation, time: time)
             try db.execute(sql: "UPDATE conversation SET is_hidden=0 WHERE conversation_id=?", arguments: [conversation])
             var ids: [String] = []
-            for body in bodies {
+            // 发起窗口在事务开始前持有批次末条消息的客户端标识，避免观察回调比发送返回更早。
+            for (index, body) in bodies.enumerated() {
                 let request = IMSendRequest(conversation: conversation, sender: database.account,
-                                            clientID: UUID().uuidString, body: body, time: time)
+                                            clientID: index == bodies.count - 1 ? lastClientID : UUID().uuidString,
+                                            body: body, time: time)
                 let id = try Self.insert(db, request, incoming: false)
                 try db.execute(sql: "INSERT INTO pending_job(job_id,job_type,ref_id,created_at) VALUES(?,1,?,?)",
                                arguments: [UUID().uuidString, id, time])

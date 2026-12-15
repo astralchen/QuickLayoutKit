@@ -659,10 +659,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     }
 
     /// 会话被删除或独立详情真正退出后，释放本页拥有的异步任务、媒体和临时目录。
-    func endConversation() {
+    func endConversation(savingDraft: Bool = true) {
         guard !hasCleanedUpChat else { return }
         // 先冻结快照并取得文件租约，再关闭回调和清理页面，防止复制源被提前删除。
-        flushDraftBeforeLeaving()
+        if savingDraft { flushDraftBeforeLeaving() }
+        else { draftCoordinator = nil }
         hasCleanedUpChat = true
         databaseTimeline?.stopObserving()
         viewModel.cancelHistory()

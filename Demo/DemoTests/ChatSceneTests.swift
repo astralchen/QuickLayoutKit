@@ -142,6 +142,54 @@ struct ChatSceneTests {
         let replaced = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
         #expect(replaced.0.snapshot?.segments == [.text("窗口二")])
         #expect(replaced.1 == saved.1 + 1)
+
+        // 另一窗口发送时，历史阅读窗口仍需按消息身份保持位置。
+        let reading = try #require(b.viewModel.messages.first { b.conversationView.isMessageVisible($0.id) })
+        try #require(!b.conversationView.isNearBottom)
+        _ = try await service.send([.text("跨窗口同步")], to: id)
+        let replicated = try await waitUntil {
+            [a, b].allSatisfy { chat in chat.viewModel.messages.contains { $0.content == .userText("跨窗口同步") } }
+        }
+        try #require(replicated)
+        let sent = try #require(a.viewModel.messages.first { $0.content == .userText("跨窗口同步") })
+        let received = try await waitUntil {
+            [a, b].allSatisfy { chat in
+                guard let last = chat.viewModel.messages.last else { return false }
+                return last.direction == .incoming && last.id > sent.id
+            }
+        }
+        try #require(received)
+        #expect(b.conversationView.isMessageVisible(reading.id))
+        #expect(!b.conversationView.isNearBottom)
+        try await service.repository.delete(in: id, localID: sent.id)
+        let deleted = try await waitUntil {
+            [a, b].allSatisfy { !$0.viewModel.messages.contains { $0.id == sent.id } }
+        }
+        try #require(deleted)
+        try await service.repository.delete(in: id)
+        let cleared = try await waitUntil { a.viewModel.messages.isEmpty && b.viewModel.messages.isEmpty }
+        try #require(cleared)
+        #expect(b.makeDraftSnapshot().segments == [.text("窗口二")])
+        let afterClear = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
+        #expect(afterClear.0.snapshot?.segments == [.text("窗口二")])
+
+        // 双方都在 Lin 页面时，一侧删除会话，另一侧旧页面和未提交的编辑必须同时失效。
+        left.select(.lin)
+        right.select(.lin)
+        let lin = try #require(right.selectedChat)
+        let linReady = try await waitUntil { lin.isViewLoaded && !lin.isRestoringDraft }
+        try #require(linReady)
+        lin.composerView.insertContents([.text("删除后不能复活")])
+        left.remove(.lin)
+        let removed = try await waitUntil {
+            right.directory.selected == nil && right.directory.entries[.lin] == nil && lin.hasCleanedUpChat
+        }
+        try #require(removed)
+        #expect(left.selectedChat == nil)
+        left.select(.alex)
+        right.select(.alex)
+        #expect(left.selectedChat === a)
+        #expect(right.selectedChat === b)
     }
 }
 #endif

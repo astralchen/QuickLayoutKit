@@ -97,8 +97,9 @@ actor ChatService {
 
     /// 先写入消息和发件任务。只有后台返回的数据与本次请求匹配时，才能结束发送。
     @discardableResult
-    func send(_ bodies: [IMBody], to conversation: String, draftRevision: Int64? = nil) async throws -> [String] {
-        let ids = try await repository.enqueue(bodies, to: conversation, draftRevision: draftRevision)
+    func send(_ bodies: [IMBody], to conversation: String, draftRevision: Int64? = nil,
+              lastClientID: String = UUID().uuidString) async throws -> [String] {
+        let ids = try await repository.enqueue(bodies, to: conversation, draftRevision: draftRevision, lastClientID: lastClientID)
         Task { [weak self] in await self?.resumeQueue() }
         return ids
     }

@@ -13,6 +13,9 @@ final class ChatTimelineBinding {
     private var typingTask: Task<Void, Never>?
     private var previous: ChatTimeline?
     private var limit = 38
+    /// 仅多场景需要区分同账号下的发送窗口；普通聊天保留原滚动语义。
+    var readingAnchor: (() -> Int?)?
+    private var pendingClientID: String?
     #if DEBUG
     private var failNextPage = ProcessInfo.processInfo.arguments.contains("-imessage-history-fail-once")
     #endif
@@ -76,7 +79,19 @@ final class ChatTimelineBinding {
                     if self.previous == nil { reason = .historyLoaded }
                     else if older { reason = .olderHistoryLoaded }
                     else if let newest = snapshot.messages.last, !model.messages.contains(where: { $0.id == newest.id }) {
-                        reason = newest.direction == .incoming ? .receivedMessage : .sentMessage
+                        let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID
+                        if local { self.pendingClientID = nil }
+                        if !local, let anchor = self.readingAnchor?() {
+                            // 新消息可能把正在阅读的第一条挤出查询范围。沿用翻页的锚点恢复逻辑。
+                            if snapshot.older != nil, self.previous?.older != nil, requestedLimit <= 9980,
+                               !snapshot.messages.contains(where: { $0.id == anchor }) {
+                                self.observe(loadingEarlier: true)
+                                return
+                            }
+                            reason = .olderHistoryLoaded
+                        } else {
+                            reason = newest.direction == .incoming ? .receivedMessage : .sentMessage
+                        }
                     } else if snapshot.messages.count < model.messages.count { reason = .messageDeleted }
                     else { reason = .messageStatus }
                     self.limit = requestedLimit
@@ -97,11 +112,18 @@ final class ChatTimelineBinding {
     }
 
     func submit(_ contents: [MessageContent]) -> Task<Void, Error> {
-        drafts.submit(in: conversation) { [environment, conversation] revision in
+        let clientID = UUID().uuidString
+        return drafts.submit(in: conversation) { [weak self, environment, conversation] revision in
             let service = try await environment.service.value
             let storage = ChatMediaStorage(database: service.repository.database)
-            try await storage.prepare(contents) { bodies in
-                try await service.send(bodies, to: conversation, draftRevision: revision)
+            self?.pendingClientID = clientID
+            do {
+                try await storage.prepare(contents) { bodies in
+                    try await service.send(bodies, to: conversation, draftRevision: revision, lastClientID: clientID)
+                }
+            } catch {
+                self?.pendingClientID = nil
+                throw error
             }
         }
     }

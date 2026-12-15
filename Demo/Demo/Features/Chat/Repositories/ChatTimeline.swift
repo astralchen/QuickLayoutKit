@@ -10,6 +10,7 @@ struct ChatTimeline: Equatable, Sendable {
     }
     let messages: [Message]
     let older: Cursor?
+    var newestClientID: String? = nil
 }
 
 struct ChatInboxRow: Equatable, Sendable {
@@ -25,7 +26,7 @@ extension ChatMessageRepository {
     /// 查询整页所需的正文与回执，避免逐条读取内容表。外连接保留空会话。
     private static let fields = """
         m.local_id,m.sort_bucket,m.sort_seq,m.direction,m.local_time,m.send_status,m.delivery_status,
-        m.msg_type,m.message_id,p.payload_json,v.transcript,t.text,t.rich_text_json,t.localization_key,
+        m.msg_type,m.message_id,m.client_msg_id,p.payload_json,v.transcript,t.text,t.rich_text_json,t.localization_key,
         EXISTS(SELECT 1 FROM message_receipt r WHERE r.message_id=m.message_id AND r.receipt_type=2) AS peer_read
         """
 
@@ -92,7 +93,8 @@ extension ChatMessageRepository {
             let last = rows[limit - 1]
             cursor = .init(bucket: last["sort_bucket"], sequence: last["sort_seq"], row: last["local_id"])
         }
-        return ChatTimeline(messages: try rows.prefix(limit).reversed().map { try message($0, in: db) }, older: cursor)
+        return ChatTimeline(messages: try rows.prefix(limit).reversed().map { try message($0, in: db) },
+                            older: cursor, newestClientID: rows.first?["client_msg_id"])
     }
 
     func page(_ conversation: String, before: ChatTimeline.Cursor? = nil, limit: Int = 38) async throws -> ChatTimeline {

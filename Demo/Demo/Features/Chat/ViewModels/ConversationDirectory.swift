@@ -105,6 +105,8 @@ final class ConversationDirectory {
         observation = Task { [weak self] in
             do {
                 let service = try await environment.service.value
+                // 仅比较数据库实际出现过的联系人，避免把刚打开的空会话当作已删除。
+                var observed = Set<ChatContact>()
                 for try await rows in service.repository.inbox() {
                     guard !Task.isCancelled, let self else { return }
                     var next: [ChatContact: ConversationEntry] = [:]
@@ -117,7 +119,10 @@ final class ConversationDirectory {
                         if self.selected != contact { entry.draft = row.draft }
                         next[contact] = entry
                     }
+                    let removed = observed.subtracting(next.keys)
+                    observed = Set(next.keys)
                     self.entries = next
+                    for contact in removed { self.contactRemoved?(contact) }
                     self.changed?()
                 }
             } catch {
@@ -125,6 +130,7 @@ final class ConversationDirectory {
             }
         }
     }
+    var contactRemoved: ((ChatContact) -> Void)?
     var observationFailed: (() -> Void)?
     var selected: ChatContact?
     var changed: (() -> Void)?
