@@ -58,6 +58,44 @@ struct ChatScaleTests {
         try Data().write(to: root.appendingPathComponent("prepared"))
     }
 
+    /// 在独立副本上还原 G1 之前的 v4 分页索引，分别测量首次升级和再次开库。
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["QLK_CHAT_UPGRADE"] == "1"))
+    func upgradeMillionMessages() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await prepare(at: root)
+        let directory = ChatDatabase.directory(for: "benchmark", root: root)
+        let old = try DatabaseQueue(path: directory.appendingPathComponent("Database/main.db").path)
+        try await old.write { db in
+            try db.execute(sql: """
+                DROP INDEX idx_message_visible_page;
+                ALTER TABLE message DROP COLUMN timeline_order;
+                CREATE INDEX idx_message_visible_page ON message(
+                    conversation_id,sort_bucket DESC,sort_seq DESC,local_id DESC
+                ) WHERE is_deleted=0;
+                """)
+            try #require(Int.fetchOne(db, sql: "PRAGMA user_version") == 4)
+        }
+        try old.close()
+        for attempt in 1...2 {
+            let start = now
+            let database = try ChatDatabase(account: "benchmark", root: root)
+            let opened = now
+            let page = try await ChatMessageRepository(database: database).page("room-0")
+            let loaded = now
+            try #require(page.messages.map(\.id) == Array(99_963...100_000))
+            try await database.pool.read { db in
+                try #require(Int.fetchOne(db, sql: "SELECT count(*) FROM message") == 1_000_000)
+                try #require(Int.fetchOne(db, sql: "PRAGMA user_version") == 4)
+                try #require(String.fetchAll(db, sql: "SELECT name FROM pragma_index_info('idx_message_visible_page') ORDER BY seqno")
+                    == ["conversation_id", "sort_bucket", "timeline_order", "local_id"])
+                try db.checkForeignKeys()
+            }
+            try database.pool.close()
+            print("P1-H 百万行 v4 第\(attempt)次开库、取页毫秒", [opened - start, loaded - opened])
+        }
+    }
+
     /// 首次开库、首次构建索引与后续查询分别计时。重开连接不代表系统文件缓存已清空。
     @Test(.enabled(if: ProcessInfo.processInfo.environment["QLK_CHAT_SCALE"] == "1"))
     func millionMessages() async throws {
