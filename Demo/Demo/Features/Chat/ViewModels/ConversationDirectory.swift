@@ -91,6 +91,11 @@ final class ConversationDirectory {
     private var observation: Task<Void, Never>?
     deinit { observation?.cancel() }
 
+    func stopObserving() {
+        observation?.cancel()
+        observation = nil
+    }
+
     /// 同一账号的所有窗口订阅同一主库，选中位置和未提交的编辑仍归各自场景持有。
     func observe(_ environment: ChatEnvironment) {
         observation?.cancel()

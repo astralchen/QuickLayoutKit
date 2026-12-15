@@ -11,6 +11,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
 
+    /// 只从当前场景的根控制器取聊天分区，避免误操作同账号的其他窗口。
+    @available(iOS 26, *)
+    private var chatSection: ChatSection? {
+        let root = window?.rootViewController
+        let tabs = (root as? PadSplitViewController)?.tabs ?? (root as? AppTabBarController)
+        return tabs?.sections[.chat] as? ChatSection
+    }
+
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -40,6 +48,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // 系统释放场景后，清理下次连接时可以重新创建的场景资源。
         // 场景可能在进入后台后断开并再次连接；断开并不表示会话已经被丢弃。
         if let window {
+            if #available(iOS 26, *), UIApplication.shared.supportsMultipleScenes {
+                chatSection?.disconnectWindow()
+            }
             Localization.unregister(window: window)
         }
     }

@@ -656,6 +656,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         // 先冻结快照并取得文件租约，再关闭回调和清理页面，防止复制源被提前删除。
         flushDraftBeforeLeaving()
         hasCleanedUpChat = true
+        databaseTimeline?.stopObserving()
         viewModel.cancelHistory()
         #if MEDIA_BENCHMARK
         mediaBenchmark?.cancel()

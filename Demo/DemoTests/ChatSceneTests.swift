@@ -55,6 +55,33 @@ struct ChatSceneTests {
         #expect(primary.tabs.selectedFeature == .examples)
         secondary.tabs.select(.examples)
         #expect(secondary.tabs.selectedFeature == .examples)
+
+        let left = try #require(primary.tabs.sections[.chat] as? ChatSection)
+        let right = try #require(secondary.tabs.sections[.chat] as? ChatSection)
+        let account = try #require(left.environment)
+        let peer = try #require(right.environment)
+        #expect(account === peer)
+        let service = try await account.service.value
+        let shared = try await peer.service.value
+        #expect(service === shared)
+        #expect(service.repository.database.pool === shared.repository.database.pool)
+        #expect(left.directory !== right.directory)
+        let loaded = try await waitUntil {
+            left.directory.entries[.alex] != nil && right.directory.entries[.alex] != nil
+        }
+        try #require(loaded)
+        primary.tabs.select(.chat)
+        secondary.tabs.select(.chat)
+        left.select(.alex)
+        right.select(.alex)
+        let a = try #require(left.selectedChat)
+        let b = try #require(right.selectedChat)
+        #expect(a !== b)
+        let ready = try await waitUntil {
+            a.viewModel.messages.count == 38 && b.viewModel.messages.count == 38 &&
+                !a.isRestoringDraft && !b.isRestoringDraft
+        }
+        try #require(ready)
     }
 }
 #endif

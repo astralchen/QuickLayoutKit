@@ -5,7 +5,8 @@ import UIKit
 /// 聊天 Tab 的原生双列容器。目录保存业务身份，控制器管理列、导航转场和活动页面。
 @available(iOS 26.0, *)
 final class ChatSection: NavigationSection {
-    private let environment: ChatEnvironment?
+    /// 每个场景单独持有导航和会话页，账号服务由各窗口复用。
+    let environment: ChatEnvironment?
     let directory: ConversationDirectory
     private let inbox: ConversationListController
     /// 本地目录规模有限，按需保留已打开的详情。切换联系人时沿用原模型、编辑器及附件租约。
@@ -73,6 +74,14 @@ final class ChatSection: NavigationSection {
     override func reloadLocalization() {
         inbox.render()
         updatePresentation()
+    }
+
+    /// 场景断开时只释放本窗口的订阅和页面，其他窗口仍需接收该账号的发送回执。
+    func disconnectWindow() {
+        guard environment != nil else { return }
+        directory.stopObserving()
+        for chat in sessions.values { chat.endConversation() }
+        sessions.removeAll()
     }
 
     override func didAppear() {

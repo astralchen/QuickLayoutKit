@@ -29,6 +29,14 @@ final class ChatTimelineBinding {
         typingTask?.cancel()
     }
 
+    /// UIKit 的转场可能继续持有已关闭的页面，不能等到析构才停止收取消息。
+    func stopObserving() {
+        task?.cancel()
+        typingTask?.cancel()
+        task = nil
+        typingTask = nil
+    }
+
     func observe(loadingEarlier: Bool = false) {
         guard let model else { return }
         if typingTask == nil {
