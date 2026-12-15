@@ -262,8 +262,8 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let frame = preview.frame
         let center = CGPoint(x: frame.midX, y: frame.midY)
         let window = app.windows.firstMatch
-        let composer = app.otherElements["imessage.composer"].frame
-        XCTAssertTrue(composer.contains(center), "缩略图必须位于输入栏内")
+        let strip = app.otherElements["imessage.composer.mediaStrip"].frame
+        XCTAssertTrue(strip.contains(center), "点击位置必须落在可见缩略图条带内")
         window.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: center.x - window.frame.minX, dy: center.y - window.frame.minY)).tap()
     }
@@ -1120,38 +1120,6 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         capture(app, "文字高度-发送后收起")
     }
 
-    /// 首次使用时说明页会遮住照片。先关闭说明，再读取网格落稳后的坐标。
-    @MainActor private func photoPickerSheet(in app: XCUIApplication, grabber: XCUIElement) -> XCUIElement? {
-        let sheet = app.otherElements.allElementsBoundByIndex.first {
-            let frame = $0.frame
-            return frame.minY > grabber.frame.minY && frame.minY < grabber.frame.maxY
-                && frame.width < app.frame.width && frame.width > app.frame.width * 0.8 && frame.height > 200
-        }
-        XCTAssertNotNil(sheet)
-        guard let sheet else { return nil }
-        if app.textViews["私密访问照片"].exists {
-            let confirmation = app.buttons["好"]
-            XCTAssertTrue(confirmation.exists)
-            pickerCoordinate(for: confirmation, in: sheet, app: app).tap()
-            XCTAssertTrue(app.textViews["私密访问照片"].waitForNonExistence(timeout: 5))
-        }
-        return sheet
-    }
-
-    /// 系统照片扩展可能返回面板内坐标，按实际宿主宽度映射到屏幕。
-    @MainActor private func pickerCoordinate(
-        for element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication
-    ) -> XCUICoordinate {
-        let frame = element.frame
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let scale = sheet.frame.width / app.frame.width
-        let point = sheet.frame.contains(center) ? center : CGPoint(
-            x: sheet.frame.minX + center.x * scale, y: sheet.frame.minY + center.y * scale
-        )
-        return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: point.x, dy: point.y))
-    }
-
     /// 从系统照片面板真实连续选图，覆盖首次展开、追加与清空。
     @MainActor func testMediaDraftSelectionAnimationFromPhotoSheet() {
         let app = chat(fixture: "empty")
@@ -1177,11 +1145,12 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
             XCTAssertEqual(grabber.frame.midY, panelY, accuracy: 1)
             capture(app, "草稿-系统选择第\(column + 1)张")
         }
-        // PHPicker 的模态 AX 层级可能把下层可交互草稿报告为不可命中。
-        // 使用输入栏内实际可见的中心点点击，并以真实打开预览作为验收。
-        let composerFrame = app.otherElements["imessage.composer"].frame
+        // 条带滚到末尾时，上一张缩略图的中心可能还在输入栏内，却已被条带裁掉。
+        // 以实际裁剪区域选取可点击的中心点，仍要求打开预览、返回并删除全部选图。
+        let strip = app.otherElements["imessage.composer.mediaStrip"]
+        let stripFrame = strip.frame
         let source = preview.allElementsBoundByIndex.first {
-            composerFrame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+            stripFrame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
         }
         XCTAssertNotNil(source)
         if let source { tapVisibleDraft(source, in: app) }
@@ -1189,8 +1158,9 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         app.buttons["imessage.media.preview.close"].tap()
         XCTAssertTrue(grabber.waitForExistence(timeout: 5))
         for _ in 0..<3 {
+            let visibleFrame = strip.frame
             let visible = remove.allElementsBoundByIndex.first {
-                composerFrame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
+                visibleFrame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY))
             }
             XCTAssertNotNil(visible)
             visible?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -1478,4 +1448,39 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         app.buttons["imessage.media.preview.close"].tap()
     }
 
+}
+
+/// 聊天预览与录音用例共用系统照片面板的首次说明和坐标换算。
+extension XCTestCase {
+    /// 首次使用时说明页会遮住照片。先关闭说明，再读取网格落稳后的坐标。
+    @MainActor func photoPickerSheet(in app: XCUIApplication, grabber: XCUIElement) -> XCUIElement? {
+        let sheet = app.otherElements.allElementsBoundByIndex.first {
+            let frame = $0.frame
+            return frame.minY > grabber.frame.minY && frame.minY < grabber.frame.maxY
+                && frame.width < app.frame.width && frame.width > app.frame.width * 0.8 && frame.height > 200
+        }
+        XCTAssertNotNil(sheet)
+        guard let sheet else { return nil }
+        if app.textViews["私密访问照片"].exists {
+            let confirmation = app.buttons["好"]
+            XCTAssertTrue(confirmation.exists)
+            pickerCoordinate(for: confirmation, in: sheet, app: app).tap()
+            XCTAssertTrue(app.textViews["私密访问照片"].waitForNonExistence(timeout: 5))
+        }
+        return sheet
+    }
+
+    /// 系统照片扩展可能返回面板内坐标，按实际宿主宽度映射到屏幕。
+    @MainActor func pickerCoordinate(
+        for element: XCUIElement, in sheet: XCUIElement, app: XCUIApplication
+    ) -> XCUICoordinate {
+        let frame = element.frame
+        let center = CGPoint(x: frame.midX, y: frame.midY)
+        let scale = sheet.frame.width / app.frame.width
+        let point = sheet.frame.contains(center) ? center : CGPoint(
+            x: sheet.frame.minX + center.x * scale, y: sheet.frame.minY + center.y * scale
+        )
+        return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x, dy: point.y))
+    }
 }

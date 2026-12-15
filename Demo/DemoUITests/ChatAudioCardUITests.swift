@@ -275,6 +275,12 @@ final class ChatAudioCardUITests: XCTestCase {
         attachmentButton.tap()
         app.buttons[photosTitle].tap()
         XCTAssertTrue(app.scrollViews["photosView_content_scroll_view"].waitForExistence(timeout: 45))
+        // 全新模拟器的首次说明会遮住网格。只关闭说明，不替用户选择相册授权范围。
+        if app.textViews["私密访问照片"].exists {
+            let grabber = app.buttons["表单控制柄"]
+            XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+            guard photoPickerSheet(in: app, grabber: grabber) != nil else { return }
+        }
         attachmentButton.tap()
         app.buttons[audioTitle].tap()
         let stop = app.buttons["imessage.composer.recording.stop"]
