@@ -108,6 +108,40 @@ struct ChatSceneTests {
         try #require(b.composerView.textView.becomeFirstResponder())
         #expect(!a.composerView.textView.isFirstResponder)
         b.composerView.textView.resignFirstResponder()
+
+        // 两个编辑器从同一修订开始。后提交的窗口不能静默覆盖，也不能用旧版本发送。
+        let id = ChatContact.alex.rawValue
+        let drafts = ChatDraftRepository(database: service.repository.database)
+        let storeA = try #require(a.databaseTimeline?.drafts)
+        let storeB = try #require(b.databaseTimeline?.drafts)
+        try await storeA.save(.init(conversationID: id, segments: [.text("窗口一")])).value
+        b.composerView.insertContents([.text("窗口二")])
+        b.draftContentDidChange(immediately: true)
+        await b.draftCoordinator?.operation?.value
+        let observed = try #require(storeB.conflictingRevision)
+        let alerted = try await waitUntil { b.presentedViewController is UIAlertController && b.transitionCoordinator == nil }
+        try #require(alerted)
+        #expect(a.presentedViewController == nil)
+        #expect(b.makeDraftSnapshot().segments == [.text("窗口二")])
+        b.dismiss(animated: false)
+        do {
+            try await b.databaseTimeline?.submit([.userText("过期发送")]).value
+            Issue.record("旧版本不应发送成功")
+        } catch IMFailure.identityConflict {}
+        // 确认期间又有修改，事务仍要比较版本。新一轮明确确认才可写入。
+        try await storeA.save(.init(conversationID: id, segments: [.text("窗口一更新")])).value
+        try #require(storeB.confirmReplacement(of: observed))
+        do {
+            try await storeB.save(b.makeDraftSnapshot()).value
+            Issue.record("过期确认不应生效")
+        } catch IMFailure.identityConflict {}
+        let saved = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
+        #expect(saved.0.snapshot?.segments == [.text("窗口一更新")])
+        b.replaceConflictingDraft(expected: saved.1)
+        await b.draftCoordinator?.operation?.value
+        let replaced = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
+        #expect(replaced.0.snapshot?.segments == [.text("窗口二")])
+        #expect(replaced.1 == saved.1 + 1)
     }
 }
 #endif

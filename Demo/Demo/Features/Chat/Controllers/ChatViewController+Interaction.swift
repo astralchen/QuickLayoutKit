@@ -370,6 +370,11 @@ extension ChatViewController {
                         documentController.commit(ids)
                         composerView.finishStoredSend(ifUnchanged: snapshot)
                     }
+                } catch IMFailure.identityConflict {
+                    // 冲突只能由当前窗口决定是否替换。保留编辑器内容，不自动重发。
+                    guard let self, presentedViewController == nil else { return }
+                    pendingDraftNotice = "imessage.draft.saveFailed"
+                    presentPendingDraftNotice()
                 } catch {
                     self?.presentMediaFailure(.mediaInvalid)
                 }

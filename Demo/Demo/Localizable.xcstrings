@@ -14071,6 +14071,52 @@
         }
       }
     },
+    "imessage.draft.conflict" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一窗口更新了草稿。要用本窗口的内容替换已保存的草稿吗？取消后会保留本窗口的输入。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another window updated the draft. Replace the saved draft with the contents of this window? Cancel to keep your input here."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تحديث المسودة في نافذة أخرى. هل تريد استبدال المسودة المحفوظة بمحتوى هذه النافذة؟ اختر إلغاء للاحتفاظ بإدخالك هنا."
+          }
+        }
+      }
+    },
+    "imessage.draft.replace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换草稿"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace Draft"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استبدال المسودة"
+          }
+        }
+      }
+    },
     "imessage.draft.saveFailed" : {
       "extractionState" : "manual",
       "localizations" : {

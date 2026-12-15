@@ -5,6 +5,16 @@ import UIKit
 /// 连接聊天页面的草稿快照、批量恢复、后台提交及错误反馈生命周期。
 @available(iOS 26.0, *)
 extension ChatViewController {
+    private var usesWindowDraftNotices: Bool {
+        databaseTimeline != nil && UIApplication.shared.supportsMultipleScenes
+    }
+
+    /// 确认只针对弹窗对应的版本；发送失败时，即使输入与上次保存相同也要重试持久化。
+    func replaceConflictingDraft(expected: Int64) {
+        guard !hasCleanedUpChat, databaseTimeline?.drafts.confirmReplacement(of: expected) == true else { return }
+        draftCoordinator?.retry(makeDraftSnapshot())
+    }
+
     /// 只收集就绪资源，部分导入的媒体组按原顺序保存就绪子集。
     ///
     /// - Returns: 保留语义正文、用户空白及附件身份的页面快照；不包含导入占位、录音或播放状态。
@@ -39,8 +49,10 @@ extension ChatViewController {
         coordinator.acquireFiles = { [store = attachmentStore] in
             (store as? PageAttachmentStore)?.acquireFileLease() ?? { _ = store }
         }
+        // 数据库窗口只在发生错误的编辑页提示，不能让同一联系人的其他窗口消费。
+        let localNotice = usesWindowDraftNotices
         coordinator.failed = { [weak self, conversationID] in
-            ChatDraftCoordinator.pendingFailures.insert(conversationID)
+            if !localNotice { ChatDraftCoordinator.pendingFailures.insert(conversationID) }
             self?.pendingDraftNotice = "imessage.draft.saveFailed"
             self?.presentPendingDraftNotice()
         }
@@ -129,12 +141,21 @@ extension ChatViewController {
         guard !hasCleanedUpChat, viewIfLoaded?.window != nil, !isRestoringDraft,
               isActiveChatTab,
               isChatWindowActive, presentedViewController == nil else { return }
-        if pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(conversationID) {
+        if !usesWindowDraftNotices, pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(conversationID) {
             pendingDraftNotice = "imessage.draft.saveFailed"
         }
         guard let key = pendingDraftNotice else { return }
         pendingDraftNotice = nil
-        ChatDraftCoordinator.pendingFailures.remove(conversationID)
+        if !usesWindowDraftNotices { ChatDraftCoordinator.pendingFailures.remove(conversationID) }
+        if let store = databaseTimeline?.drafts, let expected = store.conflictingRevision {
+            let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.conflict"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: Localization.text("imessage.draft.replace"), style: .destructive) { [weak self] _ in
+                self?.replaceConflictingDraft(expected: expected)
+            })
+            present(alert, animated: true)
+            return
+        }
         let alert = UIAlertController(title: nil, message: Localization.text(key), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
         present(alert, animated: true)

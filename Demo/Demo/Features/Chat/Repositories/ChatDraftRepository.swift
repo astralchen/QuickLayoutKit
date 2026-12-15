@@ -104,23 +104,40 @@ final class DatabaseDraftStore: ChatDraftStoring {
     private var tail: Task<Void, Never>?
     private var revision: Int64 = 0
     private var files: [URL: URL] = [:]
+    /// 仅记录发生冲突时看到的版本。读取新版本不代表用户同意替换。
+    private(set) var conflictingRevision: Int64?
 
     init(environment: ChatEnvironment) { self.environment = environment }
 
-    private func enqueue<Value: Sendable>(_ operation: @escaping @MainActor (ChatDraftRepository) async throws -> Value)
+    private func enqueue<Value: Sendable>(for id: String,
+                                         _ operation: @escaping @MainActor (ChatDraftRepository) async throws -> Value)
         -> Task<Value, Error> {
         let previous = tail
-        let task = Task {
+        let task = Task { [self] in
             await previous?.value
             let service = try await environment.service.value
-            return try await operation(ChatDraftRepository(database: service.repository.database))
+            let database = service.repository.database
+            do {
+                let value = try await operation(ChatDraftRepository(database: database))
+                conflictingRevision = nil
+                return value
+            } catch IMFailure.identityConflict {
+                // 删除会话后不允许通过冲突提示把旧编辑重新写回。
+                conflictingRevision = try await database.pool.read { db in
+                    try Int64.fetchOne(db, sql: """
+                        SELECT draft_revision FROM conversation_local_state JOIN conversation USING(conversation_id)
+                        WHERE conversation_id=? AND is_hidden=0
+                        """, arguments: [id])
+                }
+                throw IMFailure.identityConflict
+            }
         }
         tail = Task { _ = await task.result }
         return task
     }
 
     func load(conversationID: String, into directory: URL) -> Task<ChatDraftLoadResult, Error> {
-        enqueue { [self] repo in
+        enqueue(for: conversationID) { [self] repo in
             let result = try await repo.load(conversationID, into: directory)
             revision = result.1
             files.removeAll()
@@ -129,7 +146,7 @@ final class DatabaseDraftStore: ChatDraftStoring {
     }
 
     func save(_ snapshot: ChatDraftSnapshot) -> Task<Void, Error> {
-        enqueue { [self] repo in
+        enqueue(for: snapshot.conversationID) { [self] repo in
             let saved = try await repo.persist(snapshot, expected: revision, reusing: files)
             revision = saved.revision
             files = saved.files
@@ -140,9 +157,17 @@ final class DatabaseDraftStore: ChatDraftStoring {
         save(.init(conversationID: conversationID))
     }
 
+    /// 只接受弹窗明确确认的版本。提示出现后若另一窗口继续编辑，下一笔事务仍会拒绝过期写入。
+    func confirmReplacement(of expected: Int64) -> Bool {
+        guard conflictingRevision == expected else { return false }
+        revision = expected
+        conflictingRevision = nil
+        return true
+    }
+
     /// 将发送放入与保存相同的顺序链，阻止旧定时任务在发送后复活草稿。
-    func submit(_ action: @escaping @MainActor (Int64) async throws -> Void) -> Task<Void, Error> {
-        enqueue { [self] _ in
+    func submit(in id: String, _ action: @escaping @MainActor (Int64) async throws -> Void) -> Task<Void, Error> {
+        enqueue(for: id) { [self] _ in
             try await action(revision)
             revision += 1
             files.removeAll()

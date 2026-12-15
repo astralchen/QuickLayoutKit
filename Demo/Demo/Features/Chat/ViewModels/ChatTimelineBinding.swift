@@ -97,7 +97,7 @@ final class ChatTimelineBinding {
     }
 
     func submit(_ contents: [MessageContent]) -> Task<Void, Error> {
-        drafts.submit { [environment, conversation] revision in
+        drafts.submit(in: conversation) { [environment, conversation] revision in
             let service = try await environment.service.value
             let storage = ChatMediaStorage(database: service.repository.database)
             try await storage.prepare(contents) { bodies in
