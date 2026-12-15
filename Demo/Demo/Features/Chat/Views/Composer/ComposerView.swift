@@ -198,9 +198,10 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
         if let self {
             ZStack(alignment: .topLeading) {
                 textView.resizable().padding(.vertical, scrollViewportPadding)
+                // 提示期间占位文字不可见，但仍在同一层级。此时不让大字号的行高撑开提示。
                 placeholderLabel
-                    .resizable(axis: .horizontal)
-                    .fixedSize(axis: .vertical)
+                    .resizable(axis: isShowingRecordingUnavailableHint ? [.horizontal, .vertical] : .horizontal)
+                    .fixedSize(axis: isShowingRecordingUnavailableHint ? [] : .vertical)
                     .padding(.horizontal, 8)
                     .frame(
                         maxWidth: .infinity,
