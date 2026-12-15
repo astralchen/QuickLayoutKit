@@ -77,22 +77,25 @@ final class ChatTimelineBinding {
                     guard !Task.isCancelled, let self, let model = self.model else { return }
                     let reason: ChatViewModel.UpdateReason
                     if self.previous == nil { reason = .historyLoaded }
-                    else if older { reason = .olderHistoryLoaded }
                     else if let newest = snapshot.messages.last, !model.messages.contains(where: { $0.id == newest.id }) {
                         let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID
                         if local { self.pendingClientID = nil }
                         if !local, let anchor = self.readingAnchor?() {
                             // 新消息可能把正在阅读的第一条挤出查询范围。沿用翻页的锚点恢复逻辑。
-                            if snapshot.older != nil, self.previous?.older != nil, requestedLimit <= 9980,
+                            if !older, snapshot.older != nil, self.previous?.older != nil, requestedLimit <= 9980,
                                !snapshot.messages.contains(where: { $0.id == anchor }) {
                                 self.observe(loadingEarlier: true)
                                 return
                             }
+                            // 远端更新仍需通知用户，滚动锚点由视图按消息身份恢复。
+                            reason = .receivedMessage
+                        } else if older && !local {
                             reason = .olderHistoryLoaded
                         } else {
                             reason = newest.direction == .incoming ? .receivedMessage : .sentMessage
                         }
-                    } else if snapshot.messages.count < model.messages.count { reason = .messageDeleted }
+                    } else if older { reason = .olderHistoryLoaded }
+                    else if snapshot.messages.count < model.messages.count { reason = .messageDeleted }
                     else { reason = .messageStatus }
                     self.limit = requestedLimit
                     self.previous = snapshot

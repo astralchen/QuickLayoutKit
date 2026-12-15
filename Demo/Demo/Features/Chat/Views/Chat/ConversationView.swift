@@ -145,6 +145,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     /// 最近一次渲染的完整状态，用于附件保存状态变化时重新配置列表。
     var readingDidChange: (() -> Void)?
 
+    /// 只遍历当前可见项，避免长会话在每次收信时从最早一条开始反复查找。
+    var readingMessageID: Int? {
+        guard !isNearBottom else { return nil }
+        if case .message(let id) = inactivePosition?.itemID { return id }
+        guard case .message(let id) = captureMessageAnchor(in: lastState)?.id else { return nil }
+        return id
+    }
+
     func isMessageVisible(_ id: Int) -> Bool {
         guard let index = lastState?.timeline.firstIndex(where: { $0.id == .message(id) }),
               let frame = collectionView.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame else { return false }
@@ -859,6 +867,11 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
             // 在首帧绘制前先完成自适应测量和定位，后续状态提交仍保留底部跟随。
             collectionView.layoutIfNeeded()
             scrollToBottom(animated: false)
+            // 从较早的历史跳到末条时，进入视口的气泡会修正估算行高。首帧按测量后的内容高度校准。
+            if !collectionView.isDragging && !collectionView.isTracking {
+                collectionView.layoutIfNeeded()
+                collectionView.alignToBottom()
+            }
             pendingExplicitScroll = true
         }
     }

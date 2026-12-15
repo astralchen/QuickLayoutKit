@@ -221,14 +221,20 @@ struct ChatHistoryTests {
         defer { model.cancelPendingReply() }
         #expect(model.send("Sent from long history"))
         let sentID = model.messages.last?.id
-        #expect(await eventually {
+        let ready = await eventually {
             conversation.layoutIfNeeded()
             list.layoutIfNeeded()
             return model.messages.first(where: { $0.id == sentID })?.deliveryState == .read
                 && conversation.isNearBottom && list.visibleCells.contains {
                 ($0 as? TextBubbleCell)?.bubbleView.accessibilityLabel == "Sent from long history"
             }
-        })
+        }
+        // 失败时区分回执、列表定位和气泡显示，保留相同的等待期限与同时成立条件。
+        if !ready {
+            let status = model.messages.first { $0.id == sentID }?.deliveryState
+            let visible = list.indexPathsForVisibleItems.map(\.item).sorted()
+            Issue.record("回执 \(String(describing: status))，贴底 \(conversation.isNearBottom)，偏移 \(list.contentOffset.y)，内容 \(list.contentSize)，视口 \(list.bounds)，可见项 \(visible)")
+        }
     }
 
     /// 逐次采样可见帧，而非仅等待最终 isNearBottom；同时覆盖数据先到和视口先到。
@@ -384,7 +390,7 @@ struct ChatHistoryTests {
 
 /// 按实际刷新节奏观察列表；测试不调用 layoutIfNeeded 或滚动来帮助被测页面通过。
 @MainActor
-private final class ChatInitialFrameProbe: NSObject {
+final class ChatInitialFrameProbe: NSObject {
     private let sample: () -> Void
     private var link: CADisplayLink?
     init(sample: @escaping () -> Void) { self.sample = sample }

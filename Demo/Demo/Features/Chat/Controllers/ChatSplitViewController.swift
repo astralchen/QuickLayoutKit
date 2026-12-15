@@ -127,8 +127,8 @@ final class ChatSection: NavigationSection {
                 chat.draftStore = chat.databaseTimeline?.drafts
                 if UIApplication.shared.supportsMultipleScenes {
                     chat.databaseTimeline?.readingAnchor = { [weak chat] in
-                        guard let chat, chat.isViewLoaded, !chat.conversationView.isNearBottom else { return nil }
-                        return chat.viewModel.messages.first { chat.conversationView.isMessageVisible($0.id) }?.id
+                        guard let chat, chat.isViewLoaded else { return nil }
+                        return chat.conversationView.readingMessageID
                     }
                 }
             }

@@ -45,7 +45,11 @@ struct ChatSceneTests {
         let first = try #require(application.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let primary = try #require(root(first))
         let second = try await openWindow(from: first)
-        defer { application.requestSceneSessionDestruction(second.session, options: nil) }
+        defer {
+            if application.openSessions.contains(second.session) {
+                application.requestSceneSessionDestruction(second.session, options: nil)
+            }
+        }
         let secondary = try #require(root(second))
         #expect(first.session.persistentIdentifier != second.session.persistentIdentifier)
         #expect(primary !== secondary)
@@ -159,6 +163,7 @@ struct ChatSceneTests {
             }
         }
         try #require(received)
+        #expect(b.hasNewMessages)
         #expect(b.conversationView.isMessageVisible(reading.id))
         #expect(!b.conversationView.isNearBottom)
         try await service.repository.delete(in: id, localID: sent.id)
@@ -169,6 +174,7 @@ struct ChatSceneTests {
         try await service.repository.delete(in: id)
         let cleared = try await waitUntil { a.viewModel.messages.isEmpty && b.viewModel.messages.isEmpty }
         try #require(cleared)
+        #expect(!b.hasNewMessages)
         #expect(b.makeDraftSnapshot().segments == [.text("窗口二")])
         let afterClear = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
         #expect(afterClear.0.snapshot?.segments == [.text("窗口二")])
@@ -190,6 +196,68 @@ struct ChatSceneTests {
         right.select(.alex)
         #expect(left.selectedChat === a)
         #expect(right.selectedChat === b)
+
+        // 关闭时保留尚在防抖中的编辑。等待系统断开并丢弃会话后再验证存活窗口。
+        b.composerView.insertContents([.text("重开")])
+        b.draftContentDidChange()
+        let finalDraft = b.makeDraftSnapshot()
+        try #require(finalDraft.segments != replaced.0.snapshot?.segments)
+        application.requestSceneSessionDestruction(second.session, options: nil) { error in
+            Issue.record("无法关闭第二个场景 \(error)")
+        }
+        let closed = try await waitUntil {
+            !application.connectedScenes.contains(second) && !application.openSessions.contains(second.session)
+                && b.hasCleanedUpChat && right.selectedChat == nil
+        }
+        try #require(closed)
+        #expect(!a.hasCleanedUpChat)
+        #expect(left.selectedChat === a)
+        await b.draftCoordinator?.operation?.value
+        _ = try await service.send([.text("关闭后仍可收发")], to: id)
+        let continued = try await waitUntil {
+            a.viewModel.messages.contains { $0.content == .userText("关闭后仍可收发") } &&
+                a.viewModel.messages.last?.direction == .incoming
+        }
+        try #require(continued)
+        #expect(b.viewModel.messages.isEmpty)
+
+        // 重新创建的是独立场景。手动进入同一会话后，从主库恢复已提交的消息与草稿。
+        let third = try await openWindow(from: first)
+        defer { application.requestSceneSessionDestruction(third.session, options: nil) }
+        #expect(third.session.persistentIdentifier != second.session.persistentIdentifier)
+        let reopened = try #require(root(third))
+        #expect(reopened.tabs.selectedFeature == .examples)
+        #expect(primary.tabs.selectedFeature == .chat)
+        reopened.tabs.select(.chat)
+        let restored = try #require(reopened.tabs.sections[.chat] as? ChatSection)
+        #expect(restored.environment === account)
+        let inboxReady = try await waitUntil { restored.directory.entries[.alex] != nil }
+        try #require(inboxReady)
+        #expect(restored.directory.entries[.lin] == nil)
+        restored.select(.alex)
+        let c = try #require(restored.selectedChat)
+        #expect(c !== b)
+        let recovered = try await waitUntil {
+            c.isViewLoaded && !c.isRestoringDraft && c.makeDraftSnapshot().segments == finalDraft.segments
+                && c.viewModel.messages.map(\.id) == a.viewModel.messages.map(\.id)
+        }
+        try #require(recovered)
+        #expect(a.makeDraftSnapshot().isEmpty)
+
+        // 从恢复页走输入栏的实际发送动作，检查原窗口只收到一份，已关闭窗口不再更新。
+        let text = c.composerView.textView.text ?? ""
+        try #require(!text.isEmpty)
+        c.composerView.sendButtonDidTap()
+        let sentOnce = try await waitUntil {
+            c.makeDraftSnapshot().isEmpty && [a, c].allSatisfy { chat in
+                chat.viewModel.messages.filter { $0.content == .userText(text) }.count == 1
+            }
+        }
+        try #require(sentOnce)
+        await c.draftCoordinator?.operation?.value
+        let consumed = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
+        #expect(consumed.0.snapshot == nil)
+        #expect(b.viewModel.messages.isEmpty)
     }
 }
 #endif
