@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import GRDB
 
 extension ChatMediaStorage {
     /// 远端 ID 永远不拼入路径。对消息和资源身份做稳定映射，重试时可以复用已完整落盘的文件。
@@ -69,9 +68,7 @@ extension ChatService {
         if provider.capabilities.contains(.localMedia), request.remoteResources == nil { return item }
         let database = repository.database
         // 已发送、已删除和重复推送都由仓库检查身份。已存在的消息不替换正文，也不重新下载。
-        let known = try await database.pool.read { db in
-            try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE client_msg_id=?", arguments: [request.clientID]) != nil
-        }
+        let known = try await repository.containsMessage(clientID: request.clientID)
         guard !known else { return item }
         let attachment = try ChatMediaStorage.decode(request.body)
         var seen = Set<URL>()

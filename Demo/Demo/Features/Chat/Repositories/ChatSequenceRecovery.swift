@@ -39,3 +39,19 @@ extension ChatMessageRepository {
         }
     }
 }
+
+extension ChatMessageRepository {
+    /// 与消息合并事务共用同一个增量检查点。
+    func messageCursor() async throws -> String? {
+        try await database.pool.read {
+            try String.fetchOne($0, sql: "SELECT cursor FROM sync_checkpoint WHERE biz_key='message'")
+        }
+    }
+
+    /// 包含已删除的消息，防止重放旧事件时再次下载已回收的媒体。
+    func containsMessage(clientID: String) async throws -> Bool {
+        try await database.pool.read { db in
+            try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE client_msg_id=?", arguments: [clientID]) != nil
+        }
+    }
+}

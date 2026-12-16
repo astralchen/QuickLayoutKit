@@ -73,6 +73,29 @@ struct ChatServiceTests {
         try await body(database)
     }
 
+    /// 保留打开的数据库，确认拒绝操作来自服务生命周期，且旧页面无法清空消息或消费未读。
+    @Test func stoppedServiceRejectsLateConversationActions() async throws {
+        try await run { db in
+            let provider = try MockIMProvider(autoReply: false, delay: { _ in })
+            let service = ChatService(database: db, provider: provider)
+            try await service.start()
+            let request = IMSendRequest(conversation: "b", sender: "b", clientID: "late", body: .text("保留"), time: 1)
+            try await service.repository.merge([.init(request: request, serverID: "s", sequence: 1, time: 1)])
+            let page = try await service.repository.page("b")
+            let id = try #require(page.messages.first?.id)
+            await service.stop()
+            await #expect(throws: CancellationError.self) { try await service.markRead("b", through: id) }
+            await #expect(throws: CancellationError.self) { try await service.delete(in: "b", localID: nil) }
+            await #expect(throws: CancellationError.self) { try await service.retry(id, in: "b") }
+            await #expect(throws: CancellationError.self) {
+                try await service.transcribe(id, conversation: "b", attachmentID: UUID(), text: "迟到")
+            }
+            let rows = try await db.pool.read { try service.repository.loadInbox($0) }
+            #expect(rows.first?.last?.id == id)
+            #expect(rows.first?.unread == 1)
+        }
+    }
+
     @Test func batchRollsBackAndRetryPreservesIdentity() async throws {
         try await run { db in
             let provider = try MockIMProvider(autoReply: false, fault: .reject, delay: { _ in })

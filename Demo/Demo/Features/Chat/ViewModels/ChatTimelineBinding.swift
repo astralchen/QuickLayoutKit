@@ -160,20 +160,19 @@ final class ChatTimelineBinding {
 
     func transcribe(_ localID: Int, attachmentID: UUID, text: String) async throws {
         let service = try await environment.service.value
-        try await service.repository.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
+        try await service.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
     }
 
     func retry(_ localID: Int) async throws {
         let service = try await environment.service.value
-        let id = try await service.repository.retryIdentity(localID, in: conversation)
-        try await service.retry(id)
+        try await service.retry(localID, in: conversation)
     }
 
     func delete(_ localID: Int?) async throws {
-        try await environment.service.value.repository.delete(in: conversation, localID: localID)
+        try await environment.service.value.delete(in: conversation, localID: localID)
     }
 
     func markRead(_ latest: Int) async throws {
-        try await environment.service.value.repository.markRead(conversation, through: latest)
+        try await environment.service.value.markRead(conversation, through: latest)
     }
 }

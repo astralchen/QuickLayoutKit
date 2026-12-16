@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 /// 账号级收发服务。消息一旦提交，即使页面释放也由发件队列负责确认或恢复。
 actor ChatService {
@@ -254,9 +253,7 @@ actor ChatService {
     }
 
     private func pullChanges() async throws {
-        var cursor = try await repository.database.pool.read {
-            try String.fetchOne($0, sql: "SELECT cursor FROM sync_checkpoint WHERE biz_key='message'")
-        }
+        var cursor = try await repository.messageCursor()
         var seen = Set<String>()
         if let cursor { seen.insert(cursor) }
         while true {
@@ -318,26 +315,12 @@ actor ChatService {
 
     /// 先补拉，再逐条核对进程中断时的发送。只有可查询且幂等的服务允许自动重放。
     private func recover() async throws {
-        let interrupted = try await repository.database.pool.write { db in
-            try db.execute(sql: """
-                UPDATE pending_job SET attempt_id=coalesce(attempt_id,job_id)
-                WHERE job_type=1 AND status=1
-                """)
-            return try Row.fetchAll(db, sql: """
-                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.attempt_id,j.payload_json AS upload_json
-                FROM pending_job j JOIN message m ON m.message_id=j.ref_id
-                LEFT JOIN message_text t ON t.message_id=m.message_id
-                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
-                WHERE j.job_type=1 AND j.status=1 AND m.is_deleted=0 ORDER BY m.local_id
-                """).map { row in
-                    try Attempt(row: row, token: row["attempt_id"])
-                }
-        }
+        let interrupted = try await repository.interruptedSends()
         for attempt in interrupted {
             try requireSession()
             // 只完成了部分上传，消息尚未提交。受限服务也可以从已完成资源继续。
             if attempt.upload?.submitted == false {
-                try await finish(attempt, deferred: true)
+                try await repository.finishSend(attempt, deferred: true)
                 continue
             }
             var replay = false
@@ -356,82 +339,41 @@ actor ChatService {
                     lastError = error
                 }
             }
-            try await finish(attempt, deferred: replay, uncertain: !replay)
+            try await repository.finishSend(attempt, deferred: replay, uncertain: !replay)
         }
+    }
+
+    // MARK: - 详情页操作
+
+    /// 详情回调只携带本地行号和会话标识。注销后拒绝新的写入，避免旧窗口把操作交给已关闭的连接池。
+    func transcribe(_ localID: Int, conversation: String, attachmentID: UUID, text: String) async throws {
+        try requireSession()
+        try await repository.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
+    }
+
+    func delete(in conversation: String, localID: Int?) async throws {
+        try requireSession()
+        try await repository.delete(in: conversation, localID: localID)
+    }
+
+    func markRead(_ conversation: String, through latest: Int) async throws {
+        try requireSession()
+        try await repository.markRead(conversation, through: latest)
+    }
+
+    /// 先在原会话内核对消息归属，查询期间若发生注销，下面的重试流程仍会检查会话。
+    func retry(_ localID: Int, in conversation: String) async throws {
+        try requireSession()
+        let id = try await repository.retryIdentity(localID, in: conversation)
+        try await retry(id)
     }
 
     func retry(_ messageID: String) async throws {
         let safe = provider.capabilities.contains(.idempotentSend)
         if !safe { try await synchronize() }
         try requireSession()
-        try await repository.database.pool.write { db in
-            // 缺少幂等能力且上次结果未知时，手动重试也要等待补拉确认。
-            if !safe, try Int.fetchOne(db, sql: """
-                SELECT 1 FROM pending_job WHERE job_type=1 AND ref_id=? AND status=3 AND attempt_id IS NOT NULL
-                """, arguments: [messageID]) != nil { throw IMFailure.unknownResult }
-            try db.execute(sql: """
-                UPDATE message SET send_status=0 WHERE message_id=? AND direction=1 AND send_status=3 AND is_deleted=0
-                """, arguments: [messageID])
-            guard db.changesCount == 1 else { return }
-            try db.execute(sql: """
-                UPDATE pending_job SET status=0,retry_count=retry_count+1,attempt_id=NULL
-                WHERE job_type=1 AND ref_id=? AND status=3
-                """, arguments: [messageID])
-            guard db.changesCount == 1 else { throw IMFailure.invalidContent }
-        }
+        try await repository.requeue(messageID, idempotent: safe)
         try await drain()
-    }
-
-    private struct Attempt: Sendable {
-        let token: String
-        let id: String
-        var request: IMSendRequest
-        let upload: ChatUploadProgress?
-
-        init(row: Row, token: String, requiresUpload: Bool = false) throws {
-            self.token = token
-            id = row["message_id"]
-            request = try ChatMessageRepository.request(row)
-            if let stored = try ChatUploadProgress.decode(row["upload_json"]) {
-                upload = stored
-                if stored.submitted { request.remoteResources = stored.resources }
-            } else if requiresUpload, case .custom = request.body {
-                upload = ChatUploadProgress()
-            } else { upload = nil }
-        }
-    }
-
-    private func claim() async throws -> Attempt? {
-        let requiresUpload = provider is any IMMediaTransport
-        return try await repository.database.pool.write { db -> Attempt? in
-            guard let row = try Row.fetchOne(db, sql: """
-                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.job_id,j.payload_json AS upload_json FROM pending_job j
-                JOIN message m ON m.message_id=j.ref_id LEFT JOIN message_text t ON m.message_id=t.message_id
-                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
-                WHERE j.job_type=1 AND j.status=0 AND m.is_deleted=0 AND m.send_status=0
-                AND (j.next_retry_at IS NULL OR j.next_retry_at<=?) ORDER BY m.local_id LIMIT 1
-                """, arguments: [ChatMessageRepository.now]) else { return nil }
-            let token = UUID().uuidString
-            let job: String = row["job_id"]
-            let attempt = try Attempt(row: row, token: token, requiresUpload: requiresUpload)
-            let json = try attempt.upload.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
-            try db.execute(sql: "UPDATE pending_job SET status=1,attempt_id=?,payload_json=? WHERE job_id=?",
-                           arguments: [token, json, job])
-            try db.execute(sql: "UPDATE message SET send_status=1 WHERE message_id=?", arguments: [attempt.id])
-            return attempt
-        }
-    }
-
-    private func finish(_ attempt: Attempt, deferred: Bool, uncertain: Bool = false) async throws {
-        try await repository.database.pool.write { db in
-            let state = deferred ? 0 : 3
-            try db.execute(sql: """
-                UPDATE pending_job SET status=?,attempt_id=? WHERE job_type=1 AND ref_id=? AND attempt_id=?
-                """, arguments: [state, uncertain ? attempt.token : nil, attempt.id, attempt.token])
-            guard db.changesCount == 1 else { return }
-            try db.execute(sql: "UPDATE message SET send_status=? WHERE message_id=? AND send_status=1",
-                           arguments: [state, attempt.id])
-        }
     }
 
     /// actor 在 await 期间允许重入。记录新请求，防止在最后一次空查询和退出之间漏掉新消息。
@@ -450,7 +392,7 @@ actor ChatService {
     }
 
     /// 同一条消息的原件、缩略图和配对视频都完成后，才允许进入可能产生未知结果的提交阶段。
-    private func upload(_ attempt: Attempt, progress: ChatUploadProgress) async throws -> [String: String] {
+    private func upload(_ attempt: ChatMessageRepository.SendAttempt, progress: ChatUploadProgress) async throws -> [String: String] {
         guard let transport = provider as? any IMMediaTransport else { throw IMFailure.unsupported }
         let database = repository.database
         let storage = ChatMediaStorage(database: database)
@@ -485,12 +427,12 @@ actor ChatService {
         try requireSession()
         repeat {
             needsDrain = false
-            while current == epoch, var attempt = try await claim() {
+            while current == epoch, var attempt = try await repository.claimNextSend(requiresUpload: provider is any IMMediaTransport) {
                 guard current == epoch else { return }
                 // 不支持媒体的适配器仍可发送纯网页链接，不能把本机文件标识当成已上传的资源。
                 if !capabilities.contains(.localMedia), attempt.upload == nil, case .custom = attempt.request.body,
                    try !ChatMediaStorage.decode(attempt.request.body).localFileURLs.isEmpty {
-                    try await finish(attempt, deferred: false)
+                    try await repository.finishSend(attempt, deferred: false)
                     lastError = IMFailure.unsupported
                     continue
                 }
@@ -507,7 +449,7 @@ actor ChatService {
                         guard current == epoch else { return }
                         lastError = error
                         let offline = error as? IMFailure == .offline
-                        try await finish(attempt, deferred: offline)
+                        try await repository.finishSend(attempt, deferred: offline)
                         if offline { return }
                         continue
                     }
@@ -519,7 +461,7 @@ actor ChatService {
                 } catch {
                     guard current == epoch else { return }
                     if error as? IMFailure == .offline {
-                        try await finish(attempt, deferred: true)
+                        try await repository.finishSend(attempt, deferred: true)
                         return
                     }
                     if error as? IMFailure != .rejected, provider.capabilities.contains(.lookup),
@@ -527,13 +469,13 @@ actor ChatService {
                         confirmation = known
                     } else {
                         guard current == epoch else { return }
-                        try await finish(attempt, deferred: false, uncertain: error as? IMFailure != .rejected)
+                        try await repository.finishSend(attempt, deferred: false, uncertain: error as? IMFailure != .rejected)
                         continue
                     }
                 }
                 guard current == epoch else { return }
                 guard confirmation.request == attempt.request else {
-                    try await finish(attempt, deferred: false, uncertain: true)
+                    try await repository.finishSend(attempt, deferred: false, uncertain: true)
                     throw IMFailure.identityConflict
                 }
                 try await accept(confirmation)
