@@ -79,6 +79,53 @@ class ReportTests(unittest.TestCase):
         self.assertIn("-only-testing:DemoTests/ApplicationTests/chatSendReplyAndReadFlowIsDeterministic()", selectors)
         self.assertNotIn("-only-testing:DemoTests/ApplicationTests", selectors)
 
+    def test_h3_requires_same_run_and_preserves_first_failure(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        name = "ChatAudioCardUITests/testAudioCardInRTLAtAccessibilityTextSize"
+        with tempfile.TemporaryDirectory() as root:
+            first, retry = [Path(root) / file for file in ("chat.json", "retry.json")]
+            for path, result in [(first, "Failed"), (retry, "Passed")]:
+                path.write_text(json.dumps(dict(devices=[device], database=True, issues=[],
+                                                tests={name: dict(result=result, marker=True)})))
+                path.with_suffix(".log").write_text('Command line invocation:\n    xcodebuild -xctestrun "/tmp/a b/demo.xctestrun" test-without-building\n')
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(runner["summary"]([name], [first, retry], "P2-H3"), 0)
+            self.assertIn("P2-H3", output.getvalue())
+            self.assertIn("1 失败 → 2 通过", output.getvalue())
+            retry.with_suffix(".log").write_text("xcodebuild -xctestrun /tmp/other.xctestrun test-without-building")
+            with self.assertRaises(SystemExit):
+                runner["summary"]([name], [first, retry], "P2-H3")
+            retry.with_suffix(".log").unlink()
+            with self.assertRaises(SystemExit):
+                runner["summary"]([name], [first, retry], "P2-H3")
+
+    def test_h3_separates_money_controls_from_main_inventory(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        name = "ChatKeyboardUITests/testDetectedMoneyConversion"
+        methods = runner["profile_groups"]("money", {})["amount"]
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "amount.json"
+            path.with_suffix(".log").write_text("xcodebuild -xctestrun /tmp/demo.xctestrun test-without-building")
+            report = dict(devices=[device], database=True, issues=[],
+                          tests={key: dict(result="Passed", marker=True) for key in methods})
+            path.write_text(json.dumps(report))
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(runner["summary"]([name], [path], "P2-H3"), 0)
+            self.assertIn("金额对照", output.getvalue())
+            self.assertNotIn("testChatBubble", output.getvalue())
+            report["tests"]["Unexpected/testOther"] = dict(result="Passed", marker=True)
+            path.write_text(json.dumps(report))
+            with self.assertRaises(SystemExit):
+                runner["summary"]([name], [path], "P2-H3")
+
     def test_full_ui_partition(self):
         names = runner["inventory"]()
         groups = {}

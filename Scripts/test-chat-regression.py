@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -97,11 +98,36 @@ def results(bundle, log, host=False):
     return {"devices": tree["devices"], "database": not host and NATIVE not in rows, "tests": rows, "issues": issues}
 
 
-def summary(available, reports):
+def recorded_run(path):
+    """从与 JSON 同名的原始日志核对构建入口。文件摘要在阶段开始和结束时另行校验。"""
+    log = path.with_suffix(".log")
+    if not log.is_file():
+        sys.exit(f"缺少原始日志 {log}")
+    with log.open(errors="replace") as source:
+        for line in source:
+            if " -xctestrun " not in line:
+                continue
+            try:
+                parts = shlex.split(line)
+                run = parts[parts.index("-xctestrun") + 1]
+            except (ValueError, IndexError):
+                break
+            if Path(parts[0]).name == "xcodebuild" and "test-without-building" in parts and run.endswith(".xctestrun"):
+                return Path(run)
+            break
+    sys.exit(f"无法核对测试入口 {log}")
+
+
+def summary(available, reports, stage="P2-G"):
     """按传入的执行顺序汇总固定清单，不把跨设备抽测当作补跑或整体通过。"""
+    if stage == "P2-H3" and len({recorded_run(path) for path in reports}) != 1:
+        sys.exit("H3 主清单需要使用同一份 xctestrun")
     timeline = {name: [] for name in available}
     sources = []
     errors = []
+    # 金额组与主清单只共享原始换算用例。核对完整分组后再单列两个对照，不接受其他清单外方法。
+    controls = set(profile_groups("money", {})["amount"]) if stage == "P2-H3" else set()
+    separate = []
     for index, path in enumerate(reports, 1):
         data = json.loads(path.read_text())
         if data.get("database") is not True or len(data["devices"]) != 1:
@@ -114,7 +140,12 @@ def summary(available, reports):
             errors.append(f"第 {index} 组缺少用例或存在宿主问题 {data['issues']}")
         elif data.get("exitCode") and all(row["result"] == "Passed" for row in data["tests"].values()):
             errors.append(f"第 {index} 组命令异常退出")
+        comparison = controls and set(data["tests"]) == controls
+        if comparison:
+            separate.append(str(index))
         for name, row in data["tests"].items():
+            if comparison and name.startswith(MONEY):
+                continue
             if name not in timeline:
                 sys.exit(f"清单外用例 {name} 请单独记录")
             status = {"Passed": "通过", "Failed": "失败", "Skipped": "跳过"}.get(row["result"], "未确认")
@@ -126,11 +157,14 @@ def summary(available, reports):
 
     first = sum(1 for runs in timeline.values() if runs and runs[0][1] == "通过")
     final = sum(1 for runs in timeline.values() if runs and runs[-1][1] == "通过")
-    print("# P2-G 聊天 UI 逐项回归\n")
+    print(f"# {stage} 聊天 UI 逐项回归\n")
     print(f"共 {len(available)} 项。首轮通过 {first} 项，按每项最后一次执行通过 {final} 项。"
           "仅计入具备数据库入口标记的通过结果，未执行项保留在原清单中。组号按汇总参数排列。\n")
+    section = "h3--同一版本完整聊天-ui-和设备适配回归" if stage == "P2-H3" else "p2-g--完整聊天功能与交互回归"
     print("本表仅统计传入的主清单结果。跨设备补测、金额换算差异和各组构建版本见"
-          "[实施记录](ChatDatabaseAndIMImplementation.md#p2-g--完整聊天功能与交互回归)。\n")
+          f"[实施记录](ChatDatabaseAndIMImplementation.md#{section})。\n")
+    if separate:
+        print(f"第 {'、'.join(separate)} 组的两个独立金额对照另见实施记录，主清单仅统计原始换算用例。\n")
     print("| 组号 | 结果组 | 模拟器 | 系统 |")
     print("|---:|---|---|---|")
     print("\n".join(sources))
@@ -319,13 +353,16 @@ def main():
     parser.add_argument("--test", action="append", help="单独复测，格式为 测试类/方法名")
     parser.add_argument("--allow-save", action="store_true", help="允许向专用模拟器相册保存实况和 GIF")
     parser.add_argument("--isolate-paste", action="store_true", help="仅在专用模拟器上用本地测试样例替换原剪贴板")
+    parser.add_argument("--summary-stage", choices=["P2-G", "P2-H3"], help="H3 汇总会检查同名日志里的构建入口")
     args = parser.parse_args()
+    if args.summary_stage and not args.summary:
+        parser.error("--summary-stage 仅用于汇总")
     if args.summary:
-        if any(value for key, value in vars(args).items() if key != "summary"):
+        if any(value for key, value in vars(args).items() if key not in ("summary", "summary_stage")):
             parser.error("--summary 只读取已有报告，请单独调用")
         if len(set(path.resolve() for path in args.summary)) != len(args.summary):
             parser.error("同一份报告不能重复汇总")
-        return summary(available, args.summary)
+        return summary(available, args.summary, args.summary_stage or "P2-G")
     if args.profile and (args.group or args.test):
         parser.error("--profile 不能与 --group 或 --test 混用")
     if len(set(args.group or [])) != len(args.group or []):

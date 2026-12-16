@@ -2,7 +2,7 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前进度（2026-12-16）**　[P2-A 至 P2-G](#p2-数据库默认入口) 已完成分阶段实施与模拟器验证。[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。下一步 H3 使用同一版本复测全量 UI。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
+**当前进度（2026-12-16）**　[P2-A 至 P2-G](#p2-数据库默认入口) 已完成分阶段实施与模拟器验证。[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。H3 [同版本主清单](ChatRegressionP2H3Results.md) 首轮 95/101，复测后各项末次 101/101，原生金额对照单列。下一步 H5 复核 Release 性能。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
 
 ## P0 追加实施与追踪
 
@@ -445,14 +445,14 @@ iPhone 17 Pro 复测轮包含上述 414 项宿主和 4 项 UI，结果包合计 
 
 ### P2-H · 统一验收与架构收尾
 
-本轮按 H1 → H4 → H2 推进。每阶段按模拟器实际执行的测试方法记录，保留首次失败，定向验收不替代 H3 统一版本的全量 UI 复测。继续使用自有 v5 库和模拟后台，P2 以前的开发数据不导入，P2 启用后的新数据不得通过删库修复。
+本轮按 H1 → H4 → H2 → H3 推进。每阶段按模拟器实际执行的测试方法记录，保留首次失败。定向验收与 H3 同一构建的主清单分别统计。继续使用自有 v5 库和模拟后台，P2 以前的开发数据不导入，P2 启用后的新数据不得通过删库修复。
 
 | 阶段 | 交付 | 状态 |
 |---|---|---|
 | H1 | 核查数据来源、发送及订阅生命周期、调试入口和依赖 | 定向验证通过 |
 | H4 | 统一测试入口、剪贴板隔离、规模开关与分组报告 | 宿主与冒烟通过 |
 | H2 | 数据完整性、事务回滚、组合故障与恢复 | 宿主与定向交互通过 |
-| H3 | 同一版本完整聊天 UI 和设备适配回归 | 后续 |
+| H3 | 同一版本完整聊天 UI 和设备适配回归 | 主清单复测通过，原生对照见 H3-D |
 | H5 | Release 性能及资源复核 | 后续 |
 | H6 | 代码整理与专项文档 | 后续 |
 | H7 | 版本冻结及验收结论 | 后续 |
@@ -534,6 +534,84 @@ xcodebuild -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$PHONE" \
   -only-testing:DemoUITests/ChatDatabaseUITests/testTextMessagePersistsAcrossProcessRestart \
   -only-testing:DemoUITests/ChatSettingsUITests/testDatabaseSettingsRoundTripAndClearKeepsDraft \
   -resultBundlePath "$OUT/recovery-ui.xcresult" test-without-building
+```
+
+#### H3 · 同一版本完整聊天 UI 和设备适配回归
+
+##### H3-A · 固定版本和清单
+
+2026-12-16，分支提交 `8168239`。复用 H2 完成验收的 Debug 模拟器构建，核对保存的 SHA-256，应用 `19bb93309de0`、UI 测试 `644ab2f595e6`、宿主测试 `dfbd84fe5760` 全部匹配。使用同一份 xctestrun，保留既有工程和依赖锁改动。主清单来自 P0 报告、ChatRegression scheme 与 Swift 源码三方核对，手机 99 项、iPad 2 项。金额对照、导航和系统双场景单列，不用补充组代替主清单。首轮和复测分开记录。
+
+H3 报告使用 `--summary-stage P2-H3`，对照每个 JSON 的同名日志核对所有组是否由同一路径的 xctestrun 启动。构建文件本身在执行前后另做哈希比对。离线脚本测试 10/10，包括拒绝不同构建路径或缺失的日志、保留首轮失败、单列清单外金额对照。原 P2-G 的 16 组报告复算与既有文档逐字一致。
+
+##### H3-B · 手机主清单
+
+两台专用 iPhone 14 模拟器均使用 iOS 26.5。首屏与粘贴、聊天、菜单在第一台串行测试，附件预览和相册保存使用第二台。只对第二台的 Demo 开放专用模拟相册，导入 G8 的包内横向视频副本。首屏和粘贴 3/3，均有数据库标记。大字号 RTL 录音首次未在 10 秒内找到停止按钮。下一用例记录到系统麦克风权限弹窗，XCTest 默认处理器点选允许。
+
+聊天首轮 34/37。中文、英文、阿拉伯语的首屏定位与历史分页、混合草稿重启通过。除首次录音外，电话、金额均已显示下划线，系统截图没有出现预期菜单。日期、航班、快递和单位换算通过。金额和电话详细对照见 H3-D。
+
+附件预览首轮 35/37，1 失败、1 跳过。首次从键盘转录音面板未在 15 秒内看到停止按钮，下一项开始时由 XCTest 处理系统麦克风授权。横向视频通过，系统照片选择器首屏没有实况照片时导入用例跳过。独立相册保存 1/1，确认实况和 GIF 均写入完成且能恢复菜单。使用同一模拟器重跑上述两个预览方法 2/2，验证停止录音、取消后键盘恢复，以及选择系统实况、打开预览和长按播放。复跑新设备时建议先准备模拟相册的普通照片、横向视频、实况照片及模拟录音权限，再跑预览组。
+
+消息菜单 21/21，0 失败、0 跳过，覆盖文字复制、删除、取消、选词、网址长按与单击、空白区域、媒体卡片、文件分享、气泡在长按时的还原和大字 RTL。手机首轮共 94/99，4 失败、1 跳过，99 项均有数据库标记。
+
+##### H3-C · iPad 主清单
+
+iPad Pro 13 英寸（M5）模拟器，iOS 27.3，同一份 xctestrun。首轮 1/2，横屏底部相册与输入栏间距通过。系统拖柄缩窗后，在等待布局转换的条件中，XCTest 对输入框调用 `isHittable` 时报 `Activation point invalid and no suggested hit points based on element frame`。当次未到达窄窗截图和草稿断言。原包同机单项重跑 1/1，实际窄窗宽度小于 720 点，输入框可命中、列表不可命中，恢复后宽度大于 760 点，会话行可命中且选中，两次均检查草稿仍为 `Window draft`。未改尺寸阈值或等待时间。
+
+使用同一构建再跑 iPad 完整组 2/2，0 跳过，两个方法均有数据库入口标记。缩放从恢复后的双栏开始，包含输入框实际命中、草稿及恢复选择断言。两次复测未复现首次异常，保留其记录，未据此改动应用布局。
+
+##### H3-D · 系统识别及原生对照
+
+iPhone 14，iOS 26.5。首轮 6 个系统识别方法中，日期显示 Add to Calendar，航班显示 Preview Flight，快递显示 Track Shipment，温度显示 22.222 Celsius。金额 `€18.50`、电话 `+1 (202) 555-0147` 的无障碍元素均为 Link，失败截图只有下划线，没有显示操作。16:34:36 系统汇率请求返回 `fetchFailure` 后读取内置数据。16:35:02 电话识别期间有一次 `BCS query timed out`。这些日志无法单独解释菜单未出现的原因。
+
+完成手机菜单组并关闭 iPad 后，在原 iPhone 14 上单独运行 `--profile money`。三个聊天方法 3/3，均有数据库标记。原用例复测显示 `142.31 CNY, yahoo! finance`，独立聊天气泡点击无换算，长按出现一个换算项和一个 Copy。反复展示、收起、复制并粘贴的内容仍为原文 `€18.50`。XCTest 在复制测试中两次等待动画完成通知超时后继续，方法耗时 156.2 秒，未改断言。显示值只记录模拟器返回的文本，不表示实时汇率。
+
+独立 `UITextView` 对照首次 0/1，点击和长按时均为 Link，但未出现换算项。因此该次 `money` 命令返回非零。主清单只计入其中的 `testDetectedMoneyConversion`，另外两个聊天方法和原生对照单列。
+
+用原 `testNativeTextView` 在同机单独重跑一次，再在第二台 iPhone 14 模拟器单独运行一次，两次均为 0/1，0 跳过。合计同一个原生对照方法执行 3 次均失败，两个手势都只识别为 Link。该入口使用独立根控制器，无消息菜单代理或数据库。保留原断言及其失败，后续需区分设备环境与系统菜单返回时序，不能由此推断聊天金额功能始终稳定。
+
+##### H3-E · 窗口、旋转及多场景
+
+同一台 iPad 和主清单构建，`NavigationPoseUITests` 的 `testPadChatSidebarHasOneToggle`、`testPadLandscapeTabBarBelongsToListColumn`、`testPhoneOrPadRotationRestoresDetailPath` 3/3，0 跳过。覆盖侧栏开关、横屏主栏标签位置，以及从竖屏到横屏再回到竖屏后恢复详情路径。手机清单内深色 RTL 大字号、横屏实况、全屏旋转和键盘返回均通过。
+
+沿用 [双场景脚本](../Scripts/test-chat-scenes.sh) 的隔离清单及应用标识配置，使用 H1 的隔离依赖工作区，重新核对分支锁、QuickLayout 提交和宏源码，仅在该次构建使用 `-skipMacroValidation`。临时 Demo 使用 `.ChatScenes` 后缀，启用多场景和随机测试账号。应用 `5508383da824`、宿主 `7f3d43f308a9`，`ChatSceneTests/twoScenesHaveIndependentNavigation()` 1/1，0 跳过，覆盖两个系统场景、草稿冲突、关闭后重开、发送消费、切换账号、注销及重新登录。未修改日常 Demo 的场景配置，独立构建不计入主清单。
+
+##### H3-F · 复测与结论
+
+[101 项逐项报告](ChatRegressionP2H3Results.md)记录 11 组输入。首轮 95 通过、5 失败、1 跳过、0 遗漏。完成相册准备和录音权限处理后，重跑预览两项、聊天大字 RTL 录音均通过。原设备上同时复测电话菜单，出现 `Call, Phone`。窗口、金额见 H3-C 和 H3-D。全部使用原方法、原等待时间和相同构建，未更改应用、Demo 测试目标或数据库。结束时再次核对 H3-A 三个文件的 SHA-256，均与开跑前一致。
+
+| 主清单 | 首轮通过 | 复测后按方法取末次 |
+|---|---:|---:|
+| 首屏和粘贴 | 3/3 | 3/3 |
+| 聊天、键盘和输入 | 34/37 | 37/37 |
+| 媒体预览 | 35/37 | 37/37 |
+| 消息菜单 | 21/21 | 21/21 |
+| 保存到模拟相册 | 1/1 | 1/1 |
+| iPad 窗口与相册 | 1/2 | 2/2 |
+| 合计 | 95/101 | 101/101 |
+
+上述结果是同一构建分组执行及定向复测的汇总。按每项最后一次执行统计，无失败、跳过、遗漏或缺少数据库标记。系统提供操作的时序、首次授权及窗口过渡仍需跟踪。未验证真机、真实 IM、实时汇率或折叠设备铰链。
+
+**复跑命令。** `RUN` 是冻结构建的绝对路径，`PHONE`、`MEDIA`、`PAD` 是专用模拟器标识。每组使用新目录。首轮后按具体失败项复测。下列命令记录本次选择，预览组有跳过或失败时仍需核对单独的保存结果，原生金额对照失败时保留该组报告。
+
+```sh
+run_chat_ui() {
+  python3 Scripts/test-chat-regression.py --run "$RUN" --device "$1" --output "$OUT/$2" "${@:3}"
+}
+run_chat_ui "$PHONE" phone --group smoke --group chat --group menu --isolate-paste
+run_chat_ui "$MEDIA" media --group preview --group save --allow-save
+run_chat_ui "$PAD" pad --group pad
+run_chat_ui "$MEDIA" mediaRetry --test ChatAttachmentPreviewUITests/testKeyboardToAudioPanelTransition \
+  --test ChatAttachmentPreviewUITests/testSystemLivePhotoSelectionKeepsPhotoDraft
+run_chat_ui "$PAD" padRetry --test AdaptiveNavigationUITests/testChatDraftAcrossSystemWindowResize
+run_chat_ui "$PAD" padFinal --group pad
+run_chat_ui "$PHONE" money --profile money
+run_chat_ui "$PHONE" phoneRetry --test ChatAudioCardUITests/testAudioCardInRTLAtAccessibilityTextSize \
+  --test ChatKeyboardUITests/testDetectedPhoneMenu
+python3 Scripts/test-chat-regression.py --summary-stage P2-H3 --summary \
+  "$OUT/phone/smoke.json" "$OUT/phone/chat.json" "$OUT/media/preview.json" "$OUT/phone/menu.json" \
+  "$OUT/media/save.json" "$OUT/pad/pad.json" "$OUT/mediaRetry/extra.json" "$OUT/padRetry/extra.json" \
+  "$OUT/padFinal/pad.json" "$OUT/money/amount.json" "$OUT/phoneRetry/extra.json"
 ```
 
 ## 后续工作计划
