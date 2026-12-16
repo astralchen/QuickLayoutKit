@@ -883,6 +883,39 @@ iPad Pro 13 英寸（M5），iOS 27.3。首次 1/2，横屏底部相册通过。
 
 同一台 iPad 执行 H3-E 的三个 `NavigationPoseUITests`，侧栏开关、横屏标签栏和旋转后详情路径 3/3。随后重新执行完整平板组 2/2，再单跑缩窗 1/1。核对坐标、日志和附件，拖动从 (1368, 1024) 到 (560, 520) 未变，窗口从 1,376 × 1,032 缩为 375 × 486 点，再恢复至原大小。窄窗输入框可命中、列表行不可命中，恢复双栏后会话选中，两次检查均保留 `Window draft`。未修改手势、阈值、等待时间、构建或 UI。保留系统手势进入应用切换器的偶发现象。
 
+##### H7-F · 同一版本完整 UI 回归
+
+[101 项逐项记录](ChatRegressionP2H7Results.md)由九份原始报告按组汇总，逐项检查数据库入口。手机两台 iPhone 14 均为 iOS 26.5，平板见 H7-E。未把 H3、H6 的通过结果或清单外的金额、导航、跨进程验证计入合计。
+
+| 项目 | 首轮 | 按每项末次执行 |
+|---|---:|---:|
+| 首屏与粘贴 | 3/3 | 3/3 |
+| 聊天、键盘、历史与输入 | 37/37 | 37/37 |
+| 媒体预览 | 37/37 | 37/37 |
+| 消息菜单 | 21/21 | 21/21 |
+| 保存到模拟相册 | 1/1 | 1/1 |
+| iPad 窗口与相册 | 1/2 | 2/2 |
+| 合计 | 100/101 | 101/101 |
+
+首轮 1 失败，0 跳过、0 遗漏。末次 0 失败、0 跳过、0 遗漏，0 缺失入口标记。唯一需要复测的缩窗方法保留两次失败、两次通过。三种语言的首次进入和历史分页、录音与键盘恢复、混合草稿、搜索重开、管理会话、链接长按和单击、文件分享、失败重试以及多种气泡连续打开和收起菜单均通过。复算 H3 的历史报告，与已提交的 H3 文档逐字一致。
+
+复跑使用 H3-F 的 `run_chat_ui` 定义和手机、媒体、平板首轮分组。`PHONE`、`MEDIA`、`PAD` 为三台专用模拟器，`PRO` 为独立的 iPhone 17 Pro。只将本轮实际执行的复测组加入汇总。下面是本次汇总使用的次序，复跑时请使用新目录。
+
+```sh
+run_chat_ui "$PHONE" phone --group smoke --group chat --group menu --isolate-paste
+run_chat_ui "$MEDIA" media --group preview --group save --allow-save
+run_chat_ui "$PRO" money --profile money
+run_chat_ui "$PAD" pad --group pad
+run_chat_ui "$PAD" padRetry --test AdaptiveNavigationUITests/testChatDraftAcrossSystemWindowResize
+# 完成 H7-E 的导航检查后再次验证缩窗和恢复。
+run_chat_ui "$PAD" padFinal --group pad
+run_chat_ui "$PAD" padCheck --test AdaptiveNavigationUITests/testChatDraftAcrossSystemWindowResize
+python3 Scripts/test-chat-regression.py --summary-stage P2-H7 --summary \
+  "$OUT/phone/smoke.json" "$OUT/phone/chat.json" "$OUT/media/preview.json" \
+  "$OUT/phone/menu.json" "$OUT/media/save.json" "$OUT/pad/pad.json" \
+  "$OUT/padRetry/extra.json" "$OUT/padFinal/pad.json" "$OUT/padCheck/extra.json"
+```
+
 ## 后续工作计划
 
 下表为 P1-C 至 P1-H 的历史计划，当前入口和数据保留范围见上方 P2。每阶段先记录基线和失败复现，再实施并复测。提交时同步更新本表及对应阶段记录，注明代码版本、设备和系统、测试入口、通过／失败／跳过数量、仍可复现的问题和回退验证。首次失败与后续复测分开记录。新增代码注释使用中文。
