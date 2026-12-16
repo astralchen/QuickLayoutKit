@@ -10,6 +10,11 @@ struct ChatWindowTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try ChatDatabase(account: "me", root: root)
         let repo = ChatMessageRepository(database: db)
+        // 观察任务可能仍持有读连接，删除临时目录前先关闭连接池。
+        defer {
+            do { try db.pool.close() }
+            catch { Issue.record("关闭测试数据库失败，错误为 \(error)") }
+        }
         try await repo.enqueue((1...72).map { .text(String($0)) }, to: "a")
         var compact = repo.timeline("a", limit: 38).makeAsyncIterator()
         let first = try await compact.next()

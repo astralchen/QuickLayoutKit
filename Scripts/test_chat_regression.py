@@ -43,6 +43,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("ChatTransferTests/resumeDownload", report["tests"])
         self.assertTrue(report["issues"])
 
+    def test_open_database_removed_despite_passing_assertions(self):
+        import json
+        case = {"nodeType": "Test Case", "nodeIdentifier": "ChatDraftTests/save()", "result": "Passed"}
+        payload = json.dumps({"testNodes": [case], "devices": [device]})
+        warning = "database integrity compromised by API violation: vnode unlinked while in use: /tmp/main.db"
+        for log, expected in [("✔ Test passed", True), (warning, False)]:
+            with patch("subprocess.check_output", return_value=payload), patch.object(Path, "read_text", return_value=log):
+                report = runner["results"]("bundle", Path("host.log"), True)
+            self.assertEqual(self.check(report["tests"], ["ChatDraftTests/save"], issues=report["issues"]), expected)
+
     def test_device_preflight_rejects_wrong_target_before_boot(self):
         import json
         for version, kind in [("18-6", "iPhone-14"), ("26-5", "iPad-Pro")]:

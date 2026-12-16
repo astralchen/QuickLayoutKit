@@ -67,6 +67,7 @@ struct ChatMediaRecoveryTests {
             #expect(point == .transaction)
             #expect(error.message == "拒绝摘要提交")
         }
+        try await database.verifyRecoveryIntegrity()
         let after = try Set(manager.contentsOfDirectory(atPath: storage.root.path))
         #expect(after == names)
         for (url, expected) in zip(draft.localFileURLs, sources) {
@@ -84,6 +85,7 @@ struct ChatMediaRecoveryTests {
         try await storage.prepare(contents, send: send)
         let reopened = try ChatDatabase(account: "me", root: root)
         try await storage.sweepBeforeOpening(reopened)
+        try await reopened.verifyRecoveryIntegrity()
         let page = try await ChatMessageRepository(database: reopened).page("a")
         try #require(page.messages.count == 3)
         guard case .attachment(.mediaGroup(let restored)) = page.messages[2].content else {
@@ -129,6 +131,7 @@ struct ChatMediaRecoveryTests {
         let database = try ChatDatabase(account: "me", root: root)
         let storage = ChatMediaStorage(database: database)
         for _ in 0..<2 { try await storage.sweepBeforeOpening(database) }
+        try await database.verifyRecoveryIntegrity()
         let names = try manager.contentsOfDirectory(atPath: storage.root.path)
         #expect(names == [committed.lastPathComponent])
         #expect(!manager.fileExists(atPath: orphan.path))

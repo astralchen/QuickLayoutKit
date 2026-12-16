@@ -15,7 +15,7 @@ struct ChatDraftTests {
     @Test func allAttachmentKindsAndRichTextRoundTripWithoutAbsolutePaths() async throws {
         guard #available(iOS 26, *) else { return }
         let fixture = try Fixture()
-        defer { fixture.clean() }
+        defer { await fixture.clean() }
         let original = try fixture.snapshot()
         try await fixture.store.save(original).value
         let json = try await fixture.json()
@@ -46,7 +46,7 @@ struct ChatDraftTests {
     @Test func textEditsReuseAssetsAndConversationsRemainIsolated() async throws {
         guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         var snapshot = try f.snapshot()
         try await f.store.save(snapshot).value
         let assets = try await f.media().root
@@ -68,7 +68,7 @@ struct ChatDraftTests {
     @Test func failedCopyKeepsLastCompleteVersion() async throws {
         guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let old = ChatDraftSnapshot(conversationID: "chat", segments: [.text("saved")])
         try await f.store.save(old).value
         var next = try f.snapshot()
@@ -84,7 +84,7 @@ struct ChatDraftTests {
     @Test func missingOriginalAndLivePairDropOnlyAffectedItems() async throws {
         guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         try await f.store.save(f.snapshot()).value
         let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
         let group = try #require(stored.media)
@@ -101,7 +101,7 @@ struct ChatDraftTests {
     @Test func missingImageThumbnailIsRegenerated() async throws {
         guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { context in
             UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
         }
@@ -123,7 +123,7 @@ struct ChatDraftTests {
     @Test func corruptVersionAndEscapingPathFailSafely() async throws {
         guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         try await f.store.save(f.snapshot()).value
         var snapshot = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
         snapshot.version = 99
@@ -141,7 +141,7 @@ struct ChatDraftTests {
     @Test func pendingWritesCannotResurrectClearedDraftAndFileLeaseDefersCleanup() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let page = PageAttachmentStore(parentDirectory: f.root)
         let file = try page.importFile(at: f.file("document.pdf"), prefix: "doc", pathExtension: nil)
         let attachment = Attachment.file(.init(id: UUID(), fileURL: file, displayName: "doc.pdf", typeIdentifier: "com.adobe.pdf", byteCount: 3))
@@ -166,7 +166,7 @@ struct ChatDraftTests {
     @Test func controllerRestoresWhitespaceAndFormattingThenClearsOnlyAcceptedSend() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let segments: [DraftSegment] = [.richText(.init(runs: [.init("  中文👨‍👩‍👧‍👦\nمرحبا", style: [.bold, .italic, .underline, .strikethrough])])), .text("\n  ")]
         try await f.store.save(.init(conversationID: "chat", segments: segments)).value
         let chat = f.controller()
@@ -193,7 +193,7 @@ struct ChatDraftTests {
     @Test func controllerSavesMixedSegmentsAndRestoresControllersWithSameOrder() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         var original = try f.snapshot()
         original.audio = nil // 独立音频预览与混合编辑器互斥。
         try await f.store.save(original).value
@@ -217,7 +217,7 @@ struct ChatDraftTests {
     @Test func audioPreviewRestoresPausedAndIncompleteDraftsAreExcluded() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let audio = try #require(f.snapshot().audio)
         try await f.store.save(.init(conversationID: "chat", audio: audio)).value
         let chat = f.controller()
@@ -241,7 +241,7 @@ struct ChatDraftTests {
     @Test func partiallyImportedMediaSavesOnlyReadyItemsAndImmediateReentryReadsLastWrite() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let chat = f.controller()
         chat.loadViewIfNeeded()
         await chat.draftRestoreTask?.value
@@ -277,11 +277,20 @@ struct ChatDraftTests {
         ///
         /// - Throws: 无法创建测试目录时的文件系统错误。
         init() throws {
-            store = DatabaseDraftStore(environment: ChatEnvironment(account: "me", root: root))
+            // 草稿和附件仍写入磁盘。模拟服务没有跨进程需求，使用内存日志避免持有临时目录。
+            let provider = try MockIMProvider()
+            store = DatabaseDraftStore(environment: ChatEnvironment(account: "me", root: root, transport: provider))
             try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
         }
-        /// 尽力删除当前用例的全部临时文件，供测试的 `defer` 清理使用。
-        func clean() { try? FileManager.default.removeItem(at: root) }
+        /// 等待账号服务和数据库连接关闭，再删除用例目录，避免移除仍被 SQLite 使用的文件。
+        func clean() async {
+            await store.environment.close(after: [])
+            do {
+                try FileManager.default.removeItem(at: root)
+            } catch {
+                Issue.record("草稿测试目录清理失败，错误为 \(error)")
+            }
+        }
         /// 返回尚未创建的独立恢复目标目录，每次调用均模拟一个新页面。
         func output() -> URL { root.appendingPathComponent(UUID().uuidString) }
         /// 在模拟页面目录中写入附件原件或预览资源。

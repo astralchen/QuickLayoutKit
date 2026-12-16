@@ -29,6 +29,11 @@ struct ChatTimelineTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let repo = ChatMessageRepository(database: try ChatDatabase(account: "a", root: root))
+        // 观察任务可能仍持有读连接，删除临时目录前先关闭连接池。
+        defer {
+            do { try repo.database.pool.close() }
+            catch { Issue.record("关闭测试数据库失败，错误为 \(error)") }
+        }
         var inbox = repo.inbox().makeAsyncIterator()
         let initial = try await inbox.next()
         #expect(initial == [])

@@ -2,7 +2,7 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前进度（2026-12-16）**　[P2-A 至 P2-G](#p2-数据库默认入口) 已完成分阶段实施与模拟器验证。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
+**当前进度（2026-12-16）**　[P2-A 至 P2-G](#p2-数据库默认入口) 已完成分阶段实施与模拟器验证。[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。下一步 H3 使用同一版本复测全量 UI。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
 
 ## P0 追加实施与追踪
 
@@ -451,7 +451,7 @@ iPhone 17 Pro 复测轮包含上述 414 项宿主和 4 项 UI，结果包合计 
 |---|---|---|
 | H1 | 核查数据来源、发送及订阅生命周期、调试入口和依赖 | 定向验证通过 |
 | H4 | 统一测试入口、剪贴板隔离、规模开关与分组报告 | 宿主与冒烟通过 |
-| H2 | 数据完整性、事务回滚、组合故障与恢复 | 待实施 |
+| H2 | 数据完整性、事务回滚、组合故障与恢复 | 宿主与定向交互通过 |
 | H3 | 同一版本完整聊天 UI 和设备适配回归 | 后续 |
 | H5 | Release 性能及资源复核 | 后续 |
 | H6 | 代码整理与专项文档 | 后续 |
@@ -498,6 +498,43 @@ python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile
 ```
 
 **阶段结果。** iPhone 14、iOS 26.5，应用 `19bb93309de0` 未变。宿主包 `c38322a25115` 单轮 416/416（Swift Testing 415、XCTest 1），0 失败、0 跳过、0 漏测。规模参数触发深分页 2 项，两个宿主粘贴样例均有独立日志。首轮 smoke 未隔离 UI 进程，读取原剪贴板后未进入应用，主动中止，报告记录失败 1、遗漏 2。将可选样例隔离扩展到 UI 进程，UI 包 `644ab2f595e6` 复跑 3/3，均有数据库标记，原有替换、删除、RTL 与首屏断言不变。输出目录重名时的启动被拒绝，不计测试次数。脚本离线测试 7/7，使用 P2-G 的 16 组原始 JSON 复算，Markdown 与既有主清单逐字一致。
+
+#### H2 · 数据完整性与组合故障恢复
+
+基于 H4 `bc1ae7b`。使用 iPhone 14、iOS 26.5 模拟器，保持应用 `19bb93309de0` 和 UI 测试包 `644ab2f595e6` 不变。仅修改宿主测试、回归脚本和文档。各样本使用临时目录或独立测试会话，未修改数据库版本、日常启动流程和真实设备数据。
+
+[恢复测试](../Demo/DemoTests/ChatRecoveryTests.swift)增加仅供测试使用的完整性检查。用 SQLite 完整性检查和外键检查验证数据库，从可见消息独立计算末条与未读数，双向比对发件任务和发送状态，逐一解析草稿、消息附件与缩略图的本机文件。[媒体恢复测试](../Demo/DemoTests/ChatMediaRecoveryTests.swift)在回滚、重试重开及启动清理后复用这些检查。
+
+| 场景 | 验证结果 |
+|---|---|
+| 收件写入中断 | 在更新同步游标时用临时触发器中止事务，确认消息、游标、连续序号和索引任务均回滚。关库重开，先收到第 3 条再补第 2 条并重放，未读和搜索各保留 3 条。删除后旧消息重放不会复活，新消息正常出现。 |
+| 离线发送、切换账号和确认丢失 | 过期草稿版本被拒后，文件集合与草稿仍一致。正确版本离线入队，删除原文件，A → B → A 无串号。模拟首次拒绝、注销重登、重试丢确认和再次重试，服务端仅两条消息，正文仅一个搜索结果，文件字节一致，无残余发件任务。 |
+| 录音草稿替换中断 | 在插入新附件记录后中止保存。删除页面源文件，重开数据库并执行资源清理，恢复旧录音标识、字节和修订号，下一次编辑只增加一个版本。使用测试字节验证文件保留，未调用麦克风。 |
+| 混合媒体失败 | 保留原有复制中断、空间不足、移动失败、数据库提交失败四组参数，检查失败前后的草稿原件、消息、任务和重试结果。磁盘不足用错误注入模拟。 |
+
+**模拟器记录。** 恢复基线 33/33，加入收件和离线媒体组合场景后 35/35，再加入录音替换场景后 36/36，此时宿主包 `155274d5162b`。三轮均无断言失败、跳过或遗漏。首次为该包选择的报告目录与构建目录在本机大小写不敏感的文件系统上重名，脚本拒绝启动，改用空目录后执行。
+
+**测试目录清理。** 此时整组宿主断言 419/419，但日志包含 SQLite 的 `vnode unlinked while in use`。复核 H4 及恢复基线也有这一警告。路径指向测试临时库，草稿用例在服务关闭前删除文件，另有三个订阅用例在读连接仍活动时删除目录。草稿测试现在等待账号关闭，只将模拟端日志放到内存，主库和附件继续写磁盘。三个订阅用例先关闭连接池再清理。应用和 UI 测试包哈希保持不变。
+
+用新增离线用例复现脚本误报通过，修正后 8/8。现在脚本将上述 SQLite 警告列为异常。用修正后的脚本重新解析旧日志和结果包，419 项断言全部通过的旧报告被标记为需核查，修复后的草稿、恢复、时间线和窗口定向检查 22/22 通过，无该警告。
+
+**最终结果。** 宿主包 `dfbd84fe5760` 单轮 419/419（Swift Testing 418、XCTest 1）。使用新增的日志检查复核此次 xcresult 和原始日志，通过。再以同一包运行恢复组 36/36。两次均无失败、跳过、遗漏或上述 SQLite 警告。恢复组和定向用例与宿主清单有重叠，不累加计数。
+
+**交互回归。** 5/5，0 失败、0 跳过。覆盖 A → B → A 跨进程隔离、发送等待确认时终止应用再重启两次、退后台后重启恢复草稿、文本发送后重启、设置往返及清空记录保留草稿。前四项通过独立会话参数启动，第五项使用聊天回归入口。收件和录音替换验证的是写事务中断后重开数据库，未在这两笔事务内强杀应用。
+
+**复跑。** 使用 H4 相同的变量，`RUN` 指向当前构建的 xctestrun，`PHONE` 指向专用模拟器，输出路径需为空闲路径。
+
+```sh
+python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile recovery --output "$OUT/recovery"
+xcodebuild -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$PHONE" \
+  -parallel-testing-enabled NO -collect-test-diagnostics never \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testAccountRoundTripAcrossProcesses \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testInterruptedSendRecoversOnceAcrossRelaunches \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testDraftAfterBackgroundAndRelaunch \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testTextMessagePersistsAcrossProcessRestart \
+  -only-testing:DemoUITests/ChatSettingsUITests/testDatabaseSettingsRoundTripAndClearKeepsDraft \
+  -resultBundlePath "$OUT/recovery-ui.xcresult" test-without-building
+```
 
 ## 后续工作计划
 

@@ -62,7 +62,8 @@ def results(bundle, log, host=False):
     # 每个方法单独检查标记。其他方法打印的标记不能作为该方法进入数据库的证据。
     active = None
     marked = set()
-    for line in log.read_text(errors="replace").splitlines():
+    output = log.read_text(errors="replace")
+    for line in output.splitlines():
         match = re.match(r"Test Case '-\[DemoUITests\.(\w+) (\w+)\]' (\w+)", line)
         if match:
             active = f"{match[1]}/{match[2]}" if match[3] == "started" else None
@@ -76,6 +77,9 @@ def results(bundle, log, host=False):
             yield from cases(child)
 
     rows, issues = {}, []
+    # 用例断言可能先于连接释放完成，SQLite 仍在使用文件时删除目录必须单独报错。
+    if "vnode unlinked while in use" in output:
+        issues.append("SQLite 检测到仍在使用的数据库文件被删除")
     for root in tree["testNodes"]:
         for name, status in cases(root):
             # Xcode 会把宿主安装或启动错误也写成 Test Case，不能计作已运行的方法。
