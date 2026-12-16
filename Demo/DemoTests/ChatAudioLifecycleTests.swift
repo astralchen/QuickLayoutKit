@@ -68,9 +68,12 @@ struct ChatAudioLifecycleTests {
     @Test func dismissingParentContainerCleansUpChat() async throws {
         guard #available(iOS 26.0, *) else { return }
         let fixture = try Fixture()
-        let root = UIViewController()
+        let root = PresentationHost()
         let host = try WindowHost(root: root)
         defer { fixture.clean(); host.close() }
+        // 等窗口首次显示完成再展示全屏导航，避免同一轮主循环同时进入和离开根控制器。
+        let ready = await eventually { root.appeared }
+        try #require(ready)
         let navigation = UINavigationController(rootViewController: fixture.makeChat())
         navigation.modalPresentationStyle = .fullScreen
         await withCheckedContinuation { continuation in
@@ -423,6 +426,17 @@ private final class CountingSession: AudioSessionControlling {
     func activatePreviewPlayback() async throws { try await activatePlayback() }
 
     func deactivate() { deactivationCount += 1 }
+}
+
+@available(iOS 26.0, *)
+@MainActor
+private final class PresentationHost: UIViewController {
+    private(set) var appeared = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        appeared = true
+    }
 }
 
 @available(iOS 26.0, *)

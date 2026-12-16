@@ -4,6 +4,19 @@ import Testing
 import UIKit
 @testable import Demo
 
+// 采样宿主进程的物理占用，包括 SQLite 页缓存、UIKit 与测试框架，不能当作气泡对象的净占用。
+func chatFootprintMiB() throws -> UInt64 {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
+    let result = withUnsafeMutablePointer(to: &info) { pointer in
+        pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    try #require(result == KERN_SUCCESS)
+    return info.phys_footprint / 1_048_576
+}
+
 /// 独立十万行样本。先逐页核对每个序号，再用同一数据库实际渲染三个位置。
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["QLK_CHAT_SCALE"] == "1"), .serialized)
 struct ChatDeepPagingTests {
@@ -25,19 +38,7 @@ struct ChatDeepPagingTests {
                 """)
             try ChatMessageRepository.refresh(db, conversation: "a")
         }
-        // 采样宿主进程的物理占用，包括 SQLite 页缓存、UIKit 与测试框架，不能当作气泡对象的净占用。
-        func footprint() throws -> UInt64 {
-            var info = task_vm_info_data_t()
-            var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.stride)
-            let result = withUnsafeMutablePointer(to: &info) { pointer in
-                pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                    task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-                }
-            }
-            try #require(result == KERN_SUCCESS)
-            return info.phys_footprint / 1_048_576
-        }
-        var memory = [try footprint()]
+        var memory = [try chatFootprintMiB()]
         let start = CACurrentMediaTime()
         var row = 100_000
         var cursor: ChatTimeline.Cursor?
@@ -48,7 +49,7 @@ struct ChatDeepPagingTests {
             times.append((CACurrentMediaTime() - begin) * 1_000)
             let expected = Array((row - 19)...row)
             guard page.messages.map(\.id) == expected else { Issue.record("游标分页发生漏行或重叠，期望末条 \(row)"); return }
-            if times.count.isMultiple(of: 1000) { memory.append(try footprint()) }
+            if times.count.isMultiple(of: 1000) { memory.append(try chatFootprintMiB()) }
             row -= 20
             cursor = page.older
         } while cursor != nil && row > 0
@@ -74,7 +75,7 @@ struct ChatDeepPagingTests {
             let restored = try await back.next()
             #expect(restored?.messages == current.messages)
             try await verifyAnchor(scene, current, earlier)
-            memory.append(try footprint())
+            memory.append(try chatFootprintMiB())
         }
         print("P1-E 深分页进程物理占用 MiB（起点、每千页、三处渲染后）", memory)
     }

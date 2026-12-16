@@ -18,7 +18,7 @@ fi
 excluded=()
 while IFS= read -r path; do
     case "${path##*/}" in
-        ChatScaleTests.swift|ChatDatabaseTests.swift|ChatSearchIndexTests.swift|ChatServiceTests.swift|ChatTimelineTests.swift|ChatWindowTests.swift|ChatDeepPagingTests.swift|ChatTestAvailability.swift|ChatLaunchBenchmarkUITests.swift) ;;
+        ChatScaleTests.swift|ChatScaleTests+Lifecycle.swift|ChatDatabaseTests.swift|ChatSearchIndexTests.swift|ChatServiceTests.swift|ChatTimelineTests.swift|ChatWindowTests.swift|ChatDeepPagingTests.swift|ChatTestAvailability.swift|ChatLaunchBenchmarkUITests.swift) ;;
         *) excluded+=("${path##*/}") ;;
     esac
 done < <(find Demo/DemoTests Demo/DemoUITests -name '*.swift')
@@ -36,7 +36,7 @@ run_test() {
         action=test-without-building
     fi
     xcodebuild "${invocation[@]}" -destination-timeout 150 "$@" -resultBundlePath "$out/$name.xcresult" "$action" > "$log" 2>&1 || rc=$?
-    grep -E '百万行基准|P1-E |Test run with|recorded an issue|: error:|TEST (EXECUTE )?(FAILED|SUCCEEDED)' "$log" || true
+    grep -E 'H5 |百万行基准|P1-E |Test run with|recorded an issue|: error:|TEST (EXECUTE )?(FAILED|SUCCEEDED)' "$log" || true
     if ((rc != 0)); then tail -12 "$log"; fi
     return "$rc"
 }
@@ -61,13 +61,31 @@ if [[ "$mode" == launch ]]; then
     exit 0
 fi
 
+# 直接选择完整的 Swift Testing 方法名，要求执行成功且实际产出本阶段数据。
+method=""
+unset TEST_RUNNER_QLK_CHAT_SOAK
+case "$mode" in
+    interaction) method=repeatedConversation; marker="H5 交互 P95" ;;
+    resources) method=previewResources; marker="H5 预览 20 次" ;;
+    soak) export TEST_RUNNER_QLK_CHAT_SOAK=1; method=accountEndurance; marker="H5 账号 40 轮" ;;
+    endurance) method=accountEndurance; marker="H5 账号 40 轮" ;;
+esac
+if [[ -n "$method" ]]; then
+    export TEST_RUNNER_QLK_CHAT_PERFORMANCE=1
+    run_test "$mode" test "-only-testing:DemoTests/ChatScaleTests/$method()"
+    grep -q '1 test in 1 suite passed' "$out/$mode.log"
+    grep -q "$marker" "$out/$mode.log"
+    if [[ "$mode" == soak ]]; then grep -q 'H5 完成账号轮数、持续模式 40 true' "$out/$mode.log"; fi
+    exit 0
+fi
+
 export TEST_RUNNER_QLK_CHAT_SCALE=1
 if [[ "$mode" == deep ]]; then
     run_test deep test -only-testing:DemoTests/ChatDeepPagingTests
     grep -q 'P1-E 深分页 5000 页' "$out/deep.log"
     exit 0
 fi
-[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数、deep 或 launch" >&2; exit 2; }
+[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数、deep、launch、interaction、resources、endurance 或 soak" >&2; exit 2; }
 suites=('-only-testing:DemoTests/ChatScaleTests/millionMessages()')
 for suite in ChatDatabaseTests ChatSearchIndexTests ChatServiceTests ChatTimelineTests ChatWindowTests; do
     suites+=("-only-testing:DemoTests/$suite")
