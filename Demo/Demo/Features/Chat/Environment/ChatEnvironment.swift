@@ -15,20 +15,18 @@ final class ChatEnvironment {
     let service: Task<ChatService, Error>
     let wallpapers: URL
 
-    /// 旧版 Demo 的草稿和偏好只有一个本地所有者，不能分发给任意调试账号或第三方账号。
-    @available(iOS 16, *)
-    static func localDemo(support: URL, defaults: UserDefaults) -> ChatEnvironment {
-        let legacy = ChatLegacyImport.localDemo(support: support, defaults: defaults)
-        return ChatEnvironment(account: "local-demo", root: support.appendingPathComponent("Chat/Accounts"),
-                               seed: true, legacy: legacy)
+    /// 正常入口和测试账号都使用新目录，避免打开开发阶段的数据库、媒体或偏好。
+    static func localDemo(support: URL) -> ChatEnvironment {
+        ChatEnvironment(account: "local-demo", root: support.appendingPathComponent("Chat/Local"),
+                        seed: true, isLocalDemo: true)
     }
 
-    private static let development = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Chat/Development")
+    private static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    private static let development = support.appendingPathComponent("Chat/Sessions")
     static let session = ChatAccountSession(root: development, initial: launchEnvironment())
     static var current: ChatEnvironment? { session.current }
 
-    /// 调试账号与本机旧版数据完全隔离。仅显式进入本机账号时执行一次性导入。
+    /// 调试账号与本机账号使用不同的根目录，即使同名也不会共享数据。
     private static func launchEnvironment() -> ChatEnvironment? {
         #if targetEnvironment(simulator)
         if let benchmark = ChatLaunchBenchmark.environment { return benchmark }
@@ -42,7 +40,7 @@ final class ChatEnvironment {
         } else if let index = args.firstIndex(of: "-chat-database-session"), args.indices.contains(index + 1) {
             id = args[index + 1]
         } else if #available(iOS 16, *), args.contains("-chat-database-local"), !args.contains("-chat-draft-session") {
-            return localDemo(support: .applicationSupportDirectory, defaults: .standard)
+            return localDemo(support: support)
         } else { return nil }
         guard !id.isEmpty else { return nil }
         return ChatEnvironment(account: id, root: development, failFirst: args.contains("-imessage-fail-first-send"),
@@ -52,10 +50,10 @@ final class ChatEnvironment {
         #endif
     }
 
-    init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, legacy: ChatLegacyImport? = nil,
+    init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, isLocalDemo: Bool = false,
          transport: (any IMProvider)? = nil, credential: Data? = nil) {
         self.account = account
-        isLocalDemo = legacy != nil
+        self.isLocalDemo = isLocalDemo
         wallpapers = ChatDatabase.directory(for: account, root: root).appendingPathComponent("Wallpapers")
         let contacts = ChatContact.allCases.map(\.rawValue)
         let visible = [ChatContact.alex.rawValue, ChatContact.lin.rawValue, ChatContact.chen.rawValue]
@@ -73,7 +71,6 @@ final class ChatEnvironment {
                 }
                 try db.execute(sql: "INSERT INTO migration_meta(key,value) VALUES ('contacts.v1','1')")
             }
-            try await legacy?.migrate(into: database)
             let repository = ChatMessageRepository(database: database)
             if seed, transport == nil, #available(iOS 16, *) { try await repository.importSamples() }
             // SDK 或自建服务由宿主注入。示例编号只交给本地模拟服务。

@@ -4,7 +4,7 @@ import Testing
 @testable import Demo
 
 struct ChatLegacyMediaTests {
-    /// 真实旧库仅凭关联表和资源路径定位文件，媒体编号与文件名无关。第五条消息共享第一张图。
+    /// 独立媒体表仅凭关联表和资源路径定位文件，媒体编号与文件名无关。第五条消息共享第一张图。
     private struct Fixture {
         let root: URL
         let originals: [URL]
@@ -29,9 +29,9 @@ struct ChatLegacyMediaTests {
             thumbnail = try copy("History/preview-video-01.jpg")
             let queue = try DatabaseQueue(path: database.appendingPathComponent("main.db").path)
             try queue.write { db in
-                try db.execute(sql: ChatSchema.mainV3)
+                try db.execute(sql: ChatSchema.main)
                 try db.execute(sql: """
-                    PRAGMA user_version=3;
+                    PRAGMA user_version=5;
                     INSERT INTO user(user_id) VALUES('me');
                     INSERT INTO conversation(conversation_id,user_id,biz_type,target_id,sort_ts,last_message_id)
                     VALUES('c','me',1,'c',5,'shared');
@@ -65,7 +65,7 @@ struct ChatLegacyMediaTests {
         func open() throws -> ChatDatabase { try ChatDatabase(account: "me", root: root) }
     }
 
-    /// 分别验证直接升级与已升至 v4 的旧库。先执行启动回收，再打开列表和时间线。
+    /// 验证同一数据库首次读取与重复打开。先执行启动回收，再打开列表和时间线。
     @Test(arguments: [false, true])
     func oldFilesSurviveSweepAndRemainReadable(reopened: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

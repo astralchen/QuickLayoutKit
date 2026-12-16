@@ -1,6 +1,6 @@
 // 建表基线来自 Docs/mobile_wechat_database_design_field_comments.md，后续变更通过版本迁移完成。
 enum ChatSchema {
-    static let mainV3 = """
+    static let main = """
     CREATE TABLE user (
         user_id              TEXT NOT NULL PRIMARY KEY,
         wxid                 TEXT UNIQUE,
@@ -76,7 +76,7 @@ enum ChatSchema {
         client_msg_id        TEXT UNIQUE CHECK (client_msg_id <> ''),
         server_msg_id        TEXT CHECK (server_msg_id <> ''),
         seq                  INTEGER CHECK (seq IS NULL OR (typeof(seq) = 'integer' AND seq > 0)),
-        msg_type             INTEGER NOT NULL CHECK (msg_type BETWEEN 1 AND 13),
+        msg_type             INTEGER NOT NULL CHECK (msg_type BETWEEN 1 AND 14),
         direction            INTEGER NOT NULL CHECK (direction IN (1, 2)),
         send_status          INTEGER NOT NULL CHECK (send_status IN (0, 1, 2, 3)),
         delivery_status      INTEGER NOT NULL DEFAULT 0 CHECK (delivery_status IN (0, 1, 2)),
@@ -92,11 +92,12 @@ enum ChatSchema {
         extra_json           TEXT,
         sort_bucket          INTEGER NOT NULL DEFAULT 1,
         sort_seq             INTEGER NOT NULL DEFAULT 0,
+        timeline_order       INTEGER GENERATED ALWAYS AS (coalesce(seq,server_time,local_time)) VIRTUAL,
         CHECK (sort_bucket = CASE WHEN seq IS NULL THEN 1 ELSE 0 END),
         CHECK (sort_seq = coalesce(seq, 0)),
         UNIQUE (conversation_id, message_id)
     );
-    CREATE INDEX idx_message_visible_page ON message(conversation_id, sort_bucket DESC, sort_seq DESC, local_id DESC)
+    CREATE INDEX idx_message_visible_page ON message(conversation_id, sort_bucket DESC, timeline_order DESC, local_id DESC)
         WHERE is_deleted = 0;
     CREATE UNIQUE INDEX idx_message_server_msg_id ON message(conversation_id, server_msg_id)
         WHERE server_msg_id IS NOT NULL;
@@ -107,7 +108,8 @@ enum ChatSchema {
         text                 TEXT NOT NULL,
         mentions_json        TEXT,
         at_all               INTEGER NOT NULL DEFAULT 0 CHECK (at_all IN (0, 1)),
-        rich_text_json       TEXT
+        rich_text_json       TEXT,
+        localization_key     TEXT
     );
     CREATE TABLE message_image (
         message_id           TEXT NOT NULL PRIMARY KEY REFERENCES message(message_id) ON DELETE CASCADE,
@@ -117,7 +119,9 @@ enum ChatSchema {
     CREATE TABLE message_voice (
         message_id           TEXT NOT NULL PRIMARY KEY REFERENCES message(message_id) ON DELETE CASCADE,
         media_id             TEXT NOT NULL REFERENCES media_resource(media_id),
-        transcript           TEXT
+        transcript           TEXT,
+        waveform             BLOB,
+        transcript_status    INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX idx_message_voice_media ON message_voice(media_id);
     CREATE TABLE message_video (
@@ -158,7 +162,10 @@ enum ChatSchema {
     CREATE TABLE draft (
         conversation_id      TEXT NOT NULL PRIMARY KEY REFERENCES conversation(conversation_id) ON DELETE CASCADE,
         text                 TEXT,
-        updated_at           INTEGER
+        updated_at           INTEGER,
+        content_json         TEXT,
+        schema_version       INTEGER NOT NULL DEFAULT 1,
+        revision             INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE sync_checkpoint (
         biz_key              TEXT NOT NULL PRIMARY KEY,
@@ -179,7 +186,8 @@ enum ChatSchema {
         retry_count          INTEGER NOT NULL DEFAULT 0 CHECK (retry_count >= 0),
         next_retry_at        INTEGER,
         created_at           INTEGER,
-        updated_at           INTEGER
+        updated_at           INTEGER,
+        attempt_id           TEXT
     );
     CREATE INDEX idx_job_status_retry ON pending_job(status, next_retry_at);
     CREATE UNIQUE INDEX idx_job_search_message ON pending_job(ref_id) WHERE job_type = 6;
@@ -406,7 +414,8 @@ enum ChatSchema {
         save_to_contacts     INTEGER NOT NULL DEFAULT 0 CHECK (save_to_contacts IN (0, 1)),
         input_draft_enabled  INTEGER NOT NULL DEFAULT 1 CHECK (input_draft_enabled IN (0, 1)),
         typing_enabled       INTEGER NOT NULL DEFAULT 1 CHECK (typing_enabled IN (0, 1)),
-        updated_at           INTEGER
+        updated_at           INTEGER,
+        alias                TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE message_local_state (
         message_id           TEXT NOT NULL PRIMARY KEY REFERENCES message(message_id) ON DELETE CASCADE,
@@ -444,45 +453,39 @@ enum ChatSchema {
         started_at           INTEGER,
         finished_at          INTEGER
     );
-    """
-    static let messageV4 = """
-    CREATE TABLE message_new (
-        local_id             INTEGER PRIMARY KEY AUTOINCREMENT,
-        message_id           TEXT NOT NULL UNIQUE,
-        conversation_id      TEXT NOT NULL REFERENCES conversation(conversation_id) ON DELETE CASCADE,
-        sender_id            TEXT NOT NULL,
-        client_msg_id        TEXT UNIQUE CHECK (client_msg_id <> ''),
-        server_msg_id        TEXT CHECK (server_msg_id <> ''),
-        seq                  INTEGER CHECK (seq IS NULL OR (typeof(seq) = 'integer' AND seq > 0)),
-        msg_type             INTEGER NOT NULL CHECK (msg_type BETWEEN 1 AND 14),
-        direction            INTEGER NOT NULL CHECK (direction IN (1, 2)),
-        send_status          INTEGER NOT NULL CHECK (send_status IN (0, 1, 2, 3)),
-        delivery_status      INTEGER NOT NULL DEFAULT 0 CHECK (delivery_status IN (0, 1, 2)),
-        read_status          INTEGER NOT NULL DEFAULT 0 CHECK (read_status IN (0, 1)),
-        revoke_status        INTEGER NOT NULL DEFAULT 0 CHECK (revoke_status IN (0, 1)),
-        is_deleted           INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
-        quoted_message_id    TEXT,
-        reply_to_message_id  TEXT,
-        server_time          INTEGER,
-        local_time           INTEGER NOT NULL,
-        edit_version         INTEGER NOT NULL DEFAULT 0 CHECK (edit_version >= 0),
-        edited_at            INTEGER,
-        extra_json           TEXT,
-        sort_bucket          INTEGER NOT NULL DEFAULT 1,
-        sort_seq             INTEGER NOT NULL DEFAULT 0,
-        CHECK (sort_bucket = CASE WHEN seq IS NULL THEN 1 ELSE 0 END),
-        CHECK (sort_seq = coalesce(seq, 0)),
-        UNIQUE (conversation_id, message_id)
+    CREATE UNIQUE INDEX idx_job_active_send ON pending_job(ref_id) WHERE job_type = 1 AND status IN (0,1);
+    CREATE TABLE conversation_local_state (
+        conversation_id TEXT PRIMARY KEY NOT NULL REFERENCES conversation ON DELETE CASCADE,
+        manual_unread INTEGER NOT NULL DEFAULT 0 CHECK (manual_unread IN (0,1)),
+        cleared_through_seq INTEGER,
+        cleared_at INTEGER,
+        generation INTEGER NOT NULL DEFAULT 0,
+        draft_revision INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE message_media_item (
+        message_id TEXT NOT NULL REFERENCES message(message_id) ON DELETE CASCADE,
+        item_id TEXT NOT NULL,
+        media_id TEXT NOT NULL REFERENCES media_resource,
+        position INTEGER NOT NULL CHECK(position >= 0),
+        media_type INTEGER NOT NULL,
+        paired_video_media_id TEXT REFERENCES media_resource,
+        is_animated INTEGER NOT NULL DEFAULT 0,
+        asset_identifier TEXT,
+        PRIMARY KEY(message_id, item_id),
+        UNIQUE(message_id, position)
+    );
+    CREATE INDEX idx_item_resource ON message_media_item(media_id);
+    CREATE TABLE draft_attachment (
+        conversation_id TEXT NOT NULL REFERENCES draft ON DELETE CASCADE,
+        attachment_id TEXT NOT NULL,
+        media_id TEXT NOT NULL REFERENCES media_resource,
+        role TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY(conversation_id, attachment_id, position, role)
+    );
+    CREATE INDEX idx_draft_resource ON draft_attachment(media_id);
     """
-    static let messageIndexes = """
-    CREATE INDEX idx_message_visible_page ON message(conversation_id, sort_bucket DESC, sort_seq DESC, local_id DESC)
-        WHERE is_deleted = 0;
-    CREATE UNIQUE INDEX idx_message_server_msg_id ON message(conversation_id, server_msg_id)
-        WHERE server_msg_id IS NOT NULL;
-    CREATE UNIQUE INDEX idx_message_conversation_seq ON message(conversation_id, seq)
-        WHERE seq IS NOT NULL;
-    """
+
     static let search = """
     CREATE VIRTUAL TABLE fts_message USING fts5(
         message_id UNINDEXED,

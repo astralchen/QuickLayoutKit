@@ -62,18 +62,12 @@ if [[ "$mode" == launch ]]; then
 fi
 
 export TEST_RUNNER_QLK_CHAT_SCALE=1
-if [[ "$mode" == upgrade ]]; then
-    export TEST_RUNNER_QLK_CHAT_UPGRADE=1
-    run_test upgrade test '-only-testing:DemoTests/ChatScaleTests/upgradeMillionMessages()'
-    [[ $(grep -c 'P1-H 百万行 v4 第' "$out/upgrade.log") -eq 2 ]]
-    exit 0
-fi
 if [[ "$mode" == deep ]]; then
     run_test deep test -only-testing:DemoTests/ChatDeepPagingTests
     grep -q 'P1-E 深分页 5000 页' "$out/deep.log"
     exit 0
 fi
-[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数、deep、upgrade 或 launch" >&2; exit 2; }
+[[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数、deep 或 launch" >&2; exit 2; }
 suites=('-only-testing:DemoTests/ChatScaleTests/millionMessages()')
 for suite in ChatDatabaseTests ChatSearchIndexTests ChatServiceTests ChatTimelineTests ChatWindowTests; do
     suites+=("-only-testing:DemoTests/$suite")
