@@ -422,14 +422,14 @@ struct ChatLivePhotoTests {
         #expect(!FileManager.default.fileExists(atPath: try #require(retained.livePhotoVideoURL).path))
     }
 
-    @Test func menuSelectionIsPerItemPerPreviewAndHiddenWithChrome() throws {
+    @Test func menuSelectionIsPerItemPerPreviewAndHiddenWithChrome() async throws {
         guard #available(iOS 26.0, *) else { return }
         let live = try item()
         let ordinary = MediaItem(assetIdentifier: nil, originalFileURL: live.originalFileURL,
             thumbnailFileURL: live.thumbnailFileURL, pixelSize: live.pixelSize, kind: .image)
         let items = AttachmentPreviewItem.prepare(.mediaGroup(.init(items: [live, ordinary])))
         let controller = AttachmentPreviewController(items: items, initialIndex: 0, playbackCoordinator: .init())
-        let window = try makeVisibleTestWindow(rootViewController: controller)
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
         defer { controller.completeDismissal(); window.isHidden = true; window.rootViewController = nil }
         controller.view.layoutIfNeeded()
         let button = controller.chrome.livePhotoButton

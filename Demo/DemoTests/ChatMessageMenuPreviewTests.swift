@@ -10,18 +10,20 @@ struct ChatMessageMenuPreviewTests {
     ///
     /// - Returns: 调用方应在测试结束时隐藏的窗口。
     /// - Throws: 测试宿主没有可用窗口场景时记录失败并抛出错误。
-    private func window() throws -> UIWindow {
+    private func window() async throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
-        window.rootViewController = UIViewController()
+        let root = ChatAppearanceProbe()
+        window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         return window
     }
 
     /// 换算与消息动作共用一个菜单，其他气泡、已关闭会话及后续长按都不能继承旧金额。
-    @Test func conversionsBelongOnlyToTheCurrentBubbleAndSession() throws {
-        let window = try window()
+    @Test func conversionsBelongOnlyToTheCurrentBubbleAndSession() async throws {
+        let window = try await window()
         defer { window.isHidden = true }
         let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
         window.rootViewController!.view.addSubview(list)
@@ -51,8 +53,8 @@ struct ChatMessageMenuPreviewTests {
     }
 
     /// 验证轮廓外命中被拒绝、几何按最新布局解析，以及目标缺失时不生成替代预览。
-    @Test func hitTestingFreshGeometryAndMissingSource() throws {
-        let window = try window()
+    @Test func hitTestingFreshGeometryAndMissingSource() async throws {
+        let window = try await window()
         defer { window.isHidden = true }
         let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
         window.rootViewController!.view.addSubview(list)
@@ -89,7 +91,7 @@ struct ChatMessageMenuPreviewTests {
 
     /// 展开隐藏真实气泡，收起使用同一画面的快照；两个回调不依赖 willEnd 的调用顺序。
     @Test func textDismissalSnapshotPreservesSourceAndTracksGeometry() async throws {
-        let window = try window()
+        let window = try await window()
         defer { window.isHidden = true }
         let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
         window.rootViewController!.view.addSubview(list)
@@ -134,7 +136,7 @@ struct ChatMessageMenuPreviewTests {
     @Test(arguments: [MessageDirection.incoming, .outgoing])
     func audioDismissalPreservesWaveformTranscriptAndPlayback(direction: MessageDirection) async throws {
         guard #available(iOS 17.0, *) else { return }
-        let window = try window()
+        let window = try await window()
         defer { window.isHidden = true }
         let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
         window.rootViewController!.view.addSubview(list)
@@ -180,8 +182,8 @@ struct ChatMessageMenuPreviewTests {
     }
 
     /// 验证操作等待关闭完成、只执行一次，且旧会话完成通知不能清理新菜单。
-    @Test func actionsWaitForCompletionAndOldCompletionCannotAffectNewSession() throws {
-        let window = try window()
+    @Test func actionsWaitForCompletionAndOldCompletionCannotAffectNewSession() async throws {
+        let window = try await window()
         defer { window.isHidden = true }
         let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
         window.rootViewController!.view.addSubview(list)
@@ -228,8 +230,8 @@ struct ChatMessageMenuPreviewTests {
     }
 
     /// 验证动作晚于关闭动画到达时仍可执行，重复动作与主动失效后的动作均被忽略。
-    @Test func actionDeliveredAfterDismissalStillExecutesOnlyOnce() throws {
-        let window = try window()
+    @Test func actionDeliveredAfterDismissalStillExecutesOnlyOnce() async throws {
+        let window = try await window()
         defer { window.isHidden = true }
         let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
         window.rootViewController!.view.addSubview(list)
@@ -272,8 +274,8 @@ struct ChatMessageMenuPreviewTests {
     }
 
     /// 验证封面与保存状态刷新不改变锁定目标，页面退出后待执行动作失效。
-    @Test func coverAndSaveRefreshKeepLockedTargetAndPageExitCancelsAction() throws {
-        let window = try window()
+    @Test func coverAndSaveRefreshKeepLockedTargetAndPageExitCancelsAction() async throws {
+        let window = try await window()
         defer { window.isHidden = true }
         let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
         window.rootViewController!.view.addSubview(list)
@@ -334,7 +336,7 @@ struct ChatMessageMenuPreviewTests {
     /// 通过真实列表代理验证 ListKit 菜单入口及历史前插后的身份解析，不直接替代 Row 回调。
     @Test func realListKitRoutesMenuAndKeepsSourceAfterHistoryInsertion() async throws {
         guard #available(iOS 26.0, *) else { return }
-        let window = try window()
+        let window = try await window()
         defer { window.isHidden = true }
         let view = ConversationView(frame: window.bounds)
         window.rootViewController!.view = view

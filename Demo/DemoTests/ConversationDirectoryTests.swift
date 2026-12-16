@@ -123,14 +123,14 @@ struct ConversationDirectoryTests {
         #expect(directory.entries[.lin]?.preferences.wallpaper == .system)
     }
 
-    @Test func photoBackgroundRemainsLegibleInDarkAndLightContainers() throws {
+    @Test func photoBackgroundRemainsLegibleInDarkAndLightContainers() async throws {
         guard #available(iOS 26.0, *) else { return }
         let directory = ConversationDirectory()
         directory.open(.lin)
         var entry = try #require(directory.entries[.lin])
         entry.preferences.wallpaper = .artwork(.botanical)
         let page = ChatBackgroundController(entry: entry, directory: directory)
-        let window = try makeVisibleTestWindow(rootViewController: UINavigationController(rootViewController: page))
+        let window = try await makeAppearedChatWindow(rootViewController: UINavigationController(rootViewController: page))
         defer { window.isHidden = true }
         for style in [UIUserInterfaceStyle.dark, .light] {
             window.overrideUserInterfaceStyle = style

@@ -248,3 +248,39 @@ extension UIView {
         }
     }
 }
+
+/// 等待 UIKit 完成首次显示，避免短用例在显示转场尚未结束时隐藏测试窗口。
+@MainActor
+final class ChatAppearanceProbe: UIViewController {
+    private(set) var appeared = false
+
+    func waitForAppearance(in window: UIWindow) async throws {
+        let ready = await waitForCondition { self.appeared }
+        if !ready { window.isHidden = true }
+        try #require(ready)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        appeared = true
+    }
+}
+
+/// 在原有控制器下观察首次显示，不改变导航栈、窗口大小或键盘焦点。
+@MainActor
+func makeAppearedChatWindow(rootViewController root: UIViewController, size: CGSize? = nil) async throws -> UIWindow {
+    let page = (root as? UINavigationController)?.topViewController ?? root
+    let probe = ChatAppearanceProbe()
+    page.addChild(probe)
+    probe.view.frame = .zero
+    page.view.addSubview(probe.view)
+    probe.didMove(toParent: page)
+    defer {
+        probe.willMove(toParent: nil)
+        probe.view.removeFromSuperview()
+        probe.removeFromParent()
+    }
+    let window = try makeVisibleTestWindow(rootViewController: root, size: size)
+    try await probe.waitForAppearance(in: window)
+    return window
+}

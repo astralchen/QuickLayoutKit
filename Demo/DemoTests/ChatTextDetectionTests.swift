@@ -19,13 +19,14 @@ struct ChatTextDetectionTests {
     }
 
     /// 菜单只绑定本次排版与识别区间。重用相同正文也不得恢复上一次的换算菜单。
-    @Test func amountMenuRejectsStaleActionsAndClearsOnReuse() throws {
+    @Test func amountMenuRejectsStaleActionsAndClearsOnReuse() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         window.rootViewController = root
         window.isHidden = false
+        try await root.waitForAppearance(in: window)
         defer { window.isHidden = true }
         let bubble = TextBubbleView(frame: CGRect(x: 10, y: 140, width: 270, height: 54))
         root.view.addSubview(bubble)

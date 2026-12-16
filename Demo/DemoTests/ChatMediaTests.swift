@@ -104,11 +104,12 @@ struct ChatMediaTests {
     }
 
     /// 单张气泡避开尾部，照片组沿每张卡片布局；RTL 镜像位置且不改变命中区域。
-    @Test func messageLivePhotoBadgeGeometry() throws {
+    @Test func messageLivePhotoBadgeGeometry() async throws {
         guard #available(iOS 26.0, *) else { return }
         let fixture = try MediaFixture(itemCount: 2, liveIndices: [0, 1])
         defer { fixture.remove() }
         let host = try MediaDirectionTestHost()
+        try await host.parent.waitForAppearance(in: host.window)
         defer { host.window.isHidden = true }
         for count in [1, 2] {
             for direction in [MessageDirection.incoming, .outgoing] {
@@ -146,6 +147,7 @@ struct ChatMediaTests {
         let fixture = try MediaFixture(itemCount: 3, liveIndices: [0, 1, 2])
         defer { fixture.remove() }
         let host = try MediaDirectionTestHost()
+        try await host.parent.waitForAppearance(in: host.window)
         defer { host.window.isHidden = true }
         let message = makeStackView(fixture.group)
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 380, width: 700, height: 156))
@@ -229,6 +231,7 @@ struct ChatMediaTests {
         defer { fixture.remove() }
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
         let host = try MediaDirectionTestHost()
+        try await host.parent.waitForAppearance(in: host.window)
         defer { host.window.isHidden = true }
         host.setBoundary(rtl ? .forceRightToLeft : .forceLeftToRight)
         host.content.view.addSubview(strip)
@@ -280,13 +283,13 @@ struct ChatMediaTests {
         #expect(restoredBadge.isHidden || !restoredBadge.isDescendant(of: strip))
     }
 
-    @Test func draftVideoDurationKeepsContrastBackgroundWithQuickLayout() throws {
+    @Test func draftVideoDurationKeepsContrastBackgroundWithQuickLayout() async throws {
         guard #available(iOS 26.0, *) else { return }
         let fixture = try MediaFixture(itemCount: 1, videoIndices: [0])
         defer { fixture.remove() }
         let item = fixture.group.items[0]
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(strip)
         strip.configure(.init(groupID: fixture.group.id, items: [.init(id: item.id, assetIdentifier: nil, content: .ready(item))]), strings: mediaStrings, animated: false)
@@ -308,7 +311,7 @@ struct ChatMediaTests {
         defer { fixture.remove() }
         let items = fixture.group.items.map { MediaDraftItemPresentation(id: $0.id, assetIdentifier: $0.assetIdentifier, content: .ready($0)) }
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(strip)
         strip.configure(.init(groupID: fixture.group.id, items: [items[0]]), strings: mediaStrings, animated: false)
@@ -336,7 +339,7 @@ struct ChatMediaTests {
         defer { fixture.remove() }
         var items = fixture.group.items.map { MediaDraftItemPresentation(id: $0.id, assetIdentifier: $0.assetIdentifier, content: .importing) }
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(strip)
         strip.configure(.init(groupID: fixture.group.id, items: items), strings: mediaStrings, animated: false)
@@ -367,6 +370,7 @@ struct ChatMediaTests {
         let items = fixture.group.items.map { MediaDraftItemPresentation(id: $0.id, assetIdentifier: $0.assetIdentifier, content: .ready($0)) }
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
         let host = try MediaDirectionTestHost()
+        try await host.parent.waitForAppearance(in: host.window)
         defer { host.window.isHidden = true }
         host.setBoundary(rtl ? .forceRightToLeft : .forceLeftToRight)
         host.content.view.addSubview(strip)
@@ -397,7 +401,7 @@ struct ChatMediaTests {
         var items = fixture.group.items.map { MediaDraftItemPresentation(id: $0.id, assetIdentifier: nil, content: .importing) }
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
         strip.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(strip)
         strip.configure(.init(groupID: fixture.group.id, items: items), strings: mediaStrings, animated: false)
@@ -420,7 +424,7 @@ struct ChatMediaTests {
         let entry = PhotoPickerController.DraftEntry(id: item.id, assetIdentifier: nil,
                                                     initialDisplaySize: size, waitsForDisplaySize: true)
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(strip)
         strip.configure(.init(groupID: fixture.group.id, items: [entry.presentation]), strings: mediaStrings, animated: false)
@@ -440,7 +444,7 @@ struct ChatMediaTests {
         defer { fixture.remove() }
         let item = fixture.group.items[0]
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(strip)
         strip.configure(.init(groupID: fixture.group.id, items: [.init(id: item.id, assetIdentifier: nil, content: .importing)]), strings: mediaStrings, animated: false)
@@ -466,7 +470,7 @@ struct ChatMediaTests {
         let entry = PhotoPickerController.DraftEntry(id: item.id, assetIdentifier: nil, waitsForDisplaySize: true)
         let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 320, height: 60))
         composer.configure(strings: ConversationPreviewData.composerStrings, mediaStrings: mediaStrings)
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(composer)
         let emptyHeight = composer.intrinsicContentSize.height
@@ -501,7 +505,7 @@ struct ChatMediaTests {
         let photos = fixture.group.items.dropFirst().map { MediaDraftItemPresentation(id: $0.id, assetIdentifier: nil, content: .ready($0)) }
         let strip = MediaDraftStripView(frame: CGRect(x: 0, y: 100, width: 240, height: 156))
         strip.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(strip)
         strip.configure(.init(groupID: fixture.group.id, items: [entry.presentation] + photos), strings: mediaStrings, animated: false)
@@ -521,7 +525,7 @@ struct ChatMediaTests {
         let composer = ComposerView(frame: CGRect(x: 0, y: 0, width: 320, height: 60))
         composer.configure(strings: ConversationPreviewData.composerStrings, mediaStrings: mediaStrings)
         composer.applyLayoutDirection(rtl ? .rightToLeft : .leftToRight)
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(composer)
         composer.frame = CGRect(x: 0, y: 500 - composer.intrinsicContentSize.height,
@@ -582,7 +586,7 @@ struct ChatMediaTests {
         let item = fixture.group.items[0]
         let draft = MediaDraftPresentation(groupID: fixture.group.id, items: [.init(id: item.id, assetIdentifier: nil, content: .ready(item))])
         let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 320, height: 220))
-        let window = try makeDraftTestWindow()
+        let window = try await makeDraftTestWindow()
         defer { window.isHidden = true }
         window.rootViewController!.view.addSubview(composer)
         var transitions: [ComposerView.HeightChange] = []
@@ -605,11 +609,13 @@ struct ChatMediaTests {
         if case .mediaDraft = transitions[1] {} else { Issue.record("Visible collapse should animate") }
     }
 
-    private func makeDraftTestWindow() throws -> UIWindow {
+    private func makeDraftTestWindow() async throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIViewController()
+        let root = ChatAppearanceProbe()
+        window.rootViewController = root
         window.isHidden = false
+        try await root.waitForAppearance(in: window)
         return window
     }
 
@@ -772,12 +778,12 @@ struct ChatMediaTests {
 
     /// 导入中与追加媒体时保持发送入口，只有全部就绪才可发送，清空后恢复听写。
     @Test(arguments: [false, true])
-    func composerKeepsSendButtonThroughoutMediaImport(hasExistingText: Bool) throws {
+    func composerKeepsSendButtonThroughoutMediaImport(hasExistingText: Bool) async throws {
         guard #available(iOS 26.0, *) else { return }
         let fixture = try MediaFixture(itemCount: 2)
         defer { fixture.remove() }
         let host = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: host)
+        let window = try await makeAppearedChatWindow(rootViewController: host)
         defer { window.isHidden = true }
         let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 402, height: 60))
         host.view.addSubview(composer)

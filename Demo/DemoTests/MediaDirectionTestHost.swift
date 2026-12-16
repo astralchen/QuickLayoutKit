@@ -5,7 +5,7 @@ import Testing
 /// 以原生控制器边界驱动媒体子树，不把宿主的 semantic 强制复制到子视图。
 @MainActor
 final class MediaDirectionTestHost {
-    let parent = UIViewController()
+    let parent = ChatAppearanceProbe()
     let content: UIViewController
     let window: UIWindow
 

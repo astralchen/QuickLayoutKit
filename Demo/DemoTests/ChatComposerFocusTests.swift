@@ -6,16 +6,17 @@ import QuickLayoutKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatComposerFocusTests {
-    @Test func singleLineCaretAndPlaceholderStayVerticallyCentered() throws {
+    @Test func singleLineCaretAndPlaceholderStayVerticallyCentered() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         )
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let controller = UIViewController()
+        let controller = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
         window.makeKeyAndVisible()
+        try await controller.waitForAppearance(in: window)
         defer { window.isHidden = true; previous?.makeKey() }
         let composer = ComposerView(
             frame: CGRect(x: 0, y: 100, width: 402, height: 60)
@@ -50,10 +51,10 @@ struct ChatComposerFocusTests {
         }
     }
 
-    @Test func cappedComposerCanScrollToShowTheEntireLastLine() throws {
+    @Test func cappedComposerCanScrollToShowTheEntireLastLine() async throws {
         guard #available(iOS 26.0, *) else { return }
         let controller = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: controller)
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 

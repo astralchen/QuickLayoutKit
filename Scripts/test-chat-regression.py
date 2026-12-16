@@ -81,6 +81,10 @@ def results(bundle, log, host=False):
     # 用例断言可能先于连接释放完成，SQLite 仍在使用文件时删除目录必须单独报错。
     if "vnode unlinked while in use" in output:
         issues.append("SQLite 检测到仍在使用的数据库文件被删除")
+    # XCTest 断言通过时也检查 UIKit 的外观转场，避免短用例提前拆除测试窗口。
+    transitions = output.count("Unbalanced calls to begin/end appearance transitions")
+    if transitions:
+        issues.append(f"UIKit 外观转场未配对，共 {transitions} 条")
     for root in tree["testNodes"]:
         for name, status in cases(root):
             # Xcode 会把宿主安装或启动错误也写成 Test Case，不能计作已运行的方法。

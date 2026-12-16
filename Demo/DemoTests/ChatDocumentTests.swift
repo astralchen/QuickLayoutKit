@@ -126,15 +126,16 @@ struct ChatDocumentTests {
         #expect(composer.textView.isFirstResponder)
     }
 
-    @Test func audioFileCardsHugContentAndReserveRemovalSpaceOnlyForDrafts() throws {
+    @Test func audioFileCardsHugContentAndReserveRemovalSpaceOnlyForDrafts() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
         window.overrideUserInterfaceStyle = .dark
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         root.view.backgroundColor = .systemBackground
         defer { window.isHidden = true; previous?.makeKey() }
         let file = FileAttachment(id: UUID(), fileURL: URL(fileURLWithPath: "/tmp/audio.m4a"),
@@ -198,11 +199,12 @@ struct ChatDocumentTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         previous?.endEditing(true)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         window.overrideUserInterfaceStyle = .light
         root.view.backgroundColor = .systemBackground
         defer { window.isHidden = true; previous?.makeKey() }
@@ -351,10 +353,11 @@ struct ChatDocumentTests {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         defer { window.isHidden = true; previous?.makeKey() }
         window.overrideUserInterfaceStyle = .dark
         root.view.backgroundColor = .systemBackground

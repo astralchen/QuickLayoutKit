@@ -217,14 +217,15 @@ struct ChatPasteTests {
         }
     }
 
-    @Test func realWindowBatchInsertionReplacesMarkedSelectionWithoutDuplicatingComposition() throws {
+    @Test func realWindowBatchInsertionReplacesMarkedSelectionWithoutDuplicatingComposition() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousWindow = scene.windows.first(where: \.isKeyWindow)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         let composer = makeComposer(text: "前文后文")
         composer.frame.origin.y = 120
         root.view.addSubview(composer)

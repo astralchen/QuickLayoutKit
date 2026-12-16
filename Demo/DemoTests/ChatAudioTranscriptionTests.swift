@@ -458,13 +458,14 @@ struct ChatAudioTranscriptionTests {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         root.view.backgroundColor = .systemBackground
         root.traitOverrides.preferredContentSizeCategory = .large
         let window = UIWindow(windowScene: scene)
         window.overrideUserInterfaceStyle = .light
         window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         defer { window.isHidden = true; previous?.makeKey() }
         let width = window.bounds.width
         var y: CGFloat = 60
