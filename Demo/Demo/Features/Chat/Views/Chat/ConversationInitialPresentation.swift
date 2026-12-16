@@ -133,6 +133,12 @@ final class ConversationInitialPresentation: NSObject {
               list.bounds.width > 0, list.bounds.height > 0 else { return }
         UIView.performWithoutAnimation {
             list.layoutIfNeeded()
+            // 导航推入时 UIKit 可能还在向估算行高对应的旧位置滚动。只在首屏隐藏时
+            // 结束这段动画，避免它在连续两帧贴底后又写回旧偏移。显示后仍由用户和列表控制滚动。
+            if #available(iOS 17.4, *), list.isScrollAnimating {
+                list.stopScrollingAndZooming()
+                previousGeometry = nil
+            }
             list.alignToBottom()
             list.layoutIfNeeded()
             let geometry = Geometry(size: list.contentSize, bounds: list.bounds,

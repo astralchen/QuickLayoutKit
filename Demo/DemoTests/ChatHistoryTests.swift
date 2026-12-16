@@ -341,6 +341,43 @@ struct ChatHistoryTests {
         #expect(conversation.subviews.compactMap { $0 as? UIActivityIndicatorView }.isEmpty)
     }
 
+    /// 隐藏期间向旧位置滚动，模拟转场留下的偏移。首帧必须贴底，显示后的主动滚动仍能到达指定位置。
+    @Test func initialPresentationDiscardsOnlyHiddenScrollAnimation() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = UIViewController()
+        let window = try await makeAppearedChatWindow(rootViewController: root)
+        defer { window.isHidden = true }
+        let layout = UICollectionViewFlowLayout()
+        layout.itemSize = CGSize(width: 300, height: 60)
+        let list = ConversationCollectionView(frame: CGRect(x: 0, y: 100, width: 320, height: 420),
+                                              collectionViewLayout: layout)
+        root.view.addSubview(list)
+        list.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "row")
+        let source = UICollectionViewDiffableDataSource<Int, Int>(collectionView: list) { list, path, _ in
+            list.dequeueReusableCell(withReuseIdentifier: "row", for: path)
+        }
+        defer { withExtendedLifetime(source) {} }
+        var animationAtPresentation: Bool?
+        let presentation = ConversationInitialPresentation(collectionView: list) {
+            animationAtPresentation = list.isScrollAnimating
+        }
+        var rows = NSDiffableDataSourceSnapshot<Int, Int>()
+        rows.appendSections([0])
+        rows.appendItems(Array(0..<30))
+        await source.apply(rows, animatingDifferences: false)
+        list.layoutIfNeeded()
+        let destination = CGPoint(x: 0, y: list.bottomOffset - 100)
+        try #require(destination.y > 0)
+        list.setContentOffset(destination, animated: true)
+        try #require(list.isScrollAnimating)
+        presentation.didApplySnapshot()
+        try #require(await eventually { presentation.isPresented })
+        #expect(animationAtPresentation == false)
+        #expect(abs(list.contentOffset.y - list.bottomOffset) < 1)
+        list.setContentOffset(destination, animated: true)
+        #expect(await eventually { !list.isScrollAnimating && abs(list.contentOffset.y - destination.y) < 1 })
+    }
+
     @Test func normalEntryKeepsEveryVisibleFrameAtBottom() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

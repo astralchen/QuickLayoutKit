@@ -2,7 +2,7 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前进度（2026-12-16）**　[P2-A 至 P2-G](#p2-数据库默认入口) 已完成分阶段实施与模拟器验证。[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。H3 [同版本主清单](ChatRegressionP2H3Results.md) 首轮 95/101，复测后各项末次 101/101，原生金额对照单列。H5 三轮百万行性能达标，首次启动耗时和转场警告待跟踪，下一步 H6 整理代码与专项文档。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
+**当前进度（2026-12-16）**　[P2-A 至 P2-G](#p2-数据库默认入口) 已完成分阶段实施与模拟器验证。[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。H3 [同版本主清单](ChatRegressionP2H3Results.md) 首轮 95/101，复测后各项末次 101/101，原生金额对照单列。H5 三轮百万行性能达标。H6 已完成启动复核、转场修复、仓储整理和专项文档，最终宿主 423/423，定向 UI 9/9，跨进程及金额菜单 5/5。下一步 H7 版本冻结与最终验收。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
 
 ## P0 追加实施与追踪
 
@@ -445,7 +445,7 @@ iPhone 17 Pro 复测轮包含上述 414 项宿主和 4 项 UI，结果包合计 
 
 ### P2-H · 统一验收与架构收尾
 
-本轮按 H1 → H4 → H2 → H3 → H5 推进。每阶段按模拟器实际执行的测试方法记录，保留首次失败。定向验收与 H3 同一构建的主清单分别统计。继续使用自有 v5 库和模拟后台，P2 以前的开发数据不导入，P2 启用后的新数据不得通过删库修复。
+本轮按 H1 → H4 → H2 → H3 → H5 → H6 推进。每阶段按模拟器实际执行的测试方法记录，保留首次失败。定向验收与 H3 同一构建的主清单分别统计。继续使用自有 v5 库和模拟后台，P2 以前的开发数据不导入，P2 启用后的新数据不得通过删库修复。
 
 | 阶段 | 交付 | 状态 |
 |---|---|---|
@@ -453,8 +453,8 @@ iPhone 17 Pro 复测轮包含上述 414 项宿主和 4 项 UI，结果包合计 
 | H4 | 统一测试入口、剪贴板隔离、规模开关与分组报告 | 宿主与冒烟通过 |
 | H2 | 数据完整性、事务回滚、组合故障与恢复 | 宿主与定向交互通过 |
 | H3 | 同一版本完整聊天 UI 和设备适配回归 | 主清单复测通过，原生对照见 H3-D |
-| H5 | Release 性能及资源复核 | 分阶段验证完成，首次启动耗时及转场警告继续跟踪 |
-| H6 | 代码整理与专项文档 | A 至 F 通过，G 最终复查中 |
+| H5 | Release 性能及资源复核 | 已完成，启动和转场复核见 H6 |
+| H6 | 代码整理与专项文档 | A 至 G 已完成，首次启动保留分段基线 |
 | H7 | 版本冻结及验收结论 | 后续 |
 
 #### H1 · 架构核查和注销时的发送任务
@@ -773,6 +773,72 @@ iPhone 14 Debug 应用 `680f1a4574db`、宿主 `ffd50c2c214c`、UI 测试 `1cf95
 新增[接入指南](ChatIMIntegrationGuide.md)，两类后台经同一个账号会话入口注入。明确客户端 ID、用户与会话映射、确认与回执、增量与历史、媒体映射、取消和授权过期。向远端上报已读、自动续期仍为预留能力，普通启动继续走模拟端。核对模块 README 和两份指南的相对链接。
 
 H6-D 构建在 iPhone 14 再次执行 `--profile core`，40/40，0 失败、0 跳过、0 遗漏，验证模拟端和测试适配器的能力组合、回执顺序、重复页、结果未知及中断传输。未接入真实 SDK、服务器或生产凭证。
+
+##### H6-G · 构建、交互与首屏定位复查
+
+H6-D 冻结包的 iPhone 17 Pro 首屏、两种粘贴、混合草稿恢复与发送、取消侧滑、失败重试、文本菜单、搜索重开和会话管理 9/9。iPhone 14 完整宿主首轮 421/422，0 跳过、0 遗漏，转场警告为 0。并行执行另一台模拟器 UI 和 Release 编译时，`ChatHistoryTests.normalEntryKeepsEveryVisibleFrameAtBottom()` 出现 56 条偏移断言，均为同一个用例，偏差 49.33 点。此前历史记录中有同一用例失败。
+
+原 Debug 包单独重复 5 次有 2 次复现，开启 `-chat-debug-logs true` 再跑两组各 8 次，分别有 4 次和 5 次复现。按每次启动的可见帧记录核对，未将最后一轮通过视为整组通过。布局日志显示手势、拖动、减速均未发生，首个快照已贴底，列表可见后 UIKit 的滚动动画又把偏移写回旧位置。例如底部为 4,049.67 点，动画完成时偏移 3,998.33 点，自适应测量后仍差 51.33 点。
+
+[首次定位](../Demo/Demo/Features/Chat/Views/Chat/ConversationInitialPresentation.swift)仅在尚未展示、已有首批数据且列表正在执行滚动动画时结束旧动画，重新采样最终位置，仍需连续两帧布局一致。未改原测试的立即推入、每帧小于 1 点及至少 30 个可见帧的断言。新增受控滚动用例，同时检查首屏贴底和可见后主动滚动仍生效。
+
+修复后 Debug 应用 `b15834bdce49`、宿主 `8b65c3b1dad9`、UI 测试 `1cf950971d8c`，Release 应用 `b7881e008ea2`、宿主 `bd2267435065`、UI 测试 `4d1bea849fa5`。逐帧原用例和受控动画用例各运行 10 次，全部通过。xcresult 以方法计 2/2，另核对每个方法的 10 条启动记录及全组零问题。复跑用完整方法名，保留括号。
+
+```sh
+xcodebuild -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$PHONE" \
+  -parallel-testing-enabled NO -test-iterations 10 -test-repetition-relaunch-enabled NO \
+  '-only-testing:DemoTests/ChatHistoryTests/normalEntryKeepsEveryVisibleFrameAtBottom()' \
+  '-only-testing:DemoTests/ChatHistoryTests/initialPresentationDiscardsOnlyHiddenScrollAnimation()' \
+  test-without-building
+```
+
+**最终 Release 复核**使用专用 iPhone 17 Pro。百万行各轮 25/25，P95 单位毫秒。独立轮在本轮其他构建与测试结束后执行，无意将并行负载差异归因于单一因素。
+
+| 环境 | 首页 | 历史 | 写入 | 增量检索 | 千会话全量订阅 | 五个联系人订阅 |
+|---|---:|---:|---:|---:|---:|---:|
+| 并行 Debug 构建 | 0.52 | 0.26 | 1.05 | 81.27 | 48.70 | 0.53 |
+| 独立复测 | 0.35 | 0.21 | 0.56 | 66.76 | 9.89 | 0.48 |
+
+`deep` 2/2，十万条 5,000 页共 1.065 秒，查询 P95 为 0.255 毫秒，六个锚点最大偏移均为 0 点。`interaction` 1/1，20 次进出与发送、100 次同步输入，退出后页面和时间线释放。`endurance` 1/1，40 轮切换、收发 2,000 条，五次内存采样均为 57 MiB。这三组与 Debug 构建时段有重叠，用于功能和预算复核。
+
+**最终包启动复核**沿用 A 的计时和交互条件，三组独立百万行账号的准备、启动 UI 和清理各 1/1，九次启动的账号服务均早于窗口就绪。单位为毫秒。
+
+| 运行条件 | 首次至应用回调 | 首次目录 | 首次可输入 | 重启两次 |
+|---|---:|---:|---:|---|
+| 并行 Debug 构建 | 2,097 | 327 | 3,730 | 2,354 / 2,019 |
+| 独立复测 1 | 2,047 | 315 | 3,413 | 2,256 / 2,177 |
+| 独立复测 2 | 1,852 | 228 | 3,051 | 1,968 / 2,250 |
+
+首次可输入中位数为 3,413 毫秒，六次重启中位数为 2,213 毫秒。首次至应用回调中位数为 2,047 毫秒，回调至可输入为 1,365 毫秒。与 H5-G 历史记录相比，首次总耗时中位数比 H5 低 886 毫秒，比 P2-E 高 259 毫秒。三组样本中首组与编译重叠，后两组独立执行。保留分段数据供后续同负载比较，无法据此保证首次启动在所有设备上的耗时。
+
+**最终 Debug 复跑**使用同一份测试包。`RUN` 是冻结的 Debug 测试清单，`PHONE` 和 `PRO` 分别是专用 iPhone 14、iPhone 17 Pro 模拟器标识，`OUT` 是本轮新建的输出目录。粘贴测试使用隔离样例。
+
+```sh
+python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" \
+  --profile host --isolate-paste --output "$OUT/host"
+python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PRO" \
+  --output "$OUT/ui" --isolate-paste --group smoke \
+  --test ConversationNavigationUITests/testCreateSendSearchAndReopen \
+  --test ConversationNavigationUITests/testManageConversationAndConfirmDeletion \
+  --test ChatMessageMenuUITests/testFailureMenuRetriesSameMessage \
+  --test ChatFullscreenUITests/testCancelledBackSwipePreservesDraftAndHistory \
+  --test ChatDraftUITests/testMixedMediaDraftRestoresAfterRelaunchAndCanPreviewAndSend \
+  --test ChatMessageMenuUITests/testTextCopyDeleteCancelAndSelection
+xcodebuild -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$PHONE" \
+  -parallel-testing-enabled NO -resultBundlePath "$OUT/restart.xcresult" \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testAccountRoundTripAcrossProcesses \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testInterruptedSendRecoversOnceAcrossRelaunches \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testTextMessagePersistsAcrossProcessRestart \
+  -only-testing:DemoUITests/ChatDatabaseUITests/testDraftAfterBackgroundAndRelaunch \
+  -only-testing:DemoUITests/ChatMoneyComparisonUITests/testAmountCopyAndDismissal \
+  test-without-building
+```
+
+iPhone 14 的完整宿主 423/423，iPhone 17 Pro 的首屏及粘贴 3/3、其余交互 6/6。两组脚本结果均为 0 失败、0 跳过、0 遗漏，核对 xcresult 计数一致。首屏和双向排版下的粘贴、媒体草稿重开及发送、取消侧滑、失败重试、文本菜单、发送搜索重开和会话管理均通过。
+
+iPhone 14 单独执行 5/5，0 失败、0 跳过，覆盖跨进程账号往返、后台草稿恢复、发送中断多次重启只恢复一次、文本持久化，以及金额换算菜单出现、复制和收起。最终宿主和上述 UI 日志均未出现 UIKit 未配对转场或 SQLite 在用文件删除警告。Debug 和 Release 的应用与测试二进制摘要复核一致。脚本单测 11/11，两份指南相对链接均有效。
+
+H6 使用 iOS 26.5 模拟器，实际 IM 仍由模拟端提供。未重跑 H3 全部 101 项、长时持续收发或真机验证。H7 冻结时按同一构建重新验收，保留启动分段、历史失败和系统金额菜单的独立结论。
 
 ## 后续工作计划
 
