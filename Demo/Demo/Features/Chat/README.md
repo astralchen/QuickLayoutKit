@@ -3,6 +3,7 @@
 `Chat` 是 Demo 内独立的一对一聊天页面，用来演示 QuickLayout、ListKit、AppLocalization、iOS 26 UIKit Liquid Glass、文本、音频、照片/视频、文件和网页链接消息与语音输入的组合使用。页面不复用或修改已有的 `UICollectionView` / `UITableView` 消息示例，也不为 QuickLayoutKit 增加公共 API。
 
 - [数据库、消息与媒体维护指南](../../../../Docs/ChatDatabaseGuide.md)
+- [第三方 IM 与自建后台接入指南](../../../../Docs/ChatIMIntegrationGuide.md)
 
 ## 会话列表与导航
 

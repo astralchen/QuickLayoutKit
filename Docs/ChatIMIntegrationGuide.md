@@ -1,0 +1,54 @@
+# 第三方 IM 与自建后台接入指南
+
+聊天页面使用本地消息和目录观察。默认实现仍是 [MockIMProvider](../Demo/Demo/Features/Chat/Transport/MockIMProvider.swift)。两种外部后台共用 [IMProvider 协议](../Demo/Demo/Features/Chat/Transport/IMProvider.swift)，无需改变气泡、编辑器或数据库结构。本页描述已有接口与待实现的生产接入职责。仓库没有集成真实厂商 SDK、服务地址或生产凭证。
+
+## 在账号入口注入
+
+每次登录创建一个适配器实例。使用 [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) 串行切换，等待旧账号关闭。传入同一已登录账号会复用原环境，切换供应商时先显式注销。不同服务下同名用户如果身份不同，宿主应给账号 ID 加入服务和租户范围，避免复用旧游标。
+
+```swift
+@MainActor
+func openChat(account: String, provider: any IMProvider, credential: Data?) async throws {
+    // 适配器实现 IMAuthentication 时须提供凭证。旧账号退出和新账号连接由会话协调。
+    _ = try await ChatEnvironment.session.login(
+        account: account, transport: provider, credential: credential
+    )
+}
+```
+
+当前为一对一模型。出站发送者为登录账号，入站发送者须等于会话 ID。服务端 ID 和客户端 ID 非空，若提供序号则必须为正。Demo 列表只映射 `ChatContact` 中的联系人，真实接入还要实现账号和联系人映射，不能直接把群聊 ID 当作联系人。使用 `await ChatEnvironment.session.logout()` 结束登录。临时断线调用服务的 `disconnect()` 和 `reconnect()`，保留草稿、队列和补拉进度。
+
+| 业务入口 | 第三方 SDK 适配 | 自建服务适配 |
+|---|---|---|
+| `connect / disconnect` | 绑定本次登录的 SDK 回调，解绑旧监听 | 建立或关闭该账号的连接与事件订阅 |
+| `send` | 保存客户端请求与 SDK 消息 ID 的对应关系 | 以客户端 ID 提交消息，持久化后返回稳定服务端 ID |
+| `lookup` | 用客户端 ID 查询发送结果 | 按账号和客户端 ID 查询原确认 |
+| `changes` | 将同步令牌和离线页映射为 `IMBatch` | 按不透明游标返回增量页，不跨账号复用 |
+| `events` | 将回调按顺序写入单一 `AsyncStream<IMEvent>` | 将推送数据映射为消息、回执、输入状态、连接和补拉通知 |
+
+## 消息与同步规则
+
+- `IMSendRequest` 含会话、发送者、客户端 ID、语义正文、时间和可选资源映射。时间使用毫秒。一个客户端 ID 对应同一个请求。返回的 `IMEnvelope.request` 必须匹配该请求，服务端 ID、序号和服务端时间放在信封字段。接受确认、送达和阅读分别处理。
+- `IMBody` 支持文本、富文本、内容本地化键及带类型和版本的扩展载荷。模拟回复关联字段由模拟端使用。第三方不支持自定义载荷时应明确拒绝或在适配层约定可逆编码。
+- 每次启动先订阅事件，再连接、补拉、恢复在途任务并继续发送。普通事件只有一个消费者。重连需要处理重复、乱序和先推送后确认。窗口只观察本地库，不分别订阅厂商事件。
+- `changes(after:limit:)` 非空页必须给出未重复的下页游标，最后返回空页。消息与游标同事务提交。支持连续序号时还要保证会话内序号有效。历史页限定原会话，使用独立向前游标，最后一页可返回空游标。两种游标不能混用。
+- 连接失败、明确拒绝、未知发送结果分别映射到 `offline`、`rejected` 和 `unknownResult`。只有能够确定未提交时才返回离线。无法确定是否提交时先查询或补拉，缺少幂等保障时禁止自动重复提交未知结果。
+
+## 能力协商
+
+| 能力 | 使用条件与限制 |
+|---|---|
+| `idempotentSend`、`lookup` | 仅在服务保证相同客户端 ID 去重、可查询时分别声明。缺少查询能力时实现仍须满足协议，可抛出 `unsupported`。 |
+| `continuousSequence`、`IMHistoryTransport` | 只有两者同时成立时才自动补齐会话缺口。无连续序号的服务保持增量游标和已存消息排序，不虚构序号。 |
+| `receipts` | 通过 `delivered`、`read` 推进发件状态。向远端上报已读的 `IMReceiptTransport.markRead` 为预留接口，当前详情更新本地已读。 |
+| `IMAuthentication` | 环境负责登录与注销，授权失效事件停止旧服务并退出会话。`refreshCredential` 已预留，自动续期策略由接入方补充。凭证不要写入聊天主库或日志。 |
+| `IMMediaTransport` | 以同账号稳定资源 ID 上传，下载写入指定临时文件，响应取消。资源映射覆盖原图、缩略图、实况配对等所有实际引用，远端 ID 不得是本地路径。 |
+| `localMedia` | 仅用于共享本地目录的模拟端，外部适配器不得声明。 |
+
+`history`、`authentication`、`mediaTransfer` 由实际遵循的协议推导。接入时先固定能力，再核对服务端和客户端行为。账号退出后取消网络操作，丢弃旧回调。完整上传后才提交消息，下载失败不得推进对应增量游标。
+
+## 接入验收顺序
+
+1. 运行 `python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile core --output "$OUT/core"`。对照 `ChatProviderContractTests`、`ChatTransferTests` 和 `ChatAccountTests`，核对功能子集、失联确认、重复页、缺口、鉴权和媒体取消。
+2. 将新适配器注入独立测试账号，分别测试断线前后、进程重开、上传中断、推送重放以及 A → B → A。检查消息身份、未读、同步游标、发件队列和文件引用。项目内契约测试使用模拟服务和测试替身，真实后台需要单独联调。
+3. 使用完整宿主与聊天 UI 清单复核可见顺序、草稿恢复、发送重试、预览和长按菜单。记录服务版本、能力集合、测试账号范围和未覆盖项。切换回模拟端应使用独立账号，保留原库供核对。
