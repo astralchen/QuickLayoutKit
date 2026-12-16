@@ -88,6 +88,52 @@ def results(bundle, log):
     return {"devices": tree["devices"], "database": True, "tests": rows, "issues": issues}
 
 
+def summary(available, reports):
+    """按传入的执行顺序汇总固定清单，不把跨设备抽测当作补跑或整体通过。"""
+    timeline = {name: [] for name in available}
+    sources = []
+    errors = []
+    for index, path in enumerate(reports, 1):
+        data = json.loads(path.read_text())
+        if data.get("database") is not True or len(data["devices"]) != 1:
+            sys.exit(f"仅接受单台模拟器数据库入口报告 {path}")
+        device = data["devices"][0]
+        if device["platform"] != "iOS Simulator":
+            sys.exit(f"不能将其他平台计入模拟器结果 {path}")
+        sources.append(f"| {index} | {path.parent.name}/{path.stem} | {device['modelName']} | {device['osVersion']} |")
+        if not data["tests"] or data["issues"]:
+            errors.append(f"第 {index} 组缺少用例或存在宿主问题 {data['issues']}")
+        for name, row in data["tests"].items():
+            if name not in timeline:
+                sys.exit(f"清单外用例 {name} 请单独记录")
+            status = {"Passed": "通过", "Failed": "失败", "Skipped": "跳过"}.get(row["result"], "未确认")
+            if not row["marker"]:
+                status += "（无入口标记）"
+            if group(name) == "pad" and not device["modelName"].startswith("iPad"):
+                status += "（非 iPad）"
+            timeline[name].append((index, status))
+
+    first = sum(1 for runs in timeline.values() if runs and runs[0][1] == "通过")
+    final = sum(1 for runs in timeline.values() if runs and runs[-1][1] == "通过")
+    print("# P2-G 聊天 UI 逐项回归\n")
+    print(f"共 {len(available)} 项。首轮通过 {first} 项，按每项最后一次执行通过 {final} 项。"
+          "仅计入具备数据库入口标记的通过结果，未执行项保留在原清单中。组号按汇总参数排列。\n")
+    print("本表仅统计传入的主清单结果。跨设备补测、金额换算差异和各组构建版本见"
+          "[实施记录](ChatDatabaseAndIMImplementation.md#p2-g--完整聊天功能与交互回归)。\n")
+    print("| 组号 | 结果组 | 模拟器 | 系统 |")
+    print("|---:|---|---|---|")
+    print("\n".join(sources))
+    print("\n| 测试类 | 方法 | 执行组及结果 |")
+    print("|---|---|---|")
+    for name, runs in timeline.items():
+        suite, method = name.split("/")
+        history = " → ".join(f"{index} {status}" for index, status in runs)
+        print(f"| {suite} | {method} | {history or '未执行'} |")
+    for error in errors:
+        print(f"\n{error}")
+    return int(bool(errors) or final != len(available))
+
+
 def main():
     groups = {}
     available = inventory()
@@ -95,6 +141,7 @@ def main():
         groups.setdefault(group(name), []).append(name)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--summary", type=Path, nargs="+", help="依次传入首轮和补测 JSON，输出逐项 Markdown")
     parser.add_argument("--run", type=Path, help="Demo build-for-testing 生成的 xctestrun")
     parser.add_argument("--device", help="模拟器 UDID")
     parser.add_argument("--output", type=Path)
@@ -102,6 +149,12 @@ def main():
     parser.add_argument("--test", action="append", help="单独复测，格式为 测试类/方法名")
     parser.add_argument("--allow-save", action="store_true", help="允许向专用模拟器相册保存实况和 GIF")
     args = parser.parse_args()
+    if args.summary:
+        if args.list or args.run or args.device or args.output or args.group or args.test or args.allow_save:
+            parser.error("--summary 只读取已有报告，请单独调用")
+        if len(set(path.resolve() for path in args.summary)) != len(args.summary):
+            parser.error("同一份报告不能重复汇总")
+        return summary(available, args.summary)
     if args.list:
         for key, names in sorted(groups.items()):
             print(key, len(names))

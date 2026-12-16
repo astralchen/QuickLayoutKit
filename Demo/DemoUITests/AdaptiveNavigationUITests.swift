@@ -370,12 +370,18 @@ final class AdaptiveNavigationUITests: XCTestCase {
         defer {
             if window.frame.width < 720 { resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8)) }
         }
-        waitFor(app) { window.frame.width < 720 }
+        // 系统窗口先变窄，分栏转场与键盘避让随后完成。同时等待实际命中，失败时也保留现场。
+        let row = app.cells["chats.row.demo.chat"]
+        let compact = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            window.frame.width < 720 && editor.isHittable && !(row.exists && row.isHittable)
+        }, object: app)
+        let result = XCTWaiter.wait(for: [compact], timeout: 10)
+        capture(app, "聊天-系统窄窗口")
+        XCTAssertEqual(result, .completed, "窗口 \(window.frame)，输入框 \(editor.frame)")
+        XCTAssertLessThan(window.frame.width, 720)
         XCTAssertEqual(editor.value as? String, "Window draft")
         XCTAssertTrue(editor.isHittable)
-        let row = app.cells["chats.row.demo.chat"]
         XCTAssertFalse(row.exists && row.isHittable)
-        capture(app, "聊天-系统窄窗口")
         resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8))
         // 部分系统会将拖动吸附到窄窗口，在没有越过双栏阈值时使用系统放大按钮。
         if window.frame.width <= 760 {

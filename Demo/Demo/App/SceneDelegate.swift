@@ -32,6 +32,32 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         }
         #endif
         let window = UIWindow(windowScene: windowScene)
+        #if DEBUG && targetEnvironment(simulator)
+        // 金额识别对照专用。使用独立根控制器，排除聊天气泡、菜单代理和数据库的影响。
+        if #available(iOS 16, *), ProcessInfo.processInfo.arguments.contains("-chat-native-money-control") {
+            let controller = UIViewController()
+            controller.view.backgroundColor = .systemBackground
+            let text = UITextView()
+            text.accessibilityIdentifier = "chat.control.money"
+            text.isEditable = false
+            text.isSelectable = true
+            text.isScrollEnabled = false
+            text.font = .preferredFont(forTextStyle: .body)
+            text.dataDetectorTypes = [.phoneNumber, .link, .address, .calendarEvent, .flightNumber,
+                                      .shipmentTrackingNumber, .money, .physicalValue]
+            text.text = "€18.50"
+            controller.view.addSubview(text)
+            text.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                text.centerXAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.centerXAnchor),
+                text.centerYAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.centerYAnchor)
+            ])
+            window.rootViewController = controller
+            self.window = window
+            window.makeKeyAndVisible()
+            return
+        }
+        #endif
         if windowScene.traitCollection.userInterfaceIdiom == .pad {
             let split = PadSplitViewController()
             if #available(iOS 17, *) { window.rootViewController = split }

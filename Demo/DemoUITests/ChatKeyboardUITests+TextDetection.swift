@@ -3,6 +3,9 @@ import XCTest
 
 private let logger = Logger(subsystem: "Demo.UITests", category: "ChatKeyboardUITests+TextDetection")
 
+private let moneySample = "€18.50"
+private let moneyActions = ["USD", "CNY", "Currency", "Convert", "¥", "US$"]
+
 extension ChatKeyboardUITests {
     @MainActor func testDetectedPhoneMenu() throws {
         try verifyDetectedItem("+1 (202) 555-0147", name: "phone", tap: false,
@@ -25,8 +28,7 @@ extension ChatKeyboardUITests {
     }
 
     @MainActor func testDetectedMoneyConversion() throws {
-        try verifyDetectedItem("€18.50", name: "money", tap: true,
-                               expected: ["USD", "CNY", "Currency", "Convert", "¥", "US$"])
+        try verifyDetectedItem(moneySample, name: "money", tap: true, expected: moneyActions)
     }
 
     @MainActor func testDetectedUnitConversion() throws {
@@ -41,21 +43,7 @@ extension ChatKeyboardUITests {
         app.launchArguments += ["-imessage-basic-history", "-AppleLanguages", "(en)",
                                 "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
-        let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
-        XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
-        for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
-        XCTAssertTrue(route.waitForExistence(timeout: 5))
-        route.tap()
-        app.openAlexFromInbox()
-        let editor = app.textViews["imessage.composer.text"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
-        editor.tap()
-        editor.typeText(text)
-        app.buttons["imessage.composer.send"].tap()
-        let body = app.descendants(matching: .any).matching(identifier: "imessage.message.text")
-            .matching(NSPredicate(format: "label == %@", text)).firstMatch
-        XCTAssertTrue(body.waitForExistence(timeout: 5), app.debugDescription)
-        app.collectionViews["imessage.timeline"].swipeDown()
+        let body = openSentText(text, in: app)
         let target = body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         if tap { target.tap() } else { target.press(forDuration: 1.2) }
         // 检查系统生成的操作或换算结果，不点击拨号、添加日历等有副作用的最终动作。
@@ -77,3 +65,75 @@ extension ChatKeyboardUITests {
         XCTAssertTrue(recognized, "System did not expose the expected \(name) action on this runtime")
     }
 }
+
+/// 聊天对照与原有数据检测用例共用发送和定位路径，避免改变原用例的正文、坐标或断言。
+@MainActor private func openSentText(_ text: String, in app: XCUIApplication) -> XCUIElement {
+    let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
+    XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
+    for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
+    XCTAssertTrue(route.waitForExistence(timeout: 5))
+    route.tap()
+    app.openAlexFromInbox()
+    let editor = app.textViews["imessage.composer.text"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    editor.tap()
+    editor.typeText(text)
+    app.buttons["imessage.composer.send"].tap()
+    let body = app.descendants(matching: .any).matching(identifier: "imessage.message.text")
+        .matching(NSPredicate(format: "label == %@", text)).firstMatch
+    XCTAssertTrue(body.waitForExistence(timeout: 5), app.debugDescription)
+    app.collectionViews["imessage.timeline"].swipeDown()
+    return body
+}
+
+#if targetEnvironment(simulator)
+/// 每个手势都在新进程中执行。保留识别前后层级和截图，Link 不能代替换算操作或结果。
+final class ChatMoneyComparisonUITests: XCTestCase {
+    @MainActor func testNativeTextView() { compare(native: true) }
+    @MainActor func testChatBubble() { compare(native: false) }
+
+    @MainActor private func compare(native: Bool) {
+        continueAfterFailure = false
+        let source = native ? "UITextView" : "Chat"
+        let predicate = NSCompoundPredicate(orPredicateWithSubpredicates: moneyActions.map {
+            NSPredicate(format: "label CONTAINS[cd] %@", $0)
+        })
+        var converted = false
+        for tap in [true, false] {
+            let gesture = tap ? "点击" : "长按"
+            let app = native ? XCUIApplication() : XCUIApplication.chatRegression()
+            app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
+            app.launchArguments.append(native ? "-chat-native-money-control" : "-imessage-basic-history")
+            app.launch()
+            // 整段金额被识别后 UIKit 会将 UITextView 暴露为 Link，按标识定位并继续校验原文。
+            let body = native ? app.descendants(matching: .any)["chat.control.money"] : openSentText(moneySample, in: app)
+            XCTAssertTrue(body.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(body.label == moneySample || body.value as? String == moneySample, app.debugDescription)
+            let link = app.links.matching(NSPredicate(format: "label CONTAINS %@", moneySample)).firstMatch
+            let linked = link.waitForExistence(timeout: 3)
+            let before = app.debugDescription
+            let target = body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            if tap { target.tap() } else { target.press(forDuration: 1.2) }
+            let action = app.descendants(matching: .any).matching(predicate).firstMatch
+            let found = action.waitForExistence(timeout: 5)
+            let result = found ? action.label : "无换算操作"
+            print("金额对照 \(source) \(gesture) Link=\(linked) result=\(result)")
+            let after = app.debugDescription
+            for line in after.components(separatedBy: "\n") where !before.contains(line) &&
+                (line.contains("Button,") || line.contains("MenuItem,") || line.contains("StaticText,")) {
+                print("金额操作 \(source) \(gesture) \(line.trimmingCharacters(in: .whitespaces))")
+            }
+            let hierarchy = XCTAttachment(string: before + "\n---\n" + after)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            for evidence in [hierarchy, screenshot] {
+                evidence.name = "\(source) \(gesture) \(result)"
+                evidence.lifetime = .keepAlways
+                add(evidence)
+            }
+            converted = converted || found
+            app.terminate()
+        }
+        XCTAssertTrue(converted, "\(source) 点击与长按均未显示预期换算操作或结果")
+    }
+}
+#endif

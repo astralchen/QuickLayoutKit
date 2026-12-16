@@ -326,7 +326,15 @@ extension ComposerView {
         let contentLimit = attachmentHeight + fiveLineHeight + verticalInset * 2
         // 多附件不能把整页推出窗口；超过可见预算后仍由原 UITextView 滚动编辑。
         let viewportLimit = availableViewportHeight.map { height in
-            max(44, min(height * 0.42, height - 96) - documentActionHeight - mediaDraftAdditionalHeight)
+            let preferred = height * 0.42
+            let hardLimit = height - 96
+            // 纯文本离五行只差不到半行时，容纳完整的首行，避免键盘上方出现被截断的字形。
+            // 仍为消息区预留原有空间，附件、媒体草稿及更矮的窗口沿用原有上限。
+            if textAttachments.isEmpty, !hasVisibleMediaDraft, contentLimit <= hardLimit,
+               contentLimit > preferred, contentLimit - preferred <= font.lineHeight / 2 {
+                return contentLimit
+            }
+            return max(44, min(preferred, hardLimit) - documentActionHeight - mediaDraftAdditionalHeight)
         } ?? contentLimit
         let maximumHeight = min(contentLimit, viewportLimit)
         let measuredHeight = measuredContentHeight + verticalInset * 2

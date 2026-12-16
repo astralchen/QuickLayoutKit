@@ -55,6 +55,30 @@ struct ChatFullscreenLayoutTests {
         }
     }
 
+    /// 根据当前字体构造略低于五行的可用高度，确保修复不依赖特定机型或屏幕宽度。
+    @Test func plainDraftFitsFiveWholeLinesNearViewportLimit() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let composer = ComposerView(frame: CGRect(x: 0, y: 0, width: 360, height: 60))
+        composer.configure(strings: ConversationPreviewData.composerStrings)
+        composer.layoutIfNeeded()
+        let editor = composer.textView
+        editor.text = (1...8).map { "Line \($0)" }.joined(separator: "\n")
+        composer.textViewDidChange(editor)
+        let fullHeight = composer.currentInputHeight
+        let lineHeight = try #require(editor.font).lineHeight
+        let height = (fullHeight - lineHeight / 4) / 0.42
+        composer.updateAvailableViewportHeight(height)
+        #expect(abs(composer.currentInputHeight - fullHeight) <= 0.5)
+        #expect(editor.isScrollEnabled)
+        // 更矮的窗口依然限制输入框高度，不能为了五行挤走消息列表。
+        let compact = fullHeight + 80
+        composer.updateAvailableViewportHeight(compact)
+        #expect(composer.currentInputHeight <= compact - 96)
+        #expect(editor.isScrollEnabled)
+        composer.updateAvailableViewportHeight(height)
+        #expect(abs(composer.currentInputHeight - fullHeight) <= 0.5)
+    }
+
     @Test func wrappedDraftLeavesClearMarginsWhenTheKeyboardIsVisible() async throws {
         guard #available(iOS 26.0, *) else { return }
         let fixture = try Fixture(messageCount: 0)
