@@ -10,6 +10,19 @@ import UniformTypeIdentifiers
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatPasteTests {
+    /// 仅在脚本指定的专用模拟器中预置本应用的样例，避免保存旧值时读取外部剪贴板。
+    private func testPasteboard() -> UIPasteboard {
+        let board = UIPasteboard.general
+        #if targetEnvironment(simulator)
+        let env = ProcessInfo.processInfo.environment
+        if let device = env["QLK_CHAT_PASTE_DEVICE"], !device.isEmpty, device == env["SIMULATOR_UDID"] {
+            board.setItems([[UTType.utf8PlainText.identifier: "Chat paste fixture"]], options: [.localOnly: true])
+            print("已准备专用模拟器粘贴样例")
+        }
+        #endif
+        return board
+    }
+
     @Test func realWindowPureURLPasteReplacesSelectionAndKeepsFocus() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -19,7 +32,7 @@ struct ChatPasteTests {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = page
         window.makeKeyAndVisible()
-        let pasteboard = UIPasteboard.general
+        let pasteboard = testPasteboard()
         let original = pasteboard.items
         pasteboard.string = "https://example.invalid/path"
         let change = pasteboard.changeCount
@@ -59,7 +72,7 @@ struct ChatPasteTests {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = page
         window.makeKeyAndVisible()
-        let pasteboard = UIPasteboard.general
+        let pasteboard = testPasteboard()
         let originalItems = pasteboard.items
         var ownedPasteboardChange: Int?
         defer {

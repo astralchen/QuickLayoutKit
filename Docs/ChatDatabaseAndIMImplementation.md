@@ -450,7 +450,7 @@ iPhone 17 Pro 复测轮包含上述 414 项宿主和 4 项 UI，结果包合计 
 | 阶段 | 交付 | 状态 |
 |---|---|---|
 | H1 | 核查数据来源、发送及订阅生命周期、调试入口和依赖 | 定向验证通过 |
-| H4 | 统一测试入口、剪贴板隔离、规模开关与分组报告 | 待实施 |
+| H4 | 统一测试入口、剪贴板隔离、规模开关与分组报告 | 宿主与冒烟通过 |
 | H2 | 数据完整性、事务回滚、组合故障与恢复 | 待实施 |
 | H3 | 同一版本完整聊天 UI 和设备适配回归 | 后续 |
 | H5 | Release 性能及资源复核 | 后续 |
@@ -472,6 +472,32 @@ iPhone 17 Pro 复测轮包含上述 414 项宿主和 4 项 UI，结果包合计 
 **复现。** P2-G 固定包账号、服务、适配器、正文及两组菜单、恢复和传输共 8 套件 48/48。仅增强 `delayedConfirmationCannotFinishAfterStop()`，旧应用 0/1，适配器挂起发送后退出登录，再释放模拟确认，任务未收到取消信号。
 
 **修复后。** 应用 `19bb93309de0`。11 个宿主套件 56/56，覆盖原 8 套件以及持久化草稿、媒体、交互。验证旧服务拒绝新提交，收到取消的模拟适配器仍返回成功时，原发件任务不会被迟到确认清除。UI 3/3，实际完成发送中强退两次重启、混合媒体草稿重启预览发送和菜单复制、取消、选词、删除。共 59/59，0 失败、0 跳过。
+
+#### H4 · 模拟器回归自动化
+
+基于 H1 `0c2b394`，不改应用。扩展 [回归脚本](../Scripts/test-chat-regression.py)。`--list` 离线列出清单，运行时检查模拟器标识、运行时、手机和平板分组，必要时启动指定设备。每组输出日志、xcresult 和 JSON，输出目录另有 `report.md`。核对设备、实际执行集合、跳过、重复、未识别节点、命令退出码以及聊天 UI 的逐项数据库标记。参数化测试按方法统计，清单外的普通文本框不要求数据库标记。命令异常、零执行、漏测、重复、跳过、缺少标记或断言失败均返回非零状态。
+
+| 参数 | 范围 |
+|---|---|
+| `--profile smoke` | 首屏、中文网址粘贴与大字 RTL 粘贴 3 项 |
+| `--profile core` | 账号、数据库、服务契约、时间线、传输、草稿、正文 |
+| `--profile recovery` | 启动、账号、收发、回放、媒体、草稿、删除、索引和传输恢复 |
+| `--profile performance` | 开启规模参数运行十万条深分页。百万行 Release 继续使用 [专用脚本](../Scripts/test-chat-performance.sh) |
+| `--profile host` | 从 Swift 声明与扩展枚举宿主方法，包含 XCTest、Swift Testing，自动开启深分页 |
+| `--profile ui` 或 `--profile full` | iPhone 的 99 项 UI，full 先运行宿主。两者都含保存测试，需专用相册及 `--allow-save`。iPad 上用 `--group pad` 补齐另 2 项。多场景、真机语音另计 |
+| `--profile money` | 聊天金额 3 项与普通 UITextView 1 项分组，单独报告 |
+| `--group` 或 `--test` | 原有主清单分组和单项复跑入口，保留历史 JSON 的 `--summary` 用法 |
+
+**复跑。** 使用全新输出目录。仅对专用模拟器传入 `--isolate-paste`，该参数会替换测试设备剪贴板中的内容。脚本将指定设备标识传给测试进程，与当前模拟器匹配后用本机样例，不先读取外部内容。未传参的手工测试保留原行为。运行含粘贴的 smoke、host、ui、full 时建议使用该参数。没有修改系统权限。
+
+```sh
+python3 Scripts/test_chat_regression.py
+python3 Scripts/test-chat-regression.py --list --profile host
+python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile host --isolate-paste --output "$OUT/host"
+python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile smoke --isolate-paste --output "$OUT/smoke"
+```
+
+**阶段结果。** iPhone 14、iOS 26.5，应用 `19bb93309de0` 未变。宿主包 `c38322a25115` 单轮 416/416（Swift Testing 415、XCTest 1），0 失败、0 跳过、0 漏测。规模参数触发深分页 2 项，两个宿主粘贴样例均有独立日志。首轮 smoke 未隔离 UI 进程，读取原剪贴板后未进入应用，主动中止，报告记录失败 1、遗漏 2。将可选样例隔离扩展到 UI 进程，UI 包 `644ab2f595e6` 复跑 3/3，均有数据库标记，原有替换、删除、RTL 与首屏断言不变。输出目录重名时的启动被拒绝，不计测试次数。脚本离线测试 7/7，使用 P2-G 的 16 组原始 JSON 复算，Markdown 与既有主清单逐字一致。
 
 ## 后续工作计划
 

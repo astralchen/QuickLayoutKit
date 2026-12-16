@@ -56,7 +56,7 @@ def group(name):
     return "chat"
 
 
-def results(bundle, log):
+def results(bundle, log, host=False):
     tree = json.loads(subprocess.check_output(
         ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle]))
     # 每个方法单独检查标记。其他方法打印的标记不能作为该方法进入数据库的证据。
@@ -79,13 +79,18 @@ def results(bundle, log):
     for root in tree["testNodes"]:
         for name, status in cases(root):
             # Xcode 会把宿主安装或启动错误也写成 Test Case，不能计作已运行的方法。
-            if not re.fullmatch(r"\w+/test\w+", name):
+            if host:
+                name = name.split("(")[0]
+            if not re.fullmatch(r"\w+/\w+" if host else r"\w+/test\w+", name):
                 issues.append(name)
                 continue
             if name in rows:
-                sys.exit(f"同一结果包含重复方法 {name}")
-            rows[name] = {"result": status, "marker": name in marked}
-    return {"devices": tree["devices"], "database": True, "tests": rows, "issues": issues}
+                issues.append(f"同一结果包含重复方法 {name}")
+                continue
+            rows[name] = {"result": status}
+            if not host:
+                rows[name]["marker"] = name in marked
+    return {"devices": tree["devices"], "database": not host and NATIVE not in rows, "tests": rows, "issues": issues}
 
 
 def summary(available, reports):
@@ -101,8 +106,10 @@ def summary(available, reports):
         if device["platform"] != "iOS Simulator":
             sys.exit(f"不能将其他平台计入模拟器结果 {path}")
         sources.append(f"| {index} | {path.parent.name}/{path.stem} | {device['modelName']} | {device['osVersion']} |")
-        if not data["tests"] or data["issues"]:
+        if not data["tests"] or data["issues"] or data.get("missing") or data.get("unexpected"):
             errors.append(f"第 {index} 组缺少用例或存在宿主问题 {data['issues']}")
+        elif data.get("exitCode") and all(row["result"] == "Passed" for row in data["tests"].values()):
+            errors.append(f"第 {index} 组命令异常退出")
         for name, row in data["tests"].items():
             if name not in timeline:
                 sys.exit(f"清单外用例 {name} 请单独记录")
@@ -134,6 +141,164 @@ def summary(available, reports):
     return int(bool(errors) or final != len(available))
 
 
+PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money")
+CORE = {"ChatDatabaseTests", "ChatAccountTests", "ChatServiceTests", "ChatProviderContractTests",
+        "ChatTimelineTests", "ChatTransferTests", "ChatStoredDraftTests", "ChatTextDetectionTests"}
+RECOVERY = {"ChatDatabaseTests", "ChatAccountTests", "ChatRecoveryTests", "ChatMediaRecoveryTests",
+            "ChatStoredDraftTests", "ChatStoredInteractionTests", "ChatBootstrapTests",
+            "ChatMessageDeletionTests", "ChatSearchIndexTests", "ChatTransferTests"}
+MONEY = "ChatMoneyComparisonUITests/"
+NATIVE = MONEY + "testNativeTextView"
+
+
+def host_inventory():
+    """按声明所属类型合并扩展。参数化测试按方法核对，参数行不重复计数。"""
+    methods = set()
+    root = ROOT / "Demo/DemoTests"
+    # 真实语音、独立场景和百万行 Release 基准需要各自的设备或构建入口。
+    separate = {"ChatAudioRecognitionIntegrationTests", "ChatSceneTests", "ChatScaleTests"}
+    for file in sorted(root.glob("*.swift")):
+        if not file.stem.startswith(("Chat", "ConversationDirectoryTests", "ApplicationTests+Chat")):
+            continue
+        suite = None
+        pending = False
+        for line in file.read_text().splitlines():
+            declaration = re.match(r"^(?:final )?(?:class|struct|extension) (\w+Tests)\b", line)
+            if declaration:
+                suite = declaration[1]
+                pending = False
+            if not suite or suite in separate:
+                continue
+            if re.match(r"^\s*(?:@\w+\s+)*@Test\b", line):
+                pending = True
+            method = re.match(r"^\s*(?:@[^/]*?\s+)?func (\w+)\(", line)
+            if method and (pending or method[1].startswith("test")):
+                name = f"{suite}/{method[1]}"
+                if name in methods:
+                    sys.exit(f"请核对重复的宿主用例 {name}")
+                methods.add(name)
+                pending = False
+    return sorted(methods)
+
+
+def profile_groups(profile, groups):
+    """全量分为手机与平板两次调用，原生系统对照始终单列。"""
+    if profile == "smoke":
+        return {"smoke": groups["smoke"]}
+    if profile == "money":
+        return {"amount": ["ChatKeyboardUITests/testDetectedMoneyConversion",
+                           MONEY + "testChatBubble", MONEY + "testAmountCopyAndDismissal"],
+                "native": [NATIVE]}
+    result = {}
+    if profile != "ui":
+        suites = {"core": CORE, "recovery": RECOVERY, "performance": {"ChatDeepPagingTests"}}.get(profile)
+        methods = host_inventory()
+        if suites:
+            missing = suites - {name.split("/")[0] for name in methods}
+            if missing:
+                sys.exit(f"宿主清单缺少测试类 {sorted(missing)}")
+            methods = [name for name in methods if name.split("/")[0] in suites]
+        result["host"] = methods
+    if profile in ("ui", "full"):
+        result.update({key: names for key, names in groups.items() if key != "pad"})
+    return result
+
+
+def check_device(udid, selections):
+    """仅接受实际存在的 iOS 模拟器，避免整组运行后才发现运行时或机型错误。"""
+    devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+    for runtime, items in devices["devices"].items():
+        version = re.search(r"\.iOS-(\d+)-", runtime)
+        for device in items:
+            if not version or device["udid"] != udid:
+                continue
+            if int(version[1]) < 26:
+                sys.exit("聊天测试需要 iOS 26 或更新版本")
+            pad = ".iPad-" in device["deviceTypeIdentifier"]
+            for key, names in selections.items():
+                if key != "host" and any((group(name) == "pad") != pad for name in names):
+                    sys.exit("平板请单独使用 --group pad，手机版用例请使用 iPhone")
+            print("模拟器", device["name"], runtime, device["state"], flush=True)
+            subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True)
+            return
+    sys.exit("找不到指定的可用 iOS 模拟器")
+
+
+def selectors(names, host):
+    # 宿主整套按类运行，避免漏掉带参数的 Swift Testing 方法。共享类只选聊天扩展。
+    if not host:
+        return ["-only-testing:DemoUITests/" + name for name in names]
+    targets = {name + "()" if name.startswith("ApplicationTests/") else name.split("/")[0] for name in names}
+    return ["-only-testing:DemoTests/" + name for name in sorted(targets)]
+
+
+def evaluate(report, names, udid, host):
+    """按声明核对执行集合。跳过、宿主失败、设备错误、标记缺失均不能判定通过。"""
+    rows = report["tests"]
+    devices = report["devices"]
+    if len(devices) != 1 or devices[0].get("deviceId") != udid or devices[0].get("platform") != "iOS Simulator":
+        report["issues"].append("结果包与指定模拟器不符")
+    report["missing"] = sorted(set(names) - rows.keys())
+    report["unexpected"] = sorted(rows.keys() - set(names))
+    report["unmarked"] = sorted(name for name, row in rows.items()
+                                if not host and name != NATIVE and not row.get("marker"))
+    report["passed"] = sum(row["result"] == "Passed" for row in rows.values())
+    report["skipped"] = sum(row["result"] == "Skipped" for row in rows.values())
+    report["failed"] = len(rows) - report["passed"] - report["skipped"]
+    report["ok"] = bool(names and not report["exitCode"] and report["passed"] == len(rows)
+                        and not any(report[k] for k in ("issues", "missing", "unexpected", "unmarked")))
+
+
+def run_group(args, key, names):
+    target = args.output / key
+    host = key == "host"
+    env = dict(os.environ, TEST_RUNNER_CHAT_MENU_PHOTOS_WRITE=str(int(args.allow_save)))
+    if any(n.startswith("ChatDeepPagingTests/") for n in names):
+        env["TEST_RUNNER_QLK_CHAT_SCALE"] = "1"
+    env.pop("TEST_RUNNER_QLK_CHAT_PASTE_DEVICE", None)
+    paste_count = sum(name.startswith(("ChatPasteTests/realWindowP", "ChatAudioCardUITests/testNativeURLPaste"))
+                      for name in names)
+    if paste_count and args.isolate_paste:
+        env["TEST_RUNNER_QLK_CHAT_PASTE_DEVICE"] = args.device
+    log, bundle = target.with_suffix(".log"), target.with_suffix(".xcresult")
+    command = ["xcodebuild", "-xctestrun", args.run, "-destination",
+               f"platform=iOS Simulator,id={args.device}", "-parallel-testing-enabled", "NO",
+               "-collect-test-diagnostics", "never", "-resultBundlePath", bundle,
+               *selectors(names, host), "test-without-building"]
+    print(target, len(names), flush=True)
+    with log.open("x") as output:
+        code = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, env=env).returncode
+    try:
+        report = results(bundle, log, host)
+    except (subprocess.CalledProcessError, ValueError, KeyError) as error:
+        report = {"devices": [], "database": False, "tests": {}, "issues": [str(error)]}
+    report["exitCode"] = code
+    if args.isolate_paste and paste_count:
+        if log.read_text(errors="replace").count("已准备专用模拟器粘贴样例") != paste_count:
+            report["issues"].append("粘贴测试本地样例数量不符")
+    evaluate(report, names, args.device, host)
+    target.with_suffix(".json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+    print(key, "通过", report["passed"], "失败", report["failed"], "跳过", report["skipped"],
+          "遗漏", len(report["missing"]), "检查结果", report["ok"], flush=True)
+    return report
+
+
+def markdown(reports):
+    lines = ["# 聊天模拟器验证", "", "| 分组 | 通过 | 失败 | 跳过 | 漏测 | 核对 |", "|---|---:|---:|---:|---:|---|"]
+    details = []
+    for key, report in reports.items():
+        state = "通过" if report["ok"] else "需核查"
+        lines.append(f"| {key} | {report['passed']} | {report['failed']} | {report['skipped']} | "
+                     f"{len(report['missing'])} | {state} |")
+        details.append(f"## {key}（退出码 {report['exitCode']}）")
+        for d in report["devices"]:
+            details.append(f"{d['modelName']} · iOS {d['osVersion']} · {d['deviceId']}")
+        for field, label in (("issues", "异常"), ("missing", "遗漏"), ("unexpected", "清单外"), ("unmarked", "无数据库标记")):
+            details.extend(f"- {label} {item}" for item in report[field])
+        details.extend(f"- {row['result']} {name}" for name, row in sorted(report["tests"].items()))
+    return "\n".join(lines) + "\n\n" + "\n".join(details) + "\n"
+
+
 def main():
     groups = {}
     available = inventory()
@@ -141,58 +306,53 @@ def main():
         groups.setdefault(group(name), []).append(name)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true")
-    parser.add_argument("--summary", type=Path, nargs="+", help="依次传入首轮和补测 JSON，输出逐项 Markdown")
+    parser.add_argument("--summary", type=Path, nargs="+", help="依次传入主清单 JSON，输出逐项 Markdown")
     parser.add_argument("--run", type=Path, help="Demo build-for-testing 生成的 xctestrun")
-    parser.add_argument("--device", help="模拟器 UDID")
+    parser.add_argument("--device", help="专用模拟器 UDID")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--profile", choices=PROFILES, help="ui/full 使用 iPhone，iPad 另跑 --group pad")
     parser.add_argument("--group", choices=groups, action="append")
     parser.add_argument("--test", action="append", help="单独复测，格式为 测试类/方法名")
     parser.add_argument("--allow-save", action="store_true", help="允许向专用模拟器相册保存实况和 GIF")
+    parser.add_argument("--isolate-paste", action="store_true", help="仅在专用模拟器上用本地测试样例替换原剪贴板")
     args = parser.parse_args()
     if args.summary:
-        if args.list or args.run or args.device or args.output or args.group or args.test or args.allow_save:
+        if any(value for key, value in vars(args).items() if key != "summary"):
             parser.error("--summary 只读取已有报告，请单独调用")
         if len(set(path.resolve() for path in args.summary)) != len(args.summary):
             parser.error("同一份报告不能重复汇总")
         return summary(available, args.summary)
-    if args.list:
-        for key, names in sorted(groups.items()):
-            print(key, len(names))
-        return
-    if not (args.run and args.run.is_file() and args.device and args.output and (args.group or args.test)):
-        parser.error("请指定 --run、--device、--output 及 --group 或 --test")
-    selections = {key: groups[key] for key in args.group or []}
+    if args.profile and (args.group or args.test):
+        parser.error("--profile 不能与 --group 或 --test 混用")
+    if len(set(args.group or [])) != len(args.group or []):
+        parser.error("不能重复选择测试组")
+    selections = profile_groups(args.profile, groups) if args.profile else {key: groups[key] for key in args.group or []}
     if args.test:
+        if set(args.test) - set(available):
+            parser.error("请选择主清单内的方法")
         selections["extra"] = args.test
     requested = [name for names in selections.values() for name in names]
-    if len(requested) != len(set(requested)) or set(requested) - set(available):
-        parser.error("请选择清单内的方法，且不要重复选择")
-    if any(name.endswith("/" + SAVE) for names in selections.values() for name in names) and not args.allow_save:
+    if len(requested) != len(set(requested)) or any(not names for names in selections.values()):
+        parser.error("测试组为空或重复选择")
+    if args.list:
+        for key, names in sorted((selections or groups).items()):
+            print(key, len(names))
+        return
+    if not (args.run and args.run.is_file() and args.device and args.output and selections):
+        parser.error("请指定 --run、--device、--output 及 --profile、--group 或 --test")
+    if any(name.endswith("/" + SAVE) for name in requested) and not args.allow_save:
         parser.error("保存样例需指定 --allow-save")
+    if args.output.exists():
+        parser.error("请选择新的输出目录")
+    check_device(args.device, selections)
     args.output.mkdir(parents=True, exist_ok=False)
-    failed = False
+    reports = {}
     for key, names in selections.items():
-        target = args.output / key
-        env = dict(os.environ, TEST_RUNNER_CHAT_MENU_PHOTOS_WRITE=str(int(args.allow_save)))
-        log, bundle = target.with_suffix(".log"), target.with_suffix(".xcresult")
-        command = ["xcodebuild", "-xctestrun", args.run, "-destination",
-                   f"platform=iOS Simulator,id={args.device}", "-parallel-testing-enabled", "NO",
-                   "-collect-test-diagnostics", "never", "-resultBundlePath", bundle,
-                   *["-only-testing:DemoUITests/" + name for name in names], "test-without-building"]
-        print(target, len(names), flush=True)
-        with log.open("x") as output:
-            code = subprocess.run(command, stdout=output, stderr=subprocess.STDOUT, env=env).returncode
-        report = results(bundle, log)
-        target.with_suffix(".json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
-        tests = report["tests"]
-        errors = set(names) ^ tests.keys()
-        errors.update(name for name, row in tests.items()
-                      if row["result"] != "Passed" or not row["marker"])
-        print("结果数", len(tests), "需核查", sorted(errors), "宿主异常", report["issues"], flush=True)
-        failed |= bool(code or errors or report["issues"])
-        if not tests:
+        reports[key] = run_group(args, key, names)
+        (args.output / "report.md").write_text(markdown(reports))
+        if not reports[key]["tests"]:
             return 1
-    return int(failed)
+    return int(not all(report["ok"] for report in reports.values()))
 
 
 if __name__ == "__main__":

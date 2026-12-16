@@ -1,0 +1,83 @@
+"""回归脚本的离线校验，不需要启动模拟器。"""
+import runpy
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+runner = runpy.run_path(str(Path(__file__).with_name("test-chat-regression.py")))
+device = {"deviceId": "A", "platform": "iOS Simulator", "modelName": "iPhone 14", "osVersion": "26.5"}
+
+
+class ReportTests(unittest.TestCase):
+    def check(self, rows, names, host=True, **changes):
+        report = dict(devices=[device], tests=rows, issues=[], exitCode=0)
+        report.update(changes)
+        runner["evaluate"](report, names, "A", host)
+        return report["ok"]
+
+    def test_bad_results(self):
+        names = ["A/one"]
+        rows = {"A/one": {"result": "Passed"}}
+        self.assertTrue(self.check(rows, names))
+        self.assertFalse(self.check({}, names))
+        self.assertFalse(self.check(rows, names + ["A/two"]))
+        self.assertFalse(self.check(rows, ["A/two"]))
+        self.assertFalse(self.check(rows, names, exitCode=65))
+        self.assertFalse(self.check(rows, names, devices=[dict(device, deviceId="B")]))
+        self.assertFalse(self.check(rows, names, issues=["安装失败"]))
+        for status in ["Skipped", "Failed", "Unknown"]:
+            self.assertFalse(self.check({"A/one": {"result": status}}, names))
+
+    def test_native_control_only(self):
+        for name, expected in [(runner["NATIVE"], True), ("ChatMoneyComparisonUITests/testChatBubble", False)]:
+            self.assertEqual(self.check({name: {"result": "Passed"}}, [name], host=False), expected)
+
+    def test_duplicate_parameterized_method(self):
+        import json
+        case = {"nodeType": "Test Case", "nodeIdentifier": "ChatTransferTests/resumeDownload(cancel:)",
+                "result": "Passed"}
+        payload = json.dumps({"testNodes": [case, case], "devices": [device]})
+        with patch("subprocess.check_output", return_value=payload):
+            report = runner["results"]("bundle", Path(__file__), True)
+        self.assertIn("ChatTransferTests/resumeDownload", report["tests"])
+        self.assertTrue(report["issues"])
+
+    def test_device_preflight_rejects_wrong_target_before_boot(self):
+        import json
+        for version, kind in [("18-6", "iPhone-14"), ("26-5", "iPad-Pro")]:
+            item = dict(udid="A", deviceTypeIdentifier="com.apple.CoreSimulator.SimDeviceType." + kind)
+            data = {"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-" + version: [item]}}
+            with patch("subprocess.check_output", return_value=json.dumps(data)), patch("subprocess.run") as run:
+                with self.assertRaises(SystemExit):
+                    runner["check_device"]("A", {"extra": ["ChatKeyboardUITests/testDetectedMoneyConversion"]})
+                run.assert_not_called()
+
+    def test_host_argument_and_clipboard_scope(self):
+        groups = runner["profile_groups"]("host", {})
+        self.assertEqual(set(groups), {"host"})
+        self.assertEqual(sum(name.startswith("ChatDeepPagingTests/") for name in groups["host"]), 2)
+        self.assertEqual(sum(name.startswith("ChatPasteTests/realWindowP") for name in groups["host"]), 2)
+        self.assertNotIn("ChatPasteTests", {name.split("/")[0] for name in runner["profile_groups"]("core", {})["host"]})
+
+    def test_selection(self):
+        methods = runner["host_inventory"]()
+        self.assertIn("ChatHistoryTests/initialFailureRetriesAndEmptyPageFinishes", methods)
+        self.assertIn("ChatDeepPagingTests/moveBackWhileReceivingAndSend", methods)
+        self.assertNotIn("ChatSceneTests", {name.split("/")[0] for name in methods})
+        selectors = runner["selectors"](methods, True)
+        self.assertIn("-only-testing:DemoTests/ApplicationTests/chatSendReplyAndReadFlowIsDeterministic()", selectors)
+        self.assertNotIn("-only-testing:DemoTests/ApplicationTests", selectors)
+
+    def test_full_ui_partition(self):
+        names = runner["inventory"]()
+        groups = {}
+        for name in names:
+            groups.setdefault(runner["group"](name), []).append(name)
+        phone = runner["profile_groups"]("ui", groups)
+        self.assertNotIn("pad", phone)
+        self.assertEqual(sorted(sum(phone.values(), []) + groups["pad"]), sorted(names))
+
+
+if __name__ == "__main__":
+    unittest.main()

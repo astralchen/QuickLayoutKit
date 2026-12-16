@@ -72,8 +72,21 @@ final class ChatAudioCardUITests: XCTestCase {
     private func verifyNativePaste(language: String, largeText: Bool) throws {
         continueAfterFailure = false
         let pasteboard = UIPasteboard.general
-        let originalItems = pasteboard.items
-        pasteboard.string = "https://example.com"
+        // UI 测试进程与宿主测试不共享粘贴权限。专用模拟器只写本地样例，不读外部内容。
+        #if targetEnvironment(simulator)
+        let env = ProcessInfo.processInfo.environment
+        let device = env["QLK_CHAT_PASTE_DEVICE"]
+        let isolated = device?.isEmpty == false && device == env["SIMULATOR_UDID"]
+        #else
+        let isolated = false
+        #endif
+        let originalItems = isolated ? [] : pasteboard.items
+        if isolated {
+            pasteboard.setItems([["public.utf8-plain-text": "https://example.com"]], options: [.localOnly: true])
+            print("已准备专用模拟器粘贴样例")
+        } else {
+            pasteboard.string = "https://example.com"
+        }
         let fixtureChange = pasteboard.changeCount
         defer {
             if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
