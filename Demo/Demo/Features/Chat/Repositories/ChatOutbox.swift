@@ -3,6 +3,16 @@ import GRDB
 
 /// 发件任务和消息状态始终在同一个写事务中更新。网络调用、重连及重放策略由 ChatService 决定。
 extension ChatMessageRepository {
+    /// 领取新任务和恢复中断任务必须使用同一组正文、资源进度及令牌字段。
+    private static let pendingSendSQL = """
+        SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,
+               j.job_id,j.attempt_id,j.payload_json AS upload_json
+        FROM pending_job j JOIN message m ON m.message_id=j.ref_id
+        LEFT JOIN message_text t ON t.message_id=m.message_id
+        LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
+        WHERE j.job_type=1 AND m.is_deleted=0
+        """
+
     /// 恢复中断的发送时沿用原尝试标识，防止迟到的回调改写下一次重试。
     func interruptedSends() async throws -> [SendAttempt] {
         try await database.pool.write { db in
@@ -11,11 +21,8 @@ extension ChatMessageRepository {
                 WHERE job_type=1 AND status=1
                 """)
             return try Row.fetchAll(db, sql: """
-                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.attempt_id,j.payload_json AS upload_json
-                FROM pending_job j JOIN message m ON m.message_id=j.ref_id
-                LEFT JOIN message_text t ON t.message_id=m.message_id
-                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
-                WHERE j.job_type=1 AND j.status=1 AND m.is_deleted=0 ORDER BY m.local_id
+                \(Self.pendingSendSQL)
+                AND j.status=1 ORDER BY m.local_id
                 """).map { row in
                     try SendAttempt(row: row, token: row["attempt_id"])
                 }
@@ -64,10 +71,8 @@ extension ChatMessageRepository {
     func claimNextSend(requiresUpload: Bool) async throws -> SendAttempt? {
         return try await database.pool.write { db -> SendAttempt? in
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,j.job_id,j.payload_json AS upload_json FROM pending_job j
-                JOIN message m ON m.message_id=j.ref_id LEFT JOIN message_text t ON m.message_id=t.message_id
-                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
-                WHERE j.job_type=1 AND j.status=0 AND m.is_deleted=0 AND m.send_status=0
+                \(Self.pendingSendSQL)
+                AND j.status=0 AND m.send_status=0
                 AND (j.next_retry_at IS NULL OR j.next_retry_at<=?) ORDER BY m.local_id LIMIT 1
                 """, arguments: [ChatMessageRepository.now]) else { return nil }
             let token = UUID().uuidString
@@ -81,13 +86,20 @@ extension ChatMessageRepository {
         }
     }
 
+    /// 只有结果未知时才保留尝试令牌，供缺少幂等能力的服务在重试前核对。
+    enum SendDisposition: Sendable {
+        case requeue
+        case failed
+        case unknown
+    }
+
     /// 删除或重试已经替换令牌时，旧结果不再改变消息状态。
-    func finishSend(_ attempt: SendAttempt, deferred: Bool, uncertain: Bool = false) async throws {
+    func finishSend(_ attempt: SendAttempt, as disposition: SendDisposition) async throws {
         try await database.pool.write { db in
-            let state = deferred ? 0 : 3
+            let state = disposition == .requeue ? 0 : 3
             try db.execute(sql: """
                 UPDATE pending_job SET status=?,attempt_id=? WHERE job_type=1 AND ref_id=? AND attempt_id=?
-                """, arguments: [state, uncertain ? attempt.token : nil, attempt.id, attempt.token])
+                """, arguments: [state, disposition == .unknown ? attempt.token : nil, attempt.id, attempt.token])
             guard db.changesCount == 1 else { return }
             try db.execute(sql: "UPDATE message SET send_status=? WHERE message_id=? AND send_status=1",
                            arguments: [state, attempt.id])

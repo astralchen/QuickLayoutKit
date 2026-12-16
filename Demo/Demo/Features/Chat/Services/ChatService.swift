@@ -320,7 +320,7 @@ actor ChatService {
             try requireSession()
             // 只完成了部分上传，消息尚未提交。受限服务也可以从已完成资源继续。
             if attempt.upload?.submitted == false {
-                try await repository.finishSend(attempt, deferred: true)
+                try await repository.finishSend(attempt, as: .requeue)
                 continue
             }
             var replay = false
@@ -339,7 +339,7 @@ actor ChatService {
                     lastError = error
                 }
             }
-            try await repository.finishSend(attempt, deferred: replay, uncertain: !replay)
+            try await repository.finishSend(attempt, as: replay ? .requeue : .unknown)
         }
     }
 
@@ -424,15 +424,16 @@ actor ChatService {
 
     private func sendPending() async throws {
         let current = epoch
+        let requiresUpload = provider is any IMMediaTransport
         try requireSession()
         repeat {
             needsDrain = false
-            while current == epoch, var attempt = try await repository.claimNextSend(requiresUpload: provider is any IMMediaTransport) {
+            while current == epoch, var attempt = try await repository.claimNextSend(requiresUpload: requiresUpload) {
                 guard current == epoch else { return }
                 // 不支持媒体的适配器仍可发送纯网页链接，不能把本机文件标识当成已上传的资源。
                 if !capabilities.contains(.localMedia), attempt.upload == nil, case .custom = attempt.request.body,
                    try !ChatMediaStorage.decode(attempt.request.body).localFileURLs.isEmpty {
-                    try await repository.finishSend(attempt, deferred: false)
+                    try await repository.finishSend(attempt, as: .failed)
                     lastError = IMFailure.unsupported
                     continue
                 }
@@ -449,7 +450,7 @@ actor ChatService {
                         guard current == epoch else { return }
                         lastError = error
                         let offline = error as? IMFailure == .offline
-                        try await repository.finishSend(attempt, deferred: offline)
+                        try await repository.finishSend(attempt, as: offline ? .requeue : .failed)
                         if offline { return }
                         continue
                     }
@@ -461,7 +462,7 @@ actor ChatService {
                 } catch {
                     guard current == epoch else { return }
                     if error as? IMFailure == .offline {
-                        try await repository.finishSend(attempt, deferred: true)
+                        try await repository.finishSend(attempt, as: .requeue)
                         return
                     }
                     if error as? IMFailure != .rejected, provider.capabilities.contains(.lookup),
@@ -469,13 +470,14 @@ actor ChatService {
                         confirmation = known
                     } else {
                         guard current == epoch else { return }
-                        try await repository.finishSend(attempt, deferred: false, uncertain: error as? IMFailure != .rejected)
+                        let rejected = error as? IMFailure == .rejected
+                        try await repository.finishSend(attempt, as: rejected ? .failed : .unknown)
                         continue
                     }
                 }
                 guard current == epoch else { return }
                 guard confirmation.request == attempt.request else {
-                    try await repository.finishSend(attempt, deferred: false, uncertain: true)
+                    try await repository.finishSend(attempt, as: .unknown)
                     throw IMFailure.identityConflict
                 }
                 try await accept(confirmation)

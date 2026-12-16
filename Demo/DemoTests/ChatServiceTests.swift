@@ -70,6 +70,10 @@ struct ChatServiceTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let database = try ChatDatabase(account: "me", root: root)
+        defer {
+            do { try database.pool.close() }
+            catch { Issue.record("关闭测试账号主库失败，错误为 \(error)") }
+        }
         try await body(database)
     }
 
@@ -93,6 +97,34 @@ struct ChatServiceTests {
             let rows = try await db.pool.read { try service.repository.loadInbox($0) }
             #expect(rows.first?.last?.id == id)
             #expect(rows.first?.unread == 1)
+        }
+    }
+
+    /// 领取与重启使用相同的正文和令牌。旧尝试即使晚于重领返回，也不能覆盖当前状态。
+    @Test func outboxPreservesAttemptAndRejectsLateFailure() async throws {
+        try await run { db in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.enqueue([.text("待确认")], to: "b")
+            let first = try #require(try await repo.claimNextSend(requiresUpload: false))
+            let restored = try #require(try await repo.interruptedSends().first)
+            #expect(first.request == restored.request)
+            #expect(first.token == restored.token)
+            try await repo.finishSend(restored, as: .requeue)
+            let second = try #require(try await repo.claimNextSend(requiresUpload: false))
+            #expect(second.token != first.token)
+            try await repo.finishSend(first, as: .failed)
+            let active = try await repo.interruptedSends()
+            #expect(active.map(\.token) == [second.token])
+            try await repo.finishSend(second, as: .unknown)
+            await #expect(throws: IMFailure.unknownResult) {
+                try await repo.requeue(second.id, idempotent: false)
+            }
+            try await repo.requeue(second.id, idempotent: true)
+            let third = try #require(try await repo.claimNextSend(requiresUpload: false))
+            try await repo.finishSend(third, as: .failed)
+            try await repo.requeue(third.id, idempotent: false)
+            let final = try #require(try await repo.claimNextSend(requiresUpload: false))
+            #expect(final.request == first.request)
         }
     }
 
