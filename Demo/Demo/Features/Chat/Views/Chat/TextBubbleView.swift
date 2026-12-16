@@ -66,6 +66,7 @@ final class TextBubbleView: QuickLayoutView {
 
     /// 应用消息文本、收发方向和辅助功能信息，并请求重新布局。
     func configure(_ message: MessagePresentation) {
+        messageTextView.dismissAmountMenu()
         direction = message.direction
         if case .richText(let text) = message.content { formattedText = text } else { formattedText = nil }
         messageTextView.attributedText = nil
@@ -94,6 +95,7 @@ final class TextBubbleView: QuickLayoutView {
     func reset() {
         messageTextView.endMessageSelection()
         messageTextView.usesMessageMenu = false
+        messageTextView.messageMenuCoordinator = nil
         direction = .incoming
         formattedText = nil
         messageTextView.attributedText = nil

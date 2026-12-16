@@ -1,3 +1,4 @@
+import AppLocalization
 import UIKit
 
 /// 非编辑、非滚动的消息正文，保留系统数据识别、文字选择和上下文菜单。
@@ -5,9 +6,16 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     var usesMessageMenu = false
     private(set) var isSelectingMessageText = false
     private var selectionMenu: UIInteraction?
+    weak var messageMenuCoordinator: MessageMenuCoordinator?
+    private var amountInteraction: UIInteraction?
+    private var amountMenu: UIMenu?
+
+    /// 当前正文正在等待展示或已经展示由系统换算操作组成的编辑菜单。
+    var hasAmountMenu: Bool { amountInteraction != nil }
 
     func beginMessageSelection() {
         guard !text.isEmpty else { return }
+        dismissAmountMenu()
         isSelectingMessageText = true
         becomeFirstResponder()
         selectAll(nil)
@@ -20,6 +28,7 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     }
 
     func endMessageSelection() {
+        dismissAmountMenu()
         guard isSelectingMessageText else { return }
         isSelectingMessageText = false
         if #available(iOS 16.0, *) { (selectionMenu as? UIEditMenuInteraction)?.dismissMenu() }
@@ -54,8 +63,32 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
             guard case let .link(url) = textItem.content,
                   let scheme = url.scheme?.lowercased(), scheme != "http", scheme != "https",
                   scheme != "mailto" else { return nil }
+            // 原生换算菜单有时只有汇率操作。保留系统操作并允许复制识别到的原文。
+            if #available(iOS 26.0, *), prepareAmountMenu(for: textItem.range, menu: defaultMenu),
+               let amountMenu { return .init(menu: amountMenu) }
         }
         return .init(menu: defaultMenu)
+    }
+
+    @available(iOS 17.0, *)
+    func textView(_ textView: UITextView, textItemMenuWillDisplayFor textItem: UITextItem,
+                  animator: any UIContextMenuInteractionAnimating) {
+        // 原菜单已展示，正常关闭时不能再次弹出。
+        dismissAmountMenu()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { dismissAmountMenu() }
+    }
+
+    /// 先解除当前操作的绑定，防止旧菜单收起时误清理新菜单。
+    func dismissAmountMenu() {
+        guard let interaction = amountInteraction else { return }
+        amountInteraction = nil
+        amountMenu = nil
+        if #available(iOS 16.0, *) { (interaction as? UIEditMenuInteraction)?.dismissMenu() }
+        removeInteraction(interaction)
     }
 
     init() {
@@ -88,5 +121,75 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
         let fittingWidth = min(width, ceil(bounds.width))
         let fitting = super.sizeThatFits(CGSize(width: fittingWidth, height: .greatestFiniteMagnitude))
         return CGSize(width: fittingWidth, height: ceil(fitting.height))
+    }
+}
+
+@available(iOS 26.0, *)
+extension MessageBodyTextView: UIEditMenuInteractionDelegate {
+    /// 只校验 UIKit 已识别的片段及其菜单，避免把日期、快递号和单位换算当作金额。
+    static func containsCurrency(_ value: String) -> Bool {
+        guard value.contains(where: \.isNumber) else { return false }
+        guard value.rangeOfCharacter(from: CharacterSet(charactersIn: ":/@")) == nil else { return false }
+        if value.unicodeScalars.contains(where: { $0.properties.generalCategory == .currencySymbol }) {
+            return true
+        }
+        return value.split(whereSeparator: { !$0.isLetter }).contains {
+            $0.count == 3 && Locale.commonISOCurrencyCodes.contains(String($0))
+        }
+    }
+
+    /// 使用识别区间定位菜单。只复制原文，换算值和操作均来自当前系统菜单。
+    @discardableResult
+    func prepareAmountMenu(for range: NSRange, menu: UIMenu) -> Bool {
+        dismissAmountMenu()
+        guard usesMessageMenu, !isSelectingMessageText, let window, let text,
+              let indices = Range(range, in: text), Self.containsCurrency(String(text[indices])) else { return false }
+        let conversions = menu.children.compactMap { $0 as? UIAction }.filter {
+            !$0.attributes.contains(.hidden) && !$0.attributes.contains(.disabled) && Self.containsCurrency($0.title)
+        }
+        guard !conversions.isEmpty else { return false }
+        let original = String(text[indices])
+        let copy = UIAction(title: Localization.text("imessage.menu.copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
+            UIPasteboard.general.string = original
+        }
+        let interaction = UIEditMenuInteraction(delegate: self)
+        amountInteraction = interaction
+        amountMenu = menu.children.contains(where: { $0.title == copy.title })
+            ? menu : menu.replacingChildren(menu.children + [copy])
+        addInteraction(interaction)
+        // 系统查询可能晚于松手，菜单动画的完成通知也可能先于选词手势结束。
+        // 为当前交互保留短暂的收尾时间。任何新菜单、重配或离屏都会撤销本次操作。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) { [weak self, weak interaction, weak window] in
+            guard let self, let interaction, self.amountInteraction === interaction,
+                  let window, self.window === window else { return }
+            // 消息菜单已接手长按时，将换算并入同一菜单，保留整条消息的复制、选词和分享。
+            if let coordinator = self.messageMenuCoordinator, coordinator.target != nil {
+                coordinator.includeConversions(conversions, from: self)
+                self.dismissAmountMenu()
+                return
+            }
+            guard let start = self.position(from: self.beginningOfDocument, offset: range.location),
+                  let end = self.position(from: start, offset: range.length),
+                  let item = self.textRange(from: start, to: end) else { self.dismissAmountMenu(); return }
+            let rect = self.firstRect(for: item)
+            guard !rect.isEmpty, self.bounds.intersects(rect) else { self.dismissAmountMenu(); return }
+            interaction.presentEditMenu(with: .init(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.midY)))
+        }
+        return true
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        interaction === amountInteraction ? amountMenu : nil
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
+                             animator: any UIEditMenuInteractionAnimating) {
+        animator.addCompletion { [weak self] in
+            guard let self, self.amountInteraction === interaction else { return }
+            self.amountInteraction = nil
+            self.amountMenu = nil
+            self.removeInteraction(interaction)
+        }
     }
 }

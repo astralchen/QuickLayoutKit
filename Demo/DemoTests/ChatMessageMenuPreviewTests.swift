@@ -19,6 +19,37 @@ struct ChatMessageMenuPreviewTests {
         return window
     }
 
+    /// 换算与消息动作共用一个菜单，其他气泡、已关闭会话及后续长按都不能继承旧金额。
+    @Test func conversionsBelongOnlyToTheCurrentBubbleAndSession() throws {
+        let window = try window()
+        defer { window.isHidden = true }
+        let list = UICollectionView(frame: window.bounds, collectionViewLayout: UICollectionViewFlowLayout())
+        window.rootViewController!.view.addSubview(list)
+        let bubble = TextBubbleView(frame: CGRect(x: 20, y: 100, width: 200, height: 80))
+        list.addSubview(bubble)
+        let source = MessageMenuAccessibility.Source(target: .init(messageID: 1), view: bubble)
+        let coordinator = MessageMenuCoordinator(collectionView: list, resolve: { _ in source },
+            items: { _ in [.init(operation: .copy, titleKey: "imessage.menu.copy", symbol: "doc.on.doc")] },
+            perform: { _, _ in })
+        let point = CGPoint(x: 60, y: 120)
+        let config = try #require(coordinator.configuration(source: source, point: point))
+        let action = UIAction(title: "20 USD") { _ in }
+        coordinator.includeConversions([action], from: MessageBodyTextView())
+        #expect(coordinator.menu(for: config)?.children.count == 1)
+        coordinator.includeConversions([action], from: bubble.messageTextView)
+        coordinator.includeConversions([action], from: bubble.messageTextView)
+        let menu = try #require(coordinator.menu(for: config))
+        #expect(menu.children.count == 2)
+        #expect(menu.children.first?.title == action.title)
+        #expect((menu.children.last as? UIMenu)?.children.count == 1)
+        coordinator.willEnd(config, animator: nil)
+        coordinator.includeConversions([action], from: bubble.messageTextView)
+        #expect(coordinator.menu(for: config) == nil)
+        let next = try #require(coordinator.configuration(source: source, point: point))
+        #expect(coordinator.menu(for: next)?.children.count == 1)
+        coordinator.invalidate()
+    }
+
     /// 验证轮廓外命中被拒绝、几何按最新布局解析，以及目标缺失时不生成替代预览。
     @Test func hitTestingFreshGeometryAndMissingSource() throws {
         let window = try window()

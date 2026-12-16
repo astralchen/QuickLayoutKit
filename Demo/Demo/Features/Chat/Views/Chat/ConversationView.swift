@@ -965,7 +965,9 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     @objc private func dismissSelectionOutside(_ gesture: UITapGestureRecognizer) {
         for cell in collectionView.visibleCells.compactMap({ $0 as? TextBubbleCell }) {
             let text = cell.bubbleView.messageTextView
-            if text.isSelectingMessageText && text.bounds.contains(gesture.location(in: text)) { return }
+            // 汇率查询返回较晚时，列表也可能收到同一触点的松手。正文内的操作不能当成外部点按。
+            if (text.isSelectingMessageText || text.hasAmountMenu),
+               text.bounds.contains(gesture.location(in: text)) { return }
         }
         endMessageSelection()
     }
@@ -1073,6 +1075,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
             menu = cell.messageMenu
             accessibilityView = cell.bubbleView.messageTextView
             cell.bubbleView.messageTextView.usesMessageMenu = true
+            cell.bubbleView.messageTextView.messageMenuCoordinator = messageMenuCoordinator
             source = { [weak cell] in
                 guard let cell, !cell.bubbleView.messageTextView.isSelectingMessageText else { return nil }
                 return .init(target: target, view: cell.bubbleView, path: cell.bubbleView.menuPreviewPath)

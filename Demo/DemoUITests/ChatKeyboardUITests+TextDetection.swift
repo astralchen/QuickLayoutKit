@@ -78,7 +78,13 @@ extension ChatKeyboardUITests {
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     editor.tap()
     editor.typeText(text)
-    app.buttons["imessage.composer.send"].tap()
+    // 键盘出现和听写按钮切换到发送按钮可能同时进行。等待实际可点击后只发送一次。
+    let send = app.buttons["imessage.composer.send"]
+    let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        send.exists && send.isEnabled && send.isHittable && editor.value as? String == text
+    }, object: app)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+    send.tap()
     let body = app.descendants(matching: .any).matching(identifier: "imessage.message.text")
         .matching(NSPredicate(format: "label == %@", text)).firstMatch
     XCTAssertTrue(body.waitForExistence(timeout: 5), app.debugDescription)
@@ -91,6 +97,41 @@ extension ChatKeyboardUITests {
 final class ChatMoneyComparisonUITests: XCTestCase {
     @MainActor func testNativeTextView() { compare(native: true) }
     @MainActor func testChatBubble() { compare(native: false) }
+
+    /// 校验金额和复制操作能共存，连续开关后粘贴的是选中的原文，而非换算值。
+    @MainActor func testAmountCopyAndDismissal() {
+        continueAfterFailure = false
+        let app = XCUIApplication.chatRegression()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en",
+                                "-imessage-basic-history"]
+        app.launch()
+        let body = openSentText(moneySample, in: app)
+        let editor = app.textViews["imessage.composer.text"]
+        // 系统上下文菜单以按钮暴露操作，编辑菜单以菜单项暴露操作。两者都必须能换算和复制。
+        let actions = app.descendants(matching: .any).matching(NSPredicate(
+            format: "elementType == %d OR elementType == %d",
+            XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue))
+        let copy = actions.matching(NSPredicate(format: "label == %@", "Copy")).firstMatch
+        for attempt in 0..<2 {
+            body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
+            let conversion = actions.matching(NSCompoundPredicate(orPredicateWithSubpredicates: moneyActions.map {
+                NSPredicate(format: "label CONTAINS[cd] %@", $0)
+            })).firstMatch
+            // 消息菜单的复制可能先于换算出现。等两项都可用，且不能再叠加第二个复制菜单。
+            XCTAssertTrue(conversion.waitForExistence(timeout: 5))
+            XCTAssertTrue(copy.exists)
+            XCTAssertEqual(actions.matching(NSPredicate(format: "label == %@", "Copy")).count, 1)
+            if attempt == 0 { editor.tap() } else { copy.tap() }
+            XCTAssertTrue(copy.waitForNonExistence(timeout: 4))
+        }
+        editor.tap()
+        editor.press(forDuration: 1.1)
+        let paste = app.buttons["Paste"]
+        if paste.waitForExistence(timeout: 2) { paste.tap() }
+        else { app.menuItems["Paste"].tap() }
+        expectation(for: NSPredicate(format: "value == %@", moneySample), evaluatedWith: editor)
+        waitForExpectations(timeout: 5)
+    }
 
     @MainActor private func compare(native: Bool) {
         continueAfterFailure = false

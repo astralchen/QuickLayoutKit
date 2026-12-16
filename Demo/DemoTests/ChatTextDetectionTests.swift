@@ -7,6 +7,62 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatTextDetectionTests {
+    /// 金额识别只在系统提供换算操作时走专用菜单，普通链接和其他数字保持原行为。
+    @Test func monetaryTextRequiresAnAmountAndCurrency() {
+        guard #available(iOS 26.0, *) else { return }
+        for value in ["€18.50", "US$25.00", "142.31 CNY", "12,50 €", "JPY 100", "￥１２３"] {
+            #expect(MessageBodyTextView.containsCurrency(value))
+        }
+        for value in ["€", "USD", "123", "10 km", "UA123", "https://example.org/€42", "14:00"] {
+            #expect(!MessageBodyTextView.containsCurrency(value))
+        }
+    }
+
+    /// 菜单只绑定本次排版与识别区间。重用相同正文也不得恢复上一次的换算菜单。
+    @Test func amountMenuRejectsStaleActionsAndClearsOnReuse() throws {
+        guard #available(iOS 26.0, *) else { return }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let bubble = TextBubbleView(frame: CGRect(x: 10, y: 140, width: 270, height: 54))
+        root.view.addSubview(bubble)
+        let message = MessagePresentation(id: 1, direction: .incoming, text: "🍎 €18.50 · 10 km", deliveryText: nil)
+        bubble.configure(message)
+        bubble.layoutIfNeeded()
+        let body = bubble.messageTextView
+        body.usesMessageMenu = true
+        let range = (message.text as NSString).range(of: "€18.50")
+        let result = UIAction(title: "20 USD") { _ in }
+        let disabled = UIAction(title: "20 USD", attributes: .disabled) { _ in }
+        #expect(!body.prepareAmountMenu(for: range, menu: UIMenu(children: [disabled])))
+        let menu = UIMenu(children: [result])
+        let config = UIEditMenuConfiguration(identifier: nil, sourcePoint: .zero)
+        #expect(!body.prepareAmountMenu(for: range, menu: UIMenu(children: [])))
+        #expect(!body.prepareAmountMenu(for: range, menu: UIMenu(children: [UIAction(title: "Copy") { _ in }])))
+        #expect(!body.prepareAmountMenu(for: (message.text as NSString).range(of: "10 km"), menu: menu))
+        #expect(!body.prepareAmountMenu(for: NSRange(location: 500, length: 1), menu: menu))
+        try #require(body.prepareAmountMenu(for: range, menu: menu))
+        let interaction = try #require(body.interactions.compactMap { $0 as? UIEditMenuInteraction }.last)
+        let actions = try #require(body.editMenuInteraction(interaction, menuFor: config, suggestedActions: [])?.children)
+        #expect(actions.count == 2)
+        #expect(actions.first?.title == result.title)
+        bubble.configure(message)
+        #expect(!body.interactions.contains { $0 === interaction })
+        #expect(body.editMenuInteraction(interaction, menuFor: config, suggestedActions: []) == nil)
+        try #require(body.prepareAmountMenu(for: range, menu: menu))
+        body.endMessageSelection()
+        #expect(!body.hasAmountMenu)
+        try #require(body.prepareAmountMenu(for: range, menu: menu))
+        bubble.removeFromSuperview()
+        #expect(!body.hasAmountMenu)
+        bubble.reset()
+        #expect(!body.usesMessageMenu)
+        #expect(!body.prepareAmountMenu(for: range, menu: menu))
+    }
+
     /// 文本首次测量、宽窄切换和复用均不依赖列表预先调用 fitting 回调。
     @Test func textCellMeasuresBeforeFittingAcrossWidthsAndReuse() {
         let text = String(repeating: "长文本应按当前容器宽度换行，第一次测量就完整显示。", count: 12)

@@ -1,6 +1,6 @@
 # P2-G 聊天 UI 逐项回归
 
-共 101 项。首轮通过 99 项，按每项最后一次执行通过 100 项。仅计入具备数据库入口标记的通过结果，未执行项保留在原清单中。组号按汇总参数排列。
+共 101 项。首轮通过 99 项，按每项最后一次执行通过 101 项。仅计入具备数据库入口标记的通过结果，未执行项保留在原清单中。组号按汇总参数排列。
 
 本表仅统计传入的主清单结果。跨设备补测、金额换算差异和各组构建版本见[实施记录](ChatDatabaseAndIMImplementation.md#p2-g--完整聊天功能与交互回归)。
 
@@ -19,6 +19,9 @@
 | 11 | datedBefore/extra | iPhone 14 | 26.5 |
 | 12 | datedAfter/extra | iPhone 14 | 26.5 |
 | 13 | solo14/extra | iPhone 14 | 26.5 |
+| 14 | related14/extra | iPhone 14 | 26.5 |
+| 15 | finish14/extra | iPhone 14 | 26.5 |
+| 16 | session14/extra | iPhone 14 | 26.5 |
 
 | 测试类 | 方法 | 执行组及结果 |
 |---|---|---|
@@ -79,14 +82,14 @@
 | ChatFullscreenUITests | testFullScreenThroughKeyboardAndBack | 2 通过 |
 | ChatFullscreenUITests | testHorizontalDraggingPreservesMessagePosition | 2 通过 |
 | ChatFullscreenUITests | testPullingDownAfterReturningToBottomMovesMessages | 2 通过 |
-| ChatKeyboardUITests | testDetectedDateMenu | 2 通过 |
-| ChatKeyboardUITests | testDetectedFlightPreview | 2 通过 |
-| ChatKeyboardUITests | testDetectedMoneyConversion | 2 通过 → 10 通过 → 13 失败 |
-| ChatKeyboardUITests | testDetectedPhoneMenu | 2 通过 |
-| ChatKeyboardUITests | testDetectedShipmentMenu | 2 通过 |
-| ChatKeyboardUITests | testDetectedUnitConversion | 2 通过 |
+| ChatKeyboardUITests | testDetectedDateMenu | 2 通过 → 14 通过 → 16 通过 |
+| ChatKeyboardUITests | testDetectedFlightPreview | 2 通过 → 14 通过 → 16 通过 |
+| ChatKeyboardUITests | testDetectedMoneyConversion | 2 通过 → 10 通过 → 13 失败 → 14 通过 → 15 通过 → 16 通过 |
+| ChatKeyboardUITests | testDetectedPhoneMenu | 2 通过 → 14 失败 → 16 通过 |
+| ChatKeyboardUITests | testDetectedShipmentMenu | 2 通过 → 14 通过 → 16 通过 |
+| ChatKeyboardUITests | testDetectedUnitConversion | 2 通过 → 14 通过 → 16 通过 |
 | ChatKeyboardUITests | testDraftShowsRecordingHintAndRestoresKeyboard | 2 通过 |
-| ChatKeyboardUITests | testFormattedTextMenuAndSending | 2 通过 |
+| ChatKeyboardUITests | testFormattedTextMenuAndSending | 2 通过 → 14 通过 → 16 通过 |
 | ChatKeyboardUITests | testHistoryPaginationArabic | 2 通过 |
 | ChatKeyboardUITests | testHistoryPaginationChineseWithRetry | 2 通过 |
 | ChatKeyboardUITests | testHistoryPaginationEnglish | 2 通过 |
@@ -102,12 +105,12 @@
 | ChatMessageMenuUITests | testBlankRowAreaDoesNotOpenMenuWithKeyboardVisible | 4 通过 |
 | ChatMessageMenuUITests | testChineseMenu | 4 通过 |
 | ChatMessageMenuUITests | testCurrentMediaCardSurvivesMenuAndNormalOpen | 4 通过 |
-| ChatMessageMenuUITests | testDetectedLinkLongPressUsesMessageMenu | 4 通过 |
-| ChatMessageMenuUITests | testDetectedLinkSingleTapOpensSystemBrowser | 4 通过 |
+| ChatMessageMenuUITests | testDetectedLinkLongPressUsesMessageMenu | 4 通过 → 14 通过 → 16 通过 |
+| ChatMessageMenuUITests | testDetectedLinkSingleTapOpensSystemBrowser | 4 通过 → 14 通过 → 16 通过 |
 | ChatMessageMenuUITests | testFailureMenuRetriesSameMessage | 4 通过 |
 | ChatMessageMenuUITests | testFileCardsStayOriginalAndOpenOnNormalTap | 4 通过 |
 | ChatMessageMenuUITests | testFileSharePresentsSystemSheet | 4 通过 |
-| ChatMessageMenuUITests | testLargeRTLMenuStaysWithinScreen | 4 通过 |
+| ChatMessageMenuUITests | testLargeRTLMenuStaysWithinScreen | 4 通过 → 14 通过 → 16 通过 |
 | ChatMessageMenuUITests | testLinkCardDoesNotLoadWebContentOnLongPress | 4 通过 |
 | ChatMessageMenuUITests | testLongTextKeepsOriginalBubbleAtViewportEdge | 4 通过 |
 | ChatMessageMenuUITests | testMediaMenuFollowsCoverAndGroupDeletionIsExplicit | 4 通过 |
@@ -118,7 +121,7 @@
 | ChatMessageMenuUITests | testOutgoingTextRepeatedMenuDismissalRestoresBubble | 4 通过 |
 | ChatMessageMenuUITests | testSaveCurrentLivePhotoAndGIFToPhotos | 5 通过 |
 | ChatMessageMenuUITests | testSentTextRepeatedMenuDismissalWithKeyboard | 4 通过 |
-| ChatMessageMenuUITests | testTextCopyDeleteCancelAndSelection | 4 通过 |
+| ChatMessageMenuUITests | testTextCopyDeleteCancelAndSelection | 4 通过 → 14 通过 → 16 通过 |
 | ChatMessageMenuUITests | testVideoAndLivePhotoKeepOriginalCardsDuringMenu | 4 通过 |
 | ConversationNavigationUITests | testCreateSendSearchAndReopen | 2 通过 |
 | ConversationNavigationUITests | testFirstCompactAlexPresentation | 1 通过 |
