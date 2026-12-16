@@ -88,7 +88,12 @@ class ReportTests(unittest.TestCase):
         self.assertIn("-only-testing:DemoTests/ApplicationTests/chatSendReplyAndReadFlowIsDeterministic()", selectors)
         self.assertNotIn("-only-testing:DemoTests/ApplicationTests", selectors)
 
-    def test_h3_requires_same_run_and_preserves_first_failure(self):
+    def test_frozen_reports(self):
+        for stage in ("P2-H3", "P2-H7"):
+            with self.subTest(stage=stage):
+                self.check_frozen_report(stage)
+
+    def check_frozen_report(self, stage):
         import contextlib
         import io
         import json
@@ -102,17 +107,23 @@ class ReportTests(unittest.TestCase):
                 path.with_suffix(".log").write_text('Command line invocation:\n    xcodebuild -xctestrun "/tmp/a b/demo.xctestrun" test-without-building\n')
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                self.assertEqual(runner["summary"]([name], [first, retry], "P2-H3"), 0)
-            self.assertIn("P2-H3", output.getvalue())
+                self.assertEqual(runner["summary"]([name], [first, retry], stage), 0)
+            self.assertIn(stage, output.getvalue())
+            self.assertIn("#" + stage[3:].lower() + "--", output.getvalue())
             self.assertIn("1 失败 → 2 通过", output.getvalue())
             retry.with_suffix(".log").write_text("xcodebuild -xctestrun /tmp/other.xctestrun test-without-building")
             with self.assertRaises(SystemExit):
-                runner["summary"]([name], [first, retry], "P2-H3")
+                runner["summary"]([name], [first, retry], stage)
             retry.with_suffix(".log").unlink()
             with self.assertRaises(SystemExit):
-                runner["summary"]([name], [first, retry], "P2-H3")
+                runner["summary"]([name], [first, retry], stage)
 
-    def test_h3_separates_money_controls_from_main_inventory(self):
+    def test_frozen_reports_separate_money_controls(self):
+        for stage in ("P2-H3", "P2-H7"):
+            with self.subTest(stage=stage):
+                self.check_money_controls(stage)
+
+    def check_money_controls(self, stage):
         import contextlib
         import io
         import json
@@ -127,13 +138,13 @@ class ReportTests(unittest.TestCase):
             path.write_text(json.dumps(report))
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                self.assertEqual(runner["summary"]([name], [path], "P2-H3"), 0)
+                self.assertEqual(runner["summary"]([name], [path], stage), 0)
             self.assertIn("金额对照", output.getvalue())
             self.assertNotIn("testChatBubble", output.getvalue())
             report["tests"]["Unexpected/testOther"] = dict(result="Passed", marker=True)
             path.write_text(json.dumps(report))
             with self.assertRaises(SystemExit):
-                runner["summary"]([name], [path], "P2-H3")
+                runner["summary"]([name], [path], stage)
 
     def test_full_ui_partition(self):
         names = runner["inventory"]()

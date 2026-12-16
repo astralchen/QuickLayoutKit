@@ -15,6 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PAD = {"testChatDraftAcrossSystemWindowResize", "testLandscapeComposerFollowsBottomPhotoPicker"}
 SAVE = "testSaveCurrentLivePhotoAndGIFToPhotos"
 MARKER = "聊天回归使用数据库入口"
+SUMMARY_SECTIONS = {
+    "P2-G": "p2-g--完整聊天功能与交互回归",
+    "P2-H3": "h3--同一版本完整聊天-ui-和设备适配回归",
+    "P2-H7": "h7--版本冻结及验收结论",
+}
 
 
 def inventory():
@@ -124,13 +129,15 @@ def recorded_run(path):
 
 def summary(available, reports, stage="P2-G"):
     """按传入的执行顺序汇总固定清单，不把跨设备抽测当作补跑或整体通过。"""
-    if stage == "P2-H3" and len({recorded_run(path) for path in reports}) != 1:
-        sys.exit("H3 主清单需要使用同一份 xctestrun")
+    # G 的历史报告跨构建。H3 与 H7 的首轮和复测都必须来自同一份冻结清单。
+    frozen = stage in ("P2-H3", "P2-H7")
+    if frozen and len({recorded_run(path) for path in reports}) != 1:
+        sys.exit(f"{stage} 主清单需要使用同一份 xctestrun")
     timeline = {name: [] for name in available}
     sources = []
     errors = []
     # 金额组与主清单只共享原始换算用例。核对完整分组后再单列两个对照，不接受其他清单外方法。
-    controls = set(profile_groups("money", {})["amount"]) if stage == "P2-H3" else set()
+    controls = set(profile_groups("money", {})["amount"]) if frozen else set()
     separate = []
     for index, path in enumerate(reports, 1):
         data = json.loads(path.read_text())
@@ -164,7 +171,7 @@ def summary(available, reports, stage="P2-G"):
     print(f"# {stage} 聊天 UI 逐项回归\n")
     print(f"共 {len(available)} 项。首轮通过 {first} 项，按每项最后一次执行通过 {final} 项。"
           "仅计入具备数据库入口标记的通过结果，未执行项保留在原清单中。组号按汇总参数排列。\n")
-    section = "h3--同一版本完整聊天-ui-和设备适配回归" if stage == "P2-H3" else "p2-g--完整聊天功能与交互回归"
+    section = SUMMARY_SECTIONS[stage]
     print("本表仅统计传入的主清单结果。跨设备补测、金额换算差异和各组构建版本见"
           f"[实施记录](ChatDatabaseAndIMImplementation.md#{section})。\n")
     if separate:
@@ -357,7 +364,7 @@ def main():
     parser.add_argument("--test", action="append", help="单独复测，格式为 测试类/方法名")
     parser.add_argument("--allow-save", action="store_true", help="允许向专用模拟器相册保存实况和 GIF")
     parser.add_argument("--isolate-paste", action="store_true", help="仅在专用模拟器上用本地测试样例替换原剪贴板")
-    parser.add_argument("--summary-stage", choices=["P2-G", "P2-H3"], help="H3 汇总会检查同名日志里的构建入口")
+    parser.add_argument("--summary-stage", choices=SUMMARY_SECTIONS, help="H3 和 H7 汇总会检查同名日志里的构建入口")
     args = parser.parse_args()
     if args.summary_stage and not args.summary:
         parser.error("--summary-stage 仅用于汇总")
