@@ -50,6 +50,11 @@ extension ChatMediaStorage {
 
     /// 清理只在账号启动、订阅和预览尚未创建时进行。运行期间保留共享文件以保护异步租约。
     func sweepBeforeOpening(_ database: ChatDatabase) async throws {
+        guard FileManager.default.fileExists(atPath: root.path),
+              try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { return }
+        // 空目录无需扫描附件 JSON 和关联表。账号启动阶段还没有其他窗口写入新文件。
+        let candidates = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        guard !candidates.isEmpty else { return }
         let live = try await database.pool.read { db in
             var keep = Set<String>()
             let payloads = try String.fetchCursor(db, sql: """
@@ -81,9 +86,7 @@ extension ChatMediaStorage {
             }
             return keep
         }
-        guard FileManager.default.fileExists(atPath: root.path),
-              try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false else { return }
-        for url in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+        for url in candidates {
             let token = url.pathExtension == "part" ? url.deletingPathExtension() : url
             // 只回收本模块生成的普通文件，不能递归删除恰好以 UUID 命名的旧资源子目录。
             guard UUID(uuidString: token.deletingPathExtension().lastPathComponent) != nil,

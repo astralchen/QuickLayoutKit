@@ -147,34 +147,42 @@ extension ChatMessageRepository {
 
     func inbox() -> AsyncValueObservation<[ChatInboxRow]> {
         ValueObservation.tracking { db in
-            try Row.fetchAll(db, sql: """
-                SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,
-                       coalesce(s.manual_unread,0) AS manual,s.cleared_at,cs.alias,b.color_value,d.content_json,\(Self.fields)
-                FROM conversation c
-                LEFT JOIN conversation_local_state s ON c.conversation_id=s.conversation_id
-                LEFT JOIN conversation_setting cs ON cs.conversation_id=c.conversation_id
-                LEFT JOIN chat_background b ON b.conversation_id=c.conversation_id AND b.scope_type=2
-                LEFT JOIN draft d ON d.conversation_id=c.conversation_id
-                LEFT JOIN message m ON c.last_message_id=m.message_id
-                LEFT JOIN message_text t ON t.message_id=m.message_id
-                LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
-                LEFT JOIN message_voice v ON v.message_id=m.message_id
-                WHERE c.is_hidden=0
-                ORDER BY c.is_pinned DESC,c.sort_ts DESC,c.conversation_id
-                """).map { row in
-                    let id: String = row["conversation_id"]
-                    let background: String? = row["color_value"]
-                    let wallpaper = try background.map { try JSONDecoder().decode(ChatWallpaper.self, from: Data($0.utf8)) }
-                    let draft: String? = row["content_json"]
-                    let preferences = ChatPreferences(alias: row["alias"] ?? "", muted: row["is_muted"],
-                                                      pinned: row["is_pinned"], wallpaper: wallpaper ?? .system,
-                                                      historyCleared: (row["cleared_at"] as Int64?) != nil)
-                    return ChatInboxRow(conversation: id,
-                                 last: (row["local_id"] as Int64?) == nil ? nil : try self.message(row, in: db),
-                                 unread: row["unread_count"], manualUnread: row["manual"],
-                                 preferences: preferences, draft: try draft.map { try ChatDraftRepository.decode($0, for: id) })
-                }
+            try self.loadInbox(db)
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    /// 逐行转换，避免在千条会话快照之外再保留整批 GRDB 行副本。
+    func loadInbox(_ db: Database) throws -> [ChatInboxRow] {
+        let cursor = try Row.fetchCursor(db, sql: """
+            SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,
+                   coalesce(s.manual_unread,0) AS manual,s.cleared_at,cs.alias,b.color_value,d.content_json,\(Self.fields)
+            FROM conversation c
+            LEFT JOIN conversation_local_state s ON c.conversation_id=s.conversation_id
+            LEFT JOIN conversation_setting cs ON cs.conversation_id=c.conversation_id
+            LEFT JOIN chat_background b ON b.conversation_id=c.conversation_id AND b.scope_type=2
+            LEFT JOIN draft d ON d.conversation_id=c.conversation_id
+            LEFT JOIN message m ON c.last_message_id=m.message_id
+            LEFT JOIN message_text t ON t.message_id=m.message_id
+            LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
+            LEFT JOIN message_voice v ON v.message_id=m.message_id
+            WHERE c.is_hidden=0
+            ORDER BY c.is_pinned DESC,c.sort_ts DESC,c.conversation_id
+            """)
+        var items: [ChatInboxRow] = []
+        while let row = try cursor.next() {
+            let id: String = row["conversation_id"]
+            let background: String? = row["color_value"]
+            let wallpaper = try background.map { try JSONDecoder().decode(ChatWallpaper.self, from: Data($0.utf8)) }
+            let draft: String? = row["content_json"]
+            let preferences = ChatPreferences(alias: row["alias"] ?? "", muted: row["is_muted"],
+                                              pinned: row["is_pinned"], wallpaper: wallpaper ?? .system,
+                                              historyCleared: (row["cleared_at"] as Int64?) != nil)
+            items.append(ChatInboxRow(conversation: id,
+                         last: (row["local_id"] as Int64?) == nil ? nil : try message(row, in: db),
+                         unread: row["unread_count"], manualUnread: row["manual"],
+                         preferences: preferences, draft: try draft.map { try ChatDraftRepository.decode($0, for: id) }))
+        }
+        return items
     }
 
     /// 从命中行的真实复合排序位置取前后邻居，避免按行号猜测乱序消息的位置。

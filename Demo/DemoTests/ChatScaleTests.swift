@@ -79,6 +79,7 @@ struct ChatScaleTests {
         try #require(initial.messages.count == 38 && results.count == 50)
         print("百万行基准毫秒（首次建索引含检索）", indexed - indexing)
 
+        var direct: [Double] = []
         var samples = [[Double]](repeating: [], count: 5)
         for _ in 0..<20 {
             let begin = now
@@ -93,6 +94,14 @@ struct ChatScaleTests {
             var iterator = repository.inbox().makeAsyncIterator()
             let inbox = try await iterator.next()
             let end = now
+            // 订阅包含建观察、读取、排队和首帧交付。另测相同 SQL 与解码，单独保留最大值。
+            let (snapshot, elapsed) = try await database.pool.read { db in
+                let started = now
+                let value = try repository.loadInbox(db)
+                return (value, now - started)
+            }
+            try #require(snapshot == inbox)
+            direct.append(elapsed)
             try #require(page.messages.count == 38 && older.messages.count == 20 && hits.count == 50)
             try #require(inbox?.count == 1_000 && inbox?.first?.conversation == "room-0")
             // 新写入的等分消息应排在首位，避免旧索引恰好凑满 50 条却漏掉本次增量。
@@ -104,6 +113,18 @@ struct ChatScaleTests {
         // 最近秩法取 20 个样本中从小到大的第 19 个。
         let p95 = samples.map { $0.sorted()[18] }
         print("百万行基准 20 次 P95 毫秒（首页、历史、写入、增量检索、会话列表）", p95)
+        print("百万行基准会话列表毫秒（直接读取 P95、最大；订阅 P95、最大）",
+              [direct.sorted()[18], direct.max()!, p95[4], samples[4].max()!])
+        await index.close()
+        try database.pool.close()
+        let reopened = try ChatDatabase(account: "benchmark", root: root)
+        let warm = ChatSearchIndex(database: reopened)
+        let hits = try await warm.matching("聊天", conversation: "room-0") { progress in
+            if case .building = progress { Issue.record("已完成的百万行索引不应重新扫描") }
+        }
+        #expect(hits.count == 50)
+        await warm.close()
+        try reopened.pool.close()
         for (actual, goal) in zip(p95, [50.0, 30, 20, 200, 50]) { #expect(actual <= goal) }
     }
 }

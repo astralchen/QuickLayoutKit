@@ -4,7 +4,22 @@ import Testing
 @testable import Demo
 
 struct ChatSearchIndexTests {
-    /// 在已有批次落盘后取消真实的构建任务。重开主库后，重建与并发收信共用触发器补齐增量。
+    /// 关闭后即使旧页面再次提交后台预建，也不能重新打开连接。
+    @Test func closedIndexRejectsPreparation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try ChatDatabase(account: "me", root: root)
+        let index = ChatSearchIndex(database: database)
+        try await index.prepareInBackground().value
+        await index.close()
+        do {
+            try await index.prepareInBackground().value
+            Issue.record("已关闭的索引不应重新打开")
+        } catch is CancellationError {}
+        try database.pool.close()
+    }
+
+    /// 在已有批次落盘后取消真实的构建任务。重开主库后，续建与并发收信共用触发器补齐增量。
     @Test func cancelDuringBuildThenReopenAndReceive() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -25,11 +40,9 @@ struct ChatSearchIndexTests {
             let repo = ChatMessageRepository(database: database)
             try await repo.enqueue([.text("待发送")], to: "b")
             let index = ChatSearchIndex(database: database)
-            let build = Task {
-                try await index.matching("聊天", conversation: "a") { progress in
-                    if case .building(let through, let upper) = progress, through > 0, through < upper {
-                        withUnsafeCurrentTask { $0?.cancel() }
-                    }
+            let build = index.prepareInBackground { progress in
+                if case .building(let through, let upper) = progress, through > 0, through < upper {
+                    withUnsafeCurrentTask { $0?.cancel() }
                 }
             }
             do {
@@ -40,7 +53,14 @@ struct ChatSearchIndexTests {
                 try [Int.fetchOne(db, sql: "PRAGMA user_version"), Int.fetchOne(db, sql: "SELECT count(*) FROM message_scope")]
             }
             #expect(partial == [0, 2000])
+            // 已扫过的消息也可能在暂停期间被修改。恢复后须重放增量，不能只扫描后半段。
+            try await database.pool.write { db in
+                try db.execute(sql: "UPDATE message_text SET text='已更正' WHERE message_id='item-1'")
+            }
+            try await repo.delete(in: "a", localID: 2)
             try await repo.delete(in: "a", localID: 29_999)
+            await index.close()
+            try database.pool.close()
         }
 
         let reopened = try ChatDatabase(account: "me", root: root)
@@ -67,7 +87,7 @@ struct ChatSearchIndexTests {
         let last = try #require(newest.messages.first?.id)
         #expect(received && hits.count == 50 && hits.first == Int64(last))
         #expect(Set(hits).count == 50 && !hits.contains(29_999))
-        #expect(reports.first == .building(through: 0, upperBound: 30_001))
+        #expect(reports.first == .building(through: 2_000, upperBound: 30_001))
         #expect(reports.suffix(2) == [.updating, .ready])
         let pending = try await reopened.pool.read { db in
             try Int.fetchAll(db, sql: "SELECT job_type FROM pending_job WHERE job_type IN (1,6)")
@@ -75,6 +95,12 @@ struct ChatSearchIndexTests {
         #expect(pending == [1])
         let warm = try await index.matching("聊天", conversation: "a")
         #expect(warm == hits)
+        let corrected = try await index.matching("已更正", conversation: "a")
+        #expect(corrected == [1])
+        let deleted = try await DatabaseQueue(path: path).read { db in
+            try Int.fetchOne(db, sql: "SELECT count(*) FROM message_scope WHERE local_id IN (2,29999)")
+        }
+        #expect(deleted == 0)
     }
 
     /// 旧派生库补齐会话映射后必须继续处理升级前排队的新增、删除，不能让其他会话占用结果名额。

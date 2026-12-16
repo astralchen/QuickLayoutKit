@@ -14,16 +14,36 @@ actor ChatSearchIndex {
     private let database: ChatDatabase
     private var search: DatabaseQueue?
     private var files: DatabaseQueue?
-    private var closed = false
+    // 构建是同步的批量读写，关闭请求不能排在整个构建任务之后才生效。
+    private nonisolated let lifetime = Foundation.Progress(totalUnitCount: 1)
+    private var closed: Bool { lifetime.isCancelled }
 
-    /// 关闭派生库后，旧页面不能再通过持有的索引重新打开同一账号的数据。
-    func close() {
-        closed = true
+    nonisolated func close() async {
+        lifetime.cancel()
+        await releaseConnections()
+    }
+
+    private func releaseConnections() {
         search = nil
         files = nil
     }
 
     init(database: ChatDatabase) { self.database = database }
+
+    /// 允许空闲时主动预建。默认仍按需创建，调用方可取消任务，已提交的批次留给下次继续。
+    nonisolated func prepareInBackground(report: Report? = nil) -> Task<Void, Error> {
+        Task(priority: .utility) { try await self.prepare(report: report) }
+    }
+
+    private func prepare(report: Report?) throws {
+        try Task.checkCancellation()
+        guard !closed else { throw CancellationError() }
+        let queue = try open(report: report)
+        report?(.updating)
+        try consume(queue)
+        try Task.checkCancellation()
+        report?(.ready)
+    }
 
     /// 仅在首次使用时启用索引。任务和原数据一起提交，不同版本的任务不能相互确认。
     private func open(report: Report?) throws -> DatabaseQueue {
@@ -44,12 +64,6 @@ actor ChatSearchIndex {
                 try db.execute(sql: "PRAGMA user_version=2")
             }
         case 0:
-            try queue.write { db in
-                try db.execute(sql: "DROP TABLE IF EXISTS fts_message")
-                try db.execute(sql: ChatSchema.search)
-                try db.execute(sql: "DROP TABLE IF EXISTS message_scope")
-                try db.execute(sql: scope)
-            }
             try database.pool.write { db in
                 for (name, event) in [("insert", "AFTER INSERT ON message"),
                                       ("visible", "AFTER UPDATE OF is_deleted,revoke_status ON message"),
@@ -67,10 +81,24 @@ actor ChatSearchIndex {
                         """)
                 }
             }
-            // 先安装触发器再扫描，扫描期间的变动在首次查询前重放。未完成时保留版本 0，下次重建。
+            // 先装触发器再确定上界。无检查点的旧版半成品无法验证，只有这种情况需要重新扫描。
+            if try !queue.read({ try $0.tableExists("build_progress") }) {
+                let upper = try database.pool.read { try Int64.fetchOne($0, sql: "SELECT max(local_id) FROM message") }
+                try queue.write { db in
+                    try db.execute(sql: "DROP TABLE IF EXISTS fts_message")
+                    try db.execute(sql: ChatSchema.search)
+                    try db.execute(sql: "DROP TABLE IF EXISTS message_scope")
+                    try db.execute(sql: scope)
+                    try db.execute(sql: "CREATE TABLE build_progress(upper_id INTEGER, last_id INTEGER)")
+                    try db.execute(sql: "INSERT INTO build_progress VALUES(?, NULL)", arguments: [upper])
+                }
+            }
             try rebuild(queue, report: report)
             try Task.checkCancellation()
-            try queue.write { try $0.execute(sql: "PRAGMA user_version=2") }
+            try queue.write { db in
+                try db.execute(sql: "DROP TABLE build_progress")
+                try db.execute(sql: "PRAGMA user_version=2")
+            }
         default:
             throw ChatDatabase.Failure.unsupportedSchema
         }
@@ -84,7 +112,9 @@ actor ChatSearchIndex {
         for scalar in value.precomposedStringWithCanonicalMapping.unicodeScalars {
             switch scalar.value {
             case 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF, 0x20000...0x323AF:
-                result += " \(scalar) "
+                result.append(" ")
+                result.unicodeScalars.append(scalar)
+                result.append(" ")
             default: result.unicodeScalars.append(scalar)
             }
         }
@@ -122,12 +152,19 @@ actor ChatSearchIndex {
 
     /// 只扫描启用索引时已有的行，避免持续收信导致重建永远无法结束。按主键翻页，不持有长读事务。
     private func rebuild(_ queue: DatabaseQueue, report: Report?) throws {
-        let upper = try database.pool.read { try Int64.fetchOne($0, sql: "SELECT max(local_id) FROM message") }
+        let (upper, last): (Int64?, Int64?) = try queue.read { db in
+            guard let row = try Row.fetchOne(db, sql: "SELECT * FROM build_progress") else {
+                throw ChatDatabase.Failure.unsupportedSchema
+            }
+            return (row["upper_id"], row["last_id"])
+        }
         guard let upper else { return }
-        report?(.building(through: 0, upperBound: upper))
-        var cursor = Int64.min
+        report?(.building(through: last ?? 0, upperBound: upper))
+        if last == upper { return }
+        var cursor = last.map { $0 + 1 } ?? Int64.min
         while true {
             try Task.checkCancellation()
+            guard !closed else { throw CancellationError() }
             let lower = cursor
             let jobs = try database.pool.read { db in
                 try Row.fetchAll(db, sql: """
@@ -140,7 +177,7 @@ actor ChatSearchIndex {
                     """, arguments: [lower, upper]).map(Job.init)
             }
             guard let last = jobs.last else { break }
-            try Self.apply(jobs, to: queue)
+            try Self.apply(jobs, to: queue, checkpoint: last.row)
             report?(.building(through: last.row, upperBound: upper))
             guard last.row < upper else { break }
             cursor = last.row + 1
@@ -148,7 +185,7 @@ actor ChatSearchIndex {
     }
 
     /// 初次扫描按行号顺序直接插入。增量覆盖时先删旧记录，索引和会话映射必须同一事务提交。
-    private static func apply(_ jobs: [Job], to queue: DatabaseQueue) throws {
+    private static func apply(_ jobs: [Job], to queue: DatabaseQueue, checkpoint: Int64? = nil) throws {
         try queue.write { db in
             let insert = try db.cachedStatement(sql: """
                 INSERT INTO fts_message(rowid,message_id,conversation_id,content) VALUES(?,?,?,?)
@@ -164,6 +201,10 @@ actor ChatSearchIndex {
                     try locate.execute(arguments: [job.row, conversation])
                 }
             }
+            // 进度、分词和会话映射共用事务，崩溃后既不会跳过未写完的行，也不会重复插入。
+            if let checkpoint {
+                try db.execute(sql: "UPDATE build_progress SET last_id=?", arguments: [checkpoint])
+            }
         }
     }
 
@@ -171,6 +212,7 @@ actor ChatSearchIndex {
     private func consume(_ queue: DatabaseQueue) throws {
         while true {
             try Task.checkCancellation()
+            guard !closed else { throw CancellationError() }
             let jobs = try database.pool.read { db in
                 try Row.fetchAll(db, sql: """
                     SELECT j.job_id,j.ref_id,cast(j.payload_json AS INTEGER) AS local_id,

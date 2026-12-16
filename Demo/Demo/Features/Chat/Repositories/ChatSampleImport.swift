@@ -4,19 +4,28 @@ import GRDB
 extension ChatMessageRepository {
     /// 示例只写入全新会话。清空标记和删除留下的身份都优先于样例，不能在重启后重新填充。
     @available(iOS 16, *)
-    @MainActor func importSamples() async throws {
-        let time = Self.now
-        for contact in [ChatContact.alex, .lin, .chen] {
-            let id = contact.rawValue
-            let key = "sample.v1." + id
-            let eligible = try await database.pool.read { db in
-                try Int.fetchOne(db, sql: """
+    func importSamples() async throws {
+        // 一次后台读取筛出需要准备资源的联系人。正常重开时不切换主线程，也不创建页面资源。
+        let contacts = try await database.pool.read { db in
+            try [ChatContact.alex, .lin, .chen].filter { contact in
+                let id = contact.rawValue
+                return try Int.fetchOne(db, sql: """
                     SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM migration_meta WHERE key=?)
                     AND NOT EXISTS (SELECT 1 FROM message WHERE conversation_id=?)
                     AND NOT EXISTS (SELECT 1 FROM conversation_local_state WHERE conversation_id=? AND cleared_at IS NOT NULL)
-                    """, arguments: [key, id, id])
+                    """, arguments: ["sample.v1." + id, id, id]) != nil
             }
-            guard eligible != nil else { continue }
+        }
+        guard !contacts.isEmpty else { return }
+        try await prepareSamples(for: contacts)
+    }
+
+    @available(iOS 16, *)
+    @MainActor private func prepareSamples(for contacts: [ChatContact]) async throws {
+        let time = Self.now
+        for contact in contacts {
+            let id = contact.rawValue
+            let key = "sample.v1." + id
             let store = PageAttachmentStore()
             defer { store.removeAll() }
             let history: [MessageHistoryEntry]
