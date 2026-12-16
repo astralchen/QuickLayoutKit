@@ -29,14 +29,6 @@ enum ChatContact: String, CaseIterable {
         }
     }
 
-    /// Alex 沿用旧版草稿目录。UI 测试传入的命名空间按联系人细分，避免测试之间互相覆盖。
-    var draftID: String {
-        let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "-chat-draft-session"), arguments.indices.contains(index + 1) {
-            return arguments[index + 1] + (self == .alex ? "" : "." + rawValue)
-        }
-        return rawValue
-    }
 }
 
 /// 一行会话的内容。消息和草稿各有来源，编辑草稿时保留最后一条消息的时间。
@@ -51,9 +43,6 @@ struct ConversationEntry: Equatable {
     }
     @MainActor var displayName: String { preferences.alias.isEmpty ? contact.name : preferences.alias }
     var unread = 0
-    var seed: [Message] = []
-    var loadsAlexHistory = false
-
     /// 优先展示未发送的正文或附件数量；清空草稿后，重新按消息类型生成本地化摘要。
     @MainActor var summary: String {
         if let draft, !draft.isEmpty {
@@ -152,40 +141,11 @@ final class ConversationDirectory {
     var selected: ChatContact?
     var changed: (() -> Void)?
 
-    /// 列表摘要与详情共用同一批示例消息及时间戳，首次打开不会改变列表排序。
-    let preferencesStore: ChatPreferencesStore
+    /// 只保留窗口的展示快照。已提交的会话、偏好和草稿来自同一个数据库观察。
+    let preferencesStore: ChatWallpaperStore
 
-    init(now: Date = Date(), preferencesStore: ChatPreferencesStore = .init(defaults: nil)) {
-        self.preferencesStore = preferencesStore
-        var alex = ConversationEntry(contact: .alex)
-        alex.loadsAlexHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
-        if alex.loadsAlexHistory {
-            alex.lastMessage = Message(id: -1, direction: .outgoing, content: .localized(key: "imessage.seed.link.title"),
-                                       sentAt: now, deliveryState: .read)
-        }
-        entries[.alex] = alex
-        for (contact, keys, age) in [(ChatContact.lin, ["chats.hello"], 240.0),
-                                     (.chen, ["chats.meet", "chats.arrived"], 1200.0)] {
-            let messages = keys.enumerated().map { index, key in
-                Message(id: index, direction: .incoming, content: .localized(key: key),
-                        sentAt: now.addingTimeInterval(-age + Double(index)), deliveryState: nil)
-            }
-            entries[contact] = ConversationEntry(contact: contact, lastMessage: messages.last,
-                                                  unread: contact == .chen ? messages.count : 0, seed: messages)
-        }
-        for contact in ChatContact.allCases {
-            let preferences = preferencesStore.read(contact)
-            guard preferences != ChatPreferences() else { continue }
-            var entry = entries[contact] ?? ConversationEntry(contact: contact)
-            entry.preferences = preferences
-            if preferences.historyCleared {
-                entry.seed = []
-                entry.unread = 0
-                entry.lastMessage = nil
-                entry.loadsAlexHistory = false
-            }
-            entries[contact] = entry
-        }
+    init(photoDirectory: URL? = nil) {
+        preferencesStore = ChatWallpaperStore(photoDirectory: photoDirectory)
     }
 
     func matches(_ contact: ChatContact, query: String) -> Bool {
@@ -231,20 +191,8 @@ final class ConversationDirectory {
                     } catch { self?.observationFailed?() }
                 }
             }
-        } else if previous.preferences != entry.preferences {
-            preferencesStore.save(entry.preferences, for: contact)
-            if previous.preferences.wallpaper != entry.preferences.wallpaper,
-               let oldPhoto = preferencesStore.photoURL(previous.preferences.wallpaper) {
-                try? FileManager.default.removeItem(at: oldPhoto)
-            }
         }
         changed?()
-    }
-
-    /// 重启只恢复草稿；即使联系人不在初始示例列表，也要为这份草稿提供入口。
-    func restoreDraft(_ draft: ChatDraftSnapshot, for contact: ChatContact) {
-        if entries[contact] == nil { entries[contact] = ConversationEntry(contact: contact) }
-        update(contact) { $0.draft = draft }
     }
 
     /// 删除排在同一窗口已提交的设置之后，防止旧的置顶或备注晚到。
@@ -263,10 +211,7 @@ final class ConversationDirectory {
     }
 
     func remove(_ contact: ChatContact) {
-        if let entry = entries.removeValue(forKey: contact), environment == nil {
-            preferencesStore.save(.init(), for: contact)
-            if let photo = preferencesStore.photoURL(entry.preferences.wallpaper) { try? FileManager.default.removeItem(at: photo) }
-        }
+        entries.removeValue(forKey: contact)
         if selected == contact { selected = nil }
         changed?()
     }

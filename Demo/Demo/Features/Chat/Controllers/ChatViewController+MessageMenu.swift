@@ -104,6 +104,6 @@ extension ChatViewController {
         conversationView.endMessageSelection()
         if let databaseTimeline {
             performDatabaseAction { try await databaseTimeline.delete(target.messageID) }
-        } else { viewModel.deleteMessage(id: target.messageID) }
+        } else { viewModel.immediateActions?.deleteMessage(id: target.messageID) }
     }
 }

@@ -385,10 +385,10 @@ private final class Fixture {
     let store = PageAttachmentStore()
     let audio: AudioAttachment
     let media: AudioController
-    let model: ChatViewModel
+    let model: ChatTestViewModel
 
     init(audioSession: AudioSessionControlling? = nil) throws {
-        model = ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
+        model = ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
                               sleeper: { _ in try await Task.sleep(for: .seconds(3600)) })
         let url = store.makeFileURL(prefix: "lifecycle", pathExtension: "caf")
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))

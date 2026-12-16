@@ -160,9 +160,7 @@ final class ChatFullscreenUITests: XCTestCase {
         let language = rtl ? "ar" : "zh-Hans"
         app.launchArguments += ["-AppleLanguages", "(\(language))",
                                 "-quicklayoutkit.demo.locale.identifier", language]
-        if loadsHistory {
-            app.launchArguments += ["-chat-database-samples", "-chat-database-session", "horizontal-scroll-regression"]
-        } else {
+        if !loadsHistory {
             app.launchArguments += ["-imessage-basic-history"]
         }
         if rtl {

@@ -12,8 +12,6 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
     private var inbox: ConversationListController
     /// 本地目录规模有限，按需保留已打开的详情。切换联系人时沿用原模型、编辑器及附件租约。
     private var sessions: [ChatContact: ChatViewController] = [:]
-    /// 标记本次启动已被打开或删除的联系人，阻止异步磁盘摘要覆盖用户的新操作。
-    private var touched: Set<ChatContact> = []
     /// 用户主动收起列表的偏好只在此场景生效，系统临时折叠不覆盖该值。
     private var focusDetail = false
     private var compactDetail = false
@@ -24,14 +22,11 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
     init(accountSession: ChatAccountSession = ChatEnvironment.session) {
         self.accountSession = accountSession
         environment = accountSession.current
-        let persistent = !accountSession.managesAccounts && ChatViewController.usesPersistentDrafts
-        var preferences = ChatPreferencesStore(defaults: persistent ? .standard : nil)
-        if let environment { preferences.photoDirectory = environment.wallpapers }
-        directory = ConversationDirectory(preferencesStore: preferences)
+        directory = ConversationDirectory(photoDirectory: environment?.wallpapers)
         inbox = ConversationListController(directory: directory)
         super.init(list: UINavigationController(rootViewController: inbox), placeholder: ConversationPlaceholder())
         accountSession.attach(self)
-        if environment == nil && accountSession.managesAccounts {
+        if environment == nil {
             directory.resetForLogout()
             list.setViewControllers([ConversationPlaceholder()], animated: false)
         } else {
@@ -67,26 +62,11 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             self?.closeSession(contact)
         }
         if let environment { directory.observe(environment) }
-        else { restoreDraftSummaries() }
     }
 
     override var hasDetail: Bool { selectedChat != nil }
     // 会话详情提供自己的列表开关，宿主无需再显示系统侧栏按钮。
     override var displayModeButtonVisibility: UISplitViewController.DisplayModeButtonVisibility { .never }
-
-    /// 只读小型清单，直到打开详情才复制附件。返回主线程时再次检查用户是否已操作该会话。
-    private func restoreDraftSummaries() {
-        guard ChatViewController.usesPersistentDrafts else { return }
-        let contacts = ChatContact.allCases
-        let operation = ChatDraftStore.shared.summaries(ids: contacts.map(\.draftID))
-        Task { [weak self, weak directory] in
-            guard let drafts = try? await operation.value, let self, let directory, self.directory === directory,
-                  !accountSession.managesAccounts else { return }
-            for contact in contacts where !touched.contains(contact) {
-                if let draft = drafts[contact.draftID] { directory.restoreDraft(draft, for: contact) }
-            }
-        }
-    }
 
     override func reloadLocalization() {
         inbox.render()
@@ -131,7 +111,6 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             if let save = chat.draftCoordinator?.operation { writes.append(save) }
         }
         sessions.removeAll()
-        touched.removeAll()
         manualUnread = nil
         compactDetail = false
         focusDetail = false
@@ -151,9 +130,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
 
     func enterAccount(_ environment: ChatEnvironment) {
         self.environment = environment
-        var preferences = ChatPreferencesStore(defaults: nil)
-        preferences.photoDirectory = environment.wallpapers
-        directory = ConversationDirectory(preferencesStore: preferences)
+        directory = ConversationDirectory(photoDirectory: environment.wallpapers)
         inbox = ConversationListController(directory: directory)
         bindInbox()
         list.setViewControllers([inbox], animated: false)
@@ -167,8 +144,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
 
     /// 同一联系人复用原详情。切换联系人先保存旧页状态，再绑定新页的消息和草稿回调。
     func select(_ contact: ChatContact) {
-        guard environment != nil || !accountSession.managesAccounts else { return }
-        touched.insert(contact)
+        guard let environment else { return }
         manualUnread = nil
         if directory.selected != contact { selectedChat?.resignActiveTab() }
         directory.open(contact)
@@ -176,31 +152,15 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         if let existing = sessions[contact] {
             chat = existing
         } else {
-            guard let entry = directory.entries[contact] else { return }
-            chat = ChatViewController(contact: contact, entry: entry)
-            if let environment {
-                chat.databaseTimeline = ChatTimelineBinding(model: chat.viewModel, environment: environment,
-                                                           conversation: contact.rawValue)
-                chat.conversationID = contact.rawValue
-                chat.draftStore = chat.databaseTimeline?.drafts
-                if UIApplication.shared.supportsMultipleScenes {
-                    chat.databaseTimeline?.readingAnchor = { [weak chat] in
-                        guard let chat, chat.isViewLoaded else { return nil }
-                        return chat.conversationView.readingMessageID
-                    }
+            chat = ChatViewController(contact: contact, environment: environment)
+            if UIApplication.shared.supportsMultipleScenes {
+                chat.databaseTimeline?.readingAnchor = { [weak chat] in
+                    guard let chat, chat.isViewLoaded else { return nil }
+                    return chat.conversationView.readingMessageID
                 }
             }
             chat.directory = directory
             sessions[contact] = chat
-            chat.sessionChanged = { [weak self, weak chat] reason in
-                // 删除后重新创建的会话可复用联系人 ID，实例身份用于拒绝旧页面迟到的回复。
-                guard let self, let chat, sessions[contact] === chat, environment == nil else { return }
-                directory.update(contact) { entry in
-                    if reason == .receivedMessage { entry.unread += 1 }
-                    if let last = chat.viewModel.messages.last { entry.lastMessage = last }
-                    else if reason == .messageDeleted { entry.lastMessage = nil }
-                }
-            }
             chat.draftChanged = { [weak self, weak chat] snapshot in
                 guard let self, let chat, sessions[contact] === chat else { return }
                 directory.update(contact) { $0.draft = snapshot }
@@ -254,29 +214,17 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         host?.present(alert, animated: true)
     }
 
-    /// 数据库删除同时废弃当前草稿；文件存储仍先提交最后的草稿操作，再在同一队列删除。
-    /// 删除当前会话还要撤下详情；删除另一行时保留正在阅读的聊天。
+    /// 删除与草稿清理在同一数据库事务内完成，关闭页面时不能再次写回草稿。
     func remove(_ contact: ChatContact) {
-        guard environment != nil || !accountSession.managesAccounts else { return }
-        touched.insert(contact)
+        guard let environment else { return }
         closeSession(contact)
-        if let environment {
-            directory.removeFromDatabase(contact, environment: environment)
-        } else if ChatViewController.usesPersistentDrafts {
-            let operation = ChatDraftStore.shared.remove(conversationID: contact.draftID)
-            Task { [weak self] in
-                guard case .failure = await operation.result, let self else { return }
-                let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.saveFailed"), preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
-                host?.present(alert, animated: true)
-            }
-        }
+        directory.removeFromDatabase(contact, environment: environment)
         directory.remove(contact)
     }
 
     private func closeSession(_ contact: ChatContact) {
         let chat = sessions.removeValue(forKey: contact)
-        chat?.endConversation(savingDraft: environment == nil)
+        chat?.endConversation(savingDraft: false)
         if manualUnread == contact { manualUnread = nil }
         if directory.selected == contact {
             directory.selected = nil

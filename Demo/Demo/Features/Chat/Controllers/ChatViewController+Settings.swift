@@ -39,15 +39,8 @@ extension ChatViewController {
             performDatabaseAction { try await databaseTimeline.delete(nil) }
             return
         }
-        (attachmentStore as? PageAttachmentStore)?.clearMessageFiles(viewModel.messages)
+        // 独立渲染用例没有服务，清除当前快照即可。
         viewModel.clearHistory()
         conversationView.initialPresentation.finishWaitingForHistory()
-        directory?.update(contact) {
-            $0.preferences.historyCleared = true
-            $0.unread = 0
-            $0.seed.removeAll()
-            $0.loadsAlexHistory = false
-            $0.lastMessage = nil
-        }
     }
 }

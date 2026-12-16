@@ -123,8 +123,8 @@ struct ChatEquivalentReplyTests {
     }
 
     @available(iOS 26.0, *)
-    private func makeModel(sleeper: @escaping ChatViewModel.Sleeper = { _ in }) -> ChatViewModel {
-        ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init, sleeper: sleeper)
+    private func makeModel(sleeper: @escaping ChatTestViewModel.Sleeper = { _ in }) -> ChatTestViewModel {
+        ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init, sleeper: sleeper)
     }
 
     @available(iOS 26.0, *)

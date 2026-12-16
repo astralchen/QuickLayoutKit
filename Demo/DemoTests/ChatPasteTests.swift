@@ -15,7 +15,7 @@ struct ChatPasteTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = page
         window.makeKeyAndVisible()
@@ -54,7 +54,7 @@ struct ChatPasteTests {
         let previousWindow = scene.windows.first(where: \.isKeyWindow)
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = page
@@ -406,7 +406,7 @@ struct ChatPasteTests {
         guard #available(iOS 26.0, *) else { return }
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); model.cancelPendingReply(); store.removeAll(); files.remove() }
@@ -491,7 +491,7 @@ struct ChatPasteTests {
         guard #available(iOS 26.0, *) else { return }
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         let source = try files.image()
@@ -535,7 +535,7 @@ struct ChatPasteTests {
         guard #available(iOS 26.0, *) else { return }
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); model.cancelPendingReply(); store.removeAll(); files.remove() }
@@ -590,7 +590,7 @@ struct ChatPasteTests {
     @Test func consecutivePastesInsertAtCaretAndReplacingOldCardCreatesNewIdentity() async throws {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll() }
         let composer = page.composerView

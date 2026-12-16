@@ -12,7 +12,6 @@ protocol ChatAccountWindow: AnyObject {
 final class ChatAccountSession {
     private let root: URL
     private(set) var current: ChatEnvironment?
-    private(set) var managesAccounts: Bool
     private var opening: ChatEnvironment?
     private var closing: Task<Void, Never>?
     private var request = UUID()
@@ -21,7 +20,6 @@ final class ChatAccountSession {
     init(root: URL, initial: ChatEnvironment? = nil) {
         self.root = root
         current = initial
-        managesAccounts = initial != nil
         if let initial { observeExpiration(initial) }
     }
 
@@ -47,7 +45,6 @@ final class ChatAccountSession {
         }
         let token = UUID()
         request = token
-        managesAccounts = true
         await leave()
         guard request == token else { throw CancellationError() }
         try Task.checkCancellation()
@@ -69,7 +66,6 @@ final class ChatAccountSession {
     }
 
     func logout() async {
-        guard managesAccounts else { return }
         request = UUID()
         await leave()
     }

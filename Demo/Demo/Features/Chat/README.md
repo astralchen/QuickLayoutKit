@@ -10,7 +10,7 @@
 
 列表可按名称搜索、选择本地联系人新建会话，并通过滑动、长按或 VoiceOver 操作置顶、标记已读／未读及删除。选择同一联系人会回到已有详情。每个场景按需保留已打开的会话及其阅读位置、编辑器、消息与附件目录。切换联系人或 Tab 时停止活动音频，草稿按联系人保存。照片导入失败后可在原照片位置重试或移除；整组就绪后才可发送。
 
-该模块仅在本机演示收发消息。重启后重新加载示例会话，并从草稿清单恢复有未发送内容的联系人。已发送消息、附件、置顶和未读状态只保留到当前场景结束。Alex 沿用旧版的 `demo.chat` 草稿标识；网页附件通过系统 Link Presentation 获取公开元数据。
+默认账号为 `local-demo`。会话、消息、草稿、设置和未读状态写入 Application Support 下的 Chat/Local 账号目录，已提交附件由账号管理。首次打开时初始化示例，重启不会补回已清空的记录。开发阶段旧库、草稿和偏好不导入。通信默认使用 MockIMProvider，网页附件通过系统 Link Presentation 获取公开元数据。
 
 ## 调试日志
 
@@ -18,11 +18,11 @@
 
 ## 草稿自动保存
 
-正常入口按联系人的稳定标识保存草稿，列表只读取清单生成摘要，打开聊天详情后再按需恢复附件。`ChatViewController` 的注入初始化支持 `conversationID` 和 `draftStore`；注入入口默认关闭持久化，避免测试共享用户数据。草稿 UI 测试使用 `-chat-draft-session <独立标识>`，可与既有媒体 fixture 参数组合。
+列表从数据库读取摘要，打开详情才恢复草稿附件。UI 回归用 `XCUIApplication.chatRegression()` 为每个用例提供独立账号，复用同一应用实例可跨进程读取该账号。Debug 可用 `-chat-database-session <标识>` 访问独立测试库，按需附加 `-chat-database-samples` 初始化示例。
 
 - `ChatDraftSnapshot` 保留有序正文、四种语义富文本格式、空格换行、内联附件、媒体组及独立语音预览。未完成导入、失败附件、正在录音、播放进度和麦克风会话不进入快照。
-- `ChatDraftCoordinator` 对正文编辑防抖 300 毫秒；附件就绪、清空、页面退出和 App 进入后台立即提交。发送被 ViewModel 接受后消费草稿；后续消息发送失败沿用时间线的重试入口。
-- `ChatDraftStoring` 的读、写、删除在调用时入队，后台串行执行。正式存储位于 `Application Support/ChatDrafts`，会话目录名经过散列；JSON 仅包含相对资源路径。先复制资源，再原子替换清单并递增版本，最后回收失去引用的资源。文本修改复用现有副本。
+- `ChatDraftCoordinator` 对正文编辑防抖 300 毫秒。附件就绪、清空、退出和进入后台立即提交。消息写入成功后才消费对应版本的草稿，后续送达失败可在时间线重试。
+- `DatabaseDraftStore` 按顺序执行读写，草稿表保存正文、相对资源引用和修订号。先准备资源，再以预期版本更新记录，冲突时保留新版本。仅修改正文时复用已提交文件。
 - `PageAttachmentStore.acquireFileLease()` 让已排队的保存或恢复任务暂时保留页面文件；退出、附件删除仍立即清理业务状态，实际文件删除等待最后一个租约释放。旧保存不能越过后续清空，也不能晚于新页面的恢复读取。
 - 恢复期间暂时禁用输入，随后一次性重建编辑器与附件控制器，不自动弹键盘或播放。原件缺失只跳过对应项目，Live Photo 缺少配对视频时跳过整个项目；图片和视频缩略图可以重建，文件及链接预览沿用现有异步补全。
 - 磁盘错误保留上一份完整快照；保存失败、无法恢复和部分附件缺失有中英阿文反馈。异常终止进程时，只保证恢复最后一次成功落盘的版本。
@@ -95,7 +95,7 @@ Chat/
 | `Models` | `ComposerModel.swift` | 输入栏文案、附件类型、编辑片段、用户动作与媒体状态。 |
 | `Models` | `RecordingPolicy.swift`、`PlaybackState.swift`、`MediaFailure.swift` | 录音边界及固定波形槽位、播放快照、媒体错误。 |
 | `Models` | `MediaStrings.swift`、`MediaStackPolicy.swift`、`AttachmentPreviewModel.swift` | 媒体文案、纯堆叠交互算法、预览请求及路由规则。 |
-| `ViewModels` | `ChatViewModel.swift`、`+Sending`、`+Replies`、`+Rendering` | 会话状态与依赖；发送重试和回执；顺序回复及取消；时间线物化和发布。 |
+| `ViewModels` | `ChatViewModel.swift`、`+Sending`、`+Rendering` | 校验输入、生成时间线和展示状态。 |
 | `Views/Header` | `ContactTitleView.swift` | 联系人头像、名称与副标题。 |
 | `Views/Chat` | `ConversationView.swift` | ListKit 时间线渲染、可见内容刷新、滚底与方向刷新。 |
 | `Views/Chat` | `TextBubbleView.swift`、`TextBubbleCell.swift`、`TimestampCell.swift` | 文本气泡、可复用消息 Cell 与时间标记。 |
@@ -115,7 +115,8 @@ Chat/
 | `Support` | `AudioController.swift`、`+Recording`、`+Playback`、`+Dictation`、`+AudioSession`、`+ReplySynthesis` | 音频资源与生命周期、录音、播放、听写、音频会话和模拟回复合成。 |
 | `Support` | `SystemPermissionProvider.swift`、`SystemAudioSessionController.swift` | 可注入的系统权限与音频会话接口及实现。 |
 | `Support` | `SpeechConfiguration.swift`、`SpeechRecognitionService.swift`、`AudioTranscription.swift` | 语音后端及语言规则、实时识别、文件转写与串行调度。 |
-| `Support` | `AttachmentStore.swift`、`AttachmentSaving.swift`、`MessageSending.swift` | 页面附件所有权、系统保存与导出、模拟消息发送服务。 |
+| `Support` | `AttachmentStore.swift`、`AttachmentSaving.swift` | 页面临时附件、系统保存与导出。 |
+| `Environment`、`Repositories`、`Transport` | `ChatEnvironment`、`ChatMessageRepository`、`MockIMProvider` | 共享账号服务、数据库事务、模拟通信。 |
 | `Support` | `BottomObstructionCoordinator.swift`、`PasteCoordinator.swift` | 键盘/照片面板遮挡采样、粘贴类型识别与导入协调。 |
 | `Support` | `PlaybackCoordinator.swift`、`AttachmentPreviewPlayer.swift`、`MediaStackStateStore.swift` | 音视频播放互斥、预览播放控制、消息媒体封面索引。 |
 | `Support` | `ConversationPreviewData.swift`、`AttachmentSavePreviewFixtures.swift` | 确定性组件预览与附件保存场景数据。 |
@@ -154,22 +155,22 @@ ViewModel 不持有播放器、录音器或 UIKit 对象。输入栏通过单一
 
 音频 Model 不包含 `AVAudioPlayer`、`AVAudioRecorder` 或 UIView。ListKit 的消息 ID 继续作为稳定身份；刷新身份同时包含附件元数据、消息方向和送达文案。播放进度属于页面级瞬时状态，由音频控制器直接更新可见 Cell；滚出屏幕后重新出现的 Cell 会在配置时读取同一份播放状态。
 
-文本和全部附件共用 `sending → delivered → read` 状态，以及 `sending → failed → sending` 重试分支。每次发送先插入消息并显示进度，通过可注入的 `MessageSending` 获取送达结果。默认本地服务在约 250 ms 后模拟确认；没有真实上传、Apple 回执或网络连通性推断。
+文本和全部附件共用 `sending → delivered → read` 状态，以及 `sending → failed → sending` 重试分支。每次发送先插入消息并显示进度，通过账号的 ChatService 和 IMProvider 获取送达结果。默认本地服务在约 250 ms 后模拟确认；没有真实上传、Apple 回执或网络连通性推断。
 
 1. 所有发送中的消息显示“发送中…”和进度；所有失败消息保留红色感叹号、“尚未送达”和至少 44 × 44 pt 的重试点击区。较新的成功消息不会隐藏旧失败。
 2. 普通“已送达／已读”仅显示在最新 outgoing 下。重试复用原消息 ID、附件和发送时间，不新增气泡，不触发发送动画或强制滚到底部。
-3. 模拟送达后等待约 300 ms，独立产生阅读回执，再准备对应类型的回复。已读只推进已经送达的消息，不能把发送中或失败消息标为已读；乱序或重复回执不能倒退状态。`readReceiptsEnabled: false` 时，即使收到回复也保持“已送达”。
+3. 模拟送达后等待约 300 ms，独立产生阅读回执，再准备对应类型的回复。已读只推进已经送达的消息，不能把发送中或失败消息标为已读；乱序或重复回执不能倒退状态。
 4. 仅文字回复显示键入指示器，并等待约 900 ms。媒体、文件、链接和语音使用相同的准备等待但不显示键入；语音合成与准备等待并行，失败时回传具有新附件 ID 的原语音。
-5. 连续和混合发送按原顺序排队，送达回调乱序不改变正常回复顺序；失败项不阻塞后续消息，手动重试成功后重新入队。照片／视频组保留数量、项目顺序和格式；文件和链接保留原载荷。附件只读资源共享页面生命周期，回复使用独立附件和媒体项目 ID。
-6. 页面离开时取消发送、阅读等待、语音合成和回复队列，并以尝试标识和会话代次屏蔽迟到回调。任务异常必须清除键入和工作状态；附件仍由页面存储统一清理。
+5. 连续和混合发送按原顺序排队，送达回调乱序不改变正常回复顺序；失败项不阻塞后续消息，手动重试成功后重新入队。照片／视频组保留数量、项目顺序和格式；文件和链接保留原载荷。已提交附件由账号管理，回复使用独立附件和媒体项目 ID。
+6. 切换页面时停止当前页面的媒体操作。待发任务归账号服务所有，切换页面不会丢失待发消息。登出时停止服务并使旧回调失效。
 
 `DeliveryStatusView` 为文字、语音、媒体、文件和链接共用状态视图，支持中英阿本地化、RTL、大字号和 VoiceOver。状态更新使用独立 `.messageStatus` 原因；浏览历史时恢复可见锚点，不重置媒体组索引。列表通过 ListKit 的 `.serial` 调度完成每次可见刷新，并对变化消息重测高度，防止连续送达/已读/键入更新被合并后遗留旧状态。主动发送的滚到底部意图保留至最后一份列表更新完成。
 
-Debug 启动参数 `-imessage-fail-first-send` 让本页面第一条消息确定失败，便于实际点击红色状态验证重试；下一次尝试正常成功。默认不注入故障。此入口和约 250/300/900 ms 的延时均为 Demo 测试规则。
+Debug 启动参数 `-imessage-fail-first-send` 让本次启动后账号的首次发送请求失败，便于实际点击红色状态验证重试；下一次尝试正常成功。默认不注入故障。此入口和约 250/300/900 ms 的延时均为 Demo 测试规则。
 
 参考 Apple 官方说明：[阅读回执](https://support.apple.com/zh-cn/guide/iphone/iph5e713a045/26/ios/26)表示收件人查看消息，[发送失败](https://support.apple.com/zh-cn/118433)显示红色感叹号并可重试。Apple 未在这些文档中规定本 Demo 的延时、回执集中显示或附件准备动画规则。
 
-音频模拟回复使用 `AVSpeechSynthesizer.write(_:toBufferCallback:)` 获取 PCM buffer，并写入页面临时目录中的 `.caf` 文件。该流程只生成附件，不调用 `speak`，不会自动从扬声器朗读，也不需要麦克风或 Speech Recognition 权限。简体中文、英语和阿拉伯语分别使用 `zh-CN`、`en-US` 与 `ar-SA` 的系统默认可用声线；不要求下载增强声线或固定 voice identifier。
+音频模拟回复使用 `AVSpeechSynthesizer.write(_:toBufferCallback:)` 获取 PCM buffer，先在独立临时目录生成 `.caf` 文件，再将成品写入账号媒体目录。该流程只生成附件，不调用 `speak`，不会自动从扬声器朗读，也不需要麦克风或 Speech Recognition 权限。简体中文、英语和阿拉伯语分别使用 `zh-CN`、`en-US` 与 `ar-SA` 的系统默认可用声线；不要求下载增强声线或固定 voice identifier。
 
 合成器根据音频帧数和采样率计算精确时长，并从 PCM 振幅压缩出 36 个归一化波形槽位。生成的 incoming 音频继续使用现有单实例播放器，只有用户点击消息气泡后才开始播放。已经生成的语音附件不会在运行时切换语言后重新合成；后续回复使用新的应用语言。
 
@@ -387,7 +388,7 @@ Apple 公开 API 依据：[TextKit 附件视图](https://developer.apple.com/doc
 - 发送时先由 ViewModel 验证附件，成功追加消息后才把草稿转为已提交附件；发送
   失败不会清空预览。
 - 合成失败、取消、空 buffer 或零时长产生的部分 `.caf` 文件立即删除。
-- 已发送录音和成功生成的回复音频仍位于页面目录中，供时间线回放。
+- 已发送录音和成功生成的回复音频由账号媒体目录保管，可跨页面、跨进程回放。
 - 页面离开时停止录音、转写和播放并释放音频会话。
 - 页面及音频控制器销毁时取消异步任务、移除通知观察、停止媒体对象，并由附件
   存储删除整个临时目录。
@@ -888,7 +889,7 @@ CADisplayLink 按原片段时长推进，只替换像素，不改变图片缩放
 
 ## 首次历史加载与样例数据
 
-ChatViewModel 从空列表开始；正常新建 Chat 页面异步加载普通文本、富文本、图片、GIF、Live Photo、视频、语音、PDF 和链接的收发样例，共 38 条消息（收到、发出各 19 条）。Debug 和 Release 均启用。全部样例作为历史插入，不启动发送、回复、录音授权或自动播放；加载期间新增的消息保持原身份并排在历史之后。
+默认账号首次初始化时按联系人一次性写入样例。Alex 的最新页包含 38 条文字、富文本、图片、GIF、Live Photo、视频、语音、PDF 和链接样例。更早记录按需分页读取。样例导入不会触发发送、录音授权或自动播放。
 
 `loadInitialHistory()` 负责页面首次历史加载，完成后通过 `insertInitialHistory(_:)` 批量插入，并发布 `.historyLoaded` 更新原因。ViewModel 接收独立的 `MessageHistoryEntry`，不依赖样例生成器的嵌套类型。当前临时数据来源为 `SampleChatHistory`；后续数据库接入属于数据来源的替换，不改变历史加载的更新语义。
 
@@ -900,7 +901,7 @@ ChatViewModel 从空列表开始；正常新建 Chat 页面异步加载普通文
 say -v Tingting -r 175 -o Demo/Demo/Resources/AttachmentPreviewResources.bundle/default-message.caf --file-format=caff --data-format=LEI16@22050 '你好，这是一条语音消息。点击播放，听听效果。'
 ```
 
-注入 `ChatViewModel` 的页面入口从空会话开始。`-imessage-save-fixture`、`preview-video`、`-media-benchmark` 场景不追加完整样例；`-imessage-basic-history` 保留为跳过样例加载的兼容启动参数。专用附件 fixture 自身仍按原逻辑追加。
+单独注入 ViewModel 的测试可独立配置历史来源。简化历史、媒体预览和菜单回归通过测试账号初始化样例，待发草稿仍由页面导入。同步发送和可控延迟回复仅编入 DemoTests。
 
 普通文本包含日常正文、电话、地址、网址、邮箱、日期时间、航班、快递单号、金额、物理单位，以及混合信息，共十一组收发样例。中文、英语、阿拉伯语文案在首次异步挂起前解析；日期采用相对时间，号码与单号用于演示格式，不代表真实联系人或包裹。正文使用只读 `UITextView`，显式启用电话、链接（含邮箱）、地址、日历事件、航班与快递检测，iOS 16 及以上再启用金额和物理单位；不使用 `.all` 或搜索建议。单击识别内容沿用 iOS 默认行为，长按统一显示消息菜单；识别结果和可用操作取决于系统、地区与服务可用性，未识别的内容保持普通文字，不增加正则或查询服务兜底。收到气泡使用系统链接色，发出气泡使用白色下划线。正文网址不会自动转成附件卡片，历史加载不会打开网页、地图、拨号或创建事件；发送及粘贴纯网址的既有链接卡片行为不变。
 

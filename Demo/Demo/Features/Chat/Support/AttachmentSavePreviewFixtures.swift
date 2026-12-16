@@ -9,7 +9,7 @@ enum AttachmentSavePreviewFixtures {
     static let bundledNames = ["resources", "resources-video", "resources-pdf", "resources-heic", "resources-draft",
                                "resources-live", "resources-live-single", "resources-live-audio"]
 
-    /// 原入口和数据库回归共用菜单样例，避免直接往已订阅的消息数组追加临时记录。
+    /// 独立页面和数据库回归共用菜单样例，避免直接往已订阅的消息数组追加临时记录。
     static func menuEntries(_ arguments: [String]) -> [MessageHistoryEntry] {
         var entries: [MessageHistoryEntry] = []
         if arguments.contains("-imessage-menu-long-text") {

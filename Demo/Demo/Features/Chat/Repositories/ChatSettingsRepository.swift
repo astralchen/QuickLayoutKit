@@ -26,8 +26,14 @@ extension ChatMessageRepository {
     }
 
     func update(_ id: String, preferences: ChatPreferences?, manualUnread: Bool?) async throws {
-        try await database.pool.write { db in
+        let unusedPhoto = try await database.pool.write { db -> UUID? in
+            var previous: UUID?
             if let preferences {
+                if let name = try String.fetchOne(db, sql: "SELECT local_path FROM chat_background WHERE id=?",
+                                                  arguments: ["chat." + id]),
+                   let photo = UUID(uuidString: String(name.dropLast(4))), name == photo.uuidString + ".jpg" {
+                    previous = photo
+                }
                 try Self.writePreferences(preferences, conversation: id, account: database.account, db: db)
             }
             if let manualUnread {
@@ -39,6 +45,14 @@ extension ChatMessageRepository {
                     try db.execute(sql: "UPDATE conversation SET unread_count=0 WHERE conversation_id=?", arguments: [id])
                 }
             }
+            // 壁纸以不可变 UUID 命名。事务成功后才回收已无任何会话引用的本机图片。
+            guard let previous, try Int.fetchOne(db, sql: "SELECT 1 FROM chat_background WHERE local_path=? LIMIT 1",
+                                                 arguments: [previous.uuidString + ".jpg"]) == nil else { return nil }
+            return previous
+        }
+        if let unusedPhoto {
+            let folder = database.directory.appendingPathComponent("Wallpapers")
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(unusedPhoto.uuidString + ".jpg"))
         }
     }
 }

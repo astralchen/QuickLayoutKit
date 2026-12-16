@@ -176,7 +176,6 @@ final class ChatKeyboardUITests: XCTestCase {
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
             "-quicklayoutkit.demo.locale.identifier", "zh-Hans",
         ]
-        app.launchArguments += ["-chat-database-samples", "-chat-database-session", UUID().uuidString]
         app.launch()
         let window = app.windows.firstMatch
         let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch

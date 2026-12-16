@@ -75,7 +75,7 @@ struct ChatRichTextTests {
 
     @Test func controllerSendsFormattingAndLocalizationRetainsIt() throws {
         guard #available(iOS 26.0, *) else { return }
-        let controller = ChatViewController()
+        let controller = ChatViewController(viewModel: ChatTestViewModel())
         controller.loadViewIfNeeded()
         defer { controller.viewModel.cancelPendingReply() }
         let composer = controller.composerView
@@ -97,7 +97,7 @@ struct ChatRichTextTests {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousWindow = scene.windows.first(where: \.isKeyWindow)
-        let controller = ChatViewController()
+        let controller = ChatViewController(viewModel: ChatTestViewModel())
         let window = UIWindow(windowScene: scene)
         window.rootViewController = controller
         window.makeKeyAndVisible()
@@ -150,7 +150,7 @@ struct ChatRichTextTests {
 
     @Test func failedRetryRetainsFormattedPayload() async throws {
         guard #available(iOS 26.0, *) else { return }
-        let model = ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
+        let model = ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
                                   messageSender: SimulatedMessageSender(failsNextSend: true),
                                   sleeper: { try await Task.sleep(for: $0) })
         defer { model.cancelPendingReply() }

@@ -60,7 +60,7 @@ extension ChatMediaStorage {
                 let attachment = try Self.decode(.custom(type: Self.payloadType, version: 1, payload: Data(json.utf8)))
                 keep.formUnion(attachment.localFileURLs.map(\.lastPathComponent))
             }
-            // 旧版图片、语音、视频、文档只有结构化关联。资源 ID 不一定是文件名，缩略图也可能共享。
+            // 图片、语音、视频、文档可仅通过关联表引用资源。资源 ID 不一定是文件名，缩略图也可能共享。
             let resources = try Row.fetchCursor(db, sql: """
                 WITH refs AS (
                     SELECT message_id,media_id FROM message_image

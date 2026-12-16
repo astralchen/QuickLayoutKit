@@ -292,8 +292,8 @@ struct ChatMessageStatusTests {
     }
 
     @available(iOS 26.0, *)
-    private func makeModel(_ sender: StatusSender, _ delay: StatusDelay, receipts: Bool = true) -> ChatViewModel {
-        ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
+    private func makeModel(_ sender: StatusSender, _ delay: StatusDelay, receipts: Bool = true) -> ChatTestViewModel {
+        ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
                              messageSender: sender, readReceiptsEnabled: receipts, sleeper: { try await delay.sleep($0) })
     }
     @available(iOS 26.0, *)

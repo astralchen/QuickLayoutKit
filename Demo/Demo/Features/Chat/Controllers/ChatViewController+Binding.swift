@@ -21,7 +21,6 @@ extension ChatViewController {
             let receivedWhileReading = reason == .receivedMessage && !conversationView.isNearBottom
             if receivedWhileReading { hasNewMessages = true }
             if reason == .messageDeleted && state.timeline.isEmpty { hasNewMessages = false }
-            sessionChanged?(reason)
             // 数据库列表和详情独立发布。两者到达顺序不固定，清空完成后按详情的最终状态刷新按钮。
             if reason == .historyLoaded || reason == .olderHistoryLoaded ||
                 (databaseTimeline != nil && reason == .messageDeleted) {

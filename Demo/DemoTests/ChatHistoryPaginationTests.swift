@@ -23,7 +23,7 @@ extension ChatHistoryTests {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
         defer { store.removeAll() }
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         model.configureHistory(source: SampleHistoryLoader(store: store, sleeper: { _ in }))
         for count in [38, 58, 78, 98] {
             model.loadHistory()
@@ -45,7 +45,7 @@ extension ChatHistoryTests {
     @Test func duplicateRequestsFailureRetryAndOverlappingPagesKeepStableIDs() async throws {
         guard #available(iOS 26.0, *) else { return }
         let source = ControlledHistorySource()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         model.configureHistory(source: source)
         model.loadHistory()
         for _ in 0..<5 { model.loadHistory() }
@@ -76,7 +76,7 @@ extension ChatHistoryTests {
         guard #available(iOS 26.0, *) else { return }
         for release in [false, true] {
             let source = ControlledHistorySource()
-            var model: ChatViewModel? = ChatViewModel()
+            var model: ChatViewModel? = ChatTestViewModel()
             weak let weakModel = model
             model?.configureHistory(source: source)
             model?.loadHistory()
@@ -93,7 +93,7 @@ extension ChatHistoryTests {
     @Test func initialFailureRetriesAndEmptyPageFinishes() async throws {
         guard #available(iOS 26.0, *) else { return }
         let source = ControlledHistorySource()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let timeline = ConversationView()
         let list = timeline.collectionView
         timeline.initialPresentation.waitForHistory(in: timeline)
@@ -119,7 +119,7 @@ extension ChatHistoryTests {
     @Test func loadingKeepsNewMessagesAndDoesNotResurrectDeletedHistory() async throws {
         guard #available(iOS 26.0, *) else { return }
         let source = ControlledHistorySource()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         defer { model.cancelPendingReply() }
         model.configureHistory(source: source)
         model.loadHistory()
@@ -154,7 +154,7 @@ extension ChatHistoryTests {
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKeyAndVisible() }
         let source = ControlledHistorySource()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         model.configureHistory(source: source)
         model.bind { view.render($0, reason: $1) }
         view.loadEarlierHistory = { model.loadHistory() }
@@ -203,7 +203,7 @@ extension ChatHistoryTests {
 
     @Test func clearingHistoryDiscardsLatePageAndReplyButAllowsNewMessages() async throws {
         guard #available(iOS 26.0, *) else { return }
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let source = ControlledHistorySource()
         model.configureHistory(source: source)
         model.loadHistory()
@@ -222,7 +222,7 @@ extension ChatHistoryTests {
     @Test func clearingWhileFirstPageLoadsRevealsAnEmptyTimeline() async throws {
         guard #available(iOS 26.0, *) else { return }
         let source = ControlledHistorySource()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let chat = ChatViewController(viewModel: model)
         chat.loadViewIfNeeded()
         let timeline = chat.conversationView

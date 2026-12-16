@@ -16,9 +16,9 @@ final class ChatEnvironment {
     let wallpapers: URL
 
     /// 正常入口和测试账号都使用新目录，避免打开开发阶段的数据库、媒体或偏好。
-    static func localDemo(support: URL) -> ChatEnvironment {
+    static func localDemo(support: URL, failFirst: Bool = false) -> ChatEnvironment {
         ChatEnvironment(account: "local-demo", root: support.appendingPathComponent("Chat/Local"),
-                        seed: true, isLocalDemo: true)
+                        failFirst: failFirst, seed: true, isLocalDemo: true)
     }
 
     private static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -31,8 +31,8 @@ final class ChatEnvironment {
         #if targetEnvironment(simulator)
         if let benchmark = ChatLaunchBenchmark.environment { return benchmark }
         #endif
-        #if DEBUG
         let process = ProcessInfo.processInfo
+        #if DEBUG
         let args = process.arguments
         let failFirst = args.contains("-imessage-fail-first-send")
         if let regression = process.environment["QLK_CHAT_REGRESSION_ACCOUNT"] {
@@ -46,12 +46,14 @@ final class ChatEnvironment {
             return ChatEnvironment(account: id, root: sessions, failFirst: failFirst,
                                    seed: args.contains("-chat-database-samples"))
         }
+        #else
+        let failFirst = false
+        #endif
         // 宿主单元测试也会创建聊天标签，不让它预填或改写日常使用的数据库。
         if process.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil {
             return ChatEnvironment(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
         }
-        #endif
-        return localDemo(support: support)
+        return localDemo(support: support, failFirst: failFirst)
     }
 
     init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, isLocalDemo: Bool = false,

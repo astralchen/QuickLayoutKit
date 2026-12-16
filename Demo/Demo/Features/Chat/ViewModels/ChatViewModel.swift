@@ -6,24 +6,22 @@
 import AppLocalization
 import Foundation
 
-/// 管理本地聊天消息、发送尝试、模拟回复及时间线展示状态的对象。
-///
-/// 所有消息状态更新在主 Actor 上串行执行，异步结果通过操作身份校验后应用。
+/// 独立页面可注入同步操作，用于验证输入栏和时间线。正式会话的写操作由账号服务提交。
 @available(iOS 16.0, *)
 @MainActor
-final class ChatViewModel {
+protocol ChatImmediateActions: AnyObject {
+    var hasPendingReplies: Bool { get }
+    func sendContents(_ contents: [MessageContent]) -> Bool
+    func sendAttachment(_ attachment: Attachment) -> Bool
+    @discardableResult func deleteMessage(id: Int) -> Bool
+    @discardableResult func retryMessage(id: Int) -> Bool
+    func cancelReplies(publishing reason: ChatViewModel.UpdateReason)
+}
 
-    /// 描述本次发出消息应产生的模拟回复载荷。
-    enum ReplyKind {
-        /// 使用现有本地化文本生成回复。
-        case text
-
-        /// 使用发送时解析的文本和区域设置生成本地音频附件。
-        case synthesizedAudio(text: String, locale: Locale, fallback: Attachment)
-
-        /// 保留原文件与元数据，以独立身份模拟对方发送同类型附件。
-        case attachment(Attachment)
-    }
+/// 在主线程维护时间线快照和分页状态，页面释放不取消账号的待发任务。
+@available(iOS 16.0, *)
+@MainActor
+class ChatViewModel {
 
     /// 指明时间线更新来源，以便视图选择动画与滚动策略。
     enum UpdateReason: Equatable {
@@ -65,10 +63,6 @@ final class ChatViewModel {
 
     /// 在主 Actor 上取得当前日期的闭包类型。
     typealias Clock = @MainActor () -> Date
-    /// 在主 Actor 上取得当前区域设置的闭包类型。
-    typealias LocaleProvider = @MainActor () -> Locale
-    /// 可取消的异步延时操作类型，用于模拟回复时序。
-    typealias Sleeper = @Sendable (Duration) async throws -> Void
     /// 携带完整状态及更新原因的渲染回调类型。
     typealias StateHandler = (State, UpdateReason) -> Void
 
@@ -82,12 +76,6 @@ final class ChatViewModel {
     let localizer: Localizer
     /// 生成消息时间的可注入时钟。
     let clock: Clock
-    /// 在生成模拟回复时捕获当前语言的区域设置提供者。
-    let localeProvider: LocaleProvider
-    /// 控制模拟阅读与回复延时的可注入挂起操作。
-    let sleeper: Sleeper
-    /// 为音频消息生成同类型回复的可选合成器。
-    let replyAudioSynthesizer: (any ReplyAudioSynthesizing)?
     /// 当前绑定的状态渲染回调。
     var render: StateHandler?
     /// 按进入会话顺序保存的原始消息数组。
@@ -113,102 +101,28 @@ final class ChatViewModel {
     /// 会话是否已退出；一旦失效，不再允许配置来源或接收历史结果。
     var historyInvalidated = false
 
-    /// 串行处理模拟回复队列的任务；空闲时为 `nil`。
-    var pendingReplyTask: Task<Void, Never>?
-    /// 按发送顺序保存的待回复消息身份与回复类型。
-    var pendingReplies: [(messageID: Int, kind: ReplyKind)] = []
     /// 当前是否需要在时间线显示对方输入状态。
     var isTyping = false
-    /// 提供异步发送确认或失败结果的消息发送器。
-    let messageSender: any MessageSending
-    /// 指示是否接受并应用模拟阅读回执的布尔值。
-    let readReceiptsEnabled: Bool
-    /// 按消息身份索引的活动发送任务。
-    var sendTasks: [Int: Task<Void, Never>] = [:]
-    /// 每条消息当前发送尝试的令牌，用于拒绝旧尝试的异步结果。
-    var sendAttempts: [Int: UUID] = [:]
-    /// 回复队列当前代次的令牌，取消后更换以使旧结果失效。
-    var replyGeneration = UUID()
-    /// 当前正在生成回复的原发出消息标识符。
-    var activeReplyID: Int?
-
     /// 最近一次生成并向界面发布的完整状态快照。
     var state: State
 
-    /// 使用实时本地化、系统时钟和默认模拟发送器创建视图模型。
-    convenience init() {
-        self.init(
-            localizer: .live,
-            clock: Date.init,
-            localeProvider: {
-                Localization.localizationController.currentLocale.locale
-            },
-            replyAudioSynthesizer: nil,
-            sleeper: { duration in
-                try await Task.sleep(for: duration)
-            }
-        )
-    }
+    var immediateActions: (any ChatImmediateActions)? { self as? any ChatImmediateActions }
 
-    /// 创建使用指定模拟回复音频合成器的视图模型。
-    ///
-    /// - Parameter replyAudioSynthesizer: 为发出的音频消息生成同类型回复的对象。
-    convenience init(
-        replyAudioSynthesizer: any ReplyAudioSynthesizing
-    ) {
-        self.init(
-            localizer: .live,
-            clock: Date.init,
-            localeProvider: {
-                Localization.localizationController.currentLocale.locale
-            },
-            replyAudioSynthesizer: replyAudioSynthesizer,
-            sleeper: { duration in
-                try await Task.sleep(for: duration)
-            }
-        )
-    }
-
-    /// 使用可注入依赖创建聊天视图模型，初始消息列表为空。
-    ///
-    /// - Parameters:
-    ///   - localizer: 用于解析资源键的本地化服务。
-    ///   - clock: 新消息时间来源。
-    ///   - localeProvider: 发送时捕获的语言来源，默认使用当前应用区域设置。
-    ///   - replyAudioSynthesizer: 可选的音频回复合成器。
-    ///   - messageSender: 可选消息发送器；省略时使用本地模拟实现。
-    ///   - readReceiptsEnabled: 是否处理阅读回执，默认值为 `true`。
-    ///   - sleeper: 可取消的模拟时序延时操作。
-    init(
-        localizer: Localizer,
-        clock: @escaping Clock,
-        localeProvider: @escaping LocaleProvider = {
-            Localization.localizationController.currentLocale.locale
-        },
-        replyAudioSynthesizer: (any ReplyAudioSynthesizing)? = nil,
-        messageSender: (any MessageSending)? = nil,
-        readReceiptsEnabled: Bool = true,
-        sleeper: @escaping Sleeper
-    ) {
+    init(localizer: Localizer = .live, clock: @escaping Clock = Date.init) {
+        messages = []
         self.localizer = localizer
         self.clock = clock
-        self.localeProvider = localeProvider
-        self.replyAudioSynthesizer = replyAudioSynthesizer
-        self.sleeper = sleeper
-        self.messageSender = messageSender ?? SimulatedMessageSender.configured()
-        self.readReceiptsEnabled = readReceiptsEnabled
-
-        messages = []
         nextMessageID = 0
         state = State(timeline: [], isTyping: false)
         state = makeState()
     }
 
-    /// 在视图模型释放时取消历史请求、回复工作任务和全部发送任务。
     deinit {
         historyTask?.cancel()
-        pendingReplyTask?.cancel()
-        sendTasks.values.forEach { $0.cancel() }
+    }
+
+    func cancelPendingReply() {
+        immediateActions?.cancelReplies(publishing: .messageStatus)
     }
 
     func clearHistory() {
@@ -219,7 +133,11 @@ final class ChatViewModel {
         historyState = .disabled
         hasInsertedInitialHistory = true
         messages.removeAll()
-        cancelPendingReply(publishing: .messageDeleted)
+        if let immediateActions {
+            immediateActions.cancelReplies(publishing: .messageDeleted)
+        } else {
+            publish(reason: .messageDeleted)
+        }
     }
 
     /// 在会话开头批量插入首次加载的历史，保留期间新增的消息和发送任务。

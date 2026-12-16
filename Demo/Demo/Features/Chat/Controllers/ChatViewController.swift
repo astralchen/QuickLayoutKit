@@ -78,7 +78,6 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     lazy var settingsItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), primaryAction: UIAction { [weak self] _ in
         self?.showSettings()
     })
-    var sessionChanged: ((ChatViewModel.UpdateReason) -> Void)?
     var draftChanged: ((ChatDraftSnapshot) -> Void)?
     var readLatest: (() -> Void)?
     var didShow: (() -> Void)?
@@ -90,23 +89,16 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         didSet { if oldValue != hasNewMessages { setNeedsQuickLayout() } }
     }
 
-    /// 正常演示和显式指定命名空间的草稿测试允许访问磁盘，普通测试从隔离的空草稿开始。
-    static var usesPersistentDrafts: Bool {
-        let args = ProcessInfo.processInfo.arguments
-        return args.contains("-chat-draft-session") || (SampleChatHistory.isEnabled(arguments: args) &&
-            NSClassFromString("XCTestCase") == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil)
-    }
-
-    /// 多会话入口沿用已有的媒体与草稿服务，再注入联系人和该会话独有的初始消息。
-    convenience init(contact: ChatContact, entry: ConversationEntry) {
+    /// 正式会话在加载视图前绑定同一账号的消息和草稿，联系人标识只在账号库内使用。
+    convenience init(contact: ChatContact, environment: ChatEnvironment) {
         self.init()
         self.contact = contact
-        conversationID = contact.draftID
-        loadsInitialHistory = entry.loadsAlexHistory
+        conversationID = contact.rawValue
         viewModel.contact = contact
-        viewModel.messages = entry.seed
-        viewModel.nextMessageID = (entry.seed.last?.id ?? -1) + 1
-        viewModel.publish(reason: .initial)
+        loadsInitialHistory = false
+        let binding = ChatTimelineBinding(model: viewModel, environment: environment, conversation: contact.rawValue)
+        databaseTimeline = binding
+        draftStore = binding.drafts
     }
 
     var isActiveChatTab: Bool {
@@ -177,16 +169,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
             attachmentStore: attachmentStore
         )
         self.init(
-            viewModel: ChatViewModel(
-                replyAudioSynthesizer: audioController
-            ),
+            viewModel: ChatViewModel(),
             audioController: audioController,
             attachmentStore: attachmentStore
         )
         loadsInitialHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
-        // 注入入口和 XCTest 宿主默认不访问用户草稿；草稿 UI 测试显式选择独立会话。
-        conversationID = ChatContact.alex.draftID
-        draftStore = Self.usesPersistentDrafts ? ChatDraftStore.shared : nil
     }
 
     /// 使用指定的视图模型和真实媒体控制器创建聊天视图控制器。
@@ -273,9 +260,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         photoController = PhotoPickerController(
             attachmentStore: attachmentStore, imageLoader: mediaImageLoader
         )
-        viewModel = ChatViewModel(
-            replyAudioSynthesizer: audioController
-        )
+        viewModel = ChatViewModel()
         super.init(coder: coder)
         (attachmentStore as? PageAttachmentStore)?.imageLoader = mediaImageLoader
         loadsInitialHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
@@ -284,11 +269,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 页面释放时使历史请求失效，并回收正常入口拥有的附件目录。
     isolated deinit {
         viewModel.cancelHistory()
-        // 正常入口独占页面目录；外部保留 ViewModel 时也不能延长附件文件生命周期。
+        // 独立历史样例由页面持有，外部保留模型时也不能延长临时文件的生命周期。
         if loadsInitialHistory { attachmentStore.removeAll() }
     }
 
-    /// 为正常入口配置样例来源并请求首页；依赖注入和 fixture 入口保持关闭。
+    /// 正式会话订阅账号时间线，独立页面测试才从样例来源分页读取。
     ///
     /// 来源与页面共享附件目录，并使用模型时钟作为所有分页消息的固定时间基准。
     private func loadInitialHistory() {
@@ -657,7 +642,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         // 临时覆盖只停播放；交互式返回取消后仍需要这些附件和页面任务。
         guard isLeavingChat, transitionCoordinator?.isCancelled != true,
               !hasCleanedUpChat else { return }
-        if sessionChanged != nil {
+        if databaseTimeline != nil {
             if viewIfLoaded?.window == nil { resignActiveTab() }
             return
         }
@@ -763,20 +748,12 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 }
 
 #if DEBUG
-/// 创建使用固定时钟与示例依赖的完整聊天页面预览。
+/// 用独立的临时账号预览完整聊天页，避免覆盖本机消息或草稿。
 @available(iOS 26.0, *)
 @MainActor
 private func makeChatViewControllerPreview() -> UIViewController {
-    let viewModel = ChatViewModel(
-        localizer: .live,
-        clock: { ConversationPreviewData.fixedDate },
-        sleeper: { duration in
-            try await Task.sleep(for: duration)
-        }
-    )
-    return UINavigationController(
-        rootViewController: ChatViewController(viewModel: viewModel)
-    )
+    let environment = ChatEnvironment(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
+    return UINavigationController(rootViewController: ChatViewController(contact: .alex, environment: environment))
 }
 
 @available(iOS 26.0, *)

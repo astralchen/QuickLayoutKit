@@ -30,7 +30,7 @@ extension ChatViewController {
         if let databaseTimeline {
             performDatabaseAction { try await databaseTimeline.retry(messageID) }
         } else {
-            viewModel.retryMessage(id: messageID)
+            viewModel.immediateActions?.retryMessage(id: messageID)
         }
     }
 
@@ -282,7 +282,7 @@ extension ChatViewController {
                 }
                 return false
             }
-            guard viewModel.sendAttachment(attachment) else {
+            guard viewModel.immediateActions?.sendAttachment(attachment) == true else {
                 return false
             }
             return audioController.commitPreviewAttachment(id: attachment.id)
@@ -382,7 +382,7 @@ extension ChatViewController {
             // 告知同步入口暂不清空，数据库提交成功后再消费这份快照。
             return false
         }
-        guard viewModel.sendContents(contents) else {
+        guard viewModel.immediateActions?.sendContents(contents) == true else {
             presentMediaFailure(.mediaInvalid)
             return false
         }

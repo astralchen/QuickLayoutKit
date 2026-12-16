@@ -4,13 +4,13 @@ import GRDB
 import UniformTypeIdentifiers
 
 extension ChatMediaStorage {
-    /// 旧库没有附件 UUID。用消息身份派生稳定标识，避免重开或两条消息共享同一文件时串用播放状态。
+    /// 仅有关联表的记录没有附件 UUID。用消息身份派生稳定标识，避免重开或两条消息共享同一文件时串用播放状态。
     static func legacyID(_ messageID: String) -> UUID {
         let bytes = SHA256.hash(data: Data(messageID.utf8))
         return bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     }
 
-    /// 旧库记录相对于 Media 的路径，可能带子目录。逐段拒绝符号链接，不放宽新版资源名校验。
+    /// 关联表记录相对于 Media 的路径，可能带子目录。逐段拒绝符号链接，不放宽新版资源名校验。
     private func legacyFile(_ path: String?) -> URL? {
         guard let path, !path.isEmpty, !path.contains("\0"), !path.contains("\\"),
               (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { return nil }
@@ -25,7 +25,7 @@ extension ChatMediaStorage {
         return url
     }
 
-    /// 仅对没有新版载荷的旧消息补读关联表。缺件不修改旧记录，文件恢复后可重新读取。
+    /// 仅对没有内嵌附件载荷的消息读取当前库的关联表。缺件不修改原记录，文件恢复后可重新读取。
     func legacyAttachment(_ db: Database, messageID: String, type: Int) throws -> Attachment? {
         let table: String
         switch type {
@@ -57,7 +57,7 @@ extension ChatMediaStorage {
             return .audio(.init(id: id, fileURL: url, duration: duration, waveform: waveform ?? [],
                                 transcript: row["transcript"]))
         } else {
-            // 时长缺失的旧音视频仍可作为文件预览，不虚构播放时长。
+            // 时长缺失的音视频仍可作为文件预览，不虚构播放时长。
             let name: String? = type == 5 ? row["file_name"] : nil
             let displayName = name.flatMap { $0.isEmpty ? nil : $0 } ?? url.lastPathComponent
             let ext = (displayName as NSString).pathExtension

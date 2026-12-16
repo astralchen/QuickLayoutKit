@@ -1174,7 +1174,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let device = XCUIDevice.shared
         let originalOrientation = device.orientation
         defer { device.orientation = originalOrientation }
-        let app = chat(extra: ["-AppleLanguages", "(zh-Hans)", "-chat-database-samples", "-chat-database-session", UUID().uuidString])
+        let app = chat(extra: ["-AppleLanguages", "(zh-Hans)"])
         let window = app.windows.firstMatch
         if window.frame.width <= window.frame.height { device.orientation = .landscapeLeft }
         let attachment = app.buttons["imessage.composer.attachment"]
@@ -1211,7 +1211,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         defer { device.orientation = original }
         device.orientation = .portrait
         for fromKeyboard in [false, true] {
-            let app = chat(fixture: "empty", extra: ["-AppleLanguages", "(zh-Hans)", "-chat-database-samples", "-chat-database-session", UUID().uuidString])
+            let app = chat(fixture: "empty", extra: ["-AppleLanguages", "(zh-Hans)"])
             if fromKeyboard {
                 app.textViews["imessage.composer.text"].tap()
                 XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))

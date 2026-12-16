@@ -132,7 +132,7 @@ struct ChatAudioTranscriptionTests {
         guard #available(iOS 26.0, *) else { return }
         let outgoing = try makeAudio(), incoming = try makeAudio()
         defer { for audio in [outgoing, incoming] { try? FileManager.default.removeItem(at: audio.fileURL) } }
-        let model = ChatViewModel(
+        let model = ChatTestViewModel(
             localizer: Localizer { key, _ in key }, clock: Date.init,
             replyAudioSynthesizer: ReplySynthesizer(audio: incoming),
             sleeper: { _ in try await Task.sleep(for: .milliseconds(10)) }
@@ -509,8 +509,8 @@ struct ChatAudioTranscriptionTests {
     }
 
     @available(iOS 26.0, *)
-    private func makeModel() -> ChatViewModel {
-        ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
+    private func makeModel() -> ChatTestViewModel {
+        ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
                              sleeper: { _ in try await Task.sleep(for: .seconds(3600)) })
     }
 

@@ -15,7 +15,7 @@ struct ChatTextInsertionTests {
         case "multiline": "第一行：回复应完整显示\n第二行：不等待下次刷新\n第三行：气泡底部也完整可见\n第四行：正在输入结束后显示回复"
         default: String(repeating: "这是对方回复的长文本，自动换行后也应立即完整显示。", count: 5)
         }
-        let model = ChatViewModel(localizer: Localizer { key, _ in
+        let model = ChatTestViewModel(localizer: Localizer { key, _ in
             key == "imessage.reply.1" ? text : key
         }, clock: Date.init, sleeper: { try await Task.sleep(for: $0) })
         let controller = ChatViewController(viewModel: model)
@@ -82,7 +82,7 @@ struct ChatTextInsertionTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         // 保持发送中，避免送达刷新意外修正首次布局而掩盖缺陷。
-        let model = ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
+        let model = ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
                                   messageSender: PendingTextSender(), sleeper: { try await Task.sleep(for: $0) })
         let controller = ChatViewController(viewModel: model)
         let window = UIWindow(windowScene: scene)

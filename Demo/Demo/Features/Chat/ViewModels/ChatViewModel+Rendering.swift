@@ -115,7 +115,7 @@ extension ChatViewModel {
         }
 
         return State(timeline: timeline, isTyping: isTyping, isProcessingMessages:
-            activeReplyID != nil || !pendingReplies.isEmpty || messages.contains { $0.deliveryState == .sending },
+            isTyping || immediateActions?.hasPendingReplies == true || messages.contains { $0.deliveryState == .sending },
             historyState: historyState)
     }
 

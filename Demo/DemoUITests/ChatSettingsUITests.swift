@@ -73,24 +73,20 @@ final class ChatSettingsUITests: XCTestCase {
     }
 
     @MainActor func testSettingsRoundTripAndClearKeepsDraft() throws {
-        try verifySettingsAndDraft(database: false)
+        try verifySettingsAndDraft(basicHistory: true)
     }
 
-    /// 两条路径使用相同的操作及断言，数据库会话使用独立账号并导入可清空的示例。
+    /// 使用完整历史验证设置和草稿，覆盖默认样例初始化。
     @MainActor func testDatabaseSettingsRoundTripAndClearKeepsDraft() throws {
-        try verifySettingsAndDraft(database: true)
+        try verifySettingsAndDraft(basicHistory: false)
     }
 
-    @MainActor private func verifySettingsAndDraft(database: Bool) throws {
+    @MainActor private func verifySettingsAndDraft(basicHistory: Bool) throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
-        if database {
-            app.launchArguments += ["-chat-database-session", UUID().uuidString, "-chat-database-samples"]
-        } else {
-            app.launchArguments += ["-imessage-basic-history", "-chat-database-samples", "-chat-database-session", UUID().uuidString]
-        }
+        if basicHistory { app.launchArguments += ["-imessage-basic-history"] }
 
         func openChat() {
             app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
@@ -133,12 +129,10 @@ final class ChatSettingsUITests: XCTestCase {
         clear.tap()
         XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "June")).firstMatch.exists)
         app.alerts.buttons["Clear History"].tap()
-        if database {
-            // 删除事务完成后，详情订阅才刷新按钮。弹窗消失并不代表主库已提交。
-            let disabled = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "exists == YES AND enabled == NO"), object: clear)
-            wait(for: [disabled], timeout: 5)
-        }
+        // 删除事务完成后，详情订阅才刷新按钮。弹窗消失并不代表主库已提交。
+        let disabled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == YES AND enabled == NO"), object: clear)
+        wait(for: [disabled], timeout: 5)
         XCTAssertFalse(clear.isEnabled)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Chat settings after clearing history"

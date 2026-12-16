@@ -130,7 +130,7 @@ struct ChatTextDetectionTests {
             localizer: Localizer { key, _ in bundle.localizedString(forKey: key, value: nil, table: nil) })
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let controller = ChatViewController(viewModel: model)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UINavigationController(rootViewController: controller)

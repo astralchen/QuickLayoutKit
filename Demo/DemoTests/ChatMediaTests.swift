@@ -2140,8 +2140,8 @@ struct ChatMediaTests {
     }
 
     @available(iOS 26.0, *)
-    private func makeViewModel() -> ChatViewModel {
-        ChatViewModel(
+    private func makeViewModel() -> ChatTestViewModel {
+        ChatTestViewModel(
             localizer: Localizer { key, _ in "localized.\(key)" },
             clock: { Date(timeIntervalSince1970: 1_800_000_000) },
             sleeper: { duration in try await Task.sleep(for: duration) }

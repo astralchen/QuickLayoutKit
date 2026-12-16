@@ -38,7 +38,7 @@ final class SampleHistoryLoader: MessageHistoryLoading {
         #endif
     }
 
-    /// 原入口与数据库示例导入使用同一批早期记录，保持时间分组、方向、富文本及语言一致。
+    /// 独立分页测试与数据库示例导入使用同一批早期记录，保持时间分组、方向、富文本及语言一致。
     static func earlier(_ range: Range<Int>, referenceDate: Date, localizer: Localizer = .live) -> [HistoryMessage] {
         range.map { index in
             let text = localizer.text("imessage.history.sample", index + 1)

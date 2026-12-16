@@ -1,14 +1,15 @@
 //
-//  ChatViewModel+Replies.swift
+//  ChatTestViewModel+Replies.swift
 //  Demo
 //
 
 import AppLocalization
 import Foundation
+@testable import Demo
 
 /// 按顺序调度模拟回复与取消清理。
 @available(iOS 16.0, *)
-extension ChatViewModel {
+extension ChatTestViewModel {
 
     /// 返回附件类型对应的模拟回复计划，语音合成失败仍保持语音类型。
     func replyKind(for attachment: Attachment) -> ReplyKind {
@@ -37,7 +38,7 @@ extension ChatViewModel {
     }
 
     /// 页面离开时取消整个模拟会话，令迟到送达、已读和回复全部失效。
-    func cancelPendingReply(publishing reason: UpdateReason = .messageStatus) {
+    func cancelReplies(publishing reason: UpdateReason) {
         replyGeneration = UUID()
         pendingReplyTask?.cancel()
         pendingReplyTask = nil

@@ -409,7 +409,7 @@ struct ChatFullscreenLayoutTests {
             previous = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
             window.frame = scene.coordinateSpace.bounds
-            let model = ChatViewModel()
+            let model = ChatTestViewModel()
             if messageCount > 0 {
                 model.insertInitialHistory((0..<messageCount).map {
                     .init(direction: .incoming, content: .userText("Message \($0)\nA second line for measurement"))

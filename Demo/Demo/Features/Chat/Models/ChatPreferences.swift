@@ -46,31 +46,19 @@ struct ChatPreferences: Codable, Equatable {
     var historyCleared = false
 }
 
-/// 旧入口按联系人保存偏好，图片不可变，导入中断也不应破坏正在使用的背景。
+/// 偏好保存在账号数据库中，壁纸原图单独存放。退出账号时没有可写目录。
 @MainActor
 @available(iOS 16.0, *)
-struct ChatPreferencesStore {
-    let defaults: UserDefaults?
-    var photoDirectory = URL.applicationSupportDirectory.appending(path: "ChatWallpapers")
-
-    static func key(for id: String) -> String { "chat.preferences." + id }
-
-    func read(_ contact: ChatContact) -> ChatPreferences {
-        guard let data = defaults?.data(forKey: Self.key(for: contact.draftID)),
-              let preferences = try? JSONDecoder().decode(ChatPreferences.self, from: data) else { return .init() }
-        return preferences
-    }
-
-    func save(_ preferences: ChatPreferences, for contact: ChatContact) {
-        defaults?.set(try? JSONEncoder().encode(preferences), forKey: Self.key(for: contact.draftID))
-    }
+struct ChatWallpaperStore {
+    let photoDirectory: URL?
 
     func photoURL(_ wallpaper: ChatWallpaper) -> URL? {
         guard case .photo(let id) = wallpaper else { return nil }
-        return photoDirectory.appending(path: id.uuidString + ".jpg")
+        return photoDirectory?.appending(path: id.uuidString + ".jpg")
     }
 
     func storePhoto(_ data: Data) throws -> ChatWallpaper {
+        guard let photoDirectory else { throw IMFailure.invalidContent }
         let wallpaper = ChatWallpaper.photo(UUID())
         try FileManager.default.createDirectory(at: photoDirectory, withIntermediateDirectories: true)
         if let url = photoURL(wallpaper) { try data.write(to: url, options: .atomic) }

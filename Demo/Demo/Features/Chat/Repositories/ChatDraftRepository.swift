@@ -15,12 +15,10 @@ struct ChatDraftRepository: Sendable {
         let (value, revision) = try await database.pool.read { db -> (ChatDraftSnapshot?, Int64) in
             let revision = try Int64.fetchOne(db, sql: "SELECT draft_revision FROM conversation_local_state WHERE conversation_id=?",
                                               arguments: [id]) ?? 0
-            guard let row = try Row.fetchOne(db, sql: "SELECT text,content_json FROM draft WHERE conversation_id=?",
+            guard let row = try Row.fetchOne(db, sql: "SELECT content_json FROM draft WHERE conversation_id=?",
                                              arguments: [id]) else { return (nil, revision) }
-            if let json: String = row["content_json"] { return (try Self.decode(json, for: id), revision) }
-            // 独立 v3 数据库的草稿只有纯文本。
-            guard let text: String = row["text"] else { return (nil, revision) }
-            return (ChatDraftSnapshot(conversationID: id, segments: [.text(text)]), revision)
+            guard let json: String = row["content_json"] else { throw IMFailure.invalidContent }
+            return (try Self.decode(json, for: id), revision)
         }
         guard let value else { return (.init(), revision) }
         let media = ChatMediaStorage(database: database)

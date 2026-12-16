@@ -44,15 +44,17 @@ final class ChatSettingsController: ChatSettingsTableController {
     }
 
     func refresh() {
-        guard isViewLoaded else { return }
+        // 数据库可能在设置页被背景选择器覆盖或分栏切换时更新。离屏时不查询可见行，
+        // 下次挂入窗口时再读取最新状态，避免触发无效的表格布局。
+        guard viewIfLoaded?.window != nil else { return }
         for path in tableView.indexPathsForVisibleRows ?? [] {
             guard let cell = tableView.cellForRow(at: path) else { continue }
             configure(cell, at: path)
         }
     }
 
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
         refresh()
     }
 

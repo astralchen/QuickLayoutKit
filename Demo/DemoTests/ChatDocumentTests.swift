@@ -557,7 +557,7 @@ struct ChatDocumentTests {
             pixelSize: CGSize(width: 100, height: 100), kind: .image
         )])
         let link = LinkAttachment(url: URL(string: "https://developer.apple.com")!, title: "Apple Developer")
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let firstMessageID = model.nextMessageID
         defer { model.cancelPendingReply() }
         var sentUpdates = 0
@@ -679,7 +679,7 @@ struct ChatDocumentTests {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
         let audio = AudioController(attachmentStore: store)
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: audio)
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: audio)
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll() }
         let file = try makeFile(in: store)
@@ -804,7 +804,7 @@ struct ChatDocumentTests {
         defer { store.removeAll() }
         let file = try makeFile(in: store)
         let link = LinkAttachment(url: URL(string: "https://example.invalid")!)
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let firstMessageID = model.nextMessageID
         defer { model.cancelPendingReply() }
         var updates = 0
@@ -826,7 +826,7 @@ struct ChatDocumentTests {
     @Test func controllerSendsFivePositionedSegmentsAndConvertsURLInPlace() {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         let firstMessageID = page.viewModel.nextMessageID
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll() }
@@ -857,7 +857,7 @@ struct ChatDocumentTests {
         guard #available(iOS 26.0, *) else { return }
         let sourceStore = PageAttachmentStore()
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll(); sourceStore.removeAll() }
         let file = try makeFile(in: sourceStore)
