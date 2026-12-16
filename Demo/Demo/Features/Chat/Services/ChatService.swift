@@ -149,6 +149,8 @@ actor ChatService {
         eventWorker?.cancel()
         eventWorker = nil
         syncing?.cancel()
+        // 注销时通知适配器取消在途发送。忽略取消的旧回调仍由会话标识拦截，待确认任务留给下次登录核对。
+        draining?.cancel()
         typing.removeAll()
         for subscriber in subscribers.values { subscriber.finish() }
         subscribers.removeAll()
@@ -191,6 +193,16 @@ actor ChatService {
                 await stop()
             }
         } catch { lastError = error }
+    }
+
+    /// 将页面附件转为当前账号的持久资源。入队前再次检查会话，失败时由存储层回收本批新文件。
+    func submit(_ contents: [MessageContent], to conversation: String,
+                draftRevision: Int64, lastClientID: String) async throws {
+        try requireSession()
+        let storage = ChatMediaStorage(database: repository.database)
+        try await storage.prepare(contents) { bodies in
+            try await self.send(bodies, to: conversation, draftRevision: draftRevision, lastClientID: lastClientID)
+        }
     }
 
     /// 先写入消息和发件任务。只有后台返回的数据与本次请求匹配时，才能结束发送。

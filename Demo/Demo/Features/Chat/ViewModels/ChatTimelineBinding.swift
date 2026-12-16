@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 /// 把数据库查询结果转换为现有时间线的更新原因。订阅随详情释放，发送队列由账号持有。
 @MainActor
@@ -148,12 +147,9 @@ final class ChatTimelineBinding {
         let clientID = UUID().uuidString
         return drafts.submit(in: conversation) { [weak self, environment, conversation] revision in
             let service = try await environment.service.value
-            let storage = ChatMediaStorage(database: service.repository.database)
             self?.pendingClientID = clientID
             do {
-                try await storage.prepare(contents) { bodies in
-                    try await service.send(bodies, to: conversation, draftRevision: revision, lastClientID: clientID)
-                }
+                try await service.submit(contents, to: conversation, draftRevision: revision, lastClientID: clientID)
             } catch {
                 self?.pendingClientID = nil
                 throw error

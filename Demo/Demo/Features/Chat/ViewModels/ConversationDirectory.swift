@@ -1,5 +1,4 @@
 import UIKit
-import GRDB
 
 /// 本地联系人使用稳定标识。切换界面语言只更新展示名，已保存的草稿仍能归到原会话。
 enum ChatContact: String, CaseIterable {

@@ -14,6 +14,7 @@ private actor AccountProvider: IMProvider, IMAuthentication {
     private(set) var logouts = 0
     private var pending: CheckedContinuation<Void, Never>?
     private(set) var requests: [IMSendRequest] = []
+    private(set) var sendCancelled = false
 
     private let delayConnection: Bool
     private(set) var connected = false
@@ -45,6 +46,8 @@ private actor AccountProvider: IMProvider, IMAuthentication {
     func send(_ request: IMSendRequest) async -> IMEnvelope {
         requests.append(request)
         await withCheckedContinuation { pending = $0 }
+        // 即使适配器忽略取消并返回成功，也要验证旧账号已经发出取消信号。
+        sendCancelled = Task.isCancelled
         return IMEnvelope(request: request, serverID: "late", sequence: 1, time: request.time)
     }
 
@@ -211,6 +214,7 @@ struct ChatAccountTests {
         await service.stop()
         await provider.release()
         try await drain.value
+        #expect(await provider.sendCancelled)
         let queued = try await db.pool.read {
             try Int.fetchOne($0, sql: "SELECT count(*) FROM pending_job WHERE job_type=1 AND status=1")
         }
@@ -235,6 +239,9 @@ struct ChatAccountTests {
         await #expect(throws: CancellationError.self) { try await service.synchronize() }
         await #expect(throws: CancellationError.self) { try await service.retry("old") }
         await #expect(throws: CancellationError.self) { try await service.send([.text("迟到")], to: "alex") }
+        await #expect(throws: CancellationError.self) {
+            try await service.submit([.userText("迟到")], to: "alex", draftRevision: 0, lastClientID: "old")
+        }
         await provider.release()
         #expect(await provider.connections == 1)
         #expect(await provider.disconnects == 1)
