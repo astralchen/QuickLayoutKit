@@ -145,14 +145,23 @@ extension ChatMessageRepository {
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 
-    func inbox() -> AsyncValueObservation<[ChatInboxRow]> {
+    func inbox(conversations: [String]? = nil) -> AsyncValueObservation<[ChatInboxRow]> {
         ValueObservation.tracking { db in
-            try self.loadInbox(db)
+            try self.loadInbox(db, conversations: conversations)
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 
     /// 逐行转换，避免在千条会话快照之外再保留整批 GRDB 行副本。
-    func loadInbox(_ db: Database) throws -> [ChatInboxRow] {
+    /// 未指定范围时读取完整目录。指定联系人时先按主键过滤，再连接正文、草稿和资源表。
+    func loadInbox(_ db: Database, conversations: [String]? = nil) throws -> [ChatInboxRow] {
+        let filter: String
+        if let conversations {
+            guard !conversations.isEmpty else { return [] }
+            let parameters = Array(repeating: "?", count: conversations.count).joined(separator: ",")
+            filter = "AND c.conversation_id IN (\(parameters))"
+        } else {
+            filter = ""
+        }
         let cursor = try Row.fetchCursor(db, sql: """
             SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,
                    coalesce(s.manual_unread,0) AS manual,s.cleared_at,cs.alias,b.color_value,d.content_json,\(Self.fields)
@@ -165,9 +174,9 @@ extension ChatMessageRepository {
             LEFT JOIN message_text t ON t.message_id=m.message_id
             LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
             LEFT JOIN message_voice v ON v.message_id=m.message_id
-            WHERE c.is_hidden=0
+            WHERE c.is_hidden=0 \(filter)
             ORDER BY c.is_pinned DESC,c.sort_ts DESC,c.conversation_id
-            """)
+            """, arguments: StatementArguments(conversations ?? []))
         var items: [ChatInboxRow] = []
         while let row = try cursor.next() {
             let id: String = row["conversation_id"]

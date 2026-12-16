@@ -31,6 +31,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         #endif
+        #if targetEnvironment(simulator)
+        let connecting = ProcessInfo.processInfo.systemUptime
+        #endif
         let window = UIWindow(windowScene: windowScene)
         #if DEBUG && targetEnvironment(simulator)
         // 金额识别对照专用。使用独立根控制器，排除聊天气泡、菜单代理和数据库的影响。
@@ -69,7 +72,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         Localization.register(window: window)
         window.makeKeyAndVisible()
         #if targetEnvironment(simulator)
-        if #available(iOS 26, *) { ChatLaunchBenchmark.measure(window) }
+        if #available(iOS 26, *) { ChatLaunchBenchmark.measure(window, connecting: connecting) }
         #endif
     }
 

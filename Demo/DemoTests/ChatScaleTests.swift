@@ -80,6 +80,8 @@ struct ChatScaleTests {
         print("百万行基准毫秒（首次建索引含检索）", indexed - indexing)
 
         var direct: [Double] = []
+        var scoped: [Double] = []
+        let contacts = (0..<5).map { "room-\($0)" }
         var samples = [[Double]](repeating: [], count: 5)
         for _ in 0..<20 {
             let begin = now
@@ -102,6 +104,13 @@ struct ChatScaleTests {
             }
             try #require(snapshot == inbox)
             direct.append(elapsed)
+            // 原千会话样本保持全量。另测当前展示范围，结果必须与完整快照逐项一致。
+            let scopedStart = now
+            var filtered = repository.inbox(conversations: contacts).makeAsyncIterator()
+            let rows = try await filtered.next()
+            scoped.append(now - scopedStart)
+            let expected = snapshot.filter { contacts.contains($0.conversation) }
+            try #require(rows == expected && expected.count == contacts.count)
             try #require(page.messages.count == 38 && older.messages.count == 20 && hits.count == 50)
             try #require(inbox?.count == 1_000 && inbox?.first?.conversation == "room-0")
             // 新写入的等分消息应排在首位，避免旧索引恰好凑满 50 条却漏掉本次增量。
@@ -115,6 +124,7 @@ struct ChatScaleTests {
         print("百万行基准 20 次 P95 毫秒（首页、历史、写入、增量检索、会话列表）", p95)
         print("百万行基准会话列表毫秒（直接读取 P95、最大；订阅 P95、最大）",
               [direct.sorted()[18], direct.max()!, p95[4], samples[4].max()!])
+        print("H6 千会话中订阅五个联系人 P95 毫秒", scoped.sorted()[18])
         await index.close()
         try database.pool.close()
         let reopened = try ChatDatabase(account: "benchmark", root: root)

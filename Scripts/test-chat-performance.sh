@@ -36,7 +36,7 @@ run_test() {
         action=test-without-building
     fi
     xcodebuild "${invocation[@]}" -destination-timeout 150 "$@" -resultBundlePath "$out/$name.xcresult" "$action" > "$log" 2>&1 || rc=$?
-    grep -E 'H5 |百万行基准|P1-E |Test run with|recorded an issue|: error:|TEST (EXECUTE )?(FAILED|SUCCEEDED)' "$log" || true
+    grep -E 'H6 |H5 |百万行基准|P1-E |Test run with|recorded an issue|: error:|TEST (EXECUTE )?(FAILED|SUCCEEDED)' "$log" || true
     if ((rc != 0)); then tail -12 "$log"; fi
     return "$rc"
 }

@@ -108,7 +108,9 @@ final class ConversationDirectory {
                 let service = try await environment.service.value
                 // 仅比较数据库实际出现过的联系人，避免把刚打开的空会话当作已删除。
                 var observed = Set<ChatContact>()
-                for try await rows in service.repository.inbox() {
+                // 当前列表只能展示本地联系人，无需先解码其他会话的摘要和草稿。
+                let contacts = ChatContact.allCases.map(\.rawValue)
+                for try await rows in service.repository.inbox(conversations: contacts) {
                     guard !Task.isCancelled, let self else { return }
                     var next: [ChatContact: ConversationEntry] = [:]
                     for row in rows {

@@ -16,9 +16,14 @@ final class ChatLaunchBenchmarkUITests: XCTestCase {
             let editor = app.textViews.matching(NSPredicate(format: "identifier BEGINSWITH %@", prefix)).firstMatch
             XCTAssertTrue(editor.waitForExistence(timeout: 30))
             let marks = editor.identifier.dropFirst(prefix.count).split(separator: ",").compactMap { Double($0) }
-            XCTAssertEqual(marks.count, 4)
-            let points = [start] + marks
-            let durations = zip(points, marks).map { ($1 - $0) * 1_000 }
+            XCTAssertEqual(marks.count, 8)
+            let points = [start] + marks.dropLast()
+            let intervals = zip(points, points.dropFirst()).map { ($1 - $0) * 1_000 }
+            XCTAssertTrue(intervals.allSatisfy { $0 >= 0 })
+            let durations = [intervals.prefix(3).reduce(0, +), intervals[3],
+                             intervals[4] + intervals[5], intervals[6]]
+            print("H6 启动分段毫秒（至应用回调、至连接场景、建窗、目录、选择、等消息、呈现）", intervals)
+            print("H6 账号就绪相对建窗完成毫秒", (marks[7] - marks[2]) * 1_000)
             XCTAssertTrue(durations.allSatisfy { $0 >= 0 })
             XCTAssertTrue(editor.isHittable)
             editor.tap()

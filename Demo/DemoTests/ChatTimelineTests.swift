@@ -24,6 +24,28 @@ struct ChatTimelineTests {
         #expect(reloaded.messages.allSatisfy { $0.deliveryState == .sending })
     }
 
+    /// 限定范围的目录仍需保持全量顺序，能观察到新建联系人，并正确处理重复、空和含引号的标识。
+    @Test func scopedInboxPreservesOrderAndTracksNewConversations() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = ChatMessageRepository(database: try ChatDatabase(account: "a", root: root))
+        defer { try? repo.database.pool.close() }
+        let ids = ["b", "c'", "b"]
+        _ = try await repo.enqueue([.text("其他会话")], to: "d")
+        var inbox = repo.inbox(conversations: ids).makeAsyncIterator()
+        let initial = try await inbox.next()
+        #expect(initial == [])
+        for id in ["b", "c'"] {
+            _ = try await repo.enqueue([.text(id)], to: id)
+            let rows = try await inbox.next()
+            let expected = try await repo.database.pool.read { db in
+                #expect(try repo.loadInbox(db, conversations: []).isEmpty)
+                return try repo.loadInbox(db).filter { ids.contains($0.conversation) }
+            }
+            #expect(rows == expected)
+        }
+    }
+
     /// 页面正在阅读上一条时到达更新的消息，旧可见性回调不能把新消息标为已读。
     @Test func observingInboxAndVisibleReadBoundary() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
