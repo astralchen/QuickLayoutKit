@@ -1,13 +1,11 @@
 import XCTest
 
 extension XCUIApplication {
-    /// 两种入口共用 ChatRegression 的选例、操作和断言。每个应用实例独享账号，同一实例重启仍读原库。
+    /// 每个用例独享数据库账号，复用同一应用实例启动时保留该用例的消息和草稿。
     @MainActor static func chatRegression() -> XCUIApplication {
         let app = XCUIApplication()
-        if ProcessInfo.processInfo.environment["CHAT_REGRESSION_DATABASE"] == "1" {
-            app.launchEnvironment["QLK_CHAT_REGRESSION_ACCOUNT"] = UUID().uuidString
-            print("聊天回归使用数据库入口")
-        }
+        app.launchEnvironment["QLK_CHAT_REGRESSION_ACCOUNT"] = UUID().uuidString
+        print("聊天回归使用数据库入口")
         return app
     }
 

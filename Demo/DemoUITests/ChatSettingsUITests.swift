@@ -8,7 +8,7 @@ final class ChatSettingsUITests: XCTestCase {
         defer { XCUIDevice.shared.appearance = appearance }
         for (locale, title) in [("ar", "إعدادات المحادثة"), ("zh-Hans", "聊天设置")] {
             XCUIDevice.shared.appearance = locale == "ar" ? .dark : .light
-            let app = XCUIApplication()
+            let app = XCUIApplication.chatRegression()
             app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", locale, "-imessage-basic-history"]
             if locale == "ar" {
                 app.launchArguments += ["-UIPreferredContentSizeCategoryName",
@@ -48,7 +48,7 @@ final class ChatSettingsUITests: XCTestCase {
         let original = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = original }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
@@ -89,7 +89,7 @@ final class ChatSettingsUITests: XCTestCase {
         if database {
             app.launchArguments += ["-chat-database-session", UUID().uuidString, "-chat-database-samples"]
         } else {
-            app.launchArguments += ["-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+            app.launchArguments += ["-imessage-basic-history", "-chat-database-samples", "-chat-database-session", UUID().uuidString]
         }
 
         func openChat() {
@@ -171,7 +171,7 @@ final class ChatPhotoWallpaperUITests: XCTestCase {
             throw XCTSkip("Requires a prepared simulator photo library")
         }
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()

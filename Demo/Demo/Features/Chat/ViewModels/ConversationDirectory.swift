@@ -133,6 +133,11 @@ final class ConversationDirectory {
                     }
                     let removed = observed.subtracting(next.keys)
                     observed = Set(next.keys)
+                    // 新建会话从首次发送或保存草稿开始入库。在此之前，其他会话的更新
+                    // 不能移除正在编辑的空会话。已入库后被删除的联系人仍按删除处理。
+                    if let selected = self.selected, next[selected] == nil, !removed.contains(selected) {
+                        next[selected] = self.entries[selected]
+                    }
                     self.entries = next
                     for contact in removed { self.contactRemoved?(contact) }
                     self.changed?()

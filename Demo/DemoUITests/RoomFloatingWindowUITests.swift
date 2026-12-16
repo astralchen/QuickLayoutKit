@@ -140,7 +140,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
 
     func testRecordingAndPlayingVoiceManageTheRoomHandle() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
-        let app = enterRoom(arguments: ["-imessage-basic-history", "-chat-draft-session", UUID().uuidString])
+        let app = enterRoom(arguments: ["-imessage-basic-history", "-chat-database-samples", "-chat-database-session", UUID().uuidString])
         collapseToFloatingWindow(app)
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
         app.openAlexFromInbox()
@@ -203,7 +203,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
 
     func testRestoredRoomMinimizesAndExitsBackToChatDraft() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
-        let app = enterRoom(arguments: ["-imessage-basic-history", "-chat-draft-session", UUID().uuidString])
+        let app = enterRoom(arguments: ["-imessage-basic-history", "-chat-database-samples", "-chat-database-session", UUID().uuidString])
         collapseToFloatingWindow(app)
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
         app.openAlexFromInbox()

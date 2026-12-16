@@ -22,32 +22,36 @@ final class ChatEnvironment {
     }
 
     private static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-    private static let development = support.appendingPathComponent("Chat/Sessions")
-    static let session = ChatAccountSession(root: development, initial: launchEnvironment())
+    private static let sessions = support.appendingPathComponent("Chat/Sessions")
+    static let session = ChatAccountSession(root: sessions, initial: launchEnvironment())
     static var current: ChatEnvironment? { session.current }
 
-    /// 调试账号与本机账号使用不同的根目录，即使同名也不会共享数据。
-    private static func launchEnvironment() -> ChatEnvironment? {
+    /// 默认使用稳定的本机账号。回归、压测和显式测试账号不能读写日常聊天目录。
+    private static func launchEnvironment() -> ChatEnvironment {
         #if targetEnvironment(simulator)
         if let benchmark = ChatLaunchBenchmark.environment { return benchmark }
         #endif
         #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        let regression = ProcessInfo.processInfo.environment["QLK_CHAT_REGRESSION_ACCOUNT"]
-        let id: String
-        if let regression, UUID(uuidString: regression) != nil {
-            id = "regression-" + regression
-        } else if let index = args.firstIndex(of: "-chat-database-session"), args.indices.contains(index + 1) {
-            id = args[index + 1]
-        } else if #available(iOS 16, *), args.contains("-chat-database-local"), !args.contains("-chat-draft-session") {
-            return localDemo(support: support)
-        } else { return nil }
-        guard !id.isEmpty else { return nil }
-        return ChatEnvironment(account: id, root: development, failFirst: args.contains("-imessage-fail-first-send"),
-                               seed: regression != nil || args.contains("-chat-database-samples"))
-        #else
-        return nil
+        let process = ProcessInfo.processInfo
+        let args = process.arguments
+        let failFirst = args.contains("-imessage-fail-first-send")
+        if let regression = process.environment["QLK_CHAT_REGRESSION_ACCOUNT"] {
+            let id = UUID(uuidString: regression) ?? UUID()
+            return ChatEnvironment(account: "regression-" + id.uuidString, root: sessions,
+                                   failFirst: failFirst, seed: true)
+        }
+        if let index = args.firstIndex(of: "-chat-database-session") {
+            let value = args.dropFirst(index + 1).first
+            let id = value.flatMap { $0.isEmpty || $0.hasPrefix("-") ? nil : $0 } ?? UUID().uuidString
+            return ChatEnvironment(account: id, root: sessions, failFirst: failFirst,
+                                   seed: args.contains("-chat-database-samples"))
+        }
+        // 宿主单元测试也会创建聊天标签，不让它预填或改写日常使用的数据库。
+        if process.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil {
+            return ChatEnvironment(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
+        }
         #endif
+        return localDemo(support: support)
     }
 
     init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, isLocalDemo: Bool = false,

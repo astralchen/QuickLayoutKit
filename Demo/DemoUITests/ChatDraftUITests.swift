@@ -115,7 +115,7 @@ final class ChatDraftUITests: XCTestCase {
     /// - Returns: 使用英文系统菜单、中文 Demo 文案和简化历史的启动参数。
     @MainActor private func arguments(session: String) -> [String] {
         ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans",
-         "-imessage-basic-history", "-chat-draft-session", session]
+         "-imessage-basic-history", "-chat-database-samples", "-chat-database-session", session]
     }
 
     /// 启动 Demo 并进入可编辑的聊天页面。

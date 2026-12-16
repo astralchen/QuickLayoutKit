@@ -1,21 +1,16 @@
 import XCTest
 
 final class ChatDatabaseUITests: XCTestCase {
-    /// 同一安装包移除数据库参数后应恢复原入口。两个入口各自保留草稿，不做反向迁移。
-    @MainActor func testSwitchBackToOriginalAndReopenDatabase() throws {
-        guard #available(iOS 26, *) else { throw XCTSkip("聊天页面需要 iOS 26") }
+    /// 仅在独立模拟器运行。应用不传账号、样例或入口参数，重启后消息必须仍在且没有重复。
+    @MainActor func testDefaultDatabasePersistsWithoutLaunchArguments() throws {
+        #if targetEnvironment(simulator)
+        guard #available(iOS 26, *), ProcessInfo.processInfo.environment["QLK_CHAT_DEFAULT_FIXTURE"] == "1" else {
+            throw XCTSkip("仅在指定的隔离模拟器验证正常启动")
+        }
         continueAfterFailure = false
         let app = XCUIApplication()
-        let session = UUID().uuidString
-        let sent = "Persisted " + session.prefix(8)
-        let originalDraft = "Original " + session.prefix(8)
-        let databaseDraft = "Database " + session.prefix(8)
-        // 原入口也使用隔离草稿目录，重启时仅增减数据库参数。
-        let common = ["-chat-draft-session", session, "-imessage-basic-history",
-                      "-quicklayoutkit.demo.locale.identifier", "en"]
-        for step in 0...3 {
-            let database = step.isMultiple(of: 2)
-            app.launchArguments = common + (database ? ["-chat-database-session", session] : [])
+        let message = "Default " + UUID().uuidString.prefix(8)
+        for attempt in 0...1 {
             app.launch()
             let tab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
             XCTAssertTrue(tab.waitForExistence(timeout: 12))
@@ -23,29 +18,23 @@ final class ChatDatabaseUITests: XCTestCase {
             app.openAlexFromInbox()
             let editor = app.textViews["imessage.composer.text"]
             XCTAssertTrue(editor.waitForExistence(timeout: 10))
-            let messages = app.textViews.matching(identifier: "imessage.message.text").matching(
-                NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", sent, sent))
-            let draft = database ? databaseDraft : originalDraft
-            if step < 2 {
-                XCTAssertEqual(editor.value as? String ?? "", "")
-                XCTAssertEqual(messages.count, 0)
+            XCTAssertEqual(editor.value as? String ?? "", "")
+            let matches = app.textViews.matching(identifier: "imessage.message.text").matching(
+                NSPredicate(format: "value == %@ OR label == %@", message, message))
+            if attempt == 0 {
+                XCTAssertEqual(matches.count, 0)
                 editor.tap()
-                if database {
-                    editor.typeText(sent)
-                    app.buttons["imessage.composer.send"].tap()
-                    XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 10))
-                    editor.tap()
-                }
-                editor.typeText(draft)
+                editor.typeText(message)
+                app.buttons["imessage.composer.send"].tap()
             }
-            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", draft), object: editor)
-            wait(for: [ready], timeout: 10)
-            XCTAssertEqual(messages.count, database ? 1 : 0)
-            app.returnToInboxIfCollapsed()
-            XCTAssertTrue(app.cells["chats.row.demo.chat"].waitForExistence(timeout: 10))
+            XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+            XCTAssertEqual(matches.count, 1)
             app.terminate()
             XCTAssertTrue(app.wait(for: .notRunning, timeout: 5))
         }
+        #else
+        throw XCTSkip("默认账号测试仅在隔离模拟器运行")
+        #endif
     }
 
     /// 使用相同联系人跨三个应用进程收发。返回甲时只恢复甲的消息和未发送编辑。

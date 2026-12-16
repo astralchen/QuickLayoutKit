@@ -190,20 +190,30 @@ struct ConversationDirectoryTests {
     }
 
     /// A 的离屏回调只能更新 A；删除后重建同一联系人必须得到新的空会话。
-    @Test func switchingAndDeletingIsolatesSessionResources() throws {
+    @Test func switchingAndDeletingIsolatesSessionResources() async throws {
         guard #available(iOS 26.0, *) else { return }
-        let split = ChatSplitViewController()
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root)
+        let session = ChatAccountSession(root: root, initial: environment)
+        let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        let repo = try await environment.service.value.repository
+        try #require(await waitForCondition { split.directory.entries[.lin] != nil })
         split.select(.lin)
         let lin = try #require(split.selectedChat)
         lin.loadViewIfNeeded()
+        try #require(await waitForCondition { !lin.isRestoringDraft })
         lin.composerView.textView.insertText("unsent note")
         split.select(.maya)
         let maya = try #require(split.selectedChat)
         maya.loadViewIfNeeded()
         #expect(maya.viewModel.messages.isEmpty)
         #expect(maya.composerView.plainDraftText.isEmpty)
-        lin.viewModel.appendSavePreviewAttachment(.link(.init(url: URL(string: "https://example.com")!)))
-        #expect(split.directory.entries[.lin]?.unread == 1)
+        // 对方消息从仓库进入，验证离屏未读和仍未发送第一条消息的当前会话。
+        let id = ChatContact.lin.rawValue
+        let request = IMSendRequest(conversation: id, sender: id, clientID: "incoming", body: .text("收到"), time: 10)
+        try await repo.merge([.init(request: request, serverID: "incoming", sequence: 1, time: 10)])
+        #expect(await waitForCondition { split.directory.entries[.lin]?.unread == 1 })
         #expect(split.directory.entries[.maya]?.unread == 0)
         split.select(.lin)
         #expect(split.selectedChat === lin)
@@ -213,6 +223,7 @@ struct ConversationDirectoryTests {
         split.select(.lin)
         #expect(split.selectedChat !== lin)
         #expect(split.selectedChat?.viewModel.messages.isEmpty == true)
+        await session.logout()
     }
 
     /// 导入失败保留原槽位，重新提供可读文件后重试；期间切换会话不会消费或移动草稿。

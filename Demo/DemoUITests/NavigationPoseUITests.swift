@@ -12,7 +12,7 @@ final class NavigationPoseUITests: XCTestCase {
     private func launch() {
         continueAfterFailure = false
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en",
-                                "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+                                "-imessage-basic-history", "-chat-database-samples", "-chat-database-session", UUID().uuidString]
         app.launch()
         tab("chat").tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10))

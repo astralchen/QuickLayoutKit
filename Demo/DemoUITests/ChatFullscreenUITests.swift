@@ -161,7 +161,7 @@ final class ChatFullscreenUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(\(language))",
                                 "-quicklayoutkit.demo.locale.identifier", language]
         if loadsHistory {
-            app.launchArguments += ["-chat-draft-session", "horizontal-scroll-regression"]
+            app.launchArguments += ["-chat-database-samples", "-chat-database-session", "horizontal-scroll-regression"]
         } else {
             app.launchArguments += ["-imessage-basic-history"]
         }
