@@ -1,0 +1,58 @@
+# 聊天数据库、消息与媒体维护指南
+
+本指南对应 Demo 的 v5 账号库。建表依据见 [ChatSchema.swift](../Demo/Demo/Features/Chat/Database/ChatSchema.swift)，复测记录见[实施方案](ChatDatabaseAndIMImplementation.md)。新增表或字段时同时检查迁移、观察查询、删除路径和重开测试。表存在并不代表 Demo 已开放对应功能。
+
+## 一个账号有哪些数据
+
+普通启动使用 `Application Support/Chat/Local` 下的 `local-demo` 账号。登录会话使用 `Chat/Sessions`，专用压测使用 `Chat/Performance/<UUID>`。各自根目录下的账号目录由账号字符串的 UTF-8 数据取 SHA-256 得到。每个窗口有独立的选择、输入和阅读位置，服务和连接池按登录会话共享。
+
+| 相对账号目录的位置 | 用途与恢复依据 |
+|---|---|
+| `Database/main.db` | 主库，保存消息、草稿、任务、同步进度和媒体关系。开库启用外键，检查版本和账号。未知版本或归属错误时停止打开，保留原始数据。 |
+| `Database/search.db` | 全文检索与范围索引。由主库重建，`job_type=6` 负责增量变更。首次构建耗时与增量查询分开计量。 |
+| `Database/file_index.db` | 文件查询的派生数据。媒体存留依据仍来自主库引用。 |
+| `Media/`、`Wallpapers/` | 由账号管理的资源和会话背景。消息与草稿引用相对资源名，重开时用本次账号目录解析。 |
+| `mock.db` | 默认模拟服务自己的持久日志，用于断线补拉和结果核对。注入外部适配器时由适配器维护远端状态。 |
+
+[开库代码](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift)仅在新空库创建 v5。旧开发库不导入。排查数据问题应先停写和关闭连接池或使用一致性备份，不能单独拷贝仍有 WAL 写入的主文件作为完整现场。不得以清空账号目录代替处理新数据故障。
+
+## 常用关系与读取
+
+| 场景 | 主库关系和不变量 |
+|---|---|
+| 目录 | `conversation.last_message_id` 指向末条消息，外连接偏好、背景和草稿。隐藏会话不进列表。Demo 用支持的联系人 ID 订阅，仓储保留全量目录读取。 |
+| 消息 | `local_id` 用于本地行定位，`message_id` 连接正文和资源。客户端 ID 在账号内唯一，服务端 ID 和序号各自在会话内唯一。不同键命中不同记录时整批回滚。 |
+| 分页 | 使用 `sort_bucket / timeline_order / local_id` 复合游标。时间线取 38 条起步，每页 20 条，最多保留 238 条。窗口边界在同一快照内查询。 |
+| 草稿 | `conversation_local_state.draft_revision` 防止其他窗口覆盖更新。正文和附件引用由 `draft` 与 `draft_attachment` 共同保存。版本冲突保留新草稿。 |
+| 同步 | `sync_checkpoint` 保存增量游标，`conversation_sync_state` 保存会话水位。确认、推送、历史页和增量页共用合并规则。只有支持连续序号的后台才按序号补缺。 |
+
+## 消息从发送到确认
+
+1. 输入栏通过 `DatabaseDraftStore.submit` 排在先前草稿任务之后。`ChatService.submit` 准备附件，由 `ChatMessageRepository.enqueue` 在同一事务内写消息、正文、发件任务、摘要并消费预期草稿版本。事务失败不能清空输入。
+2. [发件仓储](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift)按本地顺序领取任务。每次尝试用独立的 `attempt_id`，上传进度只允许当前令牌更新。网络调用在事务外执行。
+3. 接受确认前核对原请求。确认成功后删除对应发件任务。送达、已读由独立回执推进。只有活动窗口显示最新收到的消息才推进本地已读。
+4. 收件时先完成必要的媒体准备，再同事务写入消息、会话摘要、未读和增量游标。删除保留去重身份，迟到推送不能复活已删消息。清空历史保留编辑中的草稿，删除会话同时清除其草稿和设置。
+
+| `message.send_status` | 发件任务 `job_type=1` | 处理 |
+|---|---|---|
+| 0 | 待发 | 等待领取或重连 |
+| 1 | 已领取 | 重启先核对结果，未提交的上传可续传 |
+| 2 | 已确认的发件任务已移除 | 送达与阅读状态单独维护 |
+| 3 | 失败 | 明确拒绝可手动重试。结果未知保留令牌，无幂等保障时先补拉核对，不能盲目重发 |
+
+## 媒体与退出
+
+文件先写临时文件再移入账号目录，数据库提交失败时撤销本批新增文件。页面副本通过文件租约保护异步草稿任务。上传记录远端资源 ID，下载按请求与资源身份生成本地名，拒绝非法路径。模拟端启动先补拉，再由 [ChatMediaRecords.swift](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift)核对载荷、图片、语音、视频、文件、媒体组、实况配对视频、缩略图和草稿引用。只回收受管理的无引用文件。
+
+关闭窗口只取消该窗口订阅。退出账号先撤下旧窗口，停止收发并等待已排队的设置和草稿操作，随后关闭派生库与主库。已停止服务拒绝迟到的详情操作。
+
+## 如何验证
+
+在独立模拟器上从仓库根目录运行以下命令，`RUN` 指 Debug 测试清单，`PHONE` 指设备 UDID，`OUT` 指本次独立输出目录。查看输出目录下的逐项报告，检查未执行项、SQLite 文件删除警告和 UIKit 转场警告。
+
+```sh
+python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile recovery --output "$OUT/recovery"
+python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile core --output "$OUT/core"
+```
+
+恢复组覆盖中断发送、重启、迟到回执、媒体回收、账号切换和草稿冲突。需要验证目录规模时另按实施方案 H5-G 运行 Release 百万行基准。

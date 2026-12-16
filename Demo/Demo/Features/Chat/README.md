@@ -2,6 +2,8 @@
 
 `Chat` 是 Demo 内独立的一对一聊天页面，用来演示 QuickLayout、ListKit、AppLocalization、iOS 26 UIKit Liquid Glass、文本、音频、照片/视频、文件和网页链接消息与语音输入的组合使用。页面不复用或修改已有的 `UICollectionView` / `UITableView` 消息示例，也不为 QuickLayoutKit 增加公共 API。
 
+- [数据库、消息与媒体维护指南](../../../../Docs/ChatDatabaseGuide.md)
+
 ## 会话列表与导航
 
 聊天 Tab 使用 `ChatSplitViewController`，主列是会话列表，详情列复用既有的 `ChatViewController`。窄窗口逐页导航，宽窗口可以并排阅读或收起列表。容器根据安全区内的可用宽度选择列数，首次展开阈值为 760 pt，从双栏收回单栏的阈值为 720 pt；辅助字号使用单栏。iPhone Duo 的竖向保留区域沿用项目的 SDK 兼容规则。
