@@ -87,6 +87,44 @@ final class ChatDatabaseUITests: XCTestCase {
         }
     }
 
+    /// 等待发送中气泡可见再终止应用，第二次启动必须恢复待发任务，第三次不能重复展示。
+    @MainActor func testInterruptedSendRecoversOnceAcrossRelaunches() throws {
+        #if targetEnvironment(simulator)
+        guard #available(iOS 26, *) else { throw XCTSkip("聊天页面需要 iOS 26") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let id = UUID().uuidString
+        let text = "Interrupted " + id.prefix(8)
+        app.launchArguments = ["-chat-database-session", id, "-quicklayoutkit.demo.locale.identifier", "en"]
+        for attempt in 0...2 {
+            app.launchEnvironment["QLK_CHAT_HOLD_SEND"] = attempt == 0 ? "1" : nil
+            app.launch()
+            let tab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 12))
+            tab.tap()
+            app.openAlexFromInbox()
+            let editor = app.textViews["imessage.composer.text"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            if attempt == 0 {
+                editor.tap()
+                editor.typeText(text)
+                app.buttons["imessage.composer.send"].tap()
+            }
+            let status = app.descendants(matching: .any).matching(identifier: "imessage.message.status").firstMatch
+            let expected = attempt == 0 ? "Sending…" : "Read"
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", expected), object: status)
+            wait(for: [ready], timeout: 12)
+            let matches = app.textViews.matching(identifier: "imessage.message.text").matching(
+                NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text))
+            XCTAssertEqual(matches.count, 1)
+            XCTAssertEqual(editor.value as? String ?? "", "")
+            app.terminate()
+        }
+        #else
+        throw XCTSkip("仅在模拟器中断模拟发送")
+        #endif
+    }
+
     /// 两次冷启动共享测试账号，数据库中的消息应只出现一次，输入框应保持为空。
     @MainActor func testTextMessagePersistsAcrossProcessRestart() throws {
         guard #available(iOS 26, *) else { throw XCTSkip("聊天页面需要 iOS 26") }

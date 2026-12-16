@@ -92,6 +92,13 @@ actor MockIMProvider: IMProvider, IMHistoryTransport {
         let current = epoch
         let fault = nextFault
         nextFault = nil
+        #if DEBUG && targetEnvironment(simulator)
+        // 仅暂停指定模拟器进程中隔离账号的请求，供跨进程测试在事务提交后、模拟端落库前终止应用。
+        if ProcessInfo.processInfo.environment["QLK_CHAT_HOLD_SEND"] == "1",
+           ProcessInfo.processInfo.arguments.contains("-chat-database-session") {
+            try await Task.sleep(nanoseconds: 120_000_000_000)
+        }
+        #endif
         try await delay(250)
         try Task.checkCancellation()
         guard current == epoch else { throw IMFailure.offline }
