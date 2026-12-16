@@ -8,7 +8,7 @@ actor MockIMProvider: IMProvider, IMHistoryTransport {
     typealias AudioReply = @Sendable () async throws -> IMBody
     private let audioReply: AudioReply?
     typealias Delay = @Sendable (Int) async throws -> Void
-    nonisolated let capabilities: IMCapabilities = [.idempotentSend, .continuousSequence, .receipts, .lookup]
+    nonisolated let capabilities: IMCapabilities = [.idempotentSend, .continuousSequence, .receipts, .lookup, .localMedia]
     nonisolated let events: AsyncStream<IMEvent>
     private let output: AsyncStream<IMEvent>.Continuation
     private let server: DatabaseQueue

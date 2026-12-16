@@ -93,6 +93,21 @@ struct ChatMessageRepository: Sendable {
                              attachment?.databaseType ?? 1, incoming ? 2 : 1, incoming ? 2 : 0, request.time])
         if let attachment, case .custom(_, _, let payload) = request.body {
             try ChatMediaStorage.register(attachment, messageID: id, payload: payload, db: db)
+            if let resources = request.remoteResources {
+                // 已下载资源的映射与消息、未读和游标一起提交。缩略图原本只有路径，另存其远端身份。
+                for token in Set(attachment.localFileURLs) {
+                    let name = token.lastPathComponent
+                    guard let remote = resources[name], ChatMediaStorage.validRemoteID(remote) else {
+                        throw IMFailure.invalidContent
+                    }
+                    try db.execute(sql: """
+                        INSERT INTO media_resource(media_id,kind,local_path,format,remote_media_id,download_status)
+                        VALUES(?,1,?,?,?,2)
+                        ON CONFLICT(media_id) DO UPDATE SET remote_media_id=excluded.remote_media_id,download_status=2
+                        WHERE local_path=excluded.local_path
+                        """, arguments: [name, name, token.pathExtension, remote])
+                }
+            }
             return id
         }
         try db.execute(sql: "INSERT INTO message_text(message_id,text,rich_text_json,localization_key) VALUES (?,?,?,?)",

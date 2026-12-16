@@ -57,6 +57,11 @@ struct IMCapabilities: OptionSet, Sendable {
     static let continuousSequence = Self(rawValue: 2)
     static let receipts = Self(rawValue: 4)
     static let lookup = Self(rawValue: 8)
+    /// 只用于与本机账号共用媒体目录的模拟服务。外部服务不得将远端文件名作为本机引用。
+    static let localMedia = Self(rawValue: 16)
+    static let mediaTransfer = Self(rawValue: 32)
+    static let history = Self(rawValue: 64)
+    static let authentication = Self(rawValue: 128)
 }
 
 struct IMBatch: Sendable {
@@ -73,6 +78,17 @@ protocol IMProvider: Sendable {
     func send(_ request: IMSendRequest) async throws -> IMEnvelope
     func lookup(clientID: String) async throws -> IMEnvelope?
     func changes(after cursor: String?, limit: Int) async throws -> IMBatch
+}
+
+/// 可选能力直接由协议实现推导，避免适配器声明的能力与实际可调用的接口不一致。
+extension IMProvider {
+    var availableCapabilities: IMCapabilities {
+        var result = capabilities.subtracting([.mediaTransfer, .history, .authentication])
+        if self is any IMMediaTransport { result.insert(.mediaTransfer) }
+        if self is any IMHistoryTransport { result.insert(.history) }
+        if self is any IMAuthentication { result.insert(.authentication) }
+        return result
+    }
 }
 
 /// 凭证交给适配器，业务库不持有厂商密钥。
@@ -93,5 +109,6 @@ protocol IMReceiptTransport: Sendable {
 protocol IMMediaTransport: Sendable {
     /// 同一账号下相同 resourceID 可重复提交。实现应返回稳定的远端标识。
     func upload(file: URL, resourceID: String) async throws -> String
+    /// 实现须响应任务取消，完整写入指定的新文件后才能返回。远端标识由适配器解释。
     func download(remoteID: String, to destination: URL) async throws
 }

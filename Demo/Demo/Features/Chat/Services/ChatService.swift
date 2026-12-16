@@ -7,6 +7,7 @@ actor ChatService {
     nonisolated let index: ChatSearchIndex
     let provider: any IMProvider
     private var listener: Task<Void, Never>?
+    private var eventWorker: Task<Void, Never>?
     private var epoch = UUID()
     private var shutdown: Task<Void, Never>?
     private let expiration: @Sendable () -> Void
@@ -19,7 +20,29 @@ actor ChatService {
     private var needsDrain = false
     private var syncing: Task<Void, Error>?
     private var syncAgain = false
-    private var disconnected = false
+    nonisolated let transfers = ChatMediaTransfers()
+    nonisolated var capabilities: IMCapabilities { provider.availableCapabilities }
+    enum Connection: Sendable { case offline, connecting, online, expired, stopped }
+    private var connections: [UUID: AsyncStream<Connection>.Continuation] = [:]
+    private(set) var connection: Connection = .offline {
+        didSet {
+            guard oldValue != connection else { return }
+            for output in connections.values { output.yield(connection) }
+        }
+    }
+
+    /// 每个窗口收到独立的连接快照。授权过期与主动退出是终态，旧服务不能重新登录。
+    func connectionUpdates() -> AsyncStream<Connection> {
+        let (stream, output) = AsyncStream.makeStream(of: Connection.self, bufferingPolicy: .bufferingNewest(16))
+        output.yield(connection)
+        guard shutdown == nil else { output.finish(); return stream }
+        let token = UUID()
+        connections[token] = output
+        output.onTermination = { [weak self] _ in Task { await self?.removeConnection(token) } }
+        return stream
+    }
+
+    private func removeConnection(_ token: UUID) { connections[token] = nil }
     private var continuous: Bool { provider.capabilities.contains(.continuousSequence) }
     private(set) var lastError: (any Error)?
     private var subscribers: [UUID: AsyncStream<Set<String>>.Continuation] = [:]
@@ -50,16 +73,29 @@ actor ChatService {
         self.provider = provider
     }
 
-    deinit { listener?.cancel() }
+    deinit {
+        listener?.cancel()
+        eventWorker?.cancel()
+    }
 
     /// 适配器可能忽略任务取消，在登出后才完成建连。旧连接必须立即断开。
     private func connect() async throws {
         try requireSession()
-        try await provider.connect()
+        connection = .connecting
+        do {
+            try await provider.connect()
+        } catch {
+            if shutdown == nil {
+                connection = .offline
+                lastError = error
+            }
+            throw error
+        }
         if shutdown != nil {
             await provider.disconnect()
             throw CancellationError()
         }
+        connection = .online
     }
 
     func start(reclaimMedia: Bool = false) async throws {
@@ -67,10 +103,23 @@ actor ChatService {
         guard listener == nil else { return }
         let current = epoch
         let stream = provider.events
-        listener = Task { [weak self] in
-            for await event in stream {
+        // 普通事件保持到达顺序。授权过期不能排在慢下载或历史补拉之后，否则旧账号仍可能提交。
+        let (events, input) = AsyncStream.makeStream(of: IMEvent.self)
+        eventWorker = Task { [weak self] in
+            for await event in events {
                 guard !Task.isCancelled, let self else { break }
                 await self.handle(event, epoch: current)
+            }
+        }
+        listener = Task { [weak self] in
+            defer { input.finish() }
+            for await event in stream {
+                guard !Task.isCancelled else { break }
+                if case .authorizationExpired = event {
+                    await self?.handle(event, epoch: current)
+                    break
+                }
+                input.yield(event)
             }
         }
         do {
@@ -97,11 +146,17 @@ actor ChatService {
         epoch = UUID()
         listener?.cancel()
         listener = nil
+        eventWorker?.cancel()
+        eventWorker = nil
         syncing?.cancel()
         typing.removeAll()
         for subscriber in subscribers.values { subscriber.finish() }
         subscribers.removeAll()
-        let task = Task { [provider] in
+        if connection != .expired { connection = .stopped }
+        for output in connections.values { output.finish() }
+        connections.removeAll()
+        let task = Task { [provider, transfers] in
+            await transfers.close()
             await provider.disconnect()
             await (provider as? any IMAuthentication)?.logout()
         }
@@ -121,15 +176,17 @@ actor ChatService {
             case .typing(let conversation, let active):
                 if active { typing.insert(conversation) } else { typing.remove(conversation) }
             case .connection(false):
-                disconnected = true
+                connection = .offline
                 typing.removeAll()
             case .connection(true):
-                guard disconnected else { return }
-                disconnected = false
+                let needsRecovery = connection == .offline
+                connection = .online
+                guard needsRecovery else { return }
                 try await synchronize()
                 try await drain()
             case .syncRequired: try await synchronize()
             case .authorizationExpired:
+                connection = .expired
                 expiration()
                 await stop()
             }
@@ -149,6 +206,14 @@ actor ChatService {
 
     private func resumeQueue() async {
         do { try await drain() } catch { lastError = error }
+    }
+
+    /// 临时断开保留订阅、凭证和待发队列。退出账号时由 stop 关闭本次服务。
+    func disconnect() async {
+        guard shutdown == nil else { return }
+        connection = .offline
+        typing.removeAll()
+        await provider.disconnect()
     }
 
     /// 显式处理从断线到重连的状态，先同步已确认的消息，再重放仍在等待的任务。
@@ -188,7 +253,7 @@ actor ChatService {
             try requireSession()
             guard !batch.messages.isEmpty else { break }
             guard let next = batch.cursor, seen.insert(next).inserted else { throw IMFailure.invalidContent }
-            _ = try await repository.commit(batch.messages, cursor: next, continuous: continuous)
+            _ = try await commitReceived(batch.messages, cursor: next)
             cursor = next
         }
         guard continuous, let history = provider as? any IMHistoryTransport else { return }
@@ -210,13 +275,31 @@ actor ChatService {
                 throw IMFailure.identityConflict
             }
             if let next = page.cursor, !seen.insert(next).inserted { throw IMFailure.invalidContent }
-            guard try await repository.commit(page.messages, continuous: true) else { return }
+            guard try await commitReceived(page.messages) else { return }
             cursor = page.cursor
         } while cursor != nil
     }
 
+    private func commitReceived(_ messages: [IMEnvelope], cursor: String? = nil) async throws -> Bool {
+        var local: [IMEnvelope] = []
+        var resolved: [String: (IMEnvelope, IMEnvelope)] = [:]
+        for item in messages {
+            try requireSession()
+            guard case .custom = item.request.body else { local.append(item); continue }
+            if let (original, value) = resolved[item.request.clientID], original == item {
+                local.append(value)
+            } else {
+                let value = try await localEnvelope(item)
+                resolved[item.request.clientID] = (item, value)
+                local.append(value)
+            }
+        }
+        try requireSession()
+        return try await repository.commit(local, cursor: cursor, continuous: continuous)
+    }
+
     private func accept(_ item: IMEnvelope) async throws {
-        if try await repository.commit([item], continuous: continuous) {
+        if try await commitReceived([item]) {
             try await synchronize()
         }
     }
@@ -360,26 +443,29 @@ actor ChatService {
         let database = repository.database
         let storage = ChatMediaStorage(database: database)
         let attachment = try ChatMediaStorage.decode(attempt.request.body)
-        var state = progress
-        for token in attachment.localFileURLs {
-            let name = token.lastPathComponent
-            guard state.resources[name] == nil else { continue }
-            try requireSession()
-            let file = try storage.resolve(token)
-            guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-                throw IMFailure.invalidContent
+        let total = Set(attachment.localFileURLs).count
+        return try await transfers.perform(.upload, request: attempt.request, completed: progress.resources.count,
+                                           total: total) { report in
+            var state = progress
+            for token in attachment.localFileURLs {
+                let name = token.lastPathComponent
+                guard state.resources[name] == nil else { continue }
+                try Task.checkCancellation()
+                let file = try storage.resolve(token)
+                guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw IMFailure.invalidContent
+                }
+                let remote = try await transport.upload(file: file, resourceID: name)
+                try Task.checkCancellation()
+                guard ChatMediaStorage.validRemoteID(remote) else {
+                    throw IMFailure.invalidContent
+                }
+                state.resources[name] = remote
+                try await state.save(in: database, id: attempt.id, token: attempt.token, resource: name)
+                await report(state.resources.count)
             }
-            let remote = try await transport.upload(file: file, resourceID: name)
-            try requireSession()
-            guard !remote.isEmpty, !remote.hasPrefix("/"), !remote.hasPrefix("file:") else {
-                throw IMFailure.invalidContent
-            }
-            state.resources[name] = remote
-            try await state.save(in: database, id: attempt.id, token: attempt.token, resource: name)
+            return state.resources
         }
-        state.submitted = true
-        try await state.save(in: database, id: attempt.id, token: attempt.token)
-        return state.resources
     }
 
     private func sendPending() async throws {
@@ -389,11 +475,25 @@ actor ChatService {
             needsDrain = false
             while current == epoch, var attempt = try await claim() {
                 guard current == epoch else { return }
+                // 不支持媒体的适配器仍可发送纯网页链接，不能把本机文件标识当成已上传的资源。
+                if !capabilities.contains(.localMedia), attempt.upload == nil, case .custom = attempt.request.body,
+                   try !ChatMediaStorage.decode(attempt.request.body).localFileURLs.isEmpty {
+                    try await finish(attempt, deferred: false)
+                    lastError = IMFailure.unsupported
+                    continue
+                }
                 if let progress = attempt.upload {
                     do {
-                        attempt.request.remoteResources = try await upload(attempt, progress: progress)
+                        var state = progress
+                        state.resources = try await upload(attempt, progress: progress)
+                        try requireSession()
+                        // 取消只在传输阶段有效，持久化提交标识后必须按未知结果恢复。
+                        state.submitted = true
+                        try await state.save(in: repository.database, id: attempt.id, token: attempt.token)
+                        attempt.request.remoteResources = state.resources
                     } catch {
                         guard current == epoch else { return }
+                        lastError = error
                         let offline = error as? IMFailure == .offline
                         try await finish(attempt, deferred: offline)
                         if offline { return }

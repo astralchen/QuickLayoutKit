@@ -134,7 +134,7 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 
 struct ChatProviderContractTests {
     /// 原件已上传、缩略图未完成时分别重连、删除和重开。恢复只补缺失资源，旧回调不能提交。
-    @Test(arguments: ["reconnect", "delete", "restart"])
+    @Test(arguments: ["reconnect", "delete", "restart", "cancel"])
     func interruptedAttachment(action: String) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -153,6 +153,7 @@ struct ChatProviderContractTests {
         try await ChatMediaStorage(database: db).prepare([.attachment(.file(attachment))]) { bodies in
             try await service.repository.enqueue(bodies, to: "a", lastClientID: "file")
         }
+        let updates = await service.transfers.updates()
         let drain = Task { try await service.drain() }
         for _ in 0..<300 where await provider.uploaded.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         let initial = await provider.uploaded
@@ -160,6 +161,19 @@ struct ChatProviderContractTests {
         #expect(await provider.sent.isEmpty)
         let sender: UploadProvider
         switch action {
+        case "cancel":
+            // 模拟 SDK 不响应取消并迟到返回，此时不能提交消息。手动重试只上传剩余缩略图。
+            await service.transfers.cancel(.init(direction: .upload, clientID: "file"))
+            await provider.resume()
+            try await drain.value
+            #expect(await provider.sent.isEmpty)
+            let failed = try await db.pool.read { db in
+                try String.fetchOne(db, sql: "SELECT message_id FROM message WHERE client_msg_id='file' AND send_status=3")
+            }
+            let id = try #require(failed)
+            try await service.retry(id)
+            sender = provider
+            #expect(await sender.uploaded == initial + [initial[1]])
         case "delete":
             try await service.repository.delete(in: "a")
             await provider.resume()
@@ -196,6 +210,13 @@ struct ChatProviderContractTests {
             #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE is_deleted=0 AND send_status=2") == (action == "delete" ? 0 : 1))
         }
         await service.stop()
+        if action == "cancel" {
+            var events: [ChatMediaTransfers.Update] = []
+            for await event in updates { events.append(event) }
+            #expect(events.first?.completed == 0)
+            #expect(events.contains { $0.state == .cancelled && $0.completed == 1 })
+            #expect(events.last?.state == .completed && events.last?.completed == 2)
+        }
     }
 
     /// 已读可以早于确认，送达也可能重放。仅当确认入库后才向页面显示回执。
