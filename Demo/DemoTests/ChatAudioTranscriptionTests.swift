@@ -287,27 +287,61 @@ struct ChatAudioTranscriptionTests {
         let media = AudioController(attachmentStore: store)
         defer { media.stopAll(); store.removeAll() }
         var states: [PlaybackState] = []
-        media.playbackDidChange = { states.append($0) }
+        var failures = 0
+        media.failureDidOccur = { _ in failures += 1 }
+        // 分别记录从请求到起播、进度越过 5% 的时间，保留原来的轮询次数与进度门槛。
+        let clock = ContinuousClock()
+        var requested = clock.now
+        media.playbackDidChange = { state in
+            if state.isPlaying, let id = state.messageID {
+                let previous = states.last
+                if previous?.isPlaying != true {
+                    print("语音 \(id) 起播 \(requested.duration(to: clock.now))")
+                } else if state.progress > 0.05, (previous?.progress ?? 0) <= 0.05 {
+                    print("语音 \(id) 进度超过 5% \(requested.duration(to: clock.now))")
+                }
+            }
+            states.append(state)
+        }
         media.toggleMessagePlayback(messageID: 1, attachment: first)
-        #expect(await eventually { media.playbackState.progress > 0.05 })
+        try #require(await eventually { media.playbackState.progress > 0.05 })
+        #expect(media.playbackState.messageID == 1)
+        #expect(media.playbackState.attachmentID == first.id)
+        let firstPlayer = try #require(media.player)
         states.removeAll()
+        requested = clock.now
         media.toggleMessagePlayback(messageID: 2, attachment: second)
+        #expect(!firstPlayer.isPlaying)
+        #expect(media.playbackTimer == nil)
         let stopped = try #require(states.firstIndex { $0.messageID == 1 && !$0.isPlaying })
         // 原目标同步停止，新目标等待音频会话及播放器在后台准备完成。
         #expect(await eventually { media.playbackState.messageID == 2 && media.playbackState.isPlaying })
         let started = try #require(states.firstIndex { $0.messageID == 2 && $0.isPlaying })
         #expect(stopped < started)
         #expect(states[stopped].progress == 0)
+        #expect(states[stopped].attachmentID == first.id)
         #expect(media.playbackState.attachmentID == second.id)
+        // 切换完成后模拟旧播放器迟到的完成和解码错误，后续进度必须仍由第二条消息发布。
+        media.audioPlayerDidFinishPlaying(firstPlayer, successfully: false)
+        media.audioPlayerDecodeErrorDidOccur(firstPlayer, error: CocoaError(.fileReadCorruptFile))
         #expect(await eventually { media.playbackState.progress > 0.05 })
+        #expect(media.playbackState.messageID == 2)
+        #expect(states[started...].allSatisfy { $0.messageID == 2 && $0.attachmentID == second.id })
         media.toggleMessagePlayback(messageID: 2, attachment: second)
         let paused = media.playbackState.progress
         #expect(!media.playbackState.isPlaying)
+        requested = clock.now
         media.toggleMessagePlayback(messageID: 2, attachment: second)
         #expect(await eventually { media.playbackState.isPlaying })
         // AVAudioPlayer 恢复时的硬件采样位置可回退少量帧，不能退回文件起点。
         #expect(media.playbackState.progress >= paused - 0.005)
         #expect(await eventually { media.playbackState.progress > paused })
+        #expect(failures == 0)
+        media.stopPlayback()
+        #expect(media.playbackState == .idle)
+        #expect(media.player == nil)
+        #expect(media.playbackTimer == nil)
+        #expect(!media.ownsAudioSession)
     }
 
     @Test func audioGeometryMatchesNativeMessageReferenceAtDefaultTextSize() {
