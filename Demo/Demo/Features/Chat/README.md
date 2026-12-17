@@ -52,7 +52,13 @@ Demo 应用、单元测试和 UI 测试目标的 deployment target 均为 iOS 15
 Chat/
 ├── Controllers/          页面、附件预览与系统选择器协调
 ├── Models/               消息、附件与预览请求模型
-├── ViewModels/           会话状态与消息流程
+├── ViewModels/           会话状态、时间线订阅与消息流程
+├── Environment/          账号切换、共享服务与场景生命周期
+├── Database/             GRDB 连接池、表结构与版本检查
+├── Repositories/         消息、会话、草稿和设置的读写
+├── Services/             待发任务、回执、补拉与媒体传输
+├── Storage/              账号媒体目录及文件引用检查
+├── Transport/            IM 接口和模拟后台
 ├── Views/
 │   ├── Header/           联系人导航标题
 │   ├── Chat/             时间线、消息气泡与送达状态
@@ -60,7 +66,7 @@ Chat/
 │   ├── Attachments/      TextKit 附件与文件、网页卡片
 │   └── Preview/          附件分页、预览页面与缩略图导航
 ├── Animations/           附件展开与交互关闭转场
-├── Support/              附件存储、音频、发送、保存与预览数据
+├── Support/              页面临时附件、音频、保存与预览数据
 └── README.md
 ```
 
@@ -119,7 +125,9 @@ Chat/
 | `Support` | `SystemPermissionProvider.swift`、`SystemAudioSessionController.swift` | 可注入的系统权限与音频会话接口及实现。 |
 | `Support` | `SpeechConfiguration.swift`、`SpeechRecognitionService.swift`、`AudioTranscription.swift` | 语音后端及语言规则、实时识别、文件转写与串行调度。 |
 | `Support` | `AttachmentStore.swift`、`AttachmentSaving.swift` | 页面临时附件、系统保存与导出。 |
-| `Environment`、`Repositories`、`Transport` | `ChatEnvironment`、`ChatMessageRepository`、`MockIMProvider` | 共享账号服务、数据库事务、模拟通信。 |
+| `Environment`、`Services` | `ChatEnvironment`、`ChatService` | 每个账号共享收发服务，管理补拉、回执和待发任务。 |
+| `Database`、`Repositories` | `ChatDatabase`、`ChatMessageRepository`、`ChatDraftRepository` | 管理连接池、事务、时间线与草稿版本。 |
+| `Storage`、`Transport` | `ChatMediaStorage`、`IMProvider`、`MockIMProvider` | 管理账号媒体，通过可注入的 IM 接口模拟通信。 |
 | `Support` | `BottomObstructionCoordinator.swift`、`PasteCoordinator.swift` | 键盘/照片面板遮挡采样、粘贴类型识别与导入协调。 |
 | `Support` | `PlaybackCoordinator.swift`、`AttachmentPreviewPlayer.swift`、`MediaStackStateStore.swift` | 音视频播放互斥、预览播放控制、消息媒体封面索引。 |
 | `Support` | `ConversationPreviewData.swift`、`AttachmentSavePreviewFixtures.swift` | 确定性组件预览与附件保存场景数据。 |
@@ -129,7 +137,10 @@ Chat/
 ```text
 ViewController / Views -> ViewModel -> Models
               |
-             +-> Attachment Store
+              +-> ChatEnvironment -> ChatService -> IMProvider (MockIMProvider)
+              |                                 +-> Repositories -> GRDB
+              |                                 +-> ChatMediaStorage
+              +-> PageAttachmentStore
               |
               +-> Audio Controller -> AVFAudio / Speech
               |
@@ -326,7 +337,7 @@ Apple 公开 API 依据：[TextKit 附件视图](https://developer.apple.com/doc
 
 发送顺序固定为“读取完整草稿 → ViewModel 原子验证并追加 → 提交草稿”。任何项目
 缺文件、缩略图、有效像素尺寸、视频轨道或正时长时都不产生部分消息，媒体和文字草稿
-保持不变。照片面板单项导入失败只删除失败项，粘贴导入失败保留可删除卡片；页面退出时取消未完成任务并清理未发送草稿。
+保持不变。照片面板单项导入失败只删除失败项，粘贴导入失败保留可删除卡片；页面退出时取消未完成的导入，已保存的草稿由账号保留。
 
 ## 文本输入与语音转文字
 
@@ -396,7 +407,7 @@ Apple 公开 API 依据：[TextKit 附件视图](https://developer.apple.com/doc
 - 页面及音频控制器销毁时取消异步任务、移除通知观察、停止媒体对象，并由附件
   存储删除整个临时目录。
 
-因此，音频和照片/视频消息都不会跨页面恢复，也不会上传、写入业务缓存或进入真实消息存储。
+页面临时目录与账号媒体目录分开管理。已提交的音频、照片和视频随消息恢复，默认后台只模拟传输。
 
 ## 音频会话、中断与失败处理
 
@@ -521,13 +532,13 @@ MainRoute.chat
 
 1. 模块保持 Demo 内部可见，不为 QuickLayoutKit 新增公开 API。
 2. 不与现有 `ContentConfigurationModel`、`ContentConfigurationListViewModel` 或两种内容配置列表 Demo 合并。
-3. 消息只存在于当前页面生命周期，不添加网络、上传或持久化抽象。
+3. 消息、草稿和偏好以账号数据库为准。默认后台使用 `MockIMProvider`，接入第三方或自建服务时通过 `IMProvider` 注入。
 4. 新增时间线内容必须提供稳定 ID，并补齐 ListKit 刷新身份。
-5. 录音、音频播放和实时语音输入必须继续由音频控制器单点拥有；音频和视频通过同一个页面级播放协调器互斥占用 `AVAudioSession`；消息文件转写由页面级串行队列拥有；附件文件由页面附件存储单点拥有，Cell 与输入栏不得直接创建媒体对象。
+5. 录音、音频播放和实时语音输入必须继续由音频控制器单点拥有；音频和视频通过同一个页面级播放协调器互斥占用 `AVAudioSession`；消息文件转写由页面级串行队列拥有；页面管理临时附件，账号管理已提交的原件，Cell 与输入栏不得直接创建媒体对象。
 6. 修改气泡布局时必须同时验证短文本、长文本、音频、单媒体、多媒体层叠、LTR、RTL 和 Dynamic Type。
 7. 修改输入栏时必须验证键盘展开、照片 Sheet 小/大档与交互拖动、两种遮挡源交接、1–5 行、录音态、媒体预览态、原草稿恢复和最后一条消息遮挡。
 8. iOS 26 原生玻璃 API 只用于导航或输入控制层，消息内容层保持系统纯色背景。
-9. Composer 预览项按 iPhone 16 Pro 参考图固定为 156 点高，按附件像素比例计算 80～208 点宽度，相邻项目间距 6 点；视频左下角显示白色摄像机图标，右下角显示时长，多帧图片和 Live Photo 左上角显示白底蓝色动态图片标志。删除按钮仍位于右上角，视觉直径 18 点、命中区域 44 点。当前范围不包含相机拍摄、图片编辑、视频剪辑、协作附件、上传、持久化、Tapback、内联回复或真实已读回执；GIF 在全屏预览中直接循环播放；Live Photo 保留配对资源并在全屏预览中长按播放。调试参数 `-imessage-save-fixture resources-draft -imessage-preview-draft` 可展示真实视频与模拟动态图片角标的混合草稿，仅用于 UI 验证。
+9. Composer 预览项按 iPhone 16 Pro 参考图固定为 156 点高，按附件像素比例计算 80～208 点宽度，相邻项目间距 6 点；视频左下角显示白色摄像机图标，右下角显示时长，多帧图片和 Live Photo 左上角显示白底蓝色动态图片标志。删除按钮仍位于右上角，视觉直径 18 点、命中区域 44 点。当前范围不包含相机拍摄、图片编辑、视频剪辑、协作附件、真实上传、Tapback、内联回复或真实已读回执；GIF 在全屏预览中直接循环播放；Live Photo 保留配对资源并在全屏预览中长按播放。调试参数 `-imessage-save-fixture resources-draft -imessage-preview-draft` 可展示真实视频与模拟动态图片角标的混合草稿，仅用于 UI 验证。
 10. Demo 应用支持 iOS 15，但聊天入口及依赖 iOS 26 API 的类型限定为 iOS 26；旧版语音识别后端只用于回退，不代表聊天页面支持旧系统。
 11. 新增独立 View 或 ViewController 时，必须在同一源文件补充基于 `ConversationPreviewData` 的 `#Preview`。
 12. 新增内部类型、状态、回调和用户动作方法使用 UIKit SDK 风格的 `///` 文档注释：先给出简洁摘要，再按需要补充讨论、参数和返回值；不要用逐行翻译代码的噪声注释。
@@ -894,9 +905,9 @@ CADisplayLink 按原片段时长推进，只替换像素，不改变图片缩放
 
 默认账号首次初始化时按联系人一次性写入样例。Alex 的最新页包含 38 条文字、富文本、图片、GIF、Live Photo、视频、语音、PDF 和链接样例。更早记录按需分页读取。样例导入不会触发发送、录音授权或自动播放。
 
-`loadInitialHistory()` 负责页面首次历史加载，完成后通过 `insertInitialHistory(_:)` 批量插入，并发布 `.historyLoaded` 更新原因。ViewModel 接收独立的 `MessageHistoryEntry`，不依赖样例生成器的嵌套类型。当前临时数据来源为 `SampleChatHistory`；后续数据库接入属于数据来源的替换，不改变历史加载的更新语义。
+`ChatSampleImport.swift` 在首次初始化时写入样例和导入标记。后续由 `ChatTimelineBinding` 订阅数据库，详情页每次翻页读取 20 条，双向滑动窗口最多保留 238 条。清空记录或删除会话后，重启不会再插入旧样例。
 
-`SampleChatHistory` 复用 `AttachmentPreviewResources.bundle` 的真实资源，生成页面独立副本和缩略图。收发附件使用独立身份并共享只读副本，退出页面统一清理。单项资源失败只跳过对应的一对样例，取消加载回收整个未完成批次。用户已经滚动或发送时，加载完成保留阅读锚点；否则滚动到最新消息。长历史中主动发送后，送达／已读刷新保留尚未完成的底部滚动，用户开始拖动则取消跟随。
+`SampleChatHistory` 复用 `AttachmentPreviewResources.bundle` 的真实资源，生成导入用的临时副本和缩略图。写入账号媒体目录后释放临时副本。单项资源失败只跳过对应的一对样例，取消加载回收整个未完成批次。用户已经滚动或发送时，加载完成保留阅读锚点；否则滚动到最新消息。长历史中主动发送后，送达／已读刷新保留尚未完成的底部滚动，用户开始拖动则取消跟随。
 
 样例富文本和链接标题按进入页面时的简体中文、英语或阿拉伯语生成；语音的中文转写忠实对应录音，不作为界面文案翻译。新增的 `default-message.caf` 是 5.35 秒的系统 Tingting 合成语音，原文为“你好，这是一条语音消息。点击播放，听听效果。”，时长与波形在导入时从真实 PCM 读取。可在 macOS 使用以下命令重新生成（运行时不合成语音）：
 
@@ -920,8 +931,7 @@ say -v Tingting -r 175 -o Demo/Demo/Resources/AttachmentPreviewResources.bundle/
 音频在已有转写时提供拷贝转写，音频和文件通过系统文件面板导出。
 
 菜单存储允许两个收发方向，与收到消息旁的快捷保存按钮独立。导出和分享持有独立的
-`AttachmentSaveSnapshot`，系统流程结束后清理副本。删除消息取消对应发送和模拟回复，
-停止该消息音频播放，保持阅读锚点；共享的已提交原件仍由页面统一持有到退出。
+`AttachmentSaveSnapshot`，系统流程结束后清理副本。删除消息时移除对应待发任务，保留消息身份以拦截重放，同时停止该消息的音频播放并保持阅读锚点。账号服务重开时核对消息和草稿引用，再回收无引用的媒体原件。
 
 测试入口：`ChatMessageMenuTests`、`ChatMessageDeletionTests`、`ChatMessageStatusTests` 和 `ChatMessageMenuUITests`。
 UI 用例已加入 `ChatRegression`；`-imessage-menu-fixture` 仅在 Debug 中提供无发送任务的文字场景。
