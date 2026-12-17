@@ -19,6 +19,7 @@ SUMMARY_SECTIONS = {
     "P2-G": "p2-g--完整聊天功能与交互回归",
     "P2-H3": "h3--同一版本完整聊天-ui-和设备适配回归",
     "P2-H7": "h7--版本冻结及验收结论",
+    "P2-H8": "h8--合并前完整验收",
 }
 
 
@@ -129,8 +130,8 @@ def recorded_run(path):
 
 def summary(available, reports, stage="P2-G"):
     """按传入的执行顺序汇总固定清单，不把跨设备抽测当作补跑或整体通过。"""
-    # G 的历史报告跨构建。H3 与 H7 的首轮和复测都必须来自同一份冻结清单。
-    frozen = stage in ("P2-H3", "P2-H7")
+    # 只有 G 的历史报告跨构建。后续阶段的首轮和复测都必须来自同一份冻结清单。
+    frozen = stage != "P2-G"
     if frozen and len({recorded_run(path) for path in reports}) != 1:
         sys.exit(f"{stage} 主清单需要使用同一份 xctestrun")
     timeline = {name: [] for name in available}
@@ -364,7 +365,7 @@ def main():
     parser.add_argument("--test", action="append", help="单独复测，格式为 测试类/方法名")
     parser.add_argument("--allow-save", action="store_true", help="允许向专用模拟器相册保存实况和 GIF")
     parser.add_argument("--isolate-paste", action="store_true", help="仅在专用模拟器上用本地测试样例替换原剪贴板")
-    parser.add_argument("--summary-stage", choices=SUMMARY_SECTIONS, help="H3 和 H7 汇总会检查同名日志里的构建入口")
+    parser.add_argument("--summary-stage", choices=SUMMARY_SECTIONS, help="除历史 P2-G 外，汇总时检查同名日志里的构建入口")
     args = parser.parse_args()
     if args.summary_stage and not args.summary:
         parser.error("--summary-stage 仅用于汇总")

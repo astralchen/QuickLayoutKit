@@ -89,7 +89,7 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("-only-testing:DemoTests/ApplicationTests", selectors)
 
     def test_frozen_reports(self):
-        for stage in ("P2-H3", "P2-H7"):
+        for stage in ("P2-H3", "P2-H7", "P2-H8"):
             with self.subTest(stage=stage):
                 self.check_frozen_report(stage)
 
@@ -119,7 +119,7 @@ class ReportTests(unittest.TestCase):
                 runner["summary"]([name], [first, retry], stage)
 
     def test_frozen_reports_separate_money_controls(self):
-        for stage in ("P2-H3", "P2-H7"):
+        for stage in ("P2-H3", "P2-H7", "P2-H8"):
             with self.subTest(stage=stage):
                 self.check_money_controls(stage)
 
