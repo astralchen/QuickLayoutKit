@@ -35,6 +35,15 @@ class ReportTests(unittest.TestCase):
                                ("ChatKeyboardUITests/testDetectedPhoneMenu", False)]:
             self.assertEqual(self.check({name: {"result": "Passed"}}, [name], host=False), expected)
 
+    def test_menu_timing_keeps_original_and_repeated_actions_separate(self):
+        selected = runner["profile_groups"]("menu-timing", {})
+        self.assertEqual(len(selected["first"]), 2)
+        self.assertTrue(set(selected["first"]).issubset(runner["inventory"]()))
+        self.assertEqual(len(set(selected["repeated"])), 3)
+        self.assertTrue(set(selected["repeated"]).isdisjoint(runner["inventory"]()))
+        for name in selected["repeated"]:
+            self.assertFalse(self.check({name: {"result": "Passed"}}, [name], host=False))
+
     def test_detection_control_is_separate(self):
         groups = {}
         for name in runner["inventory"]():

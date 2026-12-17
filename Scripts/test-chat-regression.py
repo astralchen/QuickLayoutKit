@@ -198,7 +198,7 @@ def summary(available, reports, stage="P2-G"):
     return int(bool(errors) or final != len(available))
 
 
-PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money", "detection")
+PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money", "detection", "menu-timing")
 CORE = {"ChatDatabaseTests", "ChatAccountTests", "ChatServiceTests", "ChatProviderContractTests",
         "ChatTimelineTests", "ChatTransferTests", "ChatStoredDraftTests", "ChatTextDetectionTests"}
 RECOVERY = {"ChatDatabaseTests", "ChatAccountTests", "ChatRecoveryTests", "ChatMediaRecoveryTests",
@@ -252,6 +252,13 @@ def profile_groups(profile, groups):
         return {"amount": ["ChatKeyboardUITests/testDetectedMoneyConversion",
                            MONEY + "testChatBubble", MONEY + "testAmountCopyAndDismissal"],
                 "native": [NATIVE]}
+    if profile == "menu-timing":
+        # 保留原用例作为首次操作的基线，连续操作与键盘草稿另计，不改主清单。
+        return {"first": ["ChatKeyboardUITests/testDetectedMoneyConversion",
+                          "ChatMessageMenuUITests/testTextCopyDeleteCancelAndSelection"],
+                "repeated": [MONEY + "testAmountCopyAndDismissal",
+                             "ChatMenuTimingUITests/testAmountMenuKeepsKeyboardDraft",
+                             "ChatMenuTimingUITests/testRepeatedRichTextCopyAndPaste"]}
     result = {}
     if profile != "ui":
         suites = {"core": CORE, "recovery": RECOVERY, "performance": {"ChatDeepPagingTests"}}.get(profile)

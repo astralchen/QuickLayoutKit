@@ -67,8 +67,8 @@ extension ChatKeyboardUITests {
     }
 }
 
-/// 聊天对照与原有数据检测用例共用发送和定位路径，避免改变原用例的正文、坐标或断言。
-@MainActor private func openSentText(_ text: String, in app: XCUIApplication) -> XCUIElement {
+/// 从真实会话列表打开同一个会话，返回输入框。
+@MainActor private func openChatEditor(in app: XCUIApplication) -> XCUIElement {
     let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
     XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
     for _ in 0..<8 where !route.exists { app.collectionViews.firstMatch.swipeUp() }
@@ -77,6 +77,12 @@ extension ChatKeyboardUITests {
     app.openAlexFromInbox()
     let editor = app.textViews["imessage.composer.text"]
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    return editor
+}
+
+/// 聊天对照与原有数据检测用例共用发送和定位路径，避免改变原用例的正文、坐标或断言。
+@MainActor private func openSentText(_ text: String, in app: XCUIApplication) -> XCUIElement {
+    let editor = openChatEditor(in: app)
     editor.tap()
     editor.typeText(text)
     // 键盘出现和听写按钮切换到发送按钮可能同时进行。等待实际可点击后只发送一次。
@@ -94,6 +100,110 @@ extension ChatKeyboardUITests {
 }
 
 #if targetEnvironment(simulator)
+/// 通过界面切换复制来源，防止上一次剪贴板内容让这一次粘贴误通过。
+final class ChatMenuTimingUITests: XCTestCase {
+    @MainActor private func launch(_ fixture: String) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication.chatRegression()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en", fixture]
+        app.launch()
+        return app
+    }
+
+    /// 首次长按时键盘隐藏，后续在已有草稿和键盘的情况下切换来源，再次复制富文本。
+    @MainActor func testRepeatedRichTextCopyAndPaste() {
+        let app = launch("-imessage-menu-fixture")
+        let editor = openChatEditor(in: app)
+        let bold = "Bold menu text"
+        var expected = ""
+        for value in [bold, "Menu text https://www.apple.com", bold] {
+            let body = app.textViews.matching(NSPredicate(format: "label == %@", value)).firstMatch
+            XCTAssertTrue(body.waitForExistence(timeout: 8))
+            XCTAssertEqual(app.keyboards.firstMatch.exists, !expected.isEmpty)
+            // 在正文开头长按，避免把混合正文里的网址当成复制目标。
+            body.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).press(forDuration: 1.1)
+            copyAndPaste(in: app, editor: editor, draft: expected, message: value)
+            expected += value
+        }
+    }
+
+    /// 第一次长按金额时保留键盘和非空草稿，必须同时出现系统换算与原文复制操作。
+    @MainActor func testAmountMenuKeepsKeyboardDraft() {
+        let app = launch("-imessage-basic-history")
+        let body = openSentText(moneySample, in: app)
+        let editor = app.textViews["imessage.composer.text"]
+        editor.tap()
+        let draft = "Draft "
+        editor.typeText(draft)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.value as? String, draft)
+        body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
+        let predicate = NSCompoundPredicate(orPredicateWithSubpredicates: moneyActions.map {
+            NSPredicate(format: "label CONTAINS[cd] %@", $0)
+        })
+        let conversion = app.descendants(matching: .any).matching(predicate).firstMatch
+        requireStage(conversion.waitForExistence(timeout: 5), "键盘展开后未找到换算操作", in: app)
+        print("键盘展开时的换算操作 \(conversion.label)")
+        copyAndPaste(in: app, editor: editor, draft: draft, message: moneySample)
+    }
+
+    /// 在失败断言中断用例之前保留菜单、键盘与样例正文，不额外尝试点击或粘贴。
+    @MainActor private func requireStage(_ passed: Bool, _ message: String, in app: XCUIApplication,
+                                        file: StaticString = #filePath, line: UInt = #line) {
+        guard !passed else { return }
+        let evidence = XCTAttachment(screenshot: app.screenshot())
+        evidence.name = message
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        XCTFail(message, file: file, line: line)
+    }
+
+    /// 不读取系统剪贴板。菜单消失后通过一次原生粘贴检查整段草稿和键盘状态。
+    @MainActor private func copyAndPaste(in app: XCUIApplication, editor: XCUIElement,
+                                         draft: String, message: String) {
+        let actions = app.descendants(matching: .any).matching(NSPredicate(
+            format: "elementType == %d OR elementType == %d",
+            XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.menuItem.rawValue))
+        let copies = actions.matching(NSPredicate(format: "label == 'Copy'"))
+        let copy = copies.firstMatch
+        // 菜单动画期间节点可能先出现。保持原等待上限，点击前同时检查命中和可用状态。
+        func ready(_ action: XCUIElement, timeout: TimeInterval) -> Bool {
+            let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                action.exists && action.isEnabled && action.isHittable
+            }, object: app)
+            return XCTWaiter.wait(for: [visible], timeout: timeout) == .completed
+        }
+        requireStage(ready(copy, timeout: 4), "复制操作不可点击", in: app)
+        requireStage(copies.count == 1, "存在多个复制操作", in: app)
+        copy.tap()
+        requireStage(copy.waitForNonExistence(timeout: 4), "点击复制后菜单未关闭", in: app)
+        // 非空草稿长按可能只移动插入点。先在末行空白处恢复焦点，再轻点同一位置打开编辑菜单。
+        func endOfLine() -> XCUICoordinate {
+            let frame = editor.frame
+            return editor.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.width * 0.88, dy: frame.height - 21))
+        }
+        // 键盘仍可见也不代表输入框持有焦点，菜单可能刚刚交还第一响应者。
+        endOfLine().tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let paste = actions.matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+        if !draft.isEmpty {
+            requireStage(editor.value as? String == draft, "粘贴前草稿不匹配", in: app)
+        }
+        if !paste.exists {
+            if draft.isEmpty { editor.press(forDuration: 1.1) }
+            else { endOfLine().tap() }
+        }
+        requireStage(ready(paste, timeout: 2), "粘贴操作不可点击", in: app)
+        paste.tap()
+        let expected = draft + message
+        let inserted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: editor)
+        requireStage(XCTWaiter.wait(for: [inserted], timeout: 5) == .completed, "粘贴后草稿不匹配", in: app)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        print("菜单粘贴后正文 UTF-16 长度 \(expected.utf16.count)，键盘保持展开")
+    }
+}
+
 /// 与聊天正文使用相同号码、手势和系统操作断言。仅观察菜单，绝不执行拨号。
 final class ChatPhoneComparisonUITests: XCTestCase {
     @MainActor func testNativeTextView() {

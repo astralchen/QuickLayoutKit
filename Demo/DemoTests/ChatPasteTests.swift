@@ -275,6 +275,31 @@ struct ChatPasteTests {
         #expect(PasteSource.fileType(in: NSItemProvider(object: "正文" as NSString)) == nil)
     }
 
+    /// 同一剪贴项同时含 RTF 与纯文本。两种注册顺序下都只替换一次选区，连续粘贴沿用新光标。
+    @Test(arguments: [true, false])
+    func copiedRichMessagePastesOnceAtCurrentSelection(rtfFirst: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let rich = MessageText(runs: [.init("Bold", style: .bold), .init(" 消息\n€18.50")])
+        let message = MessagePresentation(id: 1, direction: .outgoing, richText: rich, deliveryText: nil)
+        let values = try await MessageClipboard.representations(for: message, target: .init(messageID: 1))
+        let provider = NSItemProvider()
+        let types: [UTType] = rtfFirst ? [.rtf, .utf8PlainText] : [.utf8PlainText, .rtf]
+        for type in types {
+            registerData(on: provider, type: type, data: try #require(values[type.identifier]))
+        }
+        #expect(PasteSource.fileType(in: provider) == nil)
+        let composer = makeComposer(text: "👋替换尾")
+        let editor = composer.textView
+        editor.selectedRange = (editor.text as NSString).range(of: "替换")
+        var prefix = "👋"
+        for _ in 0..<2 {
+            try await paste([provider], into: composer)
+            prefix += rich.text
+            #expect(editor.text == prefix + "尾")
+            #expect(editor.selectedRange == NSRange(location: prefix.utf16.count, length: 0))
+        }
+    }
+
     @Test func installedPasteDelegateTurnsOnlyPureURLsIntoCards() async throws {
         guard #available(iOS 26.0, *) else { return }
         for (value, isLink) in [(" \nhttps://example.invalid/path\t", true),
