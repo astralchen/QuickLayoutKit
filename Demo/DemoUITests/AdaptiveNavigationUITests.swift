@@ -5,6 +5,17 @@ import UIKit
 final class AdaptiveNavigationUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    /// 旋转与窗口吸附期间，系统按钮可能已存在但还不能点击。只操作当前前台应用的窗口。
+    @MainActor private func zoomDemoWindow(_ app: XCUIApplication) {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let controls = system.buttons["window-controls:com.sondra.Demo"].firstMatch
+        waitFor(app) { app.state == .runningForeground && controls.exists && controls.isHittable }
+        controls.tap()
+        let zoom = system.buttons["Zoom-button"].firstMatch
+        waitFor(app) { zoom.exists && zoom.isHittable }
+        zoom.tap()
+    }
+
     @MainActor private func launchWideMediaWindow() throws -> XCUIApplication {
         let app = launch()
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -15,9 +26,9 @@ final class AdaptiveNavigationUITests: XCTestCase {
         }
         if UIDevice.current.userInterfaceIdiom == .pad {
             if #available(iOS 26, *), !isWide() {
-                let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-                system.buttons["window-controls:com.sondra.Demo"].tap()
-                system.buttons["Zoom-button"].firstMatch.tap()
+                // 全屏窗口可能仍在从竖屏转向横屏，先等待旋转，避免把已经展开的窗口反向缩小。
+                let rotation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in isWide() }, object: app)
+                if XCTWaiter.wait(for: [rotation], timeout: 2) != .completed { zoomDemoWindow(app) }
             }
             waitFor(app) { isWide() }
         } else if !isWide() {
@@ -345,54 +356,91 @@ final class AdaptiveNavigationUITests: XCTestCase {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let app = try launchWideMediaWindow()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // 上一轮可能停在可显示双栏的浮窗。统一从系统全屏开始，避免累积偏移。
+        let window = app.windows.firstMatch
+        // SpringBoard 的应用边界未必是屏幕尺寸。先处理有偏移的浮窗，再记录应用自己的基准尺寸。
+        if window.frame.origin != .zero {
+            zoomDemoWindow(app)
+            waitFor(app) { window.frame.origin == .zero && window.frame.width > 760 }
+        }
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
         app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
+        let row = app.cells["chats.row.demo.chat"]
+        waitFor(app) { editor.isHittable && row.exists && row.isSelected && row.isHittable }
         editor.tap()
         editor.typeText("Window draft")
-        // 停靠键盘覆盖窗口右下角。先点它的收起键，露出系统拖柄后再开始窗口手势。
+        // 系统可能在输入事件结束后才完成键盘布局。等草稿显示后按窗口内的实际占用判断。
+        waitFor(app) { editor.value as? String == "Window draft" }
         let keyboard = app.keyboards.firstMatch
-        if keyboard.exists && keyboard.frame.height > 0 {
-            keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.965, dy: 0.88)).tap()
-            // iPadOS 收起键盘后可以保留零高度的 AX 节点；窗口角此时已可拖动。
-            waitFor(app) { !keyboard.exists || keyboard.frame.height == 0 }
-        }
-        let window = app.windows.firstMatch
         let full = window.frame
+        let clearance = editor.frame.height * 3
+        let covered = full.maxY - editor.frame.maxY
+        print("聊天输入后窗口 \(full)，输入框 \(editor.frame)，底部占用 \(covered)")
+        if covered > clearance {
+            if keyboard.exists && keyboard.frame.height > clearance {
+                keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.965, dy: 0.88)).tap()
+            } else {
+                // 键盘由系统进程托管时，通过输入栏下方被覆盖区域定位右下方的收起键。
+                system.coordinate(withNormalizedOffset: .zero)
+                    .withOffset(CGVector(dx: full.maxX - full.width * 0.03, dy: full.maxY - covered * 0.1)).tap()
+            }
+        }
+        waitFor(app) {
+            app.state == .runningForeground && row.exists && row.isHittable && row.isSelected &&
+                editor.isHittable && full.maxY - editor.frame.maxY <= clearance &&
+                editor.value as? String == "Window draft"
+        }
         let origin = system.coordinate(withNormalizedOffset: .zero)
+        // 沿右下角拖柄的竖边起手，避开屏幕底部上滑进入应用切换器的手势区域。
+        func handle(_ frame: CGRect) -> CGPoint {
+            CGPoint(x: frame.maxX - 7, y: frame.maxY - 24)
+        }
         func resize(to target: CGPoint) {
-            let frame = window.frame
-            origin.withOffset(CGVector(dx: frame.maxX - 8, dy: frame.maxY - 8))
+            let start = handle(window.frame)
+            origin.withOffset(CGVector(dx: start.x, dy: start.y))
                 .press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: target.x, dy: target.y)),
                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
+        capture(app, "聊天-系统双栏拖动前")
         resize(to: CGPoint(x: full.minX + 560, y: full.minY + 520))
         defer {
-            if window.frame.width < 720 { resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8)) }
+            // 不能对应用切换器里的卡片执行清理手势。
+            if app.state == .runningForeground, window.exists, window.frame.width < 720, editor.isHittable {
+                resize(to: handle(full))
+            }
         }
         // 系统窗口先变窄，分栏转场与键盘避让随后完成。同时等待实际命中，失败时也保留现场。
-        let row = app.cells["chats.row.demo.chat"]
         let compact = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            window.frame.width < 720 && editor.isHittable && !(row.exists && row.isHittable)
+            app.state == .runningForeground && window.exists && window.frame.width < 720 &&
+                editor.isHittable && !(row.exists && row.isHittable)
         }, object: app)
         let result = XCTWaiter.wait(for: [compact], timeout: 10)
         capture(app, "聊天-系统窄窗口")
-        XCTAssertEqual(result, .completed, "窗口 \(window.frame)，输入框 \(editor.frame)")
+        XCTAssertEqual(result, .completed, "应用状态 \(app.state.rawValue)，窗口 \(window.frame)，输入框 \(editor.frame)")
+        let narrow = window.frame
         XCTAssertLessThan(window.frame.width, 720)
         XCTAssertEqual(editor.value as? String, "Window draft")
         XCTAssertTrue(editor.isHittable)
         XCTAssertFalse(row.exists && row.isHittable)
-        resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8))
-        // 部分系统会将拖动吸附到窄窗口，在没有越过双栏阈值时使用系统放大按钮。
-        if window.frame.width <= 760 {
-            system.buttons["window-controls:com.sondra.Demo"].tap()
-            let zoom = system.buttons["Zoom-button"].firstMatch
-            XCTAssertTrue(zoom.waitForExistence(timeout: 5))
-            zoom.tap()
+        resize(to: handle(full))
+        // 拖动吸附到中间尺寸时可能已恢复双栏。仍须通过系统放大按钮恢复原尺寸。
+        func matchesOriginalWindow() -> Bool {
+            let frame = window.frame
+            return frame.origin == full.origin &&
+                abs(frame.width - full.width) <= 1 && abs(frame.height - full.height) <= 1
         }
-        waitFor(app) { row.exists && row.isHittable && window.frame.width > 760 }
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in matchesOriginalWindow() }, object: app)
+        if XCTWaiter.wait(for: [restored], timeout: 2) != .completed {
+            zoomDemoWindow(app)
+        }
+        waitFor(app) {
+            app.state == .runningForeground && matchesOriginalWindow() && window.frame.width > 760 &&
+                row.exists && row.isHittable && editor.isHittable
+        }
         XCTAssertEqual(editor.value as? String, "Window draft")
         XCTAssertTrue(row.isSelected)
+        print("聊天窗口 \(full) → \(narrow) → \(window.frame)")
         capture(app, "聊天-系统恢复双栏")
     }
 
