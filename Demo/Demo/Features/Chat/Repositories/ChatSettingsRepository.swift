@@ -26,14 +26,8 @@ extension ChatMessageRepository {
     }
 
     func update(_ id: String, preferences: ChatPreferences?, manualUnread: Bool?) async throws {
-        let unusedPhoto = try await database.pool.write { db -> UUID? in
-            var previous: UUID?
+        try await writeReclaimingWallpaper(for: preferences == nil ? nil : id) { db in
             if let preferences {
-                if let name = try String.fetchOne(db, sql: "SELECT local_path FROM chat_background WHERE id=?",
-                                                  arguments: ["chat." + id]),
-                   let photo = UUID(uuidString: String(name.dropLast(4))), name == photo.uuidString + ".jpg" {
-                    previous = photo
-                }
                 try Self.writePreferences(preferences, conversation: id, account: database.account, db: db)
             }
             if let manualUnread {
@@ -45,14 +39,30 @@ extension ChatMessageRepository {
                     try db.execute(sql: "UPDATE conversation SET unread_count=0 WHERE conversation_id=?", arguments: [id])
                 }
             }
-            // 壁纸以不可变 UUID 命名。事务成功后才回收已无任何会话引用的本机图片。
-            guard let previous, try Int.fetchOne(db, sql: "SELECT 1 FROM chat_background WHERE local_path=? LIMIT 1",
-                                                 arguments: [previous.uuidString + ".jpg"]) == nil else { return nil }
-            return previous
         }
-        if let unusedPhoto {
+    }
+
+    /// 更换壁纸或移除会话时只检查原图。传入 nil 的操作不读写壁纸文件。
+    func writeReclaimingWallpaper(for conversation: String?, _ changes: @Sendable (Database) throws -> Void) async throws {
+        try await database.pool.write { db in
+            let previous = try conversation.flatMap { id in
+                try String.fetchOne(db, sql: "SELECT local_path FROM chat_background WHERE id=?", arguments: ["chat." + id])
+            }
+            try changes(db)
+            guard let name = previous, let photo = UUID(uuidString: String(name.dropLast(4))),
+                  name == photo.uuidString + ".jpg",
+                  try Int.fetchOne(db, sql: "SELECT 1 FROM chat_background WHERE local_path=? LIMIT 1",
+                                   arguments: [name]) == nil else { return }
+
+            // 在写队列上等事务提交后再删，回滚时保留原图。只处理账号壁纸目录下的普通文件。
             let folder = database.directory.appendingPathComponent("Wallpapers")
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(unusedPhoto.uuidString + ".jpg"))
+            db.afterNextTransaction { _ in
+                let files = FileManager.default
+                let image = folder.appendingPathComponent(name)
+                guard (try? files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType) == .typeDirectory,
+                      (try? files.attributesOfItem(atPath: image.path)[.type] as? FileAttributeType) == .typeRegular else { return }
+                try? files.removeItem(at: image)
+            }
         }
     }
 }

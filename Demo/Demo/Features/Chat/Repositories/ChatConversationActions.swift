@@ -34,7 +34,7 @@ extension ChatMessageRepository {
 
     /// 删除消息时保留去重身份，清理正文及任务。清空会话不会清除正在编辑的草稿。
     func delete(in conversation: String, localID: Int? = nil, removeConversation: Bool = false) async throws {
-        try await database.pool.write { db in
+        try await writeReclaimingWallpaper(for: removeConversation ? conversation : nil) { db in
             let filter = localID == nil ? "" : " AND local_id=?"
             var args: StatementArguments = [conversation]
             if let localID { args += [localID] }

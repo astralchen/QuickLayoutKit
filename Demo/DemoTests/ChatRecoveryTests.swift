@@ -4,6 +4,72 @@ import Testing
 @testable import Demo
 
 struct ChatRecoveryTests {
+    /// 清空记录保留壁纸，只有删除最后一个引用它的会话才能回收原图。
+    @Test func removingConversationReclaimsOnlyUnreferencedWallpaper() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        let folder = db.directory.appendingPathComponent("Wallpapers")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let photo = UUID()
+        let image = folder.appendingPathComponent(photo.uuidString + ".jpg")
+        let unrelated = folder.appendingPathComponent(UUID().uuidString + ".jpg")
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: image)
+        try bytes.write(to: unrelated)
+        let settings = ChatPreferences(wallpaper: .photo(photo))
+        try await repo.update("a", preferences: settings, manualUnread: nil)
+        try await repo.delete(in: "a")
+        #expect(try Data(contentsOf: image) == bytes)
+        try await repo.update("b", preferences: settings, manualUnread: nil)
+        try await repo.delete(in: "a", removeConversation: true)
+        #expect(try Data(contentsOf: image) == bytes)
+
+        // 在移除背景记录之后令事务失败，确认回滚不会丢失原图或引用。
+        try await db.pool.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER fail_hide BEFORE UPDATE OF is_hidden ON conversation
+                BEGIN SELECT RAISE(ABORT, '取消删除'); END
+                """)
+        }
+        await #expect(throws: DatabaseError.self) { try await repo.delete(in: "b", removeConversation: true) }
+        #expect(try Data(contentsOf: image) == bytes)
+        try await db.pool.write { db in try db.execute(sql: "DROP TRIGGER fail_hide") }
+        try await repo.delete(in: "b", removeConversation: true)
+        #expect(!files.fileExists(atPath: image.path))
+        #expect(try Data(contentsOf: unrelated) == bytes)
+    }
+
+    /// 损坏的路径和伪装成图片的目录都不属于可回收的壁纸。
+    @Test func wallpaperCleanupRejectsUnexpectedPathsAndDirectories() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        let photo = UUID()
+        let settings = ChatPreferences(wallpaper: .photo(photo))
+        let folder = db.directory.appendingPathComponent("Wallpapers")
+        let directory = folder.appendingPathComponent(photo.uuidString + ".jpg")
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        try await repo.update("a", preferences: settings, manualUnread: nil)
+        try await repo.delete(in: "a", removeConversation: true)
+        #expect(files.fileExists(atPath: directory.path))
+
+        let outside = db.directory.appendingPathComponent(photo.uuidString + ".jpg")
+        try Data([1]).write(to: outside)
+        try await repo.update("b", preferences: settings, manualUnread: nil)
+        try await db.pool.write { db in
+            try db.execute(sql: "UPDATE chat_background SET local_path='../' || local_path WHERE conversation_id='b'")
+        }
+        try await repo.delete(in: "b", removeConversation: true)
+        #expect(files.fileExists(atPath: outside.path))
+    }
+
     private func incoming(_ sequence: Int64, reply: String? = nil) -> IMEnvelope {
         let request = IMSendRequest(conversation: "a", sender: "a", clientID: "c\(sequence)", body: .text("来信"),
                                     time: sequence, automaticReplyTo: reply)
