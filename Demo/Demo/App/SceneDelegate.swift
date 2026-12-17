@@ -36,19 +36,20 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         let window = UIWindow(windowScene: windowScene)
         #if DEBUG && targetEnvironment(simulator)
-        // 金额识别对照专用。使用独立根控制器，排除聊天气泡、菜单代理和数据库的影响。
-        if #available(iOS 16, *), ProcessInfo.processInfo.arguments.contains("-chat-native-money-control") {
+        // 系统识别对照专用。使用独立根控制器，排除聊天气泡、菜单代理和数据库的影响。
+        let phoneControl = ProcessInfo.processInfo.arguments.contains("-chat-native-phone-control")
+        if #available(iOS 16, *), phoneControl || ProcessInfo.processInfo.arguments.contains("-chat-native-money-control") {
             let controller = UIViewController()
             controller.view.backgroundColor = .systemBackground
             let text = UITextView()
-            text.accessibilityIdentifier = "chat.control.money"
+            text.accessibilityIdentifier = phoneControl ? "chat.control.phone" : "chat.control.money"
             text.isEditable = false
             text.isSelectable = true
             text.isScrollEnabled = false
             text.font = .preferredFont(forTextStyle: .body)
             text.dataDetectorTypes = [.phoneNumber, .link, .address, .calendarEvent, .flightNumber,
                                       .shipmentTrackingNumber, .money, .physicalValue]
-            text.text = "€18.50"
+            text.text = phoneControl ? "+1 (202) 555-0147" : "€18.50"
             controller.view.addSubview(text)
             text.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

@@ -1057,6 +1057,17 @@ python3 Scripts/test-chat-regression.py --summary-stage P2-H8 --summary \
 
 结束后复核 Debug、Release、真机和双场景产物摘要，H7 对照包摘要也一致。四台专用模拟器恢复关机。候选提交之后仅修改报告汇总、脚本自测和文档。工作区原有的工程排序和四项额外依赖变化未纳入本次版本。未重新执行 H7 的 40 轮长时持续收发或生产 IM 联调。
 
+#### H9 · 菜单与语音播放稳定性
+
+以 `37bd9ff` 为起点，在隔离工作区沿用 H8 的依赖锁及单窗口 Demo，使用 iOS 26.5 专用模拟器、默认数据库入口和模拟 IM。保留工作区原有的工程排序与锁文件差异。各轮单列首次失败、重复执行和原生对照，不回写 H8 结果。
+
+##### H9-A · 电话长按与送达刷新
+
+- H8 失败时，长按前已经找到 Link，最终只出现普通消息菜单。在 iPhone 14 模拟器重新执行 H8 原包的 `testDetectedPhoneMenu`，3/3 均出现 Call, Phone，未重现误入普通菜单。
+- 新增 `deliveryRefreshPreservesDetectedBodyUntilReuse()`，给文本存储设置测试属性。修复前 0/1，单纯从 Sent 更新到 Read 就覆盖原属性。现在 [TextBubbleView](../Demo/Demo/Features/Chat/Views/Chat/TextBubbleView.swift) 在同一消息的方向和正文（含格式）都未改变时保留正文，外层继续刷新状态。重配仍清理金额菜单，换消息、换内容、改变方向或复用时重绘。未增加自制拨号操作或手势。
+- Debug 应用调试库摘要前 12 位 `6d93aa3e997e`。iPhone 17 Pro 上正文识别、菜单、菜单预览三个宿主套件 25/25。iPhone 14 上原用例用 `-test-iterations 10` 连跑 10/10，10 次都有数据库入口标记和 Call, Phone。iPhone 17 Pro 另跑同一用例 1/1，计入 H9-B 识别组。保留原号码、中心点、1.2 秒长按、5 秒操作断言，不触发拨号或通讯录写入。
+- Debug 模拟器通过 `-chat-native-phone-control` 加载无代理的 UITextView。iPhone 17 Pro 原生对照 3/3，均显示 Call, Phone，无数据库标记。以上三组电话重复执行分别出现 3、10、3 次动画通知等待。已验证正文重写问题及其修复，无法据此认定它是 H8 菜单偶发失败的唯一原因。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。

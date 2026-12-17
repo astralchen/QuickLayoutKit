@@ -7,6 +7,34 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatTextDetectionTests {
+    /// 用临时属性观察原文本存储是否被覆盖，不依赖 UIKit 异步完成号码识别的时间。
+    @Test func deliveryRefreshPreservesDetectedBodyUntilReuse() {
+        let cell = TextBubbleCell(frame: .zero)
+        let body = cell.bubbleView.messageTextView
+        let phone = "+1 (202) 555-0147"
+        let marker = NSAttributedString.Key("ChatDetectionTestMarker")
+        func mark() {
+            body.textStorage.addAttribute(marker, value: true, range: NSRange(location: 0, length: 1))
+        }
+        func marked() -> Bool { body.textStorage.attribute(marker, at: 0, effectiveRange: nil) != nil }
+        cell.configure(.init(id: 1, direction: .outgoing, text: phone, deliveryText: "Sent"))
+        mark()
+        cell.configure(.init(id: 1, direction: .outgoing, text: phone, deliveryText: "Read"))
+        #expect(marked())
+        #expect(cell.deliveryLabel.text == "Read")
+        cell.configure(.init(id: 2, direction: .outgoing, text: phone, deliveryText: nil))
+        #expect(!marked())
+        mark()
+        cell.configure(.init(id: 2, direction: .incoming, text: phone, deliveryText: nil))
+        #expect(!marked())
+        #expect(body.textColor == .label)
+        cell.configure(.init(id: 2, direction: .incoming, text: "OK", deliveryText: nil))
+        #expect(body.text == "OK")
+        cell.prepareForReuse()
+        cell.configure(.init(id: 2, direction: .incoming, text: "OK", deliveryText: nil))
+        #expect(body.text == "OK")
+    }
+
     /// 金额识别只在系统提供换算操作时走专用菜单，普通链接和其他数字保持原行为。
     @Test func monetaryTextRequiresAnAmountAndCurrency() {
         guard #available(iOS 26.0, *) else { return }

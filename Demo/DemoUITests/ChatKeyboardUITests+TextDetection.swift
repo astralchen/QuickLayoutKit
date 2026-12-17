@@ -5,11 +5,12 @@ private let logger = Logger(subsystem: "Demo.UITests", category: "ChatKeyboardUI
 
 private let moneySample = "€18.50"
 private let moneyActions = ["USD", "CNY", "Currency", "Convert", "¥", "US$"]
+private let phoneSample = "+1 (202) 555-0147"
+private let phoneActions = ["Call", "FaceTime", "Add to Contacts", "Send Message"]
 
 extension ChatKeyboardUITests {
     @MainActor func testDetectedPhoneMenu() throws {
-        try verifyDetectedItem("+1 (202) 555-0147", name: "phone", tap: false,
-                               expected: ["Call", "FaceTime", "Add to Contacts", "Send Message"])
+        try verifyDetectedItem(phoneSample, name: "phone", tap: false, expected: phoneActions)
     }
 
     @MainActor func testDetectedDateMenu() throws {
@@ -93,6 +94,30 @@ extension ChatKeyboardUITests {
 }
 
 #if targetEnvironment(simulator)
+/// 与聊天正文使用相同号码、手势和系统操作断言。仅观察菜单，绝不执行拨号。
+final class ChatPhoneComparisonUITests: XCTestCase {
+    @MainActor func testNativeTextView() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en",
+                                "-chat-native-phone-control"]
+        app.launch()
+        let body = app.descendants(matching: .any)["chat.control.phone"]
+        XCTAssertTrue(body.waitForExistence(timeout: 10))
+        XCTAssertTrue(body.label == phoneSample || body.value as? String == phoneSample)
+        body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
+        let action = app.descendants(matching: .any).matching(NSCompoundPredicate(orPredicateWithSubpredicates:
+            phoneActions.map { NSPredicate(format: "label CONTAINS[cd] %@", $0) })).firstMatch
+        let found = action.waitForExistence(timeout: 5)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "原生电话菜单"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTAssertTrue(found, app.debugDescription)
+        if found { print("原生电话操作 \(action.label)") }
+    }
+}
+
 /// 每个手势都在新进程中执行。保留识别前后层级和截图，Link 不能代替换算操作或结果。
 final class ChatMoneyComparisonUITests: XCTestCase {
     @MainActor func testNativeTextView() { compare(native: true) }
