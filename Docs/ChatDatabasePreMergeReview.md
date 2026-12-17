@@ -4,6 +4,8 @@
 
 默认使用账号数据库和 `MockIMProvider`。本轮不切换服务商，不迁移开发期数据，不合并、不推送。
 
+**审查后续**　[H8 合并前完整验收](ChatDatabaseAndIMImplementation.md#h8--合并前完整验收)已基于本次整理后的 `9fd3f7f` 完成。详见[101 项 UI 逐项记录](ChatRegressionP2H8Results.md)及 H8 的宿主、真机、双场景和性能对照结果。下文保留最初审查范围和当时的验证数据。
+
 ## 结论与处理
 
 | 项目 | 核对结果 | 处理方式 |
