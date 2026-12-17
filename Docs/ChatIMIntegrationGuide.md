@@ -47,6 +47,19 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 
 `history`、`authentication`、`mediaTransfer` 由实际遵循的协议推导。接入时先固定能力，再核对服务端和客户端行为。账号退出后取消网络操作，丢弃旧回调。完整上传后才提交消息，下载失败不得推进对应增量游标。
 
+## 已验证的接入范围
+
+2026-12-17，iPhone 14 模拟器和真机的 [隔离清单](../Scripts/chat-isolated-tests.txt) 各通过 46/46，其中 `contract` 各 23/23。模拟器核心组另跑 40/40，方法有重叠。设备、限制和复跑命令见[实施记录](ChatDatabaseAndIMImplementation.md#iphone-14-隔离验证与-im-接入契约)。
+
+| 契约 | 验证方法 | 覆盖内容 |
+|---|---|---|
+| 账号生命周期 | [ChatAccountTests](../Demo/DemoTests/ChatAccountTests.swift) 5 项 | 登录复用、过期退出、切换和旧连接或确认迟到 |
+| 本地发件与恢复 | [ChatServiceTests](../Demo/DemoTests/ChatServiceTests.swift) 8 项 | 离线队列、回滚重试、冲突、重复和迟到结果 |
+| 适配器能力差异 | [ChatProviderContractTests](../Demo/DemoTests/ChatProviderContractTests.swift) 7 项 | 幂等及查询能力组合、回执乱序、重复页、缺口、输入状态和上传中断 |
+| 媒体下载 | [ChatTransferTests](../Demo/DemoTests/ChatTransferTests.swift) 3 项 | 中断取消与恢复、下载中授权失效、无效资源引用 |
+
+这些结果来自本地模拟端及能力受限的测试替身。接入真实 SDK 或自建服务后仍需按以下顺序验证真实回调、服务端去重和媒体传输。
+
 ## 接入验收顺序
 
 1. 运行 `python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile core --output "$OUT/core"`。对照 `ChatProviderContractTests`、`ChatTransferTests` 和 `ChatAccountTests`，核对功能子集、失联确认、重复页、缺口、鉴权和媒体取消。

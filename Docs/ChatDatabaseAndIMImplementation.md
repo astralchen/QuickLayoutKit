@@ -2,7 +2,9 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前进度（2026-12-16）**　[P2](#p2-数据库默认入口) 已完成本机数据库及模拟 IM 的[模拟器验收](#h7--版本冻结及验收结论)。最终宿主 423/423，恢复 36/36，跨进程及设置 5/5。[H7 主清单](ChatRegressionP2H7Results.md)首轮 100/101，iPad 缩窗复测后按每项末次执行 101/101。三轮百万行性能达标，首次可输入中位数 2,937 毫秒。
+**最新补测（2026-12-17）**　[iPhone 14 隔离验证与 IM 接入契约](#iphone-14-隔离验证与-im-接入契约)在模拟器和真机各通过 46/46，模拟器核心补测 40/40。默认后台继续使用 `MockIMProvider`。
+
+**P2 验收（2026-12-16）**　[P2](#p2-数据库默认入口) 已完成本机数据库及模拟 IM 的[模拟器验收](#h7--版本冻结及验收结论)。最终宿主 423/423，恢复 36/36，跨进程及设置 5/5。[H7 主清单](ChatRegressionP2H7Results.md)首轮 100/101，iPad 缩窗复测后按每项末次执行 101/101。三轮百万行性能达标，首次可输入中位数 2,937 毫秒。
 
 **此前记录**　[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。H3 [同版本主清单](ChatRegressionP2H3Results.md) 首轮 95/101，复测后各项末次 101/101，原生金额对照单列。H5 三轮百万行性能达标。H6 已完成启动复核、转场修复、仓储整理和专项文档，最终宿主 423/423，定向 UI 9/9，跨进程及金额菜单 5/5。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
 
@@ -944,6 +946,63 @@ python3 Scripts/test-chat-regression.py --summary-stage P2-H7 --summary \
 **验收结论**　P2 按本机数据库、模拟后台和模拟器范围完成验收。复核 31 个 xcresult 及其原始日志，Debug 与 Release 均使用各自冻结的测试入口，六个二进制文件及两个清单的 SHA-256 与开始时一致。未发现 UIKit 外观转场未配对或 SQLite 在用文件删除警告。工作区的既有工程与依赖锁修改未纳入提交。H7 只改验收脚本、脚本测试与文档，未改应用及模拟器测试源码。
 
 继续跟踪 iPad 系统拖柄偶发进入应用切换器、金额菜单系统时序及首次启动分段数据。本轮未重跑需要独立应用标识的 H3-E 双场景构建，未使用真机或生产凭证，未接入真实 IM。远端已读上报、自动续期和真实媒体授权仍按[接入指南](ChatIMIntegrationGuide.md)及各自专项另行验收。
+
+## iPhone 14 隔离验证与 IM 接入契约
+
+2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
+
+### A · 清单和临时库
+
+[固定方法清单](../Scripts/chat-isolated-tests.txt)仅选择 DemoTests 中的 Swift Testing 方法，不按套件整组扩展。先用 iPhone 14 模拟器（iOS 26.5）预检，再用 USB 连接的 iPhone 14 真机（iOS 27.3）执行相同的 46 个方法。逐个核对测试包内的设备、方法集合、结果和原始日志。参数化测试按方法计数。宿主测试入口为临时目录中的随机账号，各方法使用独立临时目录或测试替身。
+
+模拟器复用 H7 的 Debug 构建。真机使用相同的隔离工作区与分支锁文件，核对 QuickLayout 提交及源码，构建时仅本次命令传入 `-skipMacroValidation` 和工程的开发团队。未变更工程签名、依赖锁或全局信任。真机清单、应用调试库、宿主测试 SHA-256 前 12 位分别为 `aafca38ed4f5`、`eb9007169f5c`、`f88ab06fc141`。
+
+`storage` 在模拟器和真机各 10/10，0 失败、0 跳过、0 遗漏。覆盖重开、账号分离、文件版本拒绝、收发中断、清空后重放、迟到回执、录音草稿替换及离线媒体恢复。录音替换使用测试字节。
+
+### B · 包内媒体
+
+`media` 在模拟器和真机各 13/13，0 失败、0 跳过、0 遗漏。持久化和失败恢复 4 项，包内实况照片 9 项。验证附件重开后字节与顺序、文件复制及事务失败回滚、配对资源重建与导出、取消清理、循环与倒放帧、保存和删除时的文件归属。保存测试注入授权和写入替身。部分导出失败用例会故意引用缺失文件，核对残留文件清理。没有使用麦克风、系统相册选择器或相册写入。
+
+### C · 模拟 IM 接入契约
+
+`contract` 在模拟器和真机各 23/23，0 失败、0 跳过、0 遗漏。覆盖账号 5 项、服务 8 项、适配器契约 7 项及媒体传输 3 项。受限能力由本地测试替身提供。授权失效、账号切换、迟到确认、丢失确认后的查重、乱序回执、无序号增量、重叠页、缺口补拉、上传中断和下载取消均通过。详见[接入指南](ChatIMIntegrationGuide.md)。
+
+| 方法组 | iPhone 14 模拟器 | iPhone 14 真机 |
+|---|---:|---:|
+| 临时库与恢复 | 10/10 | 10/10 |
+| 包内媒体 | 13/13 | 13/13 |
+| 模拟 IM 契约 | 23/23 | 23/23 |
+| 合计 | 46/46 | 46/46 |
+
+两个平台均为首次执行结果，六份 xcresult 与清单逐项一致。未发现 UIKit 外观转场未配对或 SQLite 在用文件删除警告。没有运行完整 UI、真实语音识别、个人相册或外部 IM 测试。未验证自动续期、远端已读上报或生产服务。
+
+### D · 核心补测与复跑方法
+
+按接入指南在专用 iPhone 14 模拟器执行 `--profile core`，40/40，0 失败、0 跳过、0 遗漏。与上述清单重叠 27 项，新增文本识别 7 项、时间线 3 项、持久化草稿 3 项。模拟器合计 59 个不同方法。真机仅执行清单内 46 个方法。真机编译仍有 `ChatAudioCardUITests.swift` 的模拟器分支不可达和 `SidebarPresentationTests.swift` 的变量捕获警告，未执行这些用例。
+
+在项目根目录使用 Bash 复跑。先确认 `DEVICE` 是目标 iPhone 14 的 UDID，`RUN` 指向同一源码对应平台的 Debug 测试清单，`OUT` 为全新路径。模拟器设置 `PLATFORM="iOS Simulator"`，真机使用 `PLATFORM=iOS`。仅对指定设备执行。以下命令保留参数化方法的完整标签，禁止空选择落入整套宿主测试。
+
+```bash
+set -eu
+: "${DEVICE:?}" "${RUN:?}" "${PLATFORM:?}" "${OUT:?}"
+mkdir "$OUT"
+for group in storage media contract; do
+  selectors=()
+  while read -r key method; do
+    if [[ "$key" == "$group" ]]; then
+      selectors+=("-only-testing:DemoTests/$method")
+    fi
+  done < Scripts/chat-isolated-tests.txt
+  [[ ${#selectors[@]} -gt 0 ]] || exit 1
+  xcodebuild -xctestrun "$RUN" -destination "platform=$PLATFORM,id=$DEVICE" \
+    -parallel-testing-enabled NO -collect-test-diagnostics never \
+    -resultBundlePath "$OUT/$group.xcresult" "${selectors[@]}" \
+    test-without-building >"$OUT/$group.log" 2>&1
+  xcrun xcresulttool get test-results summary --path "$OUT/$group.xcresult"
+done
+```
+
+验收时核对结果包中的平台、设备、实际方法与清单，确认跳过、遗漏和失败均为 0。不要只看命令退出码。真机清单不包含 `--profile core` 自动发现的其他方法。
 
 ## 后续工作计划
 
