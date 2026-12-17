@@ -991,6 +991,30 @@ python3 Scripts/test-chat-regression.py --summary-stage P2-H7 --summary \
 
 沿用[隔离复跑步骤](#d--核心补测与复跑方法)。真机使用候选版本的独立源码副本与锁文件，按原开发团队签名构建。清单、应用调试库及宿主测试的 SHA-256 前 12 位为 `a73774ce2276`、`183171c6c37f`、`28a9e6a79cdb`。构建时仍有原有的模拟器代码分支不可达和变量捕获警告。真机未运行 UI 清单、录音、系统相册或外部 IM。
 
+##### H8-D · UI 复测与完整清单结论
+
+[101 项逐项结果](ChatRegressionP2H8Results.md)按 12 份 JSON 和同名原始日志复算。全部使用 H8-A 的同一 Debug 清单及原断言，未改手势、阈值、超时、应用或测试源码。首轮 99/101，按每项末次结果 101/101。复测没有覆盖原始失败记录。
+
+1. iPhone 14 单独复测电话、日期、航班、快递、温度 5/5，电话长按实际显示 Call、Message、Add to Contacts 和 Copy，无障碍标签为 Call, Phone。iPhone 17 Pro 单独复测网址长按消息菜单 1/1。均未执行拨号等系统最终操作。
+2. 首轮日期、航班、快递、温度及网址长按各出现一次 XCTest 未收到动画结束通知。独立复跑这 5 项和电话时，每项仍各出现一次约 60 秒的等待。截图确认等待期间电话菜单已经显示。未出现 UIKit 外观转场未配对警告。保留该自动化时序问题，无法由此推断用户实际等待时间或根因。
+3. iPad 导航专项 3/3，覆盖侧栏、横屏标签栏和旋转后恢复详情。首次缩窗复测在启动阶段无法点击系统窗口控件。重启专用模拟器后整组 1/2，缩窗再次得到 385.3 × 289 点的应用卡片。随后单独运行同一缩窗用例两次，均通过。两次窗口都从 1,376 × 1,032 点变为 375 × 486 点，再恢复原大小。窄窗输入框可命中、会话行不可命中，恢复后选中状态与 `Window draft` 均保留。该手势仍有波动。
+
+复算本轮 UI 报告时，`OUT` 指向此次保存的结果根目录，按实际执行顺序保留同一用例的所有尝试。
+
+```sh
+python3 Scripts/test-chat-regression.py --summary-stage P2-H8 --summary \
+  "$OUT/phone/smoke.json" "$OUT/phone/chat.json" "$OUT/media/preview.json" \
+  "$OUT/menu/menu.json" "$OUT/media/save.json" "$OUT/pad/pad.json" \
+  "$OUT/padRetry/extra.json" "$OUT/phoneRetry/extra.json" "$OUT/menuRetry/extra.json" \
+  "$OUT/padFinal/pad.json" "$OUT/padStandalone/extra.json" "$OUT/padCheck/extra.json"
+```
+
+##### H8-E · iPad 双场景与宿主复测
+
+- 双场景专项。使用[隔离脚本](../Scripts/test-chat-scenes.sh)和候选版本的配置，iPad Pro 13 英寸 M5 模拟器（iOS 27.3）上的 `ChatSceneTests/twoScenesHaveIndependentNavigation()` 1/1。实际请求系统第二场景，覆盖分窗导航、草稿版本冲突、发送消费、关闭再打开、清空、删除、账号切换和重新登录。实查 `com.sondra.Demo.ChatScenes` 的多场景键为 true。主清单和性能包均为 `com.sondra.Demo`，该键为 false。
+- 宿主完整复测。停止其他测试和构建，重启原 iPhone 14 媒体模拟器，按 `--profile host --isolate-paste` 再次运行全部 425 项。单轮 425/425，0 失败、0 跳过、0 遗漏。两轮中的核心组 40/40、恢复组 38/38 均逐项匹配，不重复计数。两轮均未发现 SQLite 在用文件删除或 UIKit 外观转场未配对警告。
+- 音频切换用例在原断言下 1.855 秒通过。首轮及本轮模拟器均有音频设备停止超时日志，无法据此将失败归因于并行负载或音频设备。保留首轮 424/425 及此次完整复测，未调整播放实现或放宽等待条件。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
