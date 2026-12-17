@@ -1068,6 +1068,21 @@ python3 Scripts/test-chat-regression.py --summary-stage P2-H8 --summary \
 - Debug 应用调试库摘要前 12 位 `6d93aa3e997e`。iPhone 17 Pro 上正文识别、菜单、菜单预览三个宿主套件 25/25。iPhone 14 上原用例用 `-test-iterations 10` 连跑 10/10，10 次都有数据库入口标记和 Call, Phone。iPhone 17 Pro 另跑同一用例 1/1，计入 H9-B 识别组。保留原号码、中心点、1.2 秒长按、5 秒操作断言，不触发拨号或通讯录写入。
 - Debug 模拟器通过 `-chat-native-phone-control` 加载无代理的 UITextView。iPhone 17 Pro 原生对照 3/3，均显示 Call, Phone，无数据库标记。以上三组电话重复执行分别出现 3、10、3 次动画通知等待。已验证正文重写问题及其修复，无法据此认定它是 H8 菜单偶发失败的唯一原因。
 
+##### H9-B · 区分系统菜单等待与交互失败
+
+[回归脚本](../Scripts/test-chat-regression.py)增加识别专项。分开输出 8 项数据库交互和独立原生电话对照。JSON 的 `animationWaits` 和分组 Markdown 按测试方法统计 XCTest 未收到动画完成通知的次数。方法外的通知单列。通知不代表操作已出现，仍检查实际菜单项、用例退出码、入口标记、缺漏、跳过、SQLite 与 UIKit 转场异常。
+
+```sh
+python3 -B Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --output "$OUT/detection" --profile detection
+python3 -B Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --output "$OUT/money" --profile money
+```
+
+- iPhone 17 Pro 识别组首轮 7/8。日期、航班、电话、快递、温度、网址长按各有一次通知等待，6 项均通过，网址点击也通过。独立原生电话 1/1，有一次等待。H9-A 第二轮在日志中出现长按后约 3 秒分别截取聊天与原生页面，两边都已显示电话操作，随后 XCTest 仍等待约 60 秒。没有禁用动画、跳过空闲等待或延长断言。原生环境也能复现，尚未消除这项自动化耗时，无法据此推断用户等待 60 秒。
+- 金额首轮已识别 `€18.50`，点击和长按后没有换算操作。系统日志记载汇率请求失败后读取内置数据，未能确定菜单消失原因。同机依次复测 H8 原包和候选包，均显示 142.31 CNY。iPhone 14 和 iPhone 17 Pro 的候选包金额组均 3/3，包括原用例、独立气泡和连续开关后复制粘贴原文。iPhone 14 复制用例另有两次通知等待。
+- 两台设备的独立原生金额对照首轮各 0/1，均仅识别 Link，故两次 `--profile money` 整体返回失败。两台分别单独复测后各 1/1，长按显示 142.31 CNY。iPhone 14 的 H8 原生对照也为 1/1。保留首轮失败，未改变金额换算实现或降低断言。
+- 普通消息菜单补测首轮 1/2。带键盘反复开关菜单通过，富文本复制后点击 Paste，5 秒内未读到预期正文。iPhone 17 Pro 同包单独复测 1/1，截图可见输入框中的 Bold menu text，后续取消删除、选择、草稿保留与确认删除均通过。两轮都没有动画通知等待，首次失败原因未确定。
+- 脚本自测 13/13，既有 101 项主清单未变。用原始日志复核 H8 的 11 次等待，按原顺序重新汇总 H8 报告与仓库内容一致。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。

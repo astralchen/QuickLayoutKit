@@ -30,8 +30,41 @@ class ReportTests(unittest.TestCase):
             self.assertFalse(self.check({"A/one": {"result": status}}, names))
 
     def test_native_control_only(self):
-        for name, expected in [(runner["NATIVE"], True), ("ChatMoneyComparisonUITests/testChatBubble", False)]:
+        for name, expected in [(runner["NATIVE"], True), (runner["NATIVE_PHONE"], True),
+                               ("ChatMoneyComparisonUITests/testChatBubble", False),
+                               ("ChatKeyboardUITests/testDetectedPhoneMenu", False)]:
             self.assertEqual(self.check({name: {"result": "Passed"}}, [name], host=False), expected)
+
+    def test_detection_control_is_separate(self):
+        groups = {}
+        for name in runner["inventory"]():
+            groups.setdefault(runner["group"](name), []).append(name)
+        selected = runner["profile_groups"]("detection", groups)
+        self.assertEqual(len(selected["detection"]), 8)
+        self.assertIn("ChatKeyboardUITests/testDetectedPhoneMenu", selected["detection"])
+        self.assertIn("ChatMessageMenuUITests/testDetectedLinkLongPressUsesMessageMenu", selected["detection"])
+        self.assertEqual(selected["nativePhone"], [runner["NATIVE_PHONE"]])
+        self.assertTrue(runner["NATIVE_CONTROLS"].isdisjoint(selected["detection"]))
+
+    def test_animation_waits_are_attributed_without_hiding_failures(self):
+        import json
+        name = runner["NATIVE_PHONE"]
+        case = {"nodeType": "Test Case", "nodeIdentifier": name, "result": "Passed"}
+        payload = json.dumps({"testNodes": [case], "devices": [device]})
+        prefix = "Test Case '-[DemoUITests." + name.replace("/", " ") + "]' "
+        wait = "    t =    66.95s App animations complete notification not received, will attempt to continue."
+        log = "\n".join([prefix + "started.", wait, wait, prefix + "passed (69 seconds).", wait])
+        with patch("subprocess.check_output", return_value=payload), patch.object(Path, "read_text", return_value=log):
+            report = runner["results"]("bundle", Path("phone.log"))
+        self.assertEqual(report["animationWaits"], {name: 2, "未定位到方法": 1})
+        self.assertFalse(report["database"])
+        report["exitCode"] = 0
+        runner["evaluate"](report, [name], "A", False)
+        self.assertTrue(report["ok"])
+        self.assertIn("动画完成通知 2 次，" + name, runner["markdown"]({"nativePhone": report}))
+        report["tests"][name]["result"] = "Failed"
+        runner["evaluate"](report, [name], "A", False)
+        self.assertFalse(report["ok"])
 
     def test_duplicate_parameterized_method(self):
         import json

@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PAD = {"testChatDraftAcrossSystemWindowResize", "testLandscapeComposerFollowsBottomPhotoPicker"}
 SAVE = "testSaveCurrentLivePhotoAndGIFToPhotos"
 MARKER = "聊天回归使用数据库入口"
+ANIMATION_WAIT = "App animations complete notification not received"
 SUMMARY_SECTIONS = {
     "P2-G": "p2-g--完整聊天功能与交互回归",
     "P2-H3": "h3--同一版本完整聊天-ui-和设备适配回归",
@@ -69,6 +70,7 @@ def results(bundle, log, host=False):
     # 每个方法单独检查标记。其他方法打印的标记不能作为该方法进入数据库的证据。
     active = None
     marked = set()
+    waits = {}
     output = log.read_text(errors="replace")
     for line in output.splitlines():
         match = re.match(r"Test Case '-\[DemoUITests\.(\w+) (\w+)\]' (\w+)", line)
@@ -76,6 +78,10 @@ def results(bundle, log, host=False):
             active = f"{match[1]}/{match[2]}" if match[3] == "started" else None
         if active and MARKER in line:
             marked.add(active)
+        # 等待发生时菜单可能已经显示。按方法记录原始通知缺失次数，不改变断言或转场检查。
+        if ANIMATION_WAIT in line:
+            key = active or "未定位到方法"
+            waits[key] = waits.get(key, 0) + 1
 
     def cases(node):
         if node.get("nodeType") == "Test Case":
@@ -105,7 +111,8 @@ def results(bundle, log, host=False):
             rows[name] = {"result": status}
             if not host:
                 rows[name]["marker"] = name in marked
-    return {"devices": tree["devices"], "database": not host and NATIVE not in rows, "tests": rows, "issues": issues}
+    return {"devices": tree["devices"], "database": not host and NATIVE_CONTROLS.isdisjoint(rows),
+            "tests": rows, "issues": issues, "animationWaits": waits}
 
 
 def recorded_run(path):
@@ -191,7 +198,7 @@ def summary(available, reports, stage="P2-G"):
     return int(bool(errors) or final != len(available))
 
 
-PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money")
+PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money", "detection")
 CORE = {"ChatDatabaseTests", "ChatAccountTests", "ChatServiceTests", "ChatProviderContractTests",
         "ChatTimelineTests", "ChatTransferTests", "ChatStoredDraftTests", "ChatTextDetectionTests"}
 RECOVERY = {"ChatDatabaseTests", "ChatAccountTests", "ChatRecoveryTests", "ChatMediaRecoveryTests",
@@ -199,6 +206,8 @@ RECOVERY = {"ChatDatabaseTests", "ChatAccountTests", "ChatRecoveryTests", "ChatM
             "ChatMessageDeletionTests", "ChatSearchIndexTests", "ChatTransferTests"}
 MONEY = "ChatMoneyComparisonUITests/"
 NATIVE = MONEY + "testNativeTextView"
+NATIVE_PHONE = "ChatPhoneComparisonUITests/testNativeTextView"
+NATIVE_CONTROLS = {NATIVE, NATIVE_PHONE}
 
 
 def host_inventory():
@@ -235,6 +244,10 @@ def profile_groups(profile, groups):
     """全量分为手机与平板两次调用，原生系统对照始终单列。"""
     if profile == "smoke":
         return {"smoke": groups["smoke"]}
+    if profile == "detection":
+        # 只从主清单选取已有识别交互。原生对照使用独立进程与报告，不计入数据库覆盖。
+        detected = [name for key in ("chat", "menu") for name in groups[key] if "/testDetected" in name]
+        return {"detection": detected, "nativePhone": [NATIVE_PHONE]}
     if profile == "money":
         return {"amount": ["ChatKeyboardUITests/testDetectedMoneyConversion",
                            MONEY + "testChatBubble", MONEY + "testAmountCopyAndDismissal"],
@@ -291,7 +304,7 @@ def evaluate(report, names, udid, host):
     report["missing"] = sorted(set(names) - rows.keys())
     report["unexpected"] = sorted(rows.keys() - set(names))
     report["unmarked"] = sorted(name for name, row in rows.items()
-                                if not host and name != NATIVE and not row.get("marker"))
+                                if not host and name not in NATIVE_CONTROLS and not row.get("marker"))
     report["passed"] = sum(row["result"] == "Passed" for row in rows.values())
     report["skipped"] = sum(row["result"] == "Skipped" for row in rows.values())
     report["failed"] = len(rows) - report["passed"] - report["skipped"]
@@ -329,7 +342,8 @@ def run_group(args, key, names):
     evaluate(report, names, args.device, host)
     target.with_suffix(".json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(key, "通过", report["passed"], "失败", report["failed"], "跳过", report["skipped"],
-          "遗漏", len(report["missing"]), "检查结果", report["ok"], flush=True)
+          "遗漏", len(report["missing"]), "动画通知等待", sum(report.get("animationWaits", {}).values()),
+          "检查结果", report["ok"], flush=True)
     return report
 
 
@@ -345,6 +359,8 @@ def markdown(reports):
             details.append(f"{d['modelName']} · iOS {d['osVersion']} · {d['deviceId']}")
         for field, label in (("issues", "异常"), ("missing", "遗漏"), ("unexpected", "清单外"), ("unmarked", "无数据库标记")):
             details.extend(f"- {label} {item}" for item in report[field])
+        for name, count in sorted(report.get("animationWaits", {}).items()):
+            details.append(f"- XCTest 未收到动画完成通知 {count} 次，{name}")
         details.extend(f"- {row['result']} {name}" for name, row in sorted(report["tests"].items()))
     return "\n".join(lines) + "\n\n" + "\n".join(details) + "\n"
 
