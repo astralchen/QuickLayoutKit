@@ -1,3 +1,4 @@
+import os
 import PhotosUI
 import Testing
 import UIKit
@@ -18,7 +19,30 @@ struct ChatLivePhotoPerformanceTests {
         try await run(switchToLoop: true, played: played)
     }
 
-    private func run(switchToLoop: Bool, played: Bool) async throws {
+    /// 同一张 JPG 分别作为普通照片和实况封面，来源组额外验证收回目标恢复。
+    enum Content: String, CaseIterable, Sendable {
+        case still, live, played
+    }
+
+    @Test(arguments: Content.allCases, [false, true])
+    func dismissPreview(content: Content, source: Bool) async throws {
+        try await run(switchToLoop: false, played: content == .played,
+                      still: content == .still, source: source, label: content.rawValue)
+    }
+
+    /// 只供 Instruments 单独选中。预留附加进程的时间，采样结果与普通测量分开。
+    @Test func profileDismissals() async throws {
+        print("H14_PROFILE_PID=\(ProcessInfo.processInfo.processIdentifier)")
+        try await Task.sleep(for: .seconds(25))
+        for source in [false, true] {
+            for content in Content.allCases {
+                try await dismissPreview(content: content, source: source)
+            }
+        }
+    }
+
+    private func run(switchToLoop: Bool, played: Bool, still: Bool = false,
+                     source: Bool = false, label: String? = nil) async throws {
         guard #available(iOS 26, *) else {
             Issue.record("此专项需要 iOS 26 或更高版本")
             return
@@ -27,7 +51,7 @@ struct ChatLivePhotoPerformanceTests {
         let photo = bundle.appendingPathComponent("live-photo.jpg")
         let movie = bundle.appendingPathComponent("live-photo.mov")
         let item = MediaItem(assetIdentifier: nil, originalFileURL: photo, thumbnailFileURL: photo,
-                             pixelSize: CGSize(width: 480, height: 640), kind: .image, livePhotoVideoURL: movie)
+                             pixelSize: CGSize(width: 480, height: 640), kind: .image, livePhotoVideoURL: still ? nil : movie)
         let items = AttachmentPreviewItem.prepare(.mediaGroup(.init(items: [item])))
         let root = UIViewController()
         let window = try makeVisibleTestWindow(rootViewController: root)
@@ -35,21 +59,33 @@ struct ChatLivePhotoPerformanceTests {
 
         let preview = AttachmentPreviewController(items: items, initialIndex: 0, playbackCoordinator: .init())
         defer { preview.completeDismissal() }
+        let thumbnail = UIImageView(image: UIImage(contentsOfFile: photo.path))
+        if source {
+            thumbnail.frame = CGRect(x: 32, y: 100, width: 96, height: 128)
+            thumbnail.layer.cornerRadius = 12
+            thumbnail.clipsToBounds = true
+            root.view.addSubview(thumbnail)
+            preview.sourceResolver = { _, _ in thumbnail }
+        }
         var closedAt: CFTimeInterval?
         preview.didClose = { closedAt = CACurrentMediaTime() }
         root.present(preview, animated: false)
-        try await waitUntil { preview.currentPage?.livePhotoPlayer?.isReady == true }
+        try await waitUntil {
+            guard let page = preview.currentPage, page.imageView.image != nil else { return false }
+            return still ? page.livePhotoPlayer == nil : page.livePhotoPlayer?.isReady == true
+        }
+        weak let page = preview.currentPage
         // 弱引用不阻止页面正常释放。切换循环时应由当前页面继续持有播放器。
         weak let player = preview.currentPage?.livePhotoPlayer
         weak let originalView = player?.view
-        try #require(player != nil && originalView?.livePhoto == nil)
+        try #require((player != nil) == !still && originalView?.livePhoto == nil)
         if played {
             player?.play()
             try await waitUntil { player?.isPlaying == true && originalView?.livePhoto != nil }
         }
         try await Task.sleep(for: .seconds(3))
         if played { player?.stop() }
-        try #require(player?.isPlaying == false && originalView?.isHidden == true)
+        try #require(still || (player?.isPlaying == false && originalView?.isHidden == true))
         try #require((originalView?.livePhoto != nil) == played)
 
         let monitor = RefreshMonitor()
@@ -62,13 +98,28 @@ struct ChatLivePhotoPerformanceTests {
         var unboundAt: CFTimeInterval?
         var motionAt: CFTimeInterval?
         var releasedAt: CFTimeInterval?
+        var sourceHidden = false
         monitor.observe = { now in
+            if source && thumbnail.alpha == 0 { sourceHidden = true }
+            // 静态图没有播放器，观察页面清理，不把空的播放器引用当成释放。
+            if still {
+                if closedAt != nil && page?.imageView.image == nil && releasedAt == nil {
+                    unboundAt = now
+                    releasedAt = now
+                }
+                return
+            }
             if unboundAt == nil && player?.isReady != true && originalView?.livePhoto == nil {
                 unboundAt = now
             }
             if motionAt == nil && player?.effect.view.image != nil { motionAt = now }
             if releasedAt == nil && originalView == nil && player == nil { releasedAt = now }
         }
+        let action = label.map { $0 + (source ? "_source" : "_plain") }
+            ?? ((switchToLoop ? "loop" : "close") + (played ? "_played" : "_control"))
+        let prefix = label == nil ? "H13" : "H14"
+        let signposter = OSSignposter(subsystem: "com.sondra.Demo.H14", category: .pointsOfInterest)
+        let interval = signposter.beginInterval("PreviewAction", id: signposter.makeSignpostID(), "\(action, privacy: .public)")
         let start = monitor.reset()
         if switchToLoop {
             preview.setLivePhotoMode(.loop)
@@ -80,10 +131,10 @@ struct ChatLivePhotoPerformanceTests {
         try await Task.sleep(for: .seconds(1))
         let observation = CACurrentMediaTime() - start
         let sample = monitor.summary
+        signposter.endInterval("PreviewAction", interval)
         try #require(monitor.ticks >= 2)
         let unbound = try #require(unboundAt)
-        let action = (switchToLoop ? "loop" : "close") + (played ? "_played" : "_control")
-        print("H13 \(action) baseline \(baseline) action \(sample) sync_ms=\(ms(sync)) window_ms=\(ms(observation)) unbound_by_ms=\(ms(unbound - start))")
+        print("\(prefix) \(action) baseline \(baseline) action \(sample) sync_ms=\(ms(sync)) window_ms=\(ms(observation)) unbound_by_ms=\(ms(unbound - start))")
 
         if switchToLoop {
             try #require(originalView != nil && originalView?.livePhoto == nil && player?.isReady == false)
@@ -92,13 +143,17 @@ struct ChatLivePhotoPerformanceTests {
             let index = player?.effect.displayedFrameIndex
             try await waitUntil { player?.effect.displayedFrameIndex != index }
             try #require(player?.effect.view.isHidden == false)
-            print("H13 \(action) observed_by_ms=\(ms(ready)) motion=true")
+            print("\(prefix) \(action) observed_by_ms=\(ms(ready)) motion=true")
             preview.closeTapped()
         }
         try await waitUntil { closedAt != nil && root.presentedViewController == nil && releasedAt != nil }
+        if source {
+            try #require(thumbnail.alpha == 1 && thumbnail.window === window)
+            if !UIAccessibility.isReduceMotionEnabled { try #require(sourceHidden) }
+        }
         let closed = try #require(closedAt)
         let released = try #require(releasedAt)
-        print("H13 \(action) didClose_ms=\(ms(closed - start)) released_by_ms=\(ms(released - start))")
+        print("\(prefix) \(action) didClose_ms=\(ms(closed - start)) released_by_ms=\(ms(released - start))")
     }
 
     private func waitUntil(_ condition: () -> Bool) async throws {

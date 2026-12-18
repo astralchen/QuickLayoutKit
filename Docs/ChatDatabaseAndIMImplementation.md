@@ -1481,6 +1481,25 @@ Swift Testing 按测试方法统计 34 项，设备结果展开参数后为 43 �
 2. 单独跟踪关闭开始阶段的刷新间隔。播放组和未播放组都出现过，未获得该时段的真机调用栈。后续可对照有无来源视图的转场，并用 Instruments 核对动画提交与实际呈现，避免把计时器间隔直接归为系统解码器等待。
 3. 本轮未发现专项功能回退，未改聊天业务、数据库、工程设置或依赖。未注入外部传输服务时仍由 [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 创建 `MockIMProvider`。本轮为 Debug 专项，未重跑完整 UI、全部宿主、Release 或真机相册与录音。专用模拟器已恢复关机。保持当前分支，未合并、未推送。
 
+#### H14 · 附件预览关闭转场专项
+
+##### H14-A · 真机定位
+
+以 `378a6cf` 的隔离副本为基线，核对十个依赖与分支锁文件。沿用 H13 的命令级宏和插件验证参数，真机包名后缀为 `.H14`。将[测量文件](../Scripts/media-benchmark/ChatLivePhotoPerformanceTests.swift)单独复制到副本的 `Demo/DemoTests/`，不加入日常测试目标。iPhone 14 仅用包内 `live-photo.jpg` 和 `live-photo.mov`，不访问系统相册、录音或真实 IM。
+
+沿用 H13 的计时定义。静态图组只提供同一张 JPG，另两组提供配对视频，分别验证未播放、播放后停止。每种再区分无来源与窗口内可见缩略图，观察目标隐藏及还原、关闭回调、内容清理和播放器弱引用。静态组没有播放器，清理时间取关闭后首次观测到原页面已释放或图像已清空的时点。
+
+独立选中 `profileDismissals()` 时，按日志中的 `H14_PROFILE_PID` 附加到本次宿主进程。以 `PreviewAction` 标记区分场景，时间原点为调用关闭处理方法前。另选 `dismissPreview(content:source:)` 串行重复三轮，不附加采样器。采样只用于定位路径，性能比较使用后者。
+
+**定位结果**　2026-12-18，iPhone 14，iOS 27.3（24C69），Debug。Time Profiler 加 Points of Interest 仅附加到测试宿主，1 个采样测试覆盖 6 个区间，操作和清理断言均通过。导出 `os-signpost` 和 `time-profile` 两张表，按六个开始标记截取前 70 毫秒，筛选主线程。264 个样本中 196 个包含 `AttachmentPreviewAnimator.animateTransition(using:)`，181 个包含动画闭包中的 `UIView.setAlpha`。用本次调试库和加载地址经 `atos` 还原，179 个落在基线 `AttachmentPreviewTransition.swift:124` 的 `preview.chrome.alpha` 赋值，并进入 UIKit 的子树可见性通知；另 2 个在上一行背景透明度设置。没有采到 `transitionSnapshot`，不能据此断言快照开销为零。样本计数不等于耗时。
+
+| 主线程样本 | 静态图 | 未播放实况 | 播放后实况 |
+| --- | --- | --- | --- |
+| 无来源，控制层透明度 / 窗口内样本 | 25/41 | 32/46 | 31/44 |
+| 有来源，控制层透明度 / 窗口内样本 | 27/42 | 33/47 | 31/44 |
+
+**未附加采样器的基线**　[18 次逐轮记录](../Scripts/media-benchmark/results/2026-12-18-preview-h14-before.csv)全部通过，无跳过或运行时警告。每轮取关闭后约 1 秒内最大间隔，再跨轮取中位数。主线程定时器为 41.74 毫秒，显示刷新为 36.55 毫秒。估计合计错过 28 次刷新，操作前基线合计 1 次。优先验证控制层淡出，不更换实况解码器或改动快照生成。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
