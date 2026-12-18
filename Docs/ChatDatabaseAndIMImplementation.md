@@ -1269,6 +1269,13 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H9 --summary \
 python3 -B Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --output "$OUT/money-timing" --profile money-timing
 ```
 
+##### H10-B · 实况帧读取和媒体导入
+
+- iPhone 14 上固定两个宿主方法各跑三轮。修改前播放与导入均通过，结果包的 6 条优先级反转均出现在实况播放方法，记录为 User-initiated 等待 Utility。未复现 H9 的 GIF 或纯视频导入超时。给导入增加耗时、活动项和任务状态记录，保留 5 秒上限和图片优先规则，未改导入实现。
+- [实况帧读取](../Demo/Demo/Features/Chat/Support/LivePhotoMotionEffect.swift)在打开资源和创建读取器前检查取消。iOS 26 起采用异步顺序取帧，旧系统沿用同步读取。共用采样、方向、像素预算和失败处理，帧数组仍随播放释放。新增取消后不打开视频的回归。首次异步版有一次来回播放等待 10,462 毫秒未起播，结果包有 1 条警告，保留该次失败。
+- 复用 Core Image 上下文后，同样三轮共 **6/6** 次播放和 **12/12** 次导入通过，起播等待 3,161–6,314 毫秒，导入 11–119 毫秒。两个媒体宿主套件 **33/33**，两份结果包均无运行时警告。两方法三轮的 Swift Testing 总耗时由基线 17.717 秒变为 26.224 秒，主机负载变化大，不能据此认定加速。未放宽播放轮询上限。
+- 模拟器 UI **3/3**，逐项具备数据库入口标记，覆盖 GIF 自动播放、实况循环与来回播放、缩放与翻页、视频进度和静音。实况和视频各有一条 User-interactive 等待其他线程的警告，均无源码位置。仅能定位到方法，尚不能确定具体调用链。未关闭线程检查，未在旧系统运行。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。

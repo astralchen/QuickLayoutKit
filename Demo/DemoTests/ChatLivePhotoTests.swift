@@ -347,6 +347,16 @@ struct ChatLivePhotoTests {
         #expect(Double(differences.reduce(0, +)) / Double(differences.count) < 8)
     }
 
+    /// 已取消的读取不能再访问文件。用不存在的文件区分主动取消和读取失败。
+    @Test func cancelledEffectStopsBeforeOpeningVideo() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await LivePhotoMotionFrames.load(video: url, targetSize: CGSize(width: 375, height: 500))
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+    }
+
     @Test func effectCancellationAndOwnershipStopPendingAndVisiblePlayback() async throws {
         let (_, video) = try fixture()
         let coordinator = PlaybackCoordinator()
@@ -359,8 +369,11 @@ struct ChatLivePhotoTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(!player.isPlaying && player.effect.view.isHidden && failures == 0)
         for mode: LivePhotoPlaybackMode in [.loop, .bounce] {
+            let start = ProcessInfo.processInfo.systemUptime
             player.playEffect(video: video, mode: mode, targetSize: size)
             for _ in 0..<200 where !player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
+            let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            print("实况特效 \(mode) 等待 \(elapsed) 毫秒，播放 \(player.isPlaying)，失败回调 \(failures)")
             #expect(player.isPlaying && !player.effect.view.isHidden)
             if mode == .loop {
                 NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)

@@ -334,8 +334,12 @@ struct ChatMediaPipelineTests {
         let entry = PhotoPickerController.DraftEntry(assetIdentifier: nil)
         controller.entries.append(entry)
         controller.pendingImports.append(.init(provider: provider, entry: entry, generation: controller.generation))
+        let start = ProcessInfo.processInfo.systemUptime
         controller.drainImports()
         try await until { controller.activeImports.isEmpty }
+        // 保留原时限，超时时区分等待文件回调与已进入媒体处理的条目。
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+        print("媒体导入 \(name) 等待 \(elapsed) 毫秒，活动项 \(controller.activeImports.count)，处理任务 \(entry.task != nil)")
         let media = try #require(controller.draftAttachment?.items.first)
         #expect(media.kind.isVideo == isVideo)
         #expect(media.isAnimatedImage == name.hasSuffix("gif"))
