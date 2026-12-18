@@ -2,6 +2,8 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
+**工作区依赖审查（2026-12-18）**　[三组模拟器对照](#h15-后的工作区依赖独立审查)的聊天宿主均为 **429/429**，定向 UI 均为 **11/11**。建议先单独升级 SwiftProtobuf 至 1.43.0，再单独更新 QuickLayout 以修正按钮淡入后的透明度。暂缓 StickyPagerKit 和 SVGAView。保留原有工程及锁文件差异，未合并。
+
 **H15 合并前最终验收（2026-12-18）**　[静态图呈现](#h15-a--静态图收尾与帧呈现)六轮未记录卡顿。Debug 聊天宿主 **429/429**，[完整 UI](ChatRegressionP2H15Results.md) 首轮 **95/101**、末次 **101/101**。Release 核心测试 24/24 个方法。Debug 隔离复测 46/46 个方法，iPhone 14 包内素材最终复测 12/12 个方法。[结论及遗留风险](#h15-d--最终复核与合并前结论)保留 2 条实况线程警告、6 次自动化动画通知等待和首轮失败记录。本轮未改聊天生产代码，保持模拟后台，未合并。
 
 **H14 附件预览关闭专项（2026-12-18）**　[定位与调整](#h14--附件预览关闭转场专项)仅涉及普通关闭时的控制层淡出。[同机复测](#h14-c--同机复测与交互回归)前后各 18/18，每轮最大主线程回调间隔的中位数从 41.74 降至 14.92 毫秒。[最终复核](#h14-d--最终复核与风险判断)真机 12/12、模拟器宿主 57/57，两个阶段 UI 合计 6/6。模拟器实况关闭仍有 1 条线程优先级警告。保留模拟 IM，未合并。
@@ -1637,6 +1639,41 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
 1. 继续跟踪实况播放后关闭和导入后切循环的两条线程优先级警告。真机隔离测试无报警不能覆盖模拟器的系统选择器和长按手势。保留原生播放、及时清理及线程性能检查。
 2. 识别菜单的 6 次动画通知等待、电话菜单匹配、网页标题加载和 3 项媒体 UI 首轮超时仍有稳定性风险。未扩大等待时间或放宽断言。后续整轮回归应先确认照片选择器可见范围内有横向视频、普通照片和实况照片。
 3. 验收针对已提交的工程和依赖版本。未验证未提交的四项依赖变化、签名分发、真实 IM、双场景专项或长期压力。本轮不拆包。未注入外部服务时仍由 [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 创建 `MockIMProvider`。保留当前分支，未推送。
+
+#### H15 后的工作区依赖独立审查
+
+**审查范围**　2026-12-18，基线 `90a81f1`。工作区的 `QuickLayoutKit.xcworkspace/xcshareddata/swiftpm/Package.resolved` 有 4 项变化，另 6 项不变。3 个分支修订和 1 个版本标签均可从本地 Git 对象核实，均为向前更新。工程中 `QLK_DEMO_INFO_PLIST` 仅有行位置变化，未改变设置值。此次保留两处工作区差异，未在仓库中更新或回退任何锁。
+
+| 依赖 | 已提交版本 → 工作区候选 | 影响与处置 |
+| --- | --- | --- |
+| SwiftProtobuf | 1.41.0 `fed2f764` → 1.43.0 `0c8bd809` | 优先独立更新。SVGAView 的间接依赖，涉及二进制解码和生成代码。当前 SVGAView 的版本约束已允许 1.43.0。 |
+| QuickLayout | `c0e7774` → `77e1165` | 建议单独跟进。3 个提交包含淡入结束时移除动画、宏生成扩展时传递可用性标记和测试调整。聊天目录有 46 个 Swift 文件直接导入，输入栏和预览控件使用该布局路径。 |
+| StickyPagerKit | `0cd1f3c` → `1236a0e` | 暂缓。此提交移除格式化工具依赖、精简验证材料，`Sources` 和 `Tests` 无变化。当前解析清单本来就不含 SwiftFormat。 |
+| SVGAView | `39464c8` → `6ed0626` | 暂缓。2 个提交增加动态内容远程替图、键名归一、异步任务管理和示例。Demo 使用远程动画播放与预加载，未调用新增的远程替图接口。 |
+
+**升级依据**　Apple 将[特定消息字段的二进制解码问题](https://github.com/apple/swift-protobuf/security/advisories/GHSA-pqw5-vq4g-q5x4)列为高风险，1.42.0 已修复，1.41.0 处于影响范围。Demo 的[礼物预加载](../Demo/Demo/Features/VoiceRoom/Animations/GiftEffectPrefetcher.swift)和[播放](../Demo/Demo/Features/VoiceRoom/Animations/GiftMainEffectPlayer.swift)会处理远程 SVGA 资源。两版 SVGAView 的 `SVGAParser.parseProto` 都使用 `Movie(serializedBytes:)`，`svga.proto` 的 `ShapeEntity.args` 含消息类型的 `oneof`，符合公告所列的字段条件。未验证线上资源是否触发问题。聊天数据库和模拟 IM 未直接调用此解码器。
+
+选用工作区的 [1.43.0](https://github.com/apple/swift-protobuf/releases/tag/1.43.0) 可同时覆盖 [FieldMask 修复](https://github.com/apple/swift-protobuf/security/advisories/GHSA-w88q-mchm-qpfw)。SVGA 的消息定义中未见 FieldMask，后者不作为已确认的聊天风险。候选版本删除 CocoaPods 支持，当前 Demo 使用 SwiftPM。
+
+**隔离验证方法**　Xcode 27.3，Debug，arm64，专用 iPhone 14 模拟器，iOS 26.5。每组从同一基线复制工作区，仅调整隔离工作区锁。核实 10 个检出均干净且匹配各组锁文件，`Sources` 和 `Demo` 下 723 个已跟踪 Swift 文件与工作区相同。构建使用 `-disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile`，沿用 H15 的命令级宏与插件参数，未改全局设置。四项候选组合先以标准目标构建，再在测试目标加入对照，应用调试库 SHA-256 不变。
+
+三组仅在临时 DemoTests 加入相同的两个 XCTest 和 SVGAView 测试目录的 `banner.svga`、`bubble.svga`，两个资源在新旧检出中逐字节一致。先用 `SVGAView.preload(data:cacheKey:)` 解析，查询缓存命中后再次加载。没有下载远程礼物或请求替图。再用真实窗口里的 `QuickLayoutView` 子类，在 0.2 秒布局动画中插入透明度为 0.4 的按钮，动画启动后设为 1，800 毫秒后核对模型值、展示层和点击命中。对照用例与原 429 个聊天宿主方法分开统计。
+
+| 隔离组合 | 应用调试库 SHA-256 前 12 位 | 聊天宿主 | 定向 UI | 依赖专项 | 按钮模型值 / 展示值 / 命中 |
+| --- | --- | ---: | ---: | ---: | --- |
+| 只更新 SwiftProtobuf | `908676759d8a` | 429/429 | 11/11 | 32/33 | 1 / 0.4 / 是 |
+| 更新 QuickLayout 与 SwiftProtobuf | `8bfdc5361991` | 429/429 | 11/11 | 33/33 | 1 / 1 / 是 |
+| 工作区四项候选 | `47c7d8006b77` | 429/429 | 11/11 | 33/33 | 1 / 1 / 是 |
+
+依赖专项另含礼物预取 16 项、礼物播放与生命周期 12 项、房间列表 2 项、视频详情切换 1 项，共 31 个既有方法，每组全部通过。仅更新 SwiftProtobuf 时，唯一失败来自上述新增透明度断言。前两组只相差 QuickLayout，其候选版本修正了此行为。该最小用例说明布局组件可出现可点击但仍半透明的状态，未据此判定聊天发送按钮已发生同样故障。三个宿主清单均无跳过、遗漏或运行时警告。首次尝试启动四项候选专项时模拟器启动请求阻塞，终止时结果包为 0 项，恢复专用模拟器后按同一构建重新执行。
+
+**透明度复测**　每组使用同一构建，单独对 `testButtonOpacityAfterAppearance` 执行 `-test-iterations 3 -test-repetition-relaunch-enabled YES`。旧 QuickLayout 为 0/3，三次展示值均为 0.4。两组新 QuickLayout 各为 3/3，展示值均为 1。复测只断言动画启动、点击命中和最终展示透明度，采样时不要求所有动画键均消失。复测次数未计入上表。
+
+**交互覆盖**　用 [聊天回归脚本](../Scripts/test-chat-regression.py) 的 `--profile host --isolate-paste` 执行宿主清单。另从 101 项 UI 中选取相同的 11 项，覆盖首次进入会话、创建与发送后搜索重开、草稿跨启动恢复与发送清理、图文混排发送顺序、录音提示与键盘恢复、带键盘连续菜单、复制粘贴与文本选择及取消和确认删除、媒体草稿展开收起、组图切换与取消或完成关闭、单图缩放与控件、实况标记与菜单及草稿发送。三组逐项核对方法名，33 次 UI 执行均有数据库入口标记，无跳过、漏测、运行时警告、动画通知等待或事件循环等待。
+
+**结论与边界**　保持本机数据库与 `MockIMProvider`。本轮只在隔离目录加入带中文注释的测试和样例。三组构建均保留 `SidebarPresentationTests.swift:213` 的变量捕获警告。未运行其余 90 项 UI、Release、真机或真实 IM，定向 UI 未复现 H15 的两条实况线程优先级警告，仍保留 H15 的风险记录。
+
+建议分两次处理依赖，先升级 SwiftProtobuf，再更新 QuickLayout。StickyPagerKit 和 SVGAView 维持已提交版本。正式更新时分别核对工作区和 `Demo/Demo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` 的目标修订，保留各自的 `originHash`，再跑完整 UI 与 Release 验证。仓库根目录的 `Package.resolved` 服务于独立 Swift 包，未纳入本次 Demo 对照。此次未提交任何依赖、工程设置或业务代码变更，未合并。
 
 ## iPhone 14 隔离验证与 IM 接入契约
 
