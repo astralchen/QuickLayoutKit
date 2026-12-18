@@ -187,7 +187,9 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("-only-testing:DemoTests/ApplicationTests", selectors)
 
     def test_frozen_reports(self):
-        for stage in ("P2-H3", "P2-H7", "P2-H8", "P2-H9", "P2-H11"):
+        for stage in runner["SUMMARY_SECTIONS"]:
+            if stage == "P2-G":
+                continue  # 仅历史 G 清单允许跨构建汇总。
             with self.subTest(stage=stage):
                 self.check_frozen_report(stage)
 
@@ -217,7 +219,9 @@ class ReportTests(unittest.TestCase):
                 runner["summary"]([name], [first, retry], stage)
 
     def test_frozen_reports_separate_money_controls(self):
-        for stage in ("P2-H3", "P2-H7", "P2-H8", "P2-H9", "P2-H11"):
+        for stage in runner["SUMMARY_SECTIONS"]:
+            if stage == "P2-G":
+                continue
             with self.subTest(stage=stage):
                 self.check_money_controls(stage)
 
