@@ -65,6 +65,39 @@ class ReportTests(unittest.TestCase):
         self.assertIn("ChatMessageMenuUITests/testDetectedLinkLongPressUsesMessageMenu", selected["detection"])
         self.assertEqual(selected["nativePhone"], [runner["NATIVE_PHONE"]])
         self.assertTrue(runner["NATIVE_CONTROLS"].isdisjoint(selected["detection"]))
+        waits = runner["profile_groups"]("menu-waits", groups)
+        self.assertEqual(len(set(waits["menuWaits"])), 2)
+        self.assertTrue(set(waits["menuWaits"]).issubset(selected["detection"]))
+        self.assertEqual(waits["nativePhone"], selected["nativePhone"])
+
+    def test_wait_interval_requires_adjacent_idle_in_same_method(self):
+        start = "Test Case '-[DemoUITests.A testOne]' started."
+        end = "Test Case '-[DemoUITests.A testOne]' passed (71 seconds)."
+        idle = "    t =    10.11s     Wait for com.sondra.Demo to idle"
+        wait = "    t =    70.16s " + runner["ANIMATION_WAIT"]
+        log = "\n".join([start, '    t = 8.10s Press "private text"', idle, wait, wait,
+                         idle, "    t = 11.11s Find the Button", wait, idle, end, wait,
+                         start, idle, "    t = 1.00s " + runner["ANIMATION_WAIT"]])
+        _, counts, details = runner["ui_events"](log)
+        self.assertEqual(counts, {"A/testOne": 4, "未定位到方法": 1})
+        self.assertEqual([d["seconds"] for d in details], [60.05, None, None, None, None])
+        self.assertEqual(details[0]["lastGesture"], "Press")
+        self.assertIsNone(details[3]["lastGesture"])
+        self.assertIsNone(details[4]["lastGesture"])
+        self.assertNotIn("private text", str(details))
+
+    def test_runtime_warning_sources_are_not_inferred(self):
+        import json
+        warning = {"message": "Investigate ways to avoid priority inversions"}
+        located = dict(warning, sourceURL="file:///tmp/tests/MediaTests.swift")
+        payload = json.dumps({"runtimeWarnings": [located, located, warning, {"message": "Other"}]})
+        with patch("subprocess.check_output", return_value=payload):
+            result = runner["warning_counts"]("bundle")
+        self.assertEqual(result, {"total": 4, "priorityInversions": {"MediaTests.swift": 2, "无文件定位": 1}})
+        with patch("subprocess.check_output", return_value="{}"), self.assertRaises(KeyError):
+            runner["warning_counts"]("bundle")
+        with patch("subprocess.check_output", return_value='{"runtimeWarnings": null}'), self.assertRaises(ValueError):
+            runner["warning_counts"]("bundle")
 
     def test_animation_waits_are_attributed_without_hiding_failures(self):
         import json
