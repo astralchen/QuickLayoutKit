@@ -119,9 +119,16 @@ private final class AttachmentPreviewAnimator: NSObject, UIViewControllerAnimate
         if presenting { preview.backdrop.alpha = 0; preview.chrome.alpha = 0; if snapshot == nil { preview.collectionView.alpha = 0 } }
         let animator = UIViewPropertyAnimator(duration: transitionDuration(using: context), dampingRatio: 0.92)
         propertyAnimator = animator
+        // 普通关闭仅淡出控制层，避免修改 UIView.alpha 时重复通知整棵玻璃控件子树。
+        // 展开及可取消的交互转场继续由 UIKit 维护视图可见性和手势进度。
+        let fadeLayer = !presenting && !interactive
         animator.addAnimations { [self] in
             preview.backdrop.alpha = presenting ? 1 : 0
-            preview.chrome.alpha = presenting ? originalChromeAlpha : 0
+            if fadeLayer {
+                preview.chrome.layer.opacity = 0
+            } else {
+                preview.chrome.alpha = presenting ? originalChromeAlpha : 0
+            }
             if snapshot == nil { preview.collectionView.alpha = presenting ? 1 : 0 }
             if !interactive {
                 snapshot?.frame = presenting ? fullFrame : (targetFrame ?? fullFrame)
@@ -136,7 +143,11 @@ private final class AttachmentPreviewAnimator: NSObject, UIViewControllerAnimate
             snapshot = nil
             preview.collectionView.alpha = 1
             preview.backdrop.alpha = 1
-            preview.chrome.alpha = originalChromeAlpha
+            if fadeLayer {
+                preview.chrome.layer.opacity = Float(originalChromeAlpha)
+            } else {
+                preview.chrome.alpha = originalChromeAlpha
+            }
             if presenting && !completed { view.removeFromSuperview() }
             if !presenting && completed { view.removeFromSuperview() }
             context.completeTransition(completed)

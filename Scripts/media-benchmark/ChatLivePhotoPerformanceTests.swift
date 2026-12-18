@@ -30,6 +30,13 @@ struct ChatLivePhotoPerformanceTests {
                       still: content == .still, source: source, label: content.rawValue)
     }
 
+    /// 单独检查淡出和命中，不把展示层查询计入前后对比的耗时。
+    @Test(arguments: [false, true])
+    func closeControls(immersed: Bool) async throws {
+        try await run(switchToLoop: false, played: false, source: true,
+                      label: "controls", checkImmersion: immersed)
+    }
+
     /// 只供 Instruments 单独选中。预留附加进程的时间，采样结果与普通测量分开。
     @Test func profileDismissals() async throws {
         print("H14_PROFILE_PID=\(ProcessInfo.processInfo.processIdentifier)")
@@ -42,7 +49,7 @@ struct ChatLivePhotoPerformanceTests {
     }
 
     private func run(switchToLoop: Bool, played: Bool, still: Bool = false,
-                     source: Bool = false, label: String? = nil) async throws {
+                     source: Bool = false, label: String? = nil, checkImmersion: Bool? = nil) async throws {
         guard #available(iOS 26, *) else {
             Issue.record("此专项需要 iOS 26 或更高版本")
             return
@@ -88,6 +95,7 @@ struct ChatLivePhotoPerformanceTests {
         try #require(still || (player?.isPlaying == false && originalView?.isHidden == true))
         try #require((originalView?.livePhoto != nil) == played)
 
+        if checkImmersion == true { preview.toggleControls() }
         let monitor = RefreshMonitor()
         monitor.start()
         defer { monitor.stop() }
@@ -99,7 +107,25 @@ struct ChatLivePhotoPerformanceTests {
         var motionAt: CFTimeInterval?
         var releasedAt: CFTimeInterval?
         var sourceHidden = false
+        var sawFade = false
+        var unexpectedlyVisible = false
+        var receivedHit = false
+        let chrome = preview.chrome
+        let button = chrome.closeButton
+        let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: chrome)
+        if let immersed = checkImmersion {
+            try #require(chrome.controlsVisible == !immersed)
+            try #require((chrome.hitTest(point, with: nil) == nil) == immersed)
+        }
         monitor.observe = { now in
+            if let immersed = checkImmersion, closedAt == nil,
+               let opacity = chrome.layer.presentation()?.opacity {
+                if immersed && opacity > 0 { unexpectedlyVisible = true }
+                if opacity > 0 && opacity < 1 {
+                    sawFade = true
+                    if chrome.hitTest(point, with: nil) != nil { receivedHit = true }
+                }
+            }
             if source && thumbnail.alpha == 0 { sourceHidden = true }
             // 静态图没有播放器，观察页面清理，不把空的播放器引用当成释放。
             if still {
@@ -150,6 +176,13 @@ struct ChatLivePhotoPerformanceTests {
         if source {
             try #require(thumbnail.alpha == 1 && thumbnail.window === window)
             if !UIAccessibility.isReduceMotionEnabled { try #require(sourceHidden) }
+        }
+        if let immersed = checkImmersion {
+            try #require(!unexpectedlyVisible && !receivedHit)
+            try #require(immersed || sawFade)
+            try #require(chrome.layer.opacity == (immersed ? 0 : 1))
+            try #require(chrome.isUserInteractionEnabled == !immersed)
+            try #require(chrome.accessibilityElementsHidden == immersed)
         }
         let closed = try #require(closedAt)
         let released = try #require(releasedAt)
