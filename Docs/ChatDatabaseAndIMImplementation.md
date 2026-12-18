@@ -1607,6 +1607,16 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
   "$OUT/mediaRetry/extra.json" "$OUT/mediaVideo/extra.json" "$OUT/pad/pad.json"
 ```
 
+##### H15-C · 构建、依赖与遗留文件
+
+**构建复核**　Xcode 27.3，arm64。Debug 验收沿用 H15-B 的标准模拟器包。通用 iOS Release 使用 `CODE_SIGNING_ALLOWED=NO` 单独构建成功，主程序摘要前 12 位为 `537ecc30066f`。该包未签名、未安装、未做分发验证。另在独立构建目录按 [Release 性能脚本](../Scripts/test-chat-performance.sh) 的 10 个测试文件范围开启 `ENABLE_TESTABILITY=YES`，构建完整应用与精简测试目标。iPhone 14 模拟器 iOS 26.5 执行 `ChatDatabaseTests`、`ChatSearchIndexTests`、`ChatServiceTests`、`ChatTimelineTests`、`ChatWindowTests`，**24/24 个方法，参数展开 29/29**，无失败、跳过或运行时警告。未重跑百万行压力或耐久测试。
+
+**产物与诊断**　三个包均为 `com.sondra.Demo`，最低系统 15.0，多场景默认关闭，含 GRDB 资源、聊天壁纸与原始配对素材。扫描未发现数据库、测试日志或测量 CSV。未签名 Release 包不含测试插件或调试动态库。两次 Release 构建日志未见编译警告。Debug 仍有 `SidebarPresentationTests.swift:213` 的捕获后修改警告，真机测试目标另有 `ChatAudioCardUITests.swift:83,85` 的不可达分支警告，未屏蔽检查器。
+
+**依赖与文件**　主分支对照点为本地 `main`（`183302e`）。两份工程锁文件仅 `originHash` 互异，10 项依赖完全一致，各检出干净且提交号相符。相对主分支，仅新增 Demo 使用的精确版本 GRDB.swift 7.12.0；根包清单、根锁文件、公共库源码和测试未变。工程通过 `plutil -lint`。分支副本内 Demo 应用 388、宿主测试 171、UI 测试 53 个 Swift 文件均与工作区逐一匹配。旧 `ChatDraftStore.swift` 已删除，两份旧发送与回复辅助代码移入测试目标。分支差异中未发现数据库、签名材料、编译缓存、测试包或备份文件。
+
+**验收边界**　工作区原有工程设置排序，以及工作区锁中 QuickLayout、StickyPagerKit、SVGAView 和 SwiftProtobuf 的版本变化均未进入本次构建或提交。验收只对应分支锁定的版本。按授权仅清理此前聊天验收的编译缓存，清理前后 H11 原运行包四项摘要一致，保留旧结果、采样、源码及锁文件。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
