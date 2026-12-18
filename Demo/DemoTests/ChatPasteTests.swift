@@ -1,5 +1,4 @@
 import AVFoundation
-import CoreVideo
 import Foundation
 import QuickLayoutKit
 import Testing
@@ -485,7 +484,7 @@ struct ChatPasteTests {
         #expect(imageGroup.items[0].kind == .image)
         #expect(imageGroup.items[0].pixelSize == CGSize(width: 64, height: 48))
         #expect(videoGroup.items[0].kind.isVideo)
-        #expect((videoGroup.items[0].kind.duration ?? 0) > 0)
+        #expect(videoGroup.items[0].kind.duration == 1)
         #expect(videoGroup.items[0].pixelSize == CGSize(width: 64, height: 48))
         for item in [imageGroup.items[0], videoGroup.items[0]] {
             #expect(UIImage(contentsOfFile: item.thumbnailFileURL.path) != nil)
@@ -815,35 +814,7 @@ private final class PasteFiles {
 
     func video() async throws -> URL {
         let url = store.makeFileURL(prefix: "video", pathExtension: "mov")
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        defer { if writer.status == .writing { writer.cancelWriting() } }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 48,
-        ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 48,
-        ])
-        try #require(writer.canAdd(input))
-        writer.add(input)
-        try #require(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        try #require(CVPixelBufferCreate(kCFAllocatorDefault, 64, 48, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
-        let pixels = try #require(buffer)
-        CVPixelBufferLockBaseAddress(pixels, [])
-        let base = try #require(CVPixelBufferGetBaseAddress(pixels))
-        memset(base, 0x7f, CVPixelBufferGetBytesPerRow(pixels) * 48)
-        CVPixelBufferUnlockBaseAddress(pixels, [])
-        for frame in 0..<2 {
-            try await waitUntil { input.isReadyForMoreMediaData || writer.status == .failed }
-            try #require(writer.status == .writing)
-            try #require(adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame), timescale: 2)))
-        }
-        writer.endSession(atSourceTime: CMTime(seconds: 1, preferredTimescale: 600))
-        input.markAsFinished()
-        await writer.finishWriting()
-        try #require(writer.status == .completed)
+        try await AttachmentSavePreviewFixtures.writeVideo(to: url, width: 64, height: 48, seconds: 1)
         return url
     }
 

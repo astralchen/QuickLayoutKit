@@ -172,37 +172,54 @@ enum AttachmentSavePreviewFixtures {
         guard exporter.status == .completed else { throw exporter.error ?? CocoaError(.fileWriteUnknown) }
     }
 
-    /// 为页内播放 UI 测试生成固定十秒视频，不读取相册或网络。
-    static func videoAttachment(store: any AttachmentStoring, transform: CGAffineTransform = .identity) async throws -> Attachment {
-        let url = store.makeFileURL(prefix: "preview-video", pathExtension: "mov")
+    /// 样例视频只编码两帧。文件分配、缩略图和附件登记仍由调用方负责。
+    /// 编码器初始化和写帧可能等待系统媒体服务，不能占用主线程。
+    @concurrent
+    nonisolated static func writeVideo(to url: URL, width: Int, height: Int, seconds: Int64,
+                                       transform: CGAffineTransform = .identity) async throws {
+        try Task.checkCancellation()
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         defer { if writer.status == .writing { writer.cancelWriting() } }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240,
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
         ])
         input.transform = transform
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 240,
-        ])
-        let error = NSError(domain: "PreviewFixture", code: 1)
+        let error = CocoaError(.fileWriteUnknown)
+        guard writer.canAdd(input) else { throw error }
         writer.add(input)
-        guard writer.startWriting() else { throw error }
+        guard writer.startWriting() else { throw writer.error ?? error }
         writer.startSession(atSourceTime: .zero)
         var buffer: CVPixelBuffer?
-        guard CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess, let pixels = buffer else { throw error }
-        CVPixelBufferLockBaseAddress(pixels, [])
-        memset(CVPixelBufferGetBaseAddress(pixels), 0x7f, CVPixelBufferGetBytesPerRow(pixels) * 240)
-        CVPixelBufferUnlockBaseAddress(pixels, [])
-        for frame in 0..<2 {
-            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-            while !input.isReadyForMoreMediaData, writer.status == .writing, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-            guard input.isReadyForMoreMediaData, adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame * 5), timescale: 1)) else { throw error }
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess,
+              let pixels = buffer, CVPixelBufferLockBaseAddress(pixels, []) == kCVReturnSuccess else { throw error }
+        do {
+            defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+            guard let base = CVPixelBufferGetBaseAddress(pixels) else { throw error }
+            memset(base, 0x7f, CVPixelBufferGetBytesPerRow(pixels) * height)
         }
-        writer.endSession(atSourceTime: CMTime(seconds: 10, preferredTimescale: 600))
-        input.markAsFinished()
+        // 两帧各占一半时长。最后一帧的结束时间就是样例终点，无需同步结束编码会话。
+        let format = try CMVideoFormatDescription(imageBuffer: pixels)
+        let duration = CMTime(value: seconds, timescale: 2)
+        for frame in 0..<2 {
+            try Task.checkCancellation()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            while !input.isReadyForMoreMediaData, writer.status == .writing, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: frame == 0 ? .zero : duration,
+                                            decodeTimeStamp: .invalid)
+            let sample = try CMSampleBuffer(imageBuffer: pixels, formatDescription: format, sampleTiming: timing)
+            guard writer.status == .writing, input.isReadyForMoreMediaData,
+                  input.append(sample) else { throw writer.error ?? error }
+        }
         await writer.finishWriting()
-        guard writer.status == .completed else { throw error }
+        guard writer.status == .completed else { throw writer.error ?? error }
+    }
+
+    /// 为页内播放 UI 测试生成固定十秒视频，不读取相册或网络。
+    static func videoAttachment(store: any AttachmentStoring, transform: CGAffineTransform = .identity) async throws -> Attachment {
+        let url = store.makeFileURL(prefix: "preview-video", pathExtension: "mov")
+        try await writeVideo(to: url, width: 320, height: 240, seconds: 10, transform: transform)
         let thumbnail = store.makeFileURL(prefix: "preview-video-cover", pathExtension: "png")
         let image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 240)).image { context in
             UIColor.gray.setFill(); context.fill(CGRect(x: 0, y: 0, width: 320, height: 240))

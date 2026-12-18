@@ -202,6 +202,8 @@ struct ChatLivePhotoTests {
         player.prepare(photo: photo, video: video, placeholder: nil, targetSize: CGSize(width: 375, height: 500))
         for _ in 0..<100 where !player.isReady { try await Task.sleep(for: .milliseconds(50)) }
         #expect(player.isReady && failures == 0)
+        // 仅预览和切换模式时，已重建资源不应占用系统播放视图。
+        #expect(player.view.livePhoto == nil)
         player.unload()
         try await Task.sleep(for: .milliseconds(100))
         #expect(!player.isReady && !player.isPlaying && player.view.isHidden && failures == 0)
@@ -231,6 +233,7 @@ struct ChatLivePhotoTests {
         player.play()
         for _ in 0..<50 where audio.pending == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(audio.pending != nil)
+        #expect(player.view.livePhoto == nil)
         var newOwnerStopped = false
         let newOwner = UUID()
         coordinator.acquire(owner: newOwner) { newOwnerStopped = true }
@@ -238,6 +241,7 @@ struct ChatLivePhotoTests {
         audio.finish()
         try await Task.sleep(for: .milliseconds(100))
         #expect(!player.isPlaying && player.view.isHidden)
+        #expect(player.view.livePhoto == nil)
         #expect(!newOwnerStopped)
         coordinator.release(owner: newOwner)
         player.unload()
@@ -513,7 +517,9 @@ struct ChatLivePhotoTests {
         player.play()
         for _ in 0..<50 where !player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
         #expect(player.isPlaying)
+        #expect(player.view.livePhoto != nil)
         controller.setLivePhotoMode(.off)
+        #expect(player.view.livePhoto == nil)
         #expect(!player.isPlaying && !player.isReady && player.view.isHidden)
         controller.setLivePhotoMode(.live)
         for _ in 0..<100 where !player.isReady { try await Task.sleep(for: .milliseconds(100)) }

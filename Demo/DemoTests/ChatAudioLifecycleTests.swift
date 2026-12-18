@@ -387,36 +387,10 @@ struct ChatAudioLifecycleTests {
     @available(iOS 26.0, *)
     private func makeVideo(in store: PageAttachmentStore) async throws -> URL {
         let url = store.makeFileURL(prefix: "lifecycle-video", pathExtension: "mov")
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        defer { if writer.status == .writing { writer.cancelWriting() } }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 48,
-        ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 48,
-        ])
-        writer.add(input)
-        try #require(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        try #require(CVPixelBufferCreate(kCFAllocatorDefault, 64, 48, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
-        let pixels = try #require(buffer)
-        CVPixelBufferLockBaseAddress(pixels, [])
-        memset(CVPixelBufferGetBaseAddress(pixels), 0x7f, CVPixelBufferGetBytesPerRow(pixels) * 48)
-        CVPixelBufferUnlockBaseAddress(pixels, [])
-        for frame in 0..<2 {
-            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-            while !input.isReadyForMoreMediaData, writer.status == .writing, ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            try #require(input.isReadyForMoreMediaData && writer.status == .writing)
-            try #require(adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame * 5), timescale: 1)))
-        }
-        writer.endSession(atSourceTime: CMTime(seconds: 10, preferredTimescale: 600))
-        input.markAsFinished()
-        await writer.finishWriting()
-        try #require(writer.status == .completed)
+        try await AttachmentSavePreviewFixtures.writeVideo(to: url, width: 64, height: 48, seconds: 10)
+        // 验证文件的实际轨道时长，不依赖附件声明的十秒元数据。
+        let duration = try await AVURLAsset(url: url).load(.duration)
+        #expect(duration.seconds == 10)
         return url
     }
 

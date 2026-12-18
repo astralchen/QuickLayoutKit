@@ -16,12 +16,14 @@ final class AttachmentLivePhotoPlayer: NSObject, PHLivePhotoViewDelegate {
     private var requestID: PHLivePhotoRequestID?
     private var generation = UUID()
     private var preparedPhoto: URL?
+    // 预览时只重建资源。直接切到循环或来回播放时，无需创建再拆除系统视频解码管线。
+    private var preparedLivePhoto: PHLivePhoto?
     private var activationTask: Task<Void, Never>?
     private var playbackGeneration = UUID()
     private var ownsSession = false
     private var observers: [NSObjectProtocol] = []
     private(set) var isPlaying = false
-    var isReady: Bool { view.livePhoto != nil }
+    var isReady: Bool { preparedLivePhoto != nil }
 
     init(coordinator: PlaybackCoordinator, audioSession: AudioSessionControlling? = nil) {
         self.coordinator = coordinator
@@ -56,7 +58,7 @@ final class AttachmentLivePhotoPlayer: NSObject, PHLivePhotoViewDelegate {
             Task { @MainActor [weak self] in
                 guard let self, self.generation == token, !degraded, !cancelled else { return }
                 self.requestID = nil
-                self.view.livePhoto = livePhoto
+                self.preparedLivePhoto = livePhoto
                 if livePhoto == nil { self.didFail?() }
             }
         }
@@ -97,8 +99,10 @@ final class AttachmentLivePhotoPlayer: NSObject, PHLivePhotoViewDelegate {
             guard let self else { return }
             do {
                 try await audioSession.activatePreviewPlayback()
-                guard !Task.isCancelled, playbackGeneration == token, isReady else { return }
+                guard !Task.isCancelled, playbackGeneration == token, let preparedLivePhoto else { return }
                 activationTask = nil
+                // 音频激活和播放权校验完成后才绑定视图。同页再次长按复用已绑定的资源。
+                if view.livePhoto !== preparedLivePhoto { view.livePhoto = preparedLivePhoto }
                 view.isMuted = false
                 view.startPlayback(with: .full)
             } catch {
@@ -135,8 +139,9 @@ final class AttachmentLivePhotoPlayer: NSObject, PHLivePhotoViewDelegate {
         if let requestID { PHLivePhoto.cancelRequest(withRequestID: requestID) }
         requestID = nil
         preparedPhoto = nil
+        preparedLivePhoto = nil
         stop()
-        view.livePhoto = nil
+        if view.livePhoto != nil { view.livePhoto = nil }
     }
 
     func livePhotoView(_ livePhotoView: PHLivePhotoView, willBeginPlaybackWith playbackStyle: PHLivePhotoViewPlaybackStyle) {
