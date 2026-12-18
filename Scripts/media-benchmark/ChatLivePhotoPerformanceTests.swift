@@ -48,8 +48,22 @@ struct ChatLivePhotoPerformanceTests {
         }
     }
 
+    /// 单独采集静态图收尾，交替调整来源顺序，避免将首次启动误判为来源差异。
+    @Test func profileStillDismissals() async throws {
+        print("H15_PROFILE_PID=\(ProcessInfo.processInfo.processIdentifier)")
+        try await Task.sleep(for: .seconds(25))
+        for round in 0..<3 {
+            let first = round.isMultiple(of: 2)
+            for source in [first, !first] {
+                try await run(switchToLoop: false, played: false, still: true,
+                              source: source, label: "still", markCompletion: true)
+            }
+        }
+    }
+
     private func run(switchToLoop: Bool, played: Bool, still: Bool = false,
-                     source: Bool = false, label: String? = nil, checkImmersion: Bool? = nil) async throws {
+                     source: Bool = false, label: String? = nil, checkImmersion: Bool? = nil,
+                     markCompletion: Bool = false) async throws {
         guard #available(iOS 26, *) else {
             Issue.record("此专项需要 iOS 26 或更高版本")
             return
@@ -75,7 +89,12 @@ struct ChatLivePhotoPerformanceTests {
             preview.sourceResolver = { _, _ in thumbnail }
         }
         var closedAt: CFTimeInterval?
-        preview.didClose = { closedAt = CACurrentMediaTime() }
+        let signposter = OSSignposter(subsystem: "com.sondra.Demo", category: .pointsOfInterest)
+        preview.didClose = {
+            closedAt = CACurrentMediaTime()
+            // 回调与实际显示分开记录，通过 Instruments 的帧时间线核对。
+            if markCompletion { signposter.emitEvent("PreviewDidClose") }
+        }
         root.present(preview, animated: false)
         try await waitUntil {
             guard let page = preview.currentPage, page.imageView.image != nil else { return false }
@@ -143,8 +162,7 @@ struct ChatLivePhotoPerformanceTests {
         }
         let action = label.map { $0 + (source ? "_source" : "_plain") }
             ?? ((switchToLoop ? "loop" : "close") + (played ? "_played" : "_control"))
-        let prefix = label == nil ? "H13" : "H14"
-        let signposter = OSSignposter(subsystem: "com.sondra.Demo.H14", category: .pointsOfInterest)
+        let prefix = markCompletion ? "H15" : (label == nil ? "H13" : "H14")
         let interval = signposter.beginInterval("PreviewAction", id: signposter.makeSignpostID(), "\(action, privacy: .public)")
         let start = monitor.reset()
         if switchToLoop {

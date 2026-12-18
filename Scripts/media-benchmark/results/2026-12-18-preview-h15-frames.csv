@@ -1,0 +1,7 @@
+sequence,scenario,max_refresh_ms,estimated_missed,max_pulse_ms,did_close_ms,cleared_by_ms,close_event_ms,surface_count,lifetime_matches,first_swap_ms,last_swap_ms,min_gap_ms,max_gap_ms,hitches
+1,still_source,30.22,1,16.82,223.17,224.85,223.3,8,8,66.47,183.25,16.654,16.701,0
+2,still_plain,29.59,1,11.27,221.09,222.19,221.11,8,8,66.33,183.04,16.656,16.701,0
+3,still_plain,16.84,0,15.28,225.74,227.14,225.76,8,8,69.88,186.72,16.671,16.702,0
+4,still_source,29.30,1,8.55,219.22,220.26,219.24,8,6,66.05,182.84,16.654,16.704,0
+5,still_source,17.07,0,13.72,225.27,226.63,225.28,8,8,69.78,186.59,16.66,16.699,0
+6,still_plain,28.56,1,10.04,218.38,219.37,218.4,8,6,65.19,182.07,16.69,16.705,0
