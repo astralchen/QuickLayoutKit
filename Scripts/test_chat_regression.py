@@ -35,6 +35,17 @@ class ReportTests(unittest.TestCase):
                                ("ChatKeyboardUITests/testDetectedPhoneMenu", False)]:
             self.assertEqual(self.check({name: {"result": "Passed"}}, [name], host=False), expected)
 
+    def test_money_timing_requires_each_duration_and_database_markers(self):
+        groups = runner["profile_groups"]("money-timing", {})
+        for key, names in groups.items():
+            self.assertEqual(len(set(names)), 2)
+            rows = {name: {"result": "Passed"} for name in names}
+            self.assertEqual(self.check(rows, names, host=False), key == "nativeMoney")
+            self.assertTrue(self.check({n: dict(row, marker=True) for n, row in rows.items()}, names, host=False))
+        native = groups["nativeMoney"]
+        self.assertFalse(self.check({runner["NATIVE"]: {"result": "Failed"},
+                                     runner["NATIVE_BRIEF"]: {"result": "Passed"}}, native, host=False))
+
     def test_menu_timing_keeps_original_and_repeated_actions_separate(self):
         selected = runner["profile_groups"]("menu-timing", {})
         self.assertEqual(len(selected["first"]), 2)

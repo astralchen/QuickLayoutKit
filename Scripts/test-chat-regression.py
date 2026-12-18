@@ -199,7 +199,8 @@ def summary(available, reports, stage="P2-G"):
     return int(bool(errors) or final != len(available))
 
 
-PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money", "detection", "menu-timing")
+PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money", "detection",
+            "menu-timing", "money-timing")
 CORE = {"ChatDatabaseTests", "ChatAccountTests", "ChatServiceTests", "ChatProviderContractTests",
         "ChatTimelineTests", "ChatTransferTests", "ChatStoredDraftTests", "ChatTextDetectionTests"}
 RECOVERY = {"ChatDatabaseTests", "ChatAccountTests", "ChatRecoveryTests", "ChatMediaRecoveryTests",
@@ -208,7 +209,8 @@ RECOVERY = {"ChatDatabaseTests", "ChatAccountTests", "ChatRecoveryTests", "ChatM
 MONEY = "ChatMoneyComparisonUITests/"
 NATIVE = MONEY + "testNativeTextView"
 NATIVE_PHONE = "ChatPhoneComparisonUITests/testNativeTextView"
-NATIVE_CONTROLS = {NATIVE, NATIVE_PHONE}
+NATIVE_BRIEF = MONEY + "testNativeBriefPress"
+NATIVE_CONTROLS = {NATIVE, NATIVE_PHONE, NATIVE_BRIEF}
 
 
 def host_inventory():
@@ -253,6 +255,10 @@ def profile_groups(profile, groups):
         return {"amount": ["ChatKeyboardUITests/testDetectedMoneyConversion",
                            MONEY + "testChatBubble", MONEY + "testAmountCopyAndDismissal"],
                 "native": [NATIVE]}
+    if profile == "money-timing":
+        # 每个方法有独立断言，短时按压通过不能抵消原用例失败。只有聊天侧需要数据库入口。
+        return {"chatMoney": [MONEY + "testChatBubble", MONEY + "testChatBriefPress"],
+                "nativeMoney": [NATIVE, NATIVE_BRIEF]}
     if profile == "menu-timing":
         # 保留原用例作为首次操作的基线，连续操作与键盘草稿另计，不改主清单。
         return {"first": ["ChatKeyboardUITests/testDetectedMoneyConversion",

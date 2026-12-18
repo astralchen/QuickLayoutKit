@@ -233,6 +233,10 @@ final class ChatMoneyComparisonUITests: XCTestCase {
     @MainActor func testNativeTextView() { compare(native: true) }
     @MainActor func testChatBubble() { compare(native: false) }
 
+    // 独立比较提前松手时的系统响应，不把短按结果用作原 1.2 秒用例的补救。
+    @MainActor func testNativeBriefPress() { compare(native: true, gestures: [0.75]) }
+    @MainActor func testChatBriefPress() { compare(native: false, gestures: [0.75]) }
+
     /// 校验金额和复制操作能共存，连续开关后粘贴的是选中的原文，而非换算值。
     @MainActor func testAmountCopyAndDismissal() {
         continueAfterFailure = false
@@ -268,15 +272,15 @@ final class ChatMoneyComparisonUITests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
-    @MainActor private func compare(native: Bool) {
+    @MainActor private func compare(native: Bool, gestures: [TimeInterval] = [0, 1.2]) {
         continueAfterFailure = false
         let source = native ? "UITextView" : "Chat"
         let predicate = NSCompoundPredicate(orPredicateWithSubpredicates: moneyActions.map {
             NSPredicate(format: "label CONTAINS[cd] %@", $0)
         })
         var converted = false
-        for tap in [true, false] {
-            let gesture = tap ? "点击" : "长按"
+        for duration in gestures {
+            let gesture = duration == 0 ? "点击" : "长按"
             let app = native ? XCUIApplication() : XCUIApplication.chatRegression()
             app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
             app.launchArguments.append(native ? "-chat-native-money-control" : "-imessage-basic-history")
@@ -289,11 +293,17 @@ final class ChatMoneyComparisonUITests: XCTestCase {
             let linked = link.waitForExistence(timeout: 3)
             let before = app.debugDescription
             let target = body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            if tap { target.tap() } else { target.press(forDuration: 1.2) }
+            // 分开记录手势本身和查询耗时。XCTest 等待应用空闲的时间也包含在手势内。
+            let start = ProcessInfo.processInfo.systemUptime
+            if duration == 0 { target.tap() } else { target.press(forDuration: duration) }
+            let returned = ProcessInfo.processInfo.systemUptime
             let action = app.descendants(matching: .any).matching(predicate).firstMatch
             let found = action.waitForExistence(timeout: 5)
+            let checked = ProcessInfo.processInfo.systemUptime
             let result = found ? action.label : "无换算操作"
             print("金额对照 \(source) \(gesture) Link=\(linked) result=\(result)")
+            print("金额时序 \(source) 请求按压、手势返回、结果查询毫秒 " +
+                  "\([duration, returned - start, checked - returned].map { Int(($0 * 1000).rounded()) })")
             let after = app.debugDescription
             for line in after.components(separatedBy: "\n") where !before.contains(line) &&
                 (line.contains("Button,") || line.contains("MenuItem,") || line.contains("StaticText,")) {

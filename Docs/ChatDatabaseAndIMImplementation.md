@@ -1254,6 +1254,21 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H9 --summary \
 - 41 份结果中 Xcode 记录 20 条线程优先级反转警告。两轮宿主各 4 条、媒体宿主补测 2 条、隔离媒体 1 条、媒体预览 8 条、消息菜单 1 条。有文件定位的 11 条涉及 `ChatLivePhotoTests.swift`、`ChatPasteTests.swift` 和 `ChatAudioLifecycleTests.swift`。回查 H8 两轮宿主、预览、菜单和隔离媒体也有同类警告。尚未确认等待的调用链和实际影响。此处与 6 次 XCTest 动画通知等待分开统计。运行日志没有发现 SQLite 在用文件删除、UIKit 外观转场未配对或约束冲突提示。
 - 复核 Debug、Release 及双场景摘要，回归脚本自测 14/14，H8 报告复算逐字一致。四台专用模拟器已恢复关机。仅更新验收脚本、自测和文档，继续使用模拟后台，未运行真机、真实 IM 或 P3-G 拆包审查。未合并、未推送。
 
+#### H10 · 合并前专项复核
+
+2026-12-18，候选起点 `3a0ca4a`。保持本机数据库和 `MockIMProvider`，使用专用 iPhone 14 模拟器（iOS 26.5）。核对 H9 冻结包摘要、隔离源码与已提交的两份锁文件，保留工作区已有工程排序与依赖差异。沿用已核对的 SwiftProtobuf 1.41.0，隔离构建仅在命令中使用 `-skipMacroValidation -skipPackagePluginValidation`，未修改全局信任。
+
+##### H10-A · 金额识别与手势时序
+
+- H9 冻结包的原生金额用例在原 iPhone 14 新跑三轮 **3/3**。点击只有 Link，1.2 秒长按三轮均显示 142.31 CNY。保留 H9 的 0/6 记录。每次长按成功时系统日志也都有 StocksKit 请求失败并回退到内置数据，单凭 `fetchFailure` 无法判断菜单是否显示。
+- 仅在隔离诊断包中按 0.75、1.2、2.4、2.4、1.2、0.75 秒顺序长按原生金额，每次启动独立进程。按实际手势逐次核对，0.75 秒 2/2、1.2 秒 0/2、2.4 秒 0/2。两次成功的进程各有两次汇率查询，四次失败各一次。该轮只用于观察时序，未将单个方法的总体状态作为六次断言通过。已移除临时序列。
+- 新增 [money-timing 分组](../Scripts/test-chat-regression.py)和[原生与聊天对照](../Demo/DemoUITests/ChatKeyboardUITests+TextDetection.swift)。每侧分别跑独立 0.75 秒长按和原有点击、1.2 秒长按方法。日志分开记录请求时长、手势命令返回和查询耗时，后两项包含 XCTest 开销。原等待 5 秒、匹配条件、坐标和截图均保留，不将 Link 或 Copy 作为换算成功。
+- 正式分组首轮聊天 **1/2**、原生 **2/2**。聊天 0.75 秒通过，原手势未显示换算，原用例同构建同机复测 **2/2**。三次手势命令分别耗时 1,844、1,898、4,885 毫秒，无法推断失败与按压时长存在单一因果关系。脚本自测 15/15，原生对照与数据库标记分别审核。未修改生产菜单行为。
+
+```sh
+python3 -B Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --output "$OUT/money-timing" --profile money-timing
+```
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
