@@ -78,13 +78,25 @@ class ReportTests(unittest.TestCase):
         log = "\n".join([start, '    t = 8.10s Press "private text"', idle, wait, wait,
                          idle, "    t = 11.11s Find the Button", wait, idle, end, wait,
                          start, idle, "    t = 1.00s " + runner["ANIMATION_WAIT"]])
-        _, counts, details = runner["ui_events"](log)
+        _, counts, details, loops = runner["ui_events"](log)
+        self.assertEqual(loops, [])
         self.assertEqual(counts, {"A/testOne": 4, "未定位到方法": 1})
         self.assertEqual([d["seconds"] for d in details], [60.05, None, None, None, None])
         self.assertEqual(details[0]["lastGesture"], "Press")
         self.assertIsNone(details[3]["lastGesture"])
         self.assertIsNone(details[4]["lastGesture"])
         self.assertNotIn("private text", str(details))
+
+    def test_event_loop_timeout_does_not_inflate_animation_waits(self):
+        log = "\n".join(["Test Case '-[DemoUITests.A testPaste]' started.",
+                         "    t = 17.31s Press TextView",
+                         "    t = 18.95s     Wait for com.sondra.Demo to idle",
+                         "    t = 79.13s         " + runner["EVENT_LOOP_WAIT"],
+                         "    t = 139.21s " + runner["ANIMATION_WAIT"]])
+        _, counts, details, loops = runner["ui_events"](log)
+        self.assertEqual(counts, {"A/testPaste": 1})
+        self.assertEqual([entry["seconds"] for entry in loops], [60.18])
+        self.assertIsNone(details[0]["seconds"])
 
     def test_runtime_warning_sources_are_not_inferred(self):
         import json

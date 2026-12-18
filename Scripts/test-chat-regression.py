@@ -16,6 +16,7 @@ PAD = {"testChatDraftAcrossSystemWindowResize", "testLandscapeComposerFollowsBot
 SAVE = "testSaveCurrentLivePhotoAndGIFToPhotos"
 MARKER = "聊天回归使用数据库入口"
 ANIMATION_WAIT = "App animations complete notification not received"
+EVENT_LOOP_WAIT = "App event loop idle notification not received"
 SUMMARY_SECTIONS = {
     "P2-G": "p2-g--完整聊天功能与交互回归",
     "P2-H3": "h3--同一版本完整聊天-ui-和设备适配回归",
@@ -71,7 +72,7 @@ def ui_events(output):
     active = None
     marked = set()
     waits = {}
-    details = []
+    details, loop_details = [], []
     gesture = idle = None
     for line in output.splitlines():
         match = re.match(r"Test Case '-\[DemoUITests\.(\w+) (\w+)\]' (\w+)", line)
@@ -87,17 +88,20 @@ def ui_events(output):
             if action:
                 gesture = action[1]
         # 等待发生时菜单可能已经显示。按方法记录原始通知缺失次数，不改变断言或转场检查。
-        if ANIMATION_WAIT in line:
+        if ANIMATION_WAIT in line or EVENT_LOOP_WAIT in line:
             key = active or "未定位到方法"
-            waits[key] = waits.get(key, 0) + 1
+            # 事件循环与动画通知可能先后缺失，不复用同一段空闲等待时间。
+            if ANIMATION_WAIT in line:
+                waits[key] = waits.get(key, 0) + 1
             end = float(event[1]) if active and event else None
             start = idle if end is not None and idle is not None and end >= idle else None
-            details.append({"method": key, "lastGesture": gesture, "idleStart": start,
+            records = details if ANIMATION_WAIT in line else loop_details
+            records.append({"method": key, "lastGesture": gesture, "idleStart": start,
                             "notification": end, "seconds": round(end - start, 2) if start is not None else None})
             idle = None
         elif active and event:
             idle = float(event[1]) if re.fullmatch(r"Wait for .+ to idle", event[2].strip()) else None
-    return marked, waits, details
+    return marked, waits, details, loop_details
 
 
 def warning_counts(bundle):
@@ -119,7 +123,7 @@ def results(bundle, log, host=False):
     tree = json.loads(subprocess.check_output(
         ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle]))
     output = log.read_text(errors="replace")
-    marked, waits, details = ui_events(output)
+    marked, waits, details, loop_details = ui_events(output)
 
     def cases(node):
         if node.get("nodeType") == "Test Case":
@@ -150,7 +154,8 @@ def results(bundle, log, host=False):
             if not host:
                 rows[name]["marker"] = name in marked
     return {"devices": tree["devices"], "database": not host and NATIVE_CONTROLS.isdisjoint(rows),
-            "tests": rows, "issues": issues, "animationWaits": waits, "animationWaitDetails": details}
+            "tests": rows, "issues": issues, "animationWaits": waits, "animationWaitDetails": details,
+            "eventLoopWaitDetails": loop_details}
 
 
 def recorded_run(path):
@@ -404,6 +409,7 @@ def run_group(args, key, names):
     target.with_suffix(".json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
     print(key, "通过", report["passed"], "失败", report["failed"], "跳过", report["skipped"],
           "遗漏", len(report["missing"]), "动画通知等待", sum(report.get("animationWaits", {}).values()),
+          "事件循环通知等待", len(report.get("eventLoopWaitDetails", [])),
           "运行时警告", report.get("runtimeWarnings", {}).get("total", "未核对"),
           "检查结果", report["ok"], flush=True)
     return report
@@ -423,9 +429,10 @@ def markdown(reports):
             details.extend(f"- {label} {item}" for item in report[field])
         for name, count in sorted(report.get("animationWaits", {}).items()):
             details.append(f"- XCTest 未收到动画完成通知 {count} 次，{name}")
-        for wait in report.get("animationWaitDetails", []):
-            interval = f"{wait['seconds']:.2f} 秒" if wait["seconds"] is not None else "时长未知"
-            details.append(f"- {wait['method']} 最近手势 {wait['lastGesture'] or '未知'}，等待空闲至通知缺失 {interval}")
+        for field, label in (("animationWaitDetails", "动画完成"), ("eventLoopWaitDetails", "事件循环空闲")):
+            for wait in report.get(field, []):
+                interval = f"{wait['seconds']:.2f} 秒" if wait["seconds"] is not None else "时长未知"
+                details.append(f"- {wait['method']} 最近手势 {wait['lastGesture'] or '未知'}，等待空闲至{label}通知缺失 {interval}")
         if "runtimeWarnings" in report:
             warnings = report["runtimeWarnings"]
             sources = warnings["priorityInversions"]
