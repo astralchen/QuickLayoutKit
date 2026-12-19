@@ -1685,6 +1685,12 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
 
 **验证**　专用 iPhone 14 模拟器，iOS 26.5。首次宿主执行在 `SimDevice.launchApplication` 阻塞，终止时执行 0 项。仅重启该专用模拟器，复用原构建，宿主 **429/429**，创建发送搜索重开与草稿退出重启恢复 **2/2**，无遗漏、跳过或运行时警告。礼物预取和播放 **28/28**，本地解码 **1/1**，确认 `banner.svga` 与 `bubble.svga` 均解析、缓存命中并再次加载。
 
+##### H16-B · QuickLayout
+
+两份 Demo 锁将 QuickLayout 从 `c0e7774` 更新到 `77e1165`，保留 H16-A 的 SwiftProtobuf。新增[淡入回归测试](../Demo/DemoTests/QuickLayoutAppearanceTests.swift)。可见窗口完成挂载后插入按钮，在淡入期间把透明度从 0.4 改为 1，确认动画已启动，并轮询展示层至恢复正常，再检查按钮命中。测试不依赖私有动画键名。
+
+**验证**　同一台 iPhone 14 模拟器，Debug。独立重启三轮均通过。录音提示与键盘恢复、带键盘连续菜单、媒体草稿布局与收起 **3/3**，均有数据库入口标记，无跳过、遗漏或运行时警告。两个 Debug 构建均有 `SidebarPresentationTests.swift:213` 的既有变量捕获警告。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
