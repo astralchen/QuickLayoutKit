@@ -59,9 +59,14 @@ final class FrameLabUITests: XCTestCase {
         XCTAssertTrue(app.segmentedControls["frame.options"].buttons["双轴"].isSelected)
         XCTAssertFalse(app.buttons["frame.previous"].isEnabled)
         let more = app.buttons["frame.more"]
-        for _ in 0..<4 where !more.isHittable { app.swipeUp() }
-        more.tap()
         let width = app.sliders["frame.width"]
+        // 双列布局直接显示参数，单列引导模式才需要展开。
+        let needsExpansion = !width.isHittable
+        if needsExpansion {
+            for _ in 0..<4 where !more.isHittable { app.swipeUp() }
+            more.tap()
+        }
+        XCTAssertTrue(width.exists)
         // 将整条滑块移离 Home 手势区，避免底部横向拖动触发系统切换应用。
         for _ in 0..<4 where !width.isHittable || width.frame.maxY > app.windows.firstMatch.frame.maxY - 120 {
             app.swipeUp()
@@ -74,10 +79,18 @@ final class FrameLabUITests: XCTestCase {
         presentation.buttons["自由实验"].tap()
         XCTAssertEqual(code.label, firstCode)
         XCTAssertEqual(code.frame.minY, codeY, accuracy: 2)
-        XCTAssertEqual(app.sliders["frame.width"].value as? String, firstWidth)
+        func assertRestoredWidth(_ value: String?) {
+            let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let slider = app.sliders["frame.width"]
+                return slider.isHittable && slider.value as? String == value
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
+        }
+        assertRestoredWidth(firstWidth)
         presentation.buttons["引导实验"].tap()
-        XCTAssertEqual(app.sliders["frame.width"].value as? String, guidedWidth)
-        XCTAssertEqual(more.value as? String, "已展开")
+        assertRestoredWidth(guidedWidth)
+        if needsExpansion { XCTAssertEqual(more.value as? String, "已展开") }
+        else { XCTAssertTrue(width.isHittable) }
 
         for index in 0..<6 {
             let selector = app.buttons["frame.scenario"]
@@ -130,13 +143,11 @@ final class FrameLabUITests: XCTestCase {
         let options = app.segmentedControls["frame.options"]
         let preview = app.otherElements["frame.preview"]
         let initialWidth = preview.frame.width
-        let right = width.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
-        let left = width.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5))
         for _ in 0..<2 {
-            right.press(forDuration: 0.05, thenDragTo: left, withVelocity: .slow, thenHoldForDuration: 0.1)
+            width.dragSliderToMinimum()
             XCTAssertTrue(options.buttons["双轴"].isSelected)
             XCTAssertLessThan(preview.frame.width, initialWidth * 0.65)
-            left.press(forDuration: 0.05, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.1)
+            width.adjust(toNormalizedSliderPosition: 1)
             XCTAssertTrue(options.buttons["双轴"].isSelected)
             XCTAssertGreaterThan(preview.frame.width, initialWidth * 0.85)
         }

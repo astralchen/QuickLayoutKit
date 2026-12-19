@@ -10,6 +10,7 @@ final class RoomLobbyUITests: XCTestCase {
     @MainActor
     func testFeaturedRoomsScrollWithinDiscoverAndOpenTheSelectedRoom() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -53,7 +54,7 @@ final class RoomLobbyUITests: XCTestCase {
         continueAfterFailure = false
         let device = XCUIDevice.shared
         device.orientation = .portrait
-        defer { device.orientation = .portrait }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
 
         let app = XCUIApplication()
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
@@ -75,14 +76,22 @@ final class RoomLobbyUITests: XCTestCase {
 
         let discoverList = app.collectionViews["liveRoom.lobby.list.discover"]
 
-        device.orientation = .landscapeLeft
-        let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            following.frame.width > portraitWidth + 1
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
-        assertTitlesCentered()
         let window = app.windows.containing(.collectionView, identifier: discoverList.identifier).firstMatch
-        XCTAssertEqual(discoverList.frame, window.frame)
+        let portraitListWidth = discoverList.frame.width
+        device.orientation = .landscapeLeft
+        let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let bounds = window.frame
+            guard bounds.width > bounds.height else { return false }
+            // 宽屏横向导航把大厅放在主栏，单栏导航才随窗口一起变宽。
+            if bounds.width >= 760 && bounds.height >= 500 {
+                return discoverList.frame.width < portraitListWidth && following.frame.width < portraitWidth
+            }
+            return discoverList.frame == bounds && following.frame.width > portraitWidth + 1
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 5), .completed)
+        XCTAssertTrue(window.frame.contains(discoverList.frame))
+        XCTAssertTrue(discoverList.frame.contains(following.frame))
+        assertTitlesCentered()
         following.tap()
         XCTAssertTrue(app.staticTexts["还没有关注的房间"].waitForExistence(timeout: 5))
 
@@ -111,6 +120,7 @@ final class RoomLobbyUITests: XCTestCase {
     @MainActor
     func testReturnFromLastRoomPreservesReadingPosition() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -134,6 +144,7 @@ final class RoomLobbyUITests: XCTestCase {
     @MainActor
     func testFollowingRoomRoundTrip() {
         continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()

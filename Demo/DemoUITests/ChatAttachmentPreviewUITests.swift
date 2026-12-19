@@ -982,7 +982,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "imessage.media.message").firstMatch.exists)
         capture(app, "连续选图-发送后保持面板")
         // 模拟器照片库包含系统样例；连续两次选择同一首格，验证发送会同步取消系统勾选。
-        guard let firstPhoto = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
+        guard let firstPhoto = app.firstPhotoCoordinate(grabber: grabber) else { return }
         for batch in 1...2 {
             firstPhoto.tap()
             XCTAssertTrue(thumbnail.waitForExistence(timeout: 10))
@@ -1270,26 +1270,6 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
     }
 
     // iPad 的照片面板还包含相册侧栏，首张照片的位置取自系统网格。
-    @MainActor private func firstPhotoCoordinate(in app: XCUIApplication, grabber: XCUIElement) -> XCUICoordinate? {
-        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "照片")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        let frame = photo.frame
-        let sheet = app.otherElements.allElementsBoundByIndex.first {
-            let f = $0.frame
-            return f.minY > grabber.frame.minY && f.minY < grabber.frame.maxY
-                && f.width < app.frame.width && f.width > app.frame.width * 0.8 && f.height > 200
-        }
-        XCTAssertNotNil(sheet)
-        guard let sheet else { return nil }
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let scale = sheet.frame.width / app.frame.width
-        let point = sheet.frame.contains(center) ? center : CGPoint(
-            x: sheet.frame.minX + frame.midX * scale, y: sheet.frame.minY + frame.midY * scale)
-        return app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: point.x, dy: point.y))
-    }
-
     @MainActor func testDeselectingLastPhotoInPickerCollapsesDraft() {
         let app = chat(fixture: "empty")
         app.buttons["imessage.composer.attachment"].tap()
@@ -1297,7 +1277,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let grabber = app.buttons["表单控制柄"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 10))
         let panelY = grabber.frame.midY
-        guard let coordinate = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
+        guard let coordinate = app.firstPhotoCoordinate(grabber: grabber) else { return }
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.remove.")).firstMatch
         // 同一网格项目再次点击取消勾选，不使用输入栏的删除按钮。

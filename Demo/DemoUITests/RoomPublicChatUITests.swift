@@ -19,8 +19,11 @@ final class RoomPublicChatUITests: XCTestCase {
         XCTAssertEqual(header.frame, headerFrame)
         XCTAssertEqual(lastSeat.frame, seatFrame)
 
-        chat.swipeDown()
         let firstMessage = app.staticTexts["liveRoom.publicChat.message.0"]
+        for _ in 0..<5 {
+            chat.swipeDown()
+            if firstMessage.isHittable { break }
+        }
         XCTAssertTrue(firstMessage.isHittable)
         let firstY = firstMessage.frame.minY
         let latest = app.staticTexts["liveRoom.publicChat.latest"]

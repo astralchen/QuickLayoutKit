@@ -27,6 +27,8 @@ final class ProfileUITests: XCTestCase {
         print("Profile viewport: \(app.frame), scroll: \(scroll.frame)")
         capture(app, "资料页-\(locale)-首次展示")
         let initialFrame = label.frame
+        let button = scroll.buttons[portfolio]
+        let fitsInitially = button.isHittable && scroll.frame.contains(button.frame)
         // 以资料卡中的姓名为中心，避免从屏幕边缘触发系统返回手势。
         let center = label.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let left = center.withOffset(CGVector(dx: -80, dy: 0))
@@ -44,9 +46,12 @@ final class ProfileUITests: XCTestCase {
                    withVelocity: .slow, thenHoldForDuration: 1)
         assertNoHorizontalMovementDuringDrag(scroll)
         scroll.swipeUp()
-        // Duo 宽屏中文内容仅略高于视口；不要求人为固定的最小滚动距离。
-        XCTAssertLessThan(label.frame.minY, initialFrame.minY - 1)
-        let button = scroll.buttons[portfolio]
+        // 底部操作已在视口内时，短内容回弹后应保持原位。
+        if fitsInitially {
+            XCTAssertEqual(label.frame.minY, initialFrame.minY, accuracy: 1)
+        } else {
+            XCTAssertLessThan(label.frame.minY, initialFrame.minY - 1)
+        }
         for _ in 0..<5 where !button.isHittable { scroll.swipeUp() }
         XCTAssertTrue(button.isHittable)
         assertNoHorizontalMovementDuringDrag(scroll)

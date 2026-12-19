@@ -211,8 +211,11 @@ final class DuoSheetGestureTests: XCTestCase {
             // 因此比较后页相对于当前窗口的四侧距离。
             var reference: [[CGFloat]] = []
             for engine in ["UIKit", "Sheet", "Panel"] {
-                app.buttons[engine].tap()
-                XCTAssertTrue(button.waitForExistence(timeout: 5))
+                let opener = app.buttons[engine]
+                XCTAssertTrue(opener.waitForExistence(timeout: 5))
+                XCTAssertTrue(opener.isHittable)
+                opener.tap()
+                guard button.waitForExistence(timeout: 5) else { return XCTFail("未打开 \(engine) 表单") }
                 let start = window.frame
                 for (step, state) in ["initial", "resized"].enumerated() {
                     if step == 1 {
@@ -231,6 +234,11 @@ final class DuoSheetGestureTests: XCTestCase {
                 button.tap()
                 XCTAssertTrue(button.waitForNonExistence(timeout: 5))
                 resize(.init(dx: -delta.dx, dy: -delta.dy))
+                // 最后一轮也要等窗口恢复，避免在系统调整窗口过程中重启应用。
+                let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                    window.frame.size == original.size
+                }, object: nil)
+                XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 5), .completed)
             }
         }
     }

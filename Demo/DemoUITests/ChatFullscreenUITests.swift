@@ -91,7 +91,8 @@ final class ChatFullscreenUITests: XCTestCase {
         right.press(forDuration: 0.05, thenDragTo: left)
         XCTAssertEqual(cell.frame.minX, originalX, accuracy: 1)
         // 松手前停住，避免速度触发系统的全屏返回手势。
-        left.press(forDuration: 0.05, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.5)
+        let partial = list.coordinate(withNormalizedOffset: CGVector(dx: 0.43, dy: y))
+        left.press(forDuration: 0.05, thenDragTo: partial, withVelocity: .slow, thenHoldForDuration: 0.5)
         XCTAssertEqual(cell.frame.minX, originalX, accuracy: 1)
         assertFullScreen(list, in: app)
         capture(app, "全屏聊天-左右拖动后位置不变")

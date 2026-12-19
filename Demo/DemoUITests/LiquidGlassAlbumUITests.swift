@@ -60,7 +60,12 @@ final class LiquidGlassAlbumUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Into the green"].exists)
         let photo = app.images["glassAlbum.preview"]
         func checkControls() {
-            XCTAssertTrue(photo.frame.contains(favorite.frame))
+            // 分栏切换时预览和叠加按钮的辅助功能坐标会分帧更新。
+            let aligned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated { photo.frame.contains(favorite.frame) }
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [aligned], timeout: 5), .completed,
+                           "photo \(photo.frame), favorite \(favorite.frame)")
             for control in [warm, toggle, mono] {
                 XCTAssertTrue(control.isHittable)
                 XCTAssertTrue(photo.frame.contains(control.frame))

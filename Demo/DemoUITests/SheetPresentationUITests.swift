@@ -76,7 +76,7 @@ final class SheetPresentationUITests: XCTestCase {
                 dragHeader(55, velocity: .slow)
                 XCTAssertTrue(close.isHittable)
                 XCTAssertEqual(list.frame.minY, medium.minY, accuracy: 2, "取消下拉后回到中档")
-                dragHeader(-210, velocity: .fast)
+                dragHeader(-medium.height * 0.75, velocity: .fast)
                 XCTAssertTrue(app.buttons["sheet.large"].isSelected, "手势完成后应由 delegate 更新选中档位")
                 let large = list.frame
                 let screenshot = XCTAttachment(screenshot: app.screenshot())
@@ -100,7 +100,7 @@ final class SheetPresentationUITests: XCTestCase {
                 initial.buttons["Large"].tap()
                 open.tap()
                 XCTAssertEqual(list.frame.minY, large.minY, accuracy: 2)
-                dragHeader(225, velocity: .fast)
+                dragHeader((medium.minY - large.minY) * 0.75, velocity: .fast)
                 XCTAssertEqual(list.frame.minY, medium.minY, accuracy: 2)
                 close.tap()
                 XCTAssertTrue(close.waitForNonExistence(timeout: 4))
@@ -157,7 +157,7 @@ final class SheetPresentationUITests: XCTestCase {
         }
         options.tap()
         app.buttons["Scroll to expand"].tap()
-        for engine in ["UIKit", "QuickLayoutKit"] {
+        for engine in ["QuickLayoutKit", "UIKit"] {
             app.segmentedControls["sheet.engine"].buttons[engine].tap()
             app.buttons["sheet.open"].tap()
             let start = list.frame.minY
