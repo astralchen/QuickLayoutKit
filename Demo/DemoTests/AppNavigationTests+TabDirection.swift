@@ -22,13 +22,19 @@ extension AppNavigationTests {
         }
         tabs.select(.chat)
         let navigation = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)
+        try #require(await waitForCondition {
+            navigation.viewIfLoaded?.window === window && tabs.transitionCoordinator == nil
+        })
         navigation.select(.alex)
         let chat = try #require(navigation.selectedChat)
-        #expect(await waitForCondition { !chat.isRestoringDraft })
+        // 首次显示会话时 viewDidAppear 会主动收起键盘，完成后再模拟用户输入。
+        try #require(await waitForCondition {
+            chat.viewIfLoaded?.window === window && !chat.opensWithoutKeyboard && !chat.isRestoringDraft
+        })
         chat.composerView.textView.text = "语言切换保留草稿"
         chat.composerView.textView.selectedRange = NSRange(location: chat.composerView.textView.text.utf16.count, length: 0)
         chat.composerView.textView.becomeFirstResponder()
-        #expect(await waitForCondition { chat.composerView.textView.isFirstResponder })
+        try #require(await waitForCondition { chat.composerView.textView.isFirstResponder })
         var expectedDraft = "语言切换保留草稿"
         let originalModel = tabs.viewModel
         for language in ["ar", "zh-Hans", "en", "ar", "zh-Hans"] {

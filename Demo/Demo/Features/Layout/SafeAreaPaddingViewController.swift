@@ -110,7 +110,7 @@ final class SafeAreaPaddingViewController: LocalizedQuickLayoutHostingController
             case .leadingThenDefault:
                 "Default length adds 0; the earlier leading 8 remains effective"
             case .negativeLeading:
-                "Negative spacing clamps to 0 and stays inside the original safe area"
+                "Leading padding equals the safe area inset minus 8 pt"
             }
         }
     }

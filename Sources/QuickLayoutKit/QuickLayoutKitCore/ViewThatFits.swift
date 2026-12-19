@@ -30,10 +30,7 @@ private struct ViewThatFitsElement: Layout {
 
     /// 采用所有备选元素中伸缩能力最强的弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
-        children.reduce(.fixedSize) { result, child in
-            let flexibility = child.quick_flexibility(for: axis)
-            return flexibility.rawValue > result.rawValue ? flexibility : result
-        }
+        ZStackElement(children: children).quick_flexibility(for: axis)
     }
 
     /// 使用默认布局优先级，不额外影响父布局的空间分配。
@@ -47,10 +44,15 @@ private struct ViewThatFitsElement: Layout {
             return .empty
         }
 
+        // 所选轴均无界时，fixedSize 不会改变建议，首个候选项只需测量一次。
+        let checksWidth = axes.contains(.horizontal) && proposedSize.width.isFinite
+        let checksHeight = axes.contains(.vertical) && proposedSize.height.isFinite
+        if !checksWidth && !checksHeight {
+            return layout(selecting: children[0], proposedSize: proposedSize)
+        }
+
         for child in children.dropLast() {
-            let idealLayout = child.quick_layoutThatFits(
-                idealProposal(from: proposedSize)
-            )
+            let idealLayout = child.fixedSize(axis: axes).quick_layoutThatFits(proposedSize)
             if fits(idealLayout.size, in: proposedSize) {
                 return layout(
                     selecting: child,
@@ -65,24 +67,23 @@ private struct ViewThatFitsElement: Layout {
         )
     }
 
-    /// 提取所有备选项的视图并按对象标识去重，保持稳定的宿主层级。
+    /// 共享视图只挂载一次，后续分支独有的背景仍须位于对应的共享内容下方。
     func quick_extractViewsIntoArray(_ views: inout [UIView]) {
+        let start = views.endIndex
         var extractedViewIDs = Set(views.map(ObjectIdentifier.init))
-        children.forEach { child in
+        for child in children {
+            var pending: [UIView] = []
             for view in extractedViews(from: child) {
                 if extractedViewIDs.insert(ObjectIdentifier(view)).inserted {
-                    views.append(view)
+                    pending.append(view)
+                } else if !pending.isEmpty, let index = views[start...].firstIndex(where: { $0 === view }) {
+                    // QuickLayout 将背景、内容、覆盖层按从后到前的顺序提取。
+                    views.insert(contentsOf: pending, at: index)
+                    pending.removeAll(keepingCapacity: true)
                 }
             }
+            views.append(contentsOf: pending)
         }
-    }
-
-    /// 仅将待检查轴设为无界，以获取该轴上的理想尺寸。
-    private func idealProposal(from proposedSize: CGSize) -> CGSize {
-        CGSize(
-            width: axes.contains(.horizontal) ? .infinity : proposedSize.width,
-            height: axes.contains(.vertical) ? .infinity : proposedSize.height
-        )
     }
 
     /// 比较所选轴的理想长度与建议长度；空轴集合始终可容纳。
@@ -102,81 +103,24 @@ private struct ViewThatFitsElement: Layout {
         proposedSize: CGSize
     ) -> LayoutNode {
         let selectedLayout = selectedChild.quick_layoutThatFits(proposedSize)
-        let selectedViewIDs = Set(extractedViews(from: selectedChild).map(ObjectIdentifier.init))
-        var collapsedViewIDs = Set<ObjectIdentifier>()
-        let collapsedViews = children.flatMap { child in
-            extractedViews(from: child).compactMap { view -> UIView? in
-                let identifier = ObjectIdentifier(view)
-                guard
-                    !selectedViewIDs.contains(identifier),
-                    collapsedViewIDs.insert(identifier).inserted
-                else {
-                    return nil
-                }
-                return view
+        var included = Set(extractedViews(from: selectedChild).map(ObjectIdentifier.init))
+        var hidden: [Element] = []
+        for child in children {
+            for view in extractedViews(from: child) where included.insert(ObjectIdentifier(view)).inserted {
+                hidden.append(PrecomputedLayoutElement(view: view, size: .zero))
             }
         }
-
-        let layers: [Element] = [PrecomputedLayoutElement(layout: selectedLayout)]
-            + collapsedViews.map(CollapsedViewElement.init)
-        return ZStackElement(children: layers, alignment: .topLeading)
-            .quick_layoutThatFits(proposedSize)
+        // 清零未选视图时，只有选中项决定尺寸、原点和对外参考线。
+        guard !hidden.isEmpty else { return selectedLayout }
+        return LayeringElement(
+            target: PrecomputedLayoutElement(selectedLayout),
+            layer: ZStackElement(children: hidden),
+            type: .overlay
+        ).quick_layoutThatFits(proposedSize)
     }
-}
-
-/// 复用已选内容的测量节点，不重复提取其视图。
-private struct PrecomputedLayoutElement: Layout {
-
-    /// 已完成测量的布局节点，供包装层直接复用。
-    let layout: LayoutNode
-
-    /// 以固定尺寸参与父布局，不要求额外伸缩空间。
-    func quick_flexibility(for axis: Axis) -> Flexibility {
-        .fixedSize
-    }
-
-    /// 使用默认布局优先级，不额外影响父布局的空间分配。
-    func quick_layoutPriority() -> CGFloat {
-        0
-    }
-
-    /// 直接返回已测量的节点，忽略包装层的新尺寸建议。
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode {
-        layout
-    }
-
-    /// 不重复提取视图；实际视图由原内容或布局节点管理。
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
-}
-
-/// 让未选中视图占据零尺寸，避免遗留上一轮布局矩形。
-private struct CollapsedViewElement: Layout {
-
-    /// 本轮需要折叠的未选中视图。
-    let view: UIView
-
-    /// 以固定尺寸参与父布局，不要求额外伸缩空间。
-    func quick_flexibility(for axis: Axis) -> Flexibility {
-        .fixedSize
-    }
-
-    /// 使用默认布局优先级，不额外影响父布局的空间分配。
-    func quick_layoutPriority() -> CGFloat {
-        0
-    }
-
-    /// 生成零尺寸视图节点，由布局应用阶段收起其矩形。
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode {
-        LayoutNode(view: view, dimensions: ElementDimensions(.zero))
-    }
-
-    /// 不重复提取视图；实际视图由原内容或布局节点管理。
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
 }
 
 /// 收集元素向 QuickLayout 暴露的 UIKit 视图。
 private func extractedViews(from element: Element) -> [UIView] {
-    var views: [UIView] = []
-    element.quick_extractViewsIntoArray(&views)
-    return views
+    SingleElement(child: element).views()
 }

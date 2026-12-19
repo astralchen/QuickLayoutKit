@@ -210,8 +210,8 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         app.buttons["ارتداد"].tap()
         XCTAssertEqual(badge.value as? String, "ارتداد")
         captureLivePhoto(app, "实况-RTL-大字号")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
         let landscape = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             app.frame.width > app.frame.height && badge.isHittable
         }, object: app)
@@ -589,6 +589,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         app.cells["imessage.preview.thumbnail.1"].tap()
         XCTAssertTrue(position.label.contains("2"))
         capture(app, "玻璃预览-第二项")
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(position.label.contains("2"))
         XCUIDevice.shared.orientation = .portrait
@@ -998,9 +999,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "imessage.media.message").firstMatch.exists)
         capture(app, "连续选图-发送后保持面板")
         // 模拟器照片库包含系统样例；连续两次选择同一首格，验证发送会同步取消系统勾选。
-        let firstPhoto = app.coordinate(withNormalizedOffset: .zero).withOffset(
-            CGVector(dx: app.frame.width / 6, dy: before + 70)
-        )
+        guard let firstPhoto = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
         for batch in 1...2 {
             firstPhoto.tap()
             XCTAssertTrue(thumbnail.waitForExistence(timeout: 10))
@@ -1258,6 +1257,18 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         }
     }
 
+    // iPad 的照片面板还包含相册侧栏，首张照片的位置取自系统网格。
+    @MainActor private func firstPhotoCoordinate(in app: XCUIApplication, grabber: XCUIElement) -> XCUICoordinate? {
+        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return nil }
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "照片")).firstMatch
+        guard photo.waitForExistence(timeout: 10) else {
+            XCTFail("系统照片面板未显示首张照片")
+            return nil
+        }
+        return pickerCoordinate(for: photo, in: sheet, app: app)
+    }
+
     @MainActor func testDeselectingLastPhotoInPickerCollapsesDraft() {
         let app = chat(fixture: "empty")
         app.buttons["imessage.composer.attachment"].tap()
@@ -1265,11 +1276,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let grabber = app.buttons["表单控制柄"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 10))
         let panelY = grabber.frame.midY
-        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "照片")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return }
-        let coordinate = pickerCoordinate(for: photo, in: sheet, app: app)
+        guard let coordinate = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.remove.")).firstMatch
         // 同一网格项目再次点击取消勾选，不使用输入栏的删除按钮。

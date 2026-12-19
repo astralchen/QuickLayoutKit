@@ -1,5 +1,6 @@
 import UIKit
 import QuickLayout
+import QuickLayoutKitCore
 
 /// 封装键盘事件源与可注入判定器，避免闭包进入开放视图子类元数据。
 private final class QuickLayoutKeyboardSafeAreaDependencies {
@@ -229,7 +230,7 @@ open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnv
         return withQuickLayoutManagedViewState {
             keyboardSafeAreaCoordinator?.refresh()
             return withQuickLayoutContainerSize(
-                size,
+                ProposedSize.normalized(size),
                 keyboardInsets: quickLayoutKeyboardSafeAreaInsets
             ) {
                 _QuickLayoutViewImplementation.sizeThatFits(

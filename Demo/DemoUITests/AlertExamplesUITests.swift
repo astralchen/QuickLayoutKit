@@ -116,7 +116,10 @@ final class AlertExamplesUITests: XCTestCase {
     private func checkActionSheetTextFields(anchored: Bool) throws {
         continueAfterFailure = false
         var frameworkFields: [CGRect] = []
-        for engine in ["QuickLayoutKit", "UIKit"] {
+        // iPad 的原生操作表必须有锚点。无锚点时直接检查居中面板，Popover 用例另行对照 UIKit。
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let centeredPad = isPad && !anchored
+        for engine in centeredPad ? ["QuickLayoutKit"] : ["QuickLayoutKit", "UIKit"] {
             let app = launchExamples(hideSidebar: false)
             let table = app.tables["alerts.examples"]
             let engineButton = app.segmentedControls["alerts.engine"].buttons[engine]
@@ -130,7 +133,8 @@ final class AlertExamplesUITests: XCTestCase {
                 open(example, in: table)
                 let field = app.textFields["alerts.field.first"]
                 XCTAssertTrue(field.waitForExistence(timeout: 5), engine)
-                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), engine)
+                // iPad 可仅显示密码快捷栏。下方通过向应用输入并核对结果验证焦点和 Next。
+                if !isPad { XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), engine) }
                 let password = app.secureTextFields["alerts.field.password"]
                 let fields = example == "login" ? [field.frame, password.frame] : [field.frame]
                 let primary = example == "login" ? "Sign In" : "OK"
@@ -141,7 +145,10 @@ final class AlertExamplesUITests: XCTestCase {
                 for frame in fields {
                     XCTAssertEqual(frame.minX, leading, accuracy: 1, engine)
                     XCTAssertEqual(frame.maxX, trailing, accuracy: 1, engine)
-                    if engine == "QuickLayoutKit" {
+                    if centeredPad {
+                        XCTAssertEqual(frame.width, 288, accuracy: 1)
+                        XCTAssertEqual(frame.height, 44, accuracy: 1)
+                    } else if engine == "QuickLayoutKit" {
                         frameworkFields.append(frame)
                     } else {
                         let reference = frameworkFields.removeFirst()
@@ -261,7 +268,7 @@ final class AlertExamplesUITests: XCTestCase {
         continueAfterFailure = false
         let device = XCUIDevice.shared
         let original = device.orientation
-        defer { device.orientation = original }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
         device.orientation = .landscapeLeft
         let app = launchExamples(hideSidebar: false)
         app.segmentedControls["alerts.style"].buttons["Action Sheet"].tap()
@@ -272,8 +279,10 @@ final class AlertExamplesUITests: XCTestCase {
         tapAction("Done", in: app)
         expectResult("Content height: 216 pt", in: app)
         let metrics = app.staticTexts["alerts.measurements"].label
-        XCTAssertTrue(metrics.contains("Entry 240×216 · Planned 208×216"), metrics)
-        XCTAssertTrue(metrics.contains("Guide 208×216 · Panel 240×"), metrics)
+        let panel = UIDevice.current.userInterfaceIdiom == .pad ? 288 : 240
+        let guide = panel - 2 * 16
+        XCTAssertTrue(metrics.contains("Entry \(panel)×216 · Planned \(guide)×216"), metrics)
+        XCTAssertTrue(metrics.contains("Guide \(guide)×216 · Panel \(panel)×"), metrics)
     }
 
     @MainActor
@@ -282,7 +291,7 @@ final class AlertExamplesUITests: XCTestCase {
         continueAfterFailure = false
         let device = XCUIDevice.shared
         let original = device.orientation
-        defer { device.orientation = original }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
         let app = launchExamples()
         device.orientation = .landscapeLeft
         let window = app.windows.firstMatch
@@ -581,7 +590,7 @@ final class AlertExamplesUITests: XCTestCase {
 
         func frames() -> [CGRect] {
             open("simple", in: table)
-            let actions = ["Default", "Destructive", "Cancel"].map { app.buttons[$0] }
+            let actions = [defaultAction(in: app), app.buttons["Destructive"], app.buttons["Cancel"]]
             XCTAssertTrue(actions[0].waitForExistence(timeout: 5))
             let frames = actions.map(\.frame)
             actions[2].tap()
@@ -610,7 +619,7 @@ final class AlertExamplesUITests: XCTestCase {
         let app = launchExamples()
         let table = app.tables["alerts.examples"]
         let messageText = "Default, destructive and cancel actions"
-        let firstAction = app.buttons["Default"]
+        let firstAction = defaultAction(in: app)
         let cancel = app.buttons["Cancel"]
         let done = app.buttons["Done"]
         let metrics = app.staticTexts["alerts.measurements"]
@@ -709,6 +718,15 @@ final class AlertExamplesUITests: XCTestCase {
             let cancel = app.buttons["Cancel"]
             XCTAssertTrue(apply.waitForExistence(timeout: 5), engine)
             let applyFrame = apply.frame
+            if actionSheet, engine == "UIKit", UIDevice.current.userInterfaceIdiom == .pad {
+                // iPad 切换到 UIKit 时会强制选中 Popover，点浮层外部即可取消。
+                XCTAssertTrue(app.segmentedControls["alerts.anchor"].buttons["Popover"].isSelected)
+                XCTAssertFalse(cancel.exists)
+                XCTAssertTrue(apply.isHittable)
+                apply.tap()
+                expectResult("Applied", in: app)
+                continue
+            }
             let cancelFrame = cancel.frame
             if #available(iOS 26, *) {
                 XCTAssertLessThan(cancelFrame.minX, applyFrame.minX, engine)
@@ -785,7 +803,7 @@ final class AlertExamplesUITests: XCTestCase {
         continueAfterFailure = false
         let device = XCUIDevice.shared
         let original = device.orientation
-        defer { device.orientation = original }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
         device.orientation = .landscapeLeft
         let app = launchExamples(hideSidebar: false)
         let window = app.windows.firstMatch.frame
@@ -813,10 +831,15 @@ final class AlertExamplesUITests: XCTestCase {
         let end = reader.staticTexts["alerts.text.end"]
         XCTAssertTrue(reader.exists)
         XCTAssertFalse(end.isHittable)
-        let start = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
-        let destination = popover.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
-        for _ in 0..<16 where !end.isHittable {
-            start.press(forDuration: 0.1, thenDragTo: destination, withVelocity: .fast, thenHoldForDuration: 0.1)
+        // 原生操作区可能覆盖正文底部。手势应从按钮上方的可见正文开始。
+        let visible = reader.frame.intersection(panelFrame)
+        let bottom = min(visible.maxY, actionFrame.minY)
+        XCTAssertGreaterThan(bottom - visible.minY, 20)
+        let start = reader.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: reader.frame.width / 2, dy: (bottom - visible.minY) / 2))
+        let destination = start.withOffset(CGVector(dx: 0, dy: visible.minY - bottom + 32))
+        for _ in 0..<24 where !end.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: destination, withVelocity: .fast, thenHoldForDuration: 0)
         }
         XCTAssertTrue(end.isHittable, "Reader \(reader.frame), last paragraph \(end.frame)")
         XCTAssertEqual(done.frame, actionFrame)
@@ -875,7 +898,7 @@ final class AlertExamplesUITests: XCTestCase {
         continueAfterFailure = false
         let device = XCUIDevice.shared
         let original = device.orientation
-        defer { device.orientation = original }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
         device.orientation = .portrait
         let app = launchExamples()
         let table = app.tables["alerts.examples"]
@@ -967,16 +990,27 @@ final class AlertExamplesUITests: XCTestCase {
     @MainActor
     private func open(_ example: String, in table: XCUIElement) {
         let item = table.cells["alerts.demo.\(example)"]
-        for _ in 0..<4 where !item.isHittable { scrollTable(table, towardsTop: true) }
-        for _ in 0..<8 where !item.isHittable { scrollTable(table, towardsTop: false) }
+        if !item.isHittable {
+            // 横屏时列表可能仅容纳一行，按可见区域逐页拖动，避免惯性滚动越过目标。
+            for _ in 0..<4 {
+                if item.isHittable || table.cells.firstMatch.isHittable { break }
+                scrollTable(table, towardsTop: true)
+            }
+            // 最窄的横屏列表不足一行，扣除手势识别距离后，每行可能需要多次拖动。
+            let attempts = table.frame.height < 100 ? table.cells.count * 3 : 8
+            for _ in 0..<attempts {
+                if item.isHittable { break }
+                scrollTable(table, towardsTop: false)
+            }
+        }
         XCTAssertTrue(item.isHittable, example)
         item.tap()
     }
 
     @MainActor
     private func scrollTable(_ table: XCUIElement, towardsTop: Bool) {
-        let upper = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.26))
-        let lower = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.70))
+        let upper = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1))
+        let lower = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
         let start = towardsTop ? upper : lower
         let end = towardsTop ? lower : upper
         start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -995,6 +1029,12 @@ final class AlertExamplesUITests: XCTestCase {
         let center = content.frame
         content.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: x - center.midX, dy: 0)).tap()
+    }
+
+    @MainActor
+    private func defaultAction(in app: XCUIApplication) -> XCUIElement {
+        // UIKit 的 Alert 和 Action Sheet 会将首选操作暴露为嵌套的同名按钮，取外层布局框。
+        app.buttons.matching(identifier: "alerts.action.default").firstMatch
     }
 
     @MainActor

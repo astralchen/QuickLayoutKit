@@ -12,7 +12,7 @@ struct ContainerRelativeSizeTests {
     private let proposal = CGSize(width: 400, height: 600)
 
     @Test(arguments: [Axis.horizontal, .vertical])
-    func peerScopesShareMainAxisSpace(axis: Axis) {
+    func fullyFlexiblePeersApplyLimitsToTheirOwnStackProposals(axis: Axis) {
         let axes: AxisSet = axis == .horizontal ? .horizontal : .vertical
         for style in 0..<3 {
             func scoped() -> Element & Layout {
@@ -31,7 +31,9 @@ struct ContainerRelativeSizeTests {
             }
             let node = stack(axis, scoped(), scoped())
                 .quick_layoutThatFits(CGSize(width: 400, height: 400))
-            #expect(mainLengths(node, axis: axis) == [200, 200], "Scope style: \(style)")
+            // QuickLayout 先给首项 200。若首项只用一半，下一项收到余下的 300。
+            let expected: [CGFloat] = style == 0 ? [200, 200] : [100, 150]
+            #expect(mainLengths(node, axis: axis) == expected, "Scope style: \(style)")
         }
     }
 
@@ -92,7 +94,8 @@ struct ContainerRelativeSizeTests {
         let axes: AxisSet = axis == .horizontal ? .horizontal : .vertical
         for useFullSize in [false, true] {
             let calls = LimitInvocationRecorder()
-            let child = LimitProbe().containerRelativeSize(axes)
+            let child = LimitProbe(horizontalFlexibility: .partial, verticalFlexibility: .partial)
+                .containerRelativeSize(axes)
             let scope: any Layout
             if useFullSize {
                 scope = ContainerRelativeSize(axes, maxSize: { size in
@@ -105,7 +108,9 @@ struct ContainerRelativeSizeTests {
                     return length * 0.75
                 }) { child }
             }
-            let sibling = LimitProbe(idealSize: CGSize(width: 200, height: 200)).containerRelativeSize(axes)
+            let sibling = LimitProbe(idealSize: CGSize(width: 200, height: 200),
+                                     horizontalFlexibility: .partial, verticalFlexibility: .partial)
+                .containerRelativeSize(axes)
             let node = stack(axis, scope, sibling).quick_layoutThatFits(CGSize(width: 400, height: 400))
             #expect(mainLengths(node, axis: axis) == [150, 200])
             let references = useFullSize
@@ -427,7 +432,7 @@ struct ContainerRelativeSizeTests {
     }
 
     @Test func invalidResultsNormalizeEachSelectedAxis() {
-        let lengths: [(CGFloat, CGFloat)] = [(-20, 0), (-.infinity, 0), (.nan, 400), (.infinity, 400)]
+        let lengths: [(CGFloat, CGFloat)] = [(-20, 0), (-.infinity, 400), (.nan, 400), (.infinity, 400)]
         for (length, expected) in lengths {
             let builder = ContainerRelativeSize(.horizontal, length: { _, _ in length }) {
                 LimitProbe().containerRelativeSize()
@@ -488,6 +493,21 @@ struct ContainerRelativeSizeTests {
         #expect(builds == 1)
     }
 
+    @Test func relativeLimitsKeepQuickLayoutConstrainedSizeTraits() {
+        for flexibility: Flexibility in [.fixedSize, .partial, .fullyFlexible] {
+            let child = LimitProbe(horizontalFlexibility: flexibility, verticalFlexibility: flexibility)
+            let limited = child.containerRelativeSize(.horizontal) { _, _ in 70 }
+            let reference = ConstrainedSizeElement(child: child, maxWidth: 70)
+            for axis in [Axis.horizontal, .vertical] {
+                #expect(limited.quick_flexibility(for: axis) == reference.quick_flexibility(for: axis))
+                let actual = stack(axis, limited, LimitProbe()).quick_layoutThatFits(proposal)
+                let expected = stack(axis, reference, LimitProbe()).quick_layoutThatFits(proposal)
+                #expect(actual.size == expected.size)
+                #expect(mainLengths(actual, axis: axis) == mainLengths(expected, axis: axis))
+            }
+        }
+    }
+
     @Test func emptyAxesSkipClosureAndPreserveLayoutTraits() {
         let layout = ContainerRelativeSize([], length: { _, _ in
             Issue.record("Empty axes must not invoke the length closure")
@@ -499,7 +519,7 @@ struct ContainerRelativeSizeTests {
         #expect(layout.quick_layoutPriority() == 7)
         let modifier = LimitProbe().containerRelativeSize(.vertical)
         #expect(modifier.quick_flexibility(for: .horizontal) == .fullyFlexible)
-        #expect(modifier.quick_flexibility(for: .vertical) == .partial)
+        #expect(modifier.quick_flexibility(for: .vertical) == .fullyFlexible)
         #expect(modifier.quick_layoutPriority() == 7)
     }
 }

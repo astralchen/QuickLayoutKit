@@ -1,4 +1,5 @@
 import QuickLayout
+import QuickLayoutKitCore
 import UIKit
 
 /// 在 `UIVisualEffectView.contentView` 中承载 QuickLayout 内容的可复用视觉效果视图。
@@ -128,7 +129,7 @@ open class QuickLayoutVisualEffectView:
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         quickLayoutEnvironmentState.update(self)
         return withQuickLayoutManagedViewState {
-            withQuickLayoutContainerSize(size) {
+            withQuickLayoutContainerSize(ProposedSize.normalized(size)) {
                 _QuickLayoutViewImplementation.sizeThatFits(
                     self,
                     size: size

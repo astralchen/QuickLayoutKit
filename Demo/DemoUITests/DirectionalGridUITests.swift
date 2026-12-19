@@ -12,7 +12,7 @@ final class DirectionalGridUITests: XCTestCase {
         let viewport = app.scrollViews["directionalGrid.viewport"]
         let title = app.staticTexts["directionalGrid.availableSpace"]
         let hint = app.staticTexts["directionalGrid.availableSpaceHint"]
-        slider.adjust(toNormalizedSliderPosition: 0)
+        slider.dragSliderToMinimum()
         // 再切回 HGrid，覆盖切换布局后遗留宽度、高度或对齐状态的回归。
         for (step, name) in ["HGrid", "VGrid", "HGrid"].enumerated() {
             axis.buttons[name].tap()
@@ -75,6 +75,11 @@ final class DirectionalGridUITests: XCTestCase {
 
     @MainActor
     func testGridContentStaysBesideVisibleSidebar() throws {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let original = XCUIDevice.shared.orientation
+            addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
         let app = openGridPage()
         let route = app.cells["demo.directionalGrid.title"]
         guard route.isHittable else {

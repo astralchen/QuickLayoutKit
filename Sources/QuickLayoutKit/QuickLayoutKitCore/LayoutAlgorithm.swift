@@ -288,17 +288,13 @@ private struct LayoutAlgorithmElement<Algorithm: LayoutAlgorithm>: Layout {
         }
     }
 
-    /// 采用所有子元素中伸缩能力最强的弹性。
+    /// 与 QuickLayout 的叠放容器一致，向父布局报告子元素的最大弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
-        children.reduce(.fixedSize) { result, child in
-            max(result, child.quick_flexibility(for: axis))
-        }
+        ZStackElement(children: children).quick_flexibility(for: axis)
     }
 
-    /// 采用子元素中的最高布局优先级，空集合返回零。
-    func quick_layoutPriority() -> CGFloat {
-        children.map { $0.quick_layoutPriority() }.max() ?? 0
-    }
+    /// 子项优先级由当前算法读取，父布局只使用容器自身的优先级。
+    func quick_layoutPriority() -> CGFloat { 0 }
 
     /// 按显示层级稳定排序后提取视图，使 UIKit 顺序与布局顺序一致。
     func quick_extractViewsIntoArray(_ views: inout [UIView]) {
@@ -356,21 +352,6 @@ private struct LayoutAlgorithmElement<Algorithm: LayoutAlgorithm>: Layout {
     }
 }
 
-/// 包装已经测量的节点，供定位组合复用。
-private struct PrecomputedLayoutElement: Layout {
-    /// 已完成测量的布局节点，供包装层直接复用。
-    let layout: LayoutNode
-
-    /// 直接返回已测量的节点，忽略包装层的新尺寸建议。
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode { layout }
-    /// 以固定尺寸参与父布局，不要求额外伸缩空间。
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    /// 使用默认布局优先级，不额外影响父布局的空间分配。
-    func quick_layoutPriority() -> CGFloat { 0 }
-    /// 不重复提取视图；实际视图由原内容或布局节点管理。
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
-}
-
 /// 将物理位置转换为方向性偏移，避免 RTL 对物理坐标再次镜像。
 private func positioned(
     _ layout: LayoutNode,
@@ -386,7 +367,7 @@ private func positioned(
     }
 
     let offsetChild = OffsetElement(
-        child: PrecomputedLayoutElement(layout: layout),
+        child: PrecomputedLayoutElement(layout),
         offset: CGPoint(x: horizontalOffset, y: origin.y)
     )
         // 避免外层固定框架解析顶部前缘对齐时，子元素的对齐参考线改变此处的物理位置。

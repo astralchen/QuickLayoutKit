@@ -1,5 +1,6 @@
 import UIKit
 import QuickLayout
+import QuickLayoutKitCore
 
 /// ``QuickLayoutButton`` 公开的操作语义角色。
 ///
@@ -345,7 +346,7 @@ open class QuickLayoutButton:
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         quickLayoutEnvironmentState.update(self)
         return withQuickLayoutManagedViewState {
-            withQuickLayoutContainerSize(size) {
+            withQuickLayoutContainerSize(ProposedSize.normalized(size)) {
                 _QuickLayoutViewImplementation.sizeThatFits(
                     self,
                     size: size
@@ -356,12 +357,7 @@ open class QuickLayoutButton:
 
     /// 以无界建议测量内容；完全弹性轴不向 Auto Layout 提供固有长度。
     open override var intrinsicContentSize: CGSize {
-        let measured = sizeThatFits(
-            CGSize(
-                width: CGFloat.greatestFiniteMagnitude,
-                height: CGFloat.greatestFiniteMagnitude
-            )
-        )
+        let measured = sizeThatFits(CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
         return CGSize(
             width: intrinsicDimension(
                 measured.width,

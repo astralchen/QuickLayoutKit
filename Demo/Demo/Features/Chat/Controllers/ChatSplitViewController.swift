@@ -182,12 +182,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         chat.opensWithoutKeyboard = chat.viewIfLoaded?.window == nil
         chat.viewIfLoaded?.endEditing(true)
         compactDetail = true
-        // 在 UIKit 准备列转场前收起标签栏，避免转场快照保留空的玻璃背景。
-        updateTabBarVisibility()
-        if detail.topViewController !== chat {
-            detail.setViewControllers([chat], animated: false)
-        }
-        host?.show(.secondary)
+        showDetail(chat)
         updatePresentation()
         chat.checkVisibleMessages()
     }
@@ -239,7 +234,6 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
 
     override func resignActiveTab() {
         selectedChat?.resignActiveTab()
-        inbox.appTabs?.setTabBarHidden(false, animated: false)
     }
 
     /// 宽栏显示当前选中项和列表开关；窄栏只在详情或搜索中隐藏全局 Tab。
@@ -268,13 +262,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         updateTabBarVisibility()
     }
 
-    private func updateTabBarVisibility() {
-        guard let tabs = inbox.appTabs, tabs.selectedFeature == .chat else { return }
-        // iPad 的详情本身会盖住主列 Tab，返回时主列由 UIKit 重新显示。
-        let hidden = isCollapsed && (inbox.searching || (tabs.padHost == nil && compactDetail))
-        guard tabs.isTabBarHidden != hidden else { return }
-        tabs.setTabBarHidden(hidden, animated: false)
-    }
+    override var hidesTabsInDirectory: Bool { inbox.searching }
 
     override func didChangeColumns() {
         if isCollapsed { compactDetail = selectedChat != nil }

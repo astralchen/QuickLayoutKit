@@ -1,5 +1,19 @@
 import UIKit
 import QuickLayout
+import QuickLayoutKitCore
+
+private extension ProposedSize {
+    /// 只有必需且有界的轴才能覆盖内容测量结果。
+    init(fitting normalizedTarget: CGSize, horizontal: UILayoutPriority, vertical: UILayoutPriority) {
+        self.init(quickLayoutProposal: normalizedTarget)
+        if horizontal != .required { width = nil }
+        if vertical != .required { height = nil }
+    }
+
+    var fittingSize: CGSize {
+        CGSize(width: width ?? .infinity, height: height ?? .infinity)
+    }
+}
 
 /// 使用 QuickLayout 描述内容的集合视图单元格。
 open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
@@ -114,7 +128,7 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
 
     /// 通过统一的 QuickLayout 测量入口计算尺寸，无法测量时使用 UIKit 默认实现。
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        quickLayoutSizeThatFits(size) ?? super.sizeThatFits(size)
+        quickLayoutSizeThatFits(ProposedSize.normalized(size)) ?? super.sizeThatFits(size)
     }
 
     /// 通过子类可重写的测量入口拟合尺寸，并保留集合布局提供的原始属性。
@@ -132,16 +146,16 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
         verticalFittingPriority: UILayoutPriority
     ) -> CGSize {
         // 保留集合布局的 proposal；固定轴与弹性轴由 cell 的 flexibility 统一解析。
-        guard var size = quickLayoutSizeThatFits(targetSize) else {
+        let target = ProposedSize.normalized(targetSize)
+        guard let size = quickLayoutSizeThatFits(target) else {
             return super.systemLayoutSizeFitting(
                 targetSize,
                 withHorizontalFittingPriority: horizontalFittingPriority,
                 verticalFittingPriority: verticalFittingPriority
             )
         }
-        if horizontalFittingPriority == .required { size.width = targetSize.width }
-        if verticalFittingPriority == .required { size.height = targetSize.height }
-        return size
+        return ProposedSize(fitting: target, horizontal: horizontalFittingPriority,
+                            vertical: verticalFittingPriority).replacingUnspecifiedDimensions(by: size)
     }
 
     /// 返回指定轴上显式配置的尺寸弹性。
@@ -176,7 +190,7 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
     /// 读取 UIKit 有效环境后，在宿主状态与容器作用域中测量内容。测量建议先按宿主各轴弹性解析。
     private func quickLayoutSizeThatFits(_ size: CGSize) -> CGSize? {
         quickLayoutEnvironmentState.update(self)
-        let proposedSize = quickLayoutSizeLimit(proposed: size)
+        let proposedSize = quickLayoutSizeLimit(normalized: size)
         return withQuickLayoutManagedViewState {
             withQuickLayoutContainerSize(proposedSize) {
                 _QuickLayoutViewImplementation.sizeThatFits(
@@ -294,7 +308,7 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
 
     /// 通过统一的 QuickLayout 测量入口计算尺寸，无法测量时使用 UIKit 默认实现。
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        quickLayoutSizeThatFits(size) ?? super.sizeThatFits(size)
+        quickLayoutSizeThatFits(ProposedSize.normalized(size)) ?? super.sizeThatFits(size)
     }
 
     /// 按 UIKit fitting 优先级测量内容，无法测量时回退到父类实现。
@@ -303,11 +317,15 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
         withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
         verticalFittingPriority: UILayoutPriority
     ) -> CGSize {
-        quickLayoutSystemFittingSize(
-            targetSize,
-            horizontalFittingPriority: horizontalFittingPriority,
-            verticalFittingPriority: verticalFittingPriority
-        ) ?? super.systemLayoutSizeFitting(
+        let required = ProposedSize(
+            fitting: ProposedSize.normalized(targetSize),
+            horizontal: horizontalFittingPriority,
+            vertical: verticalFittingPriority
+        )
+        if let measured = quickLayoutSizeThatFits(required.fittingSize) {
+            return required.replacingUnspecifiedDimensions(by: measured)
+        }
+        return super.systemLayoutSizeFitting(
             targetSize,
             withHorizontalFittingPriority: horizontalFittingPriority,
             verticalFittingPriority: verticalFittingPriority
@@ -344,33 +362,6 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
                 )
             }
         }
-    }
-
-    /// 仅在 `.required` 轴使用目标长度，其余轴查询理想尺寸；测量后恢复固定轴的目标值。
-    private func quickLayoutSystemFittingSize(
-        _ targetSize: CGSize,
-        horizontalFittingPriority: UILayoutPriority,
-        verticalFittingPriority: UILayoutPriority
-    ) -> CGSize? {
-        let proposedSize = CGSize(
-            width: horizontalFittingPriority == .required
-                ? targetSize.width
-                : .infinity,
-            height: verticalFittingPriority == .required
-                ? targetSize.height
-                : .infinity
-        )
-        guard var measuredSize = quickLayoutSizeThatFits(proposedSize)
-        else {
-            return nil
-        }
-        if horizontalFittingPriority == .required {
-            measuredSize.width = targetSize.width
-        }
-        if verticalFittingPriority == .required {
-            measuredSize.height = targetSize.height
-        }
-        return measuredSize
     }
 }
 
@@ -493,7 +484,7 @@ open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, Ha
 
     /// 通过统一的 QuickLayout 测量入口计算尺寸，无法测量时使用 UIKit 默认实现。
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        quickLayoutSizeThatFits(size) ?? super.sizeThatFits(size)
+        quickLayoutSizeThatFits(ProposedSize.normalized(size)) ?? super.sizeThatFits(size)
     }
 
     /// 按 UIKit fitting 优先级测量内容，无法测量时回退到父类实现。
@@ -502,11 +493,15 @@ open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, Ha
         withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
         verticalFittingPriority: UILayoutPriority
     ) -> CGSize {
-        quickLayoutSystemFittingSize(
-            targetSize,
-            horizontalFittingPriority: horizontalFittingPriority,
-            verticalFittingPriority: verticalFittingPriority
-        ) ?? super.systemLayoutSizeFitting(
+        let required = ProposedSize(
+            fitting: ProposedSize.normalized(targetSize),
+            horizontal: horizontalFittingPriority,
+            vertical: verticalFittingPriority
+        )
+        if let measured = quickLayoutSizeThatFits(required.fittingSize) {
+            return required.replacingUnspecifiedDimensions(by: measured)
+        }
+        return super.systemLayoutSizeFitting(
             targetSize,
             withHorizontalFittingPriority: horizontalFittingPriority,
             verticalFittingPriority: verticalFittingPriority
@@ -552,33 +547,6 @@ open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, Ha
         }) else { return nil }
         measured.width += horizontalInset
         return measured
-    }
-
-    /// 仅在 `.required` 轴使用目标长度，其余轴查询理想尺寸；测量后恢复固定轴的目标值。
-    private func quickLayoutSystemFittingSize(
-        _ targetSize: CGSize,
-        horizontalFittingPriority: UILayoutPriority,
-        verticalFittingPriority: UILayoutPriority
-    ) -> CGSize? {
-        let proposedSize = CGSize(
-            width: horizontalFittingPriority == .required
-                ? targetSize.width
-                : .infinity,
-            height: verticalFittingPriority == .required
-                ? targetSize.height
-                : .infinity
-        )
-        guard var measuredSize = quickLayoutSizeThatFits(proposedSize)
-        else {
-            return nil
-        }
-        if horizontalFittingPriority == .required {
-            measuredSize.width = targetSize.width
-        }
-        if verticalFittingPriority == .required {
-            measuredSize.height = targetSize.height
-        }
-        return measuredSize
     }
 }
 
@@ -694,7 +662,7 @@ open class QuickLayoutCollectionReusableView: UICollectionReusableView, HasBody,
 
     /// 通过统一的 QuickLayout 测量入口计算尺寸，无法测量时使用 UIKit 默认实现。
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        quickLayoutSizeThatFits(size) ?? super.sizeThatFits(size)
+        quickLayoutSizeThatFits(ProposedSize.normalized(size)) ?? super.sizeThatFits(size)
     }
 
     /// 返回适合当前内容尺寸的集合复用视图布局属性。
@@ -743,7 +711,7 @@ open class QuickLayoutCollectionReusableView: UICollectionReusableView, HasBody,
     /// 读取 UIKit 有效环境后，在宿主状态与容器作用域中测量内容。测量建议先按宿主各轴弹性解析。
     private func quickLayoutSizeThatFits(_ size: CGSize) -> CGSize? {
         quickLayoutEnvironmentState.update(self)
-        let proposedSize = quickLayoutSizeLimit(proposed: size)
+        let proposedSize = quickLayoutSizeLimit(normalized: size)
         return withQuickLayoutManagedViewState {
             withQuickLayoutContainerSize(proposedSize) {
                 _QuickLayoutViewImplementation.sizeThatFits(self, size: proposedSize)

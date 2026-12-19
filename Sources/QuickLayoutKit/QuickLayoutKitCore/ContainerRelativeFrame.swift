@@ -125,6 +125,8 @@ private struct ContainerRelativeFrameElement: Layout {
     /// 按容器长度和轴计算框架长度的纯值闭包。
     let length: @Sendable (CGFloat, Axis) -> CGFloat
 
+    func quickInternal_isSpacer() -> Bool { axes.isEmpty && child.quickInternal_isSpacer() }
+
     /// 所选轴采用固定尺寸弹性，其余轴沿用子元素的弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
         axes.contains(axis.axisSet) ? .fixedSize : child.quick_flexibility(for: axis)
@@ -137,6 +139,7 @@ private struct ContainerRelativeFrameElement: Layout {
 
     /// 优先读取最近容器的独立作用域；局部安全区域变化不覆盖容器参照尺寸。
     func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode {
+        guard !axes.isEmpty else { return child.quick_layoutThatFits(proposedSize) }
         let scopedContainerSize = QuickLayoutContainerRelativeFrameContext.containerSize
             ?? QuickLayoutSafeAreaContext.current?.resolvedContainerSize
         let width = resolvedLength(
@@ -182,7 +185,7 @@ private struct ContainerRelativeFrameElement: Layout {
         }
 
         let result = length(containerLength, axis)
-        guard result.isFinite else {
+        guard result.isFinite, result != .greatestFiniteMagnitude else {
             return nil
         }
         return max(0, result)

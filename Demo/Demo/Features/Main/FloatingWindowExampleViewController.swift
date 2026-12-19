@@ -132,7 +132,6 @@ final class FloatingWindowExampleViewController: LocalizedViewController, Floati
         let detail = UIViewController()
         detail.view = makeCover()
         detail.view.isUserInteractionEnabled = true
-        detail.hidesBottomBarWhenPushed = true
         let actionTitle = Localization.text(isFloatingMode ? "floatingWindow.collapsePage" : "floatingExample.back")
         let detailAction = UIAction(title: actionTitle) { [weak self, weak nav, weak detail] _ in
             guard let self, let nav, let detail, nav.topViewController === detail,

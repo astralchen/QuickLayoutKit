@@ -46,6 +46,12 @@ final class LocalizedControlUITests: XCTestCase {
         route.tap()
         let collection = app.collectionViews["uikitLocalization.collection"]
         XCTAssertTrue(collection.waitForExistence(timeout: 5))
+        // 三项及间距共 420 pt。短内容贴靠 leading 的场景需要比内容更宽的视口。
+        if collection.frame.width <= 420 {
+            let original = XCUIDevice.shared.orientation
+            addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
         for (index, language) in ["العربية", "English", "العربية"].enumerated() {
             if index > 0 {
                 app.buttons.matching(identifier: "demo.language.menu").firstMatch.tap()
@@ -112,6 +118,9 @@ final class LocalizedControlUITests: XCTestCase {
             shot.name = "arabic-fixed-\(name)"
             shot.lifetime = .keepAlways
             add(shot)
+            let back = app.navigationBars.buttons["BackButton"].firstMatch
+            if back.isHittable { back.tap() }
+            XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 5))
         }
     }
 

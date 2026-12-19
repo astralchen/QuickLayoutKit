@@ -223,6 +223,8 @@ private struct GeometryScopeElement: @MainActor Layout {
     let container: GeometryContainerValues?
     let anchorID: UUID?
 
+    func quickInternal_isSpacer() -> Bool { child.quickInternal_isSpacer() }
+
     /// 沿用子元素在指定轴上的尺寸弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility { child.quick_flexibility(for: axis) }
     /// 沿用子元素的布局优先级。
@@ -242,9 +244,9 @@ private struct GeometryScopeElement: @MainActor Layout {
         }
         // 先恢复本节点的声明，再应用作用域和后代；候选测量不覆盖已应用的空间与锚点。
         return ZStackElement(children: [
-            GeometryFixedNode(node: LayoutNode(view: commit, dimensions: ElementDimensions(layout.size))),
-            GeometryFixedNode(node: LayoutNode(view: scope.view, dimensions: ElementDimensions(layout.size))),
-            GeometryFixedNode(node: layout),
+            PrecomputedLayoutElement(view: commit, size: layout.size),
+            PrecomputedLayoutElement(view: scope.view, size: layout.size),
+            PrecomputedLayoutElement(layout),
         ], alignment: .topLeading).quick_layoutThatFits(proposedSize)
     }
 
@@ -253,18 +255,4 @@ private struct GeometryScopeElement: @MainActor Layout {
         views.append(scope.view)
         child.quick_extractViewsIntoArray(&views)
     }
-}
-
-/// 包装固定几何节点，不重复执行原始内容的测量。
-private struct GeometryFixedNode: Layout {
-    /// 需要直接复用的已测量节点。
-    let node: LayoutNode
-    /// 以固定尺寸参与父布局，不要求额外伸缩空间。
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    /// 使用默认布局优先级，不额外影响父布局的空间分配。
-    func quick_layoutPriority() -> CGFloat { 0 }
-    /// 直接返回已测量的节点，忽略包装层的新尺寸建议。
-    func quick_layoutThatFits(_ size: CGSize) -> LayoutNode { node }
-    /// 不重复提取视图；实际视图由原内容或布局节点管理。
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
 }

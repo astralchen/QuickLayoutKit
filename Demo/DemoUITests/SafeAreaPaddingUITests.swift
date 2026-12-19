@@ -90,7 +90,7 @@ final class SafeAreaPaddingUITests: XCTestCase {
             case 5: insets = [top + 8, left + (rtl ? 24 : 12), bottom + 20, right + (rtl ? 12 : 24)]
             case 6: insets = [0, left + 16, bottom + 24, right + 16]
             default:
-                let extra: CGFloat = index == 7 ? 20 : index == 8 ? 8 : 0
+                let extra: CGFloat = index == 7 ? 20 : index == 8 ? 8 : -8
                 insets = [0, rtl ? 0 : leading + extra, 0, rtl ? leading + extra : 0]
             }
             let expected = root.inset(by: UIEdgeInsets(top: insets[0], left: insets[1], bottom: insets[2], right: insets[3]))

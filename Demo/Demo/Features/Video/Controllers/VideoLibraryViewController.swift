@@ -60,7 +60,6 @@ final class VideoLibraryViewController: LocalizedQuickLayoutHostingController {
                 self?.pictureInPicturePlayer = player
             }
         }
-        detail.hidesBottomBarWhenPushed = true
         if let section = (splitViewController as? AdaptiveSplitViewController)?.section as? MediaSection {
             section.open(detail)
         } else { navigationController?.pushViewController(detail, animated: true) }

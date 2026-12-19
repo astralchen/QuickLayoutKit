@@ -70,7 +70,7 @@ final class FloatingWindowOverlay: UIView {
         keyboardTrackingView.translatesAutoresizingMaskIntoConstraints = false
         keyboardTrackingView.isHidden = true
         for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification,
-                     UIResponder.keyboardWillHideNotification] {
+                     UIResponder.keyboardWillHideNotification, UIResponder.keyboardDidHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
         }
     }
@@ -80,7 +80,8 @@ final class FloatingWindowOverlay: UIView {
     @objc private func keyboardChanged(_ notification: Notification) {
         guard let sourceWindow else { return }
         if let screen = notification.object as? UIScreen, screen !== sourceWindow.screen { return }
-        let parsed = QuickLayoutKeyboardContext(notification: notification)
+        let parsed = notification.name == UIResponder.keyboardDidHideNotification
+            ? QuickLayoutKeyboardContext.hidden : QuickLayoutKeyboardContext(notification: notification)
         guard let context = parsed ?? (notification.name == UIResponder.keyboardWillHideNotification ? .hidden : nil) else { return }
         keyboardContext = context
         guard window != nil else { return }
@@ -96,9 +97,9 @@ final class FloatingWindowOverlay: UIView {
     }
 
     private var keyboardFrame: CGRect {
-        // iPad 拖动开始和收起都可能发送空的 willChangeFrame。结束通知确认键盘
-        // 已离屏后，独立浮窗上的布局指南仍可能暂存最后一次浮动键盘的位置。
-        if let keyboardContext, !keyboardContext.isVisible, keyboardContext.event != .willChangeFrame { return .null }
+        // 拖动悬浮键盘时，willChangeFrame 和 didChangeFrame 都可能报告零高度。
+        // 只有明确收起时才忽略浮窗布局指南里暂存的键盘位置。
+        if keyboardContext?.event == .willHide { return .null }
         // 拖动期间布局指南逐帧更新，通知只提供起止位置。
         let guide = keyboardLayoutGuide.layoutFrame
         if !guide.isEmpty, guide.width < bounds.width - 1, guide.minY < safeAreaLayoutGuide.layoutFrame.maxY {

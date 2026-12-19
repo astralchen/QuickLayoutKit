@@ -1,3 +1,4 @@
+import QuickLayoutKitCore
 import UIKit
 
 /// 用于选取数值的滑块，默认范围为 0...1，支持连续调节和离散刻度。
@@ -230,7 +231,7 @@ open class QuickLayoutSlider: UIControl {
     /// 接受水平提议，至少给两端滑块各留一份宽度。无界提议返回可用的最小尺寸。
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let minimum = max(Self.nativeMinimumSize.width, 2 * reservedThumbWidth)
-        let width = size.width.isFinite && size.width < .greatestFiniteMagnitude ? max(minimum, size.width) : minimum
+        let width = max(minimum, ProposedSize(uiKitProposal: size).width ?? minimum)
         return CGSize(width: width, height: intrinsicContentSize.height)
     }
 

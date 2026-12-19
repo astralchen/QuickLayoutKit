@@ -273,7 +273,9 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
             sheet.bottomInset = 0
             sheet.presentedView?.accessibilityIdentifier = "video.comment.sheet"
             sheet.detents = [.custom(identifier: "video.comment") { [weak sheet] context in
-                guard let playerHost, let container = sheet?.containerView,
+                // 紧凑高度下，播放器下方的空间可能被停靠键盘完全占满。
+                guard context.containerTraitCollection.verticalSizeClass != .compact,
+                      let playerHost, let container = sheet?.containerView,
                       let window = container.window, playerHost.window === window else {
                     return context.maximumDetentValue
                 }

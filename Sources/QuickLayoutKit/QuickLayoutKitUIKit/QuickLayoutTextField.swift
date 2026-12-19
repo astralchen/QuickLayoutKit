@@ -1,4 +1,5 @@
 import QuickLayout
+import QuickLayoutKitCore
 import UIKit
 
 /// 采用 SwiftUI `TextField(axis: .vertical)` 布局方式的 UIKit 多行输入框。
@@ -334,10 +335,10 @@ open class QuickLayoutTextField: UITextView {
     /// 宽度无上限时采用当前 `bounds.width`。高度先按正文与 `lineLimit` 计算，
     /// 再受传入的有限高度约束。传入无限高度可取得应用行数限制后的完整高度。
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let width = size.width.isFinite && size.width < .greatestFiniteMagnitude
-            ? max(0, size.width) : max(0, bounds.width)
+        let proposal = ProposedSize(uiKitProposal: size)
+        let width = proposal.width ?? max(0, bounds.width)
         let contentHeight = measurement(width: width).height
-        let height = size.height.isFinite ? min(contentHeight, max(0, size.height)) : contentHeight
+        let height = min(contentHeight, proposal.height ?? .infinity)
         return CGSize(width: width, height: height)
     }
 

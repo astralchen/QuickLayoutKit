@@ -23,7 +23,7 @@ package struct GeometryReaderLayout: @MainActor Layout {
 
     /// 每次调用只构建一次内容，子节点只测量一次。没有挂载、frame 写入或业务回调。
     package func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode {
-        let size = CGSize(width: readerLength(proposedSize.width), height: readerLength(proposedSize.height))
+        let size = ProposedSize(quickLayoutProposal: proposedSize).replacingUnspecifiedDimensions()
         let direction = LayoutContext.layoutDirection
         let scopes = GeometryScopeContext.scopes
         let proxy = GeometryProxy(measuring: size, direction: direction, previous: state.latestSnapshot)
@@ -39,11 +39,11 @@ package struct GeometryReaderLayout: @MainActor Layout {
             // 捕获本次测量的应用信息。后续 B 测量不会修改缓存 A 的方向、视图集合或尺寸。
             let commit = GeometryReaderCommit(marker: marker, state: state, views: views,
                                               proxy: proxy, direction: direction, scopes: scopes)
-            var layers: [Element] = [ReaderFixedNode(LayoutNode(view: commit, dimensions: ElementDimensions(size))),
-                                     ReaderFixedNode(LayoutNode(view: marker, dimensions: ElementDimensions(size)))]
+            var layers: [Element] = [PrecomputedLayoutElement(view: commit, size: size),
+                                     PrecomputedLayoutElement(view: marker, size: size)]
             for node in nodes {
                 // 不让内容的 alignment guide 改变 Reader 的顶部前缘放置规则。
-                let child = ReaderFixedNode(node)
+                let child = PrecomputedLayoutElement(node)
                     .defaultPlacementGuides()
                 let layer = FixedFrameElement(child: child, width: size.width, height: size.height,
                                               alignment: .topLeading)
@@ -53,11 +53,6 @@ package struct GeometryReaderLayout: @MainActor Layout {
             return ZStackElement(children: layers, alignment: .topLeading).quick_layoutThatFits(size)
         }
     }
-}
-
-private func readerLength(_ value: CGFloat) -> CGFloat {
-    if value.isNaN || value < 0 { return 0 }
-    return value.isFinite && value != .greatestFiniteMagnitude ? value : 10
 }
 
 /// 唯一挂载的辅助视图是无交互的同级观察标记；它不承载业务子视图。
@@ -156,13 +151,4 @@ private final class GeometryReaderCommit: UIView {
             marker.pendingScopes = scopes
         }
     }
-}
-
-private struct ReaderFixedNode: Layout {
-    let node: LayoutNode
-    init(_ node: LayoutNode) { self.node = node }
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode { node }
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    func quick_layoutPriority() -> CGFloat { 0 }
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
 }

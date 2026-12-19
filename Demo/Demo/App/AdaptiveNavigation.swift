@@ -4,15 +4,55 @@ import UIKit
 
 /// 一个分区始终持有同一对导航栈。切换 Tab 或改变窗口尺寸只改变它们的呈现。
 @MainActor
-class NavigationSection: NSObject, AppTabActivity {
+class NavigationSection: NSObject, AppTabActivity, UINavigationControllerDelegate {
     let list: UINavigationController
     let detail: UINavigationController
     weak var host: AdaptiveSplitViewController?
+    // 切换到惰性加载的分区时，目录可能还没有挂入 UIKit 控制器层级。
+    weak var tabs: AppTabBarController?
     private(set) var restoresDetailInSingleColumn = false
 
     init(list: UINavigationController, placeholder: UIViewController) {
         self.list = list
         detail = UINavigationController(rootViewController: placeholder)
+        super.init()
+        list.delegate = self
+        // 旧系统折叠时 UIKit 会将整个详情导航器压入目录栈。
+        if #unavailable(iOS 18) { detail.hidesBottomBarWhenPushed = true }
+    }
+
+    /// 搜索等临时状态可以在目录可见时收起标签栏。
+    var hidesTabsInDirectory: Bool { false }
+
+    /// 在 UIKit 创建转场快照前收起标签栏。iPad 的 Tab 位于主列内，详情本身会覆盖主列。
+    func showDetail(_ page: UIViewController) {
+        if !(host is PadSplitViewController) { updateTabBarVisibility(showingDetail: true) }
+        if detail.topViewController !== page {
+            detail.setViewControllers([page], animated: false)
+        }
+        host?.show(.secondary)
+    }
+
+    /// 旧系统依赖入栈时的标记。媒体页迁回双栏时清除，避免影响详情列自己的工具栏。
+    func prepareMediaPage(_ page: UIViewController, in navigation: UINavigationController) {
+        if #unavailable(iOS 18) { page.hidesBottomBarWhenPushed = navigation === list }
+    }
+
+    func updateTabBarVisibility(showingDetail: Bool? = nil, animated: Bool = false) {
+        guard let tabs else { return }
+        // 返回目录后仍会保留选中项。以当前导航栈为准，不能用 hasDetail 判断。
+        let inDetail = showingDetail ?? (list.topViewController !== list.viewControllers.first)
+        tabs.applyTabBarVisibility(hidden: isCollapsed && (inDetail || hidesTabsInDirectory),
+                                   for: self, animated: animated)
+    }
+
+    func navigationController(_ navigationController: UINavigationController, willShow page: UIViewController, animated: Bool) {
+        updateTabBarVisibility(showingDetail: page !== list.viewControllers.first, animated: animated)
+    }
+
+    func navigationController(_ navigationController: UINavigationController, didShow page: UIViewController, animated: Bool) {
+        // 交互式返回取消时，按最终显示的页面恢复。
+        updateTabBarVisibility()
     }
 
     var hasDetail: Bool { false }
@@ -79,8 +119,7 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
         // 单栏时恢复上次所在的目录或详情；展开时让目录可见。具体转场由 UIKit 选择。
         if isCollapsed { show(next.restoresDetailInSingleColumn ? next.compactColumn : .primary) }
         else { show(.primary) }
-        next.didChangeColumns()
-        invalidateInterfaceOrientationPolicy()
+        columnsChanged()
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
@@ -152,11 +191,13 @@ class AdaptiveSplitViewController: UISplitViewController, UISplitViewControllerD
     }
     private func columnsChanged() {
         section.didChangeColumns()
+        section.updateTabBarVisibility()
         invalidateInterfaceOrientationPolicy()
     }
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         section.didAppear()
+        section.updateTabBarVisibility()
     }
     func applyLocalization(_ update: LocalizationUpdate) {
         Localization.applyBoundary(update.semanticContentAttribute, to: view)
@@ -228,15 +269,13 @@ extension UIViewController {
 
 /// 单栏时媒体页直接压入列表栈；双栏时在右侧替换内容，栈底表示尚未选择媒体。
 @MainActor
-final class MediaSection: NavigationSection, UINavigationControllerDelegate {
+final class MediaSection: NavigationSection {
     private let empty: MediaPlaceholder
     private weak var selection: UIViewController?
 
     init(tab: AppTab, list: FeatureNavigationController) {
         empty = MediaPlaceholder(tab: tab)
         super.init(list: list, placeholder: empty)
-        list.delegate = self
-        detail.delegate = self
     }
 
     override var compactColumn: UISplitViewController.Column { .primary }
@@ -248,6 +287,7 @@ final class MediaSection: NavigationSection, UINavigationControllerDelegate {
     func open(_ page: UIViewController, animated: Bool = true) {
         guard let host else { return }
         selection = page
+        prepareMediaPage(page, in: isCollapsed ? list : detail)
         if isCollapsed {
             list.loadViewIfNeeded()
             if list.topViewController !== page, let directory = list.viewControllers.first {
@@ -259,7 +299,7 @@ final class MediaSection: NavigationSection, UINavigationControllerDelegate {
             }
             if host.displayMode != .oneBesideSecondary { host.show(.secondary) }
         }
-        updateTabVisibility()
+        updateTabBarVisibility()
     }
 
     override func didChangeColumns() {
@@ -273,36 +313,10 @@ final class MediaSection: NavigationSection, UINavigationControllerDelegate {
                 let media = selection as? MediaColumnMoving
                 media?.isMovingBetweenMediaColumns = true
                 source.setViewControllers(Array(source.viewControllers[..<index]), animated: false)
+                prepareMediaPage(selection, in: destination)
                 destination.setViewControllers([root] + path, animated: false)
                 media?.isMovingBetweenMediaColumns = false
             }
-        }
-        updateTabVisibility()
-    }
-
-    func navigationController(_ navigationController: UINavigationController, willShow page: UIViewController, animated: Bool) {
-        if isCollapsed, navigationController === list {
-            setTabBarHidden(page !== list.viewControllers.first, animated: animated)
-        }
-    }
-
-    func navigationController(_ navigationController: UINavigationController, didShow page: UIViewController, animated: Bool) {
-        updateTabVisibility()
-    }
-
-    override func resignActiveTab() {
-        super.resignActiveTab()
-        if #available(iOS 18, *) { list.appTabs?.setTabBarHidden(false, animated: false) }
-    }
-
-    private func updateTabVisibility() {
-        setTabBarHidden(isCollapsed && hasDetail, animated: false)
-    }
-
-    private func setTabBarHidden(_ hidden: Bool, animated: Bool) {
-        if #available(iOS 18, *), let tabs = list.appTabs, tabs.sections[tabs.selectedFeature] === self,
-           tabs.isTabBarHidden != hidden {
-            tabs.setTabBarHidden(hidden, animated: animated)
         }
     }
 }

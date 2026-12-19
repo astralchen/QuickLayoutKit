@@ -76,10 +76,9 @@ extension Element {
         let lower = max(length(absolute.min) ?? 0, points(ratio.min) ?? 0)
         let upper = min(length(absolute.max) ?? available, points(ratio.max) ?? available)
         var ideal = length(absolute.ideal) ?? points(ratio.ideal)
-        if _layoutValue(for: FixedKey.self).contains(axis == .horizontal ? .horizontal : .vertical) {
-            let size = axis == .horizontal ? CGSize(width: .infinity, height: proposal.height)
-                : CGSize(width: proposal.width, height: .infinity)
-            let measured = quick_layoutThatFits(size).size
+        let selectedAxis: AxisSet = axis == .horizontal ? .horizontal : .vertical
+        if _layoutValue(for: FixedKey.self).contains(selectedAxis) {
+            let measured = fixedSize(axis: selectedAxis).quick_layoutThatFits(proposal).size
             ideal = length(axis == .horizontal ? measured.width : measured.height) ?? ideal
         }
         return ArrangementRange(min: lower, ideal: ideal, max: max(lower, upper))

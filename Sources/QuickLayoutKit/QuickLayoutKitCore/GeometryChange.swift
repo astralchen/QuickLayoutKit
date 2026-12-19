@@ -524,6 +524,8 @@ where Value: Equatable & Sendable {
     let transform: @Sendable (GeometryProxy) -> Value
     let action: (Value?, Value) -> Void
 
+    func quickInternal_isSpacer() -> Bool { child.quickInternal_isSpacer() }
+
     /// 沿用子元素在指定轴上的尺寸弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
         child.quick_flexibility(for: axis)
@@ -546,12 +548,9 @@ where Value: Equatable & Sendable {
         }
         return ZStackElement(
             children: [
-                GeometryPrecomputedLayoutElement(layout: childLayout),
-                GeometryPrecomputedLayoutElement(layout: LayoutNode(view: commit, dimensions: ElementDimensions(childLayout.size))),
-                GeometryObserverLayoutElement(
-                    view: state.observerView,
-                    size: childLayout.size
-                ),
+                PrecomputedLayoutElement(childLayout),
+                PrecomputedLayoutElement(view: commit, size: childLayout.size),
+                PrecomputedLayoutElement(view: state.observerView, size: childLayout.size),
             ],
             alignment: .topLeading
         )
@@ -566,45 +565,6 @@ where Value: Equatable & Sendable {
             views.append(observer)
         }
     }
-}
-
-/// 保存内容的测量结果，避免观察包装层重复测量。
-private struct GeometryPrecomputedLayoutElement: Layout {
-
-    /// 已完成测量的布局节点，供包装层直接复用。
-    let layout: LayoutNode
-
-    /// 以固定尺寸参与父布局，不要求额外伸缩空间。
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    /// 使用默认布局优先级，不额外影响父布局的空间分配。
-    func quick_layoutPriority() -> CGFloat { 0 }
-    /// 直接返回已测量的节点，忽略包装层的新尺寸建议。
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode { layout }
-    /// 不重复提取视图；实际视图由原内容或布局节点管理。
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
-}
-
-/// 以内容尺寸创建观察节点，使观察矩形与内容边界一致。
-@MainActor
-private struct GeometryObserverLayoutElement: @MainActor Layout {
-
-    /// 实际接收布局应用的观察视图。
-    let view: GeometryObserverView
-    /// 当前内容测量得到的观察尺寸。
-    let size: CGSize
-
-    /// 以固定尺寸参与父布局，不要求额外伸缩空间。
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    /// 使用默认布局优先级，不额外影响父布局的空间分配。
-    func quick_layoutPriority() -> CGFloat { 0 }
-
-    /// 生成包含观察视图与已测量尺寸的布局节点。
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode {
-        LayoutNode(view: view, dimensions: ElementDimensions(size))
-    }
-
-    /// 不重复提取视图；实际视图由原内容或布局节点管理。
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
 }
 
 /// 提取第一个实际内容视图作为观察身份，跳过框架内部标记视图。

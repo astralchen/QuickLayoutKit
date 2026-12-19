@@ -21,7 +21,7 @@ public func ContainerRelativeSize(
 /// 按轴自定义相对于当前声明容器尺寸的上限。
 ///
 /// 每次测量对所选轴分别调用一次 length，参数为参照容器收到的建议长度和当前轴。
-/// 无界建议也会传入闭包，以便返回有限上限；负数结果使用 0，NaN 和正无穷表示无界。
+/// 无界建议也会传入闭包，以便返回有限上限；有限负数归零，非有限值表示无界。
 /// 未选择的轴继承外层上限；空集合不调用闭包，也不建立新参照容器。
 /// 闭包应无副作用；布局系统可以进行多次测量，但内容只在构建时生成一次。
 /// 声明透传内容的尺寸弹性；父布局重新测量时，使用当次建议长度重新计算上限。
@@ -43,7 +43,7 @@ public func ContainerRelativeSize(
 ///
 /// 每次测量调用一次 maxSize，接收此声明收到的完整建议尺寸，只应用所选轴的结果。
 /// 未选轴继承外层上限；空轴集合不调用闭包，也不改变后代的参照容器。
-/// 输入可以无界；结果逐轴将负数归零，NaN 和正无穷视为无界。
+/// 输入可以无界；结果逐轴将有限负数归零，非有限值视为无界。
 /// 闭包应无副作用；内容只在构建时生成一次。
 /// 声明透传内容的尺寸弹性；父布局重新测量时，使用当次建议尺寸重新计算上限。
 ///
@@ -100,6 +100,8 @@ private struct ContainerRelativeSizeElement: Layout, _LayoutValueProvidingElemen
     /// 沿用子元素的布局优先级。
     func quick_layoutPriority() -> CGFloat { child.quick_layoutPriority() }
 
+    func quickInternal_isSpacer() -> Bool { child.quickInternal_isSpacer() }
+
     /// 沿用子元素在指定轴上的尺寸弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
         child.quick_flexibility(for: axis)
@@ -129,9 +131,9 @@ private enum ContainerRelativeSizeCalculation {
     }
 }
 
-/// 将 `NaN` 视为无界、负数归零，并保留正无穷上限。
+/// 与 ConstrainedSizeElement 一致，非有限上限不参与逐轴取小。
 private func normalizedLimit(_ value: CGFloat) -> CGFloat {
-    value.isNaN ? .infinity : max(0, value)
+    value.isFinite ? ProposedSize.normalized(value) : .infinity
 }
 
 /// 嵌套测量结束后自动恢复外层尺寸，各次测量之间不保留临时状态。
@@ -160,7 +162,7 @@ public extension Element {
     ///
     /// 参照最近显式 ContainerRelativeSize 声明收到的尺寸，或最近 QuickLayoutKit 宿主
     /// 的容器尺寸；没有容器时使用父布局建议尺寸。结果仍受显式容器的上限和可用空间约束。
-    /// 无界长度也会传入闭包；负数结果使用 0，NaN 和正无穷表示无界。
+    /// 无界长度也会传入闭包；有限负数归零，非有限值表示无界。
     /// 每次测量对每个所选轴调用一次；空轴集合不调用。闭包应无副作用。
     ///
     /// - Parameters:
@@ -179,7 +181,7 @@ public extension Element {
     /// 参照最近显式声明的完整尺寸；没有声明时使用最近宿主尺寸，再回退到父布局建议。
     /// 宽高不会混合不同层级的容器。每次测量调用一次
     /// maxSize，只应用所选轴的结果，并受显式容器上限和父布局可用空间约束。
-    /// 空轴集合不调用闭包。输入可包含无界长度；负结果归零，`NaN` 和正无穷视为无界。
+    /// 空轴集合不调用闭包。输入可包含无界长度；有限负数归零，非有限值视为无界。
     /// 闭包应无副作用。
     ///
     /// - Parameters:
@@ -227,16 +229,13 @@ private struct ContainerRelativeSizeModifierElement: Layout, _LayoutValueProvidi
         } else if explicitContainer != nil {
             limits = inherited
         } else {
-            limits = CGSize(width: normalizedLimit(reference.width), height: normalizedLimit(reference.height))
+            limits = reference
         }
-        return child.quick_layoutThatFits(CGSize(
-            width: axes.contains(.horizontal)
-                ? min(proposedSize.width, limits.width)
-                : proposedSize.width,
-            height: axes.contains(.vertical)
-                ? min(proposedSize.height, limits.height)
-                : proposedSize.height
-        ))
+        return ConstrainedSizeElement(
+            child: child,
+            maxWidth: axes.contains(.horizontal) ? limits.width : nil,
+            maxHeight: axes.contains(.vertical) ? limits.height : nil
+        ).quick_layoutThatFits(proposedSize)
     }
 
     /// 将视图提取转交给子元素，不引入额外 UIKit 视图。
@@ -247,9 +246,10 @@ private struct ContainerRelativeSizeModifierElement: Layout, _LayoutValueProvidi
     /// 沿用子元素的布局优先级。
     func quick_layoutPriority() -> CGFloat { child.quick_layoutPriority() }
 
-    /// 受限轴允许部分伸缩，其余轴保留子元素的尺寸弹性。
+    func quickInternal_isSpacer() -> Bool { axes.isEmpty && child.quickInternal_isSpacer() }
+
+    /// 上限只收紧尺寸建议，与 QuickLayout 的 ConstrainedSizeElement 一样保留子元素的弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
-        axes.contains(axis == .horizontal ? .horizontal : .vertical)
-            ? .partial : child.quick_flexibility(for: axis)
+        child.quick_flexibility(for: axis)
     }
 }

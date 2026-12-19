@@ -8,7 +8,7 @@ extension ApplicationTests {
     /// QuickLayout's infinite proposal requests the ideal size (SwiftUI nil).
     /// Compare the layout subview directly, rather than UIHostingController's
     /// own unspecified-size conversion or a window's safe-area adjustments.
-    @Test func scrollSizingMatchesSwiftUIProposalsAndContainers() {
+    @Test func scrollSizingUsesQuickLayoutStackSpacingAndSwiftUIViewportProposals() {
         var comparisons = 0
         for horizontal in [false, true] {
             for content in ScrollSizingContent.allCases {
@@ -16,7 +16,8 @@ extension ApplicationTests {
                     let reference = scrollSizingReference(horizontal, content, container)
                     let actual = scrollSizingElement(horizontal, content, container)
                     for proposal in scrollSizingProposals {
-                        let expected = scrollSizingMeasure(reference, proposal)
+                        let expected = emptyScrollStackSize(horizontal, content, container, proposal)
+                            ?? scrollSizingMeasure(reference, proposal)
                         let size = actual.quick_layoutThatFits(proposal).size
                         #expect(abs(size.width - expected.width) < 0.5,
                                 "width: horizontal=\(horizontal), \(content), \(container), \(proposal): \(size) != \(expected)")
@@ -113,6 +114,29 @@ private enum ScrollSizingContainer: CaseIterable {
     case direct, vstack, hstack, zstack, padding, fixedFrame, flexibleFrame
     case fixedSize, fixedWidth, fixedHeight, nestedSameAxis, nestedOppositeAxis
     case vstackSibling, hstackSibling, vstackFlexibleSibling, hstackFlexibleSibling
+}
+
+// An empty viewport has a fixed cross axis. QuickLayout decides whether a zero-size
+// child participates in spacing, including when the sibling is flexible.
+@MainActor
+private func emptyScrollStackSize(_ horizontal: Bool, _ content: ScrollSizingContent,
+                                  _ container: ScrollSizingContainer, _ proposal: CGSize) -> CGSize? {
+    guard content == .empty else { return nil }
+    let sibling: any Element
+    switch (horizontal, container) {
+    case (true, .vstackSibling), (false, .hstackSibling):
+        sibling = UIView().frame(width: 20, height: 30)
+    case (true, .vstackFlexibleSibling), (false, .hstackFlexibleSibling):
+        sibling = UIView()
+    default:
+        return nil
+    }
+    let viewport = EmptyLayout().frame(width: horizontal ? proposal.width : 0,
+                                       height: horizontal ? 0 : proposal.height)
+    let stack = horizontal
+        ? StackElement.verticalStack(children: [viewport, sibling], spacing: 8, alignment: .center)
+        : StackElement.horizontalStack(children: [viewport, sibling], spacing: 8, alignment: .center)
+    return stack.quick_layoutThatFits(proposal).size
 }
 
 @MainActor

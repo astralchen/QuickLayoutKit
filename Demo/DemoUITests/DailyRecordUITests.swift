@@ -26,7 +26,8 @@ final class DailyRecordUITests: XCTestCase {
         formatter.setLocalizedDateFormatFromTemplate("yyyyMMMMdEEEE")
         XCTAssertEqual(date.label, formatter.string(from: Date()))
         XCTAssertTrue(app.otherElements["dailyRecord.session"].exists)
-        XCTAssertEqual(app.staticTexts.matching(identifier: "dailyRecord.duration").allElementsBoundByIndex.last?.label, "32 min 24 sec")
+        let duration = app.otherElements["dailyRecord.sheet"].staticTexts["dailyRecord.duration"]
+        XCTAssertEqual(duration.label, "32 min 24 sec")
         capture(app, "Daily record at medium detent")
         app.buttons["dailyRecord.close"].tap()
         XCTAssertTrue(open.waitForExistence(timeout: 5))
@@ -36,7 +37,7 @@ final class DailyRecordUITests: XCTestCase {
         XCTAssertTrue(date.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["No records for this day"].exists)
         XCTAssertFalse(app.otherElements["dailyRecord.session"].exists)
-        XCTAssertEqual(app.staticTexts.matching(identifier: "dailyRecord.duration").allElementsBoundByIndex.last?.label, "0 min")
+        XCTAssertEqual(duration.label, "0 min")
         capture(app, "Empty daily record")
         app.buttons["dailyRecord.close"].tap()
     }

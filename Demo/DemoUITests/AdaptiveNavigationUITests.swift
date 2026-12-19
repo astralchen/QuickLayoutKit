@@ -1,6 +1,28 @@
 import XCTest
 import UIKit
 
+extension XCUIApplication {
+    /// iPad 分别记住横竖屏窗口尺寸，运行宽屏用例前在目标方向恢复最大化。
+    @MainActor func maximizeDemoWindowIfNeeded() {
+        guard #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let window = windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        let screen = XCUIScreen.main.screenshot().image.size
+        func fillsScreen() -> Bool {
+            let size = window.frame.size
+            return size.width >= screen.width - 30 && size.height >= screen.height - 30
+        }
+        guard !fillsScreen() else { return }
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        system.buttons["window-controls:com.sondra.Demo"].tap()
+        let zoom = system.buttons["Zoom-button"].firstMatch
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5))
+        zoom.tap()
+        let maximized = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in fillsScreen() }, object: window)
+        XCTAssertEqual(XCTWaiter.wait(for: [maximized], timeout: 10), .completed)
+    }
+}
+
 /// 在 iPad 和 iPhone 上运行同一组用例，验证双栏与原生返回导航。
 final class AdaptiveNavigationUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -65,25 +87,33 @@ final class AdaptiveNavigationUITests: XCTestCase {
         waitFor(app) { film.isHittable && videoTab.isHittable }
     }
 
+    @MainActor func testSingleColumnExampleEdgeSwipeCancellationAndReturn() throws {
+        let app = launch()
+        // 使用目录首项，确保手势前后都能直接检查同一行的可点击状态。
+        try checkEdgeSwipe(in: app, tab: app.buttons["app.tab.examples"].firstMatch,
+                           entry: app.cells["demo.safeAreaPadding.title"].firstMatch,
+                           detail: app.buttons["safeAreaPadding.scenario"].firstMatch)
+    }
+
     @MainActor func testSingleColumnRoomEdgeSwipeCancellationAndReturn() throws {
         let app = launch()
         let tab = app.buttons["app.tab.voiceRoom"].firstMatch
         tab.tap()
-        try checkMediaEdgeSwipe(in: app, tab: tab,
-                                entry: app.buttons["liveRoom.lobby.join.9527"].firstMatch,
-                                detail: app.buttons["liveRoom.room.avatar.button"].firstMatch)
+        try checkEdgeSwipe(in: app, tab: tab,
+                           entry: app.buttons["liveRoom.lobby.join.9527"].firstMatch,
+                           detail: app.buttons["liveRoom.room.avatar.button"].firstMatch)
     }
 
     @MainActor func testSingleColumnVideoEdgeSwipeCancellationAndReturn() throws {
         let app = launch()
         let tab = app.buttons["app.tab.video"].firstMatch
         tab.tap()
-        try checkMediaEdgeSwipe(in: app, tab: tab, entry: app.cells["video.card.sintel"].firstMatch,
-                                detail: app.collectionViews["video.details.scroll"].staticTexts["Sintel"].firstMatch)
+        try checkEdgeSwipe(in: app, tab: tab, entry: app.cells["video.card.sintel"].firstMatch,
+                           detail: app.collectionViews["video.details.scroll"].staticTexts["Sintel"].firstMatch)
     }
 
-    @MainActor private func checkMediaEdgeSwipe(in app: XCUIApplication, tab: XCUIElement,
-                                               entry: XCUIElement, detail: XCUIElement) throws {
+    @MainActor private func checkEdgeSwipe(in app: XCUIApplication, tab: XCUIElement,
+                                          entry: XCUIElement, detail: XCUIElement) throws {
         let window = app.windows.containing(.button, identifier: tab.identifier).firstMatch
         let frame = window.frame
         try XCTSkipIf(frame.width > frame.height && frame.height >= 500 && frame.width >= 760,
@@ -93,6 +123,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
         func visible(_ element: XCUIElement) -> Bool { element.exists && element.isHittable }
         XCTAssertTrue(detail.waitForExistence(timeout: 30))
         XCTAssertFalse(visible(entry))
+        XCTAssertFalse(visible(tab))
         let originalLabel = detail.label
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let appFrame = app.frame
@@ -154,27 +185,29 @@ final class AdaptiveNavigationUITests: XCTestCase {
         let originalOrientation = device.orientation
         defer { device.orientation = originalOrientation }
         let app = try launchWideMediaWindow()
-        app.buttons["app.tab.video"].firstMatch.tap()
+        let videoTab = app.buttons["app.tab.video"].firstMatch
+        videoTab.tap()
         let library = app.collectionViews["video.shelf.featured"].firstMatch
-        let player = app.otherElements["video.player"].firstMatch
         let play = app.buttons["playback.play"].firstMatch
         let back = app.buttons["video.action.back"].firstMatch
-        func revealControls() {
-            if !play.isHittable { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            XCTAssertTrue(play.isHittable)
-        }
         for (id, title) in [("sintel", "Sintel"), ("bunny", "Big Buck Bunny")] {
             library.cells["video.card." + id].firstMatch.tap()
             let details = app.collectionViews["video.details.scroll"].firstMatch
             XCTAssertTrue(details.staticTexts[title].firstMatch.waitForExistence(timeout: 5))
-            revealControls()
+            XCTAssertFalse(back.exists)
+            // 离开视频 Tab 会暂停播放。返回同一详情后再检查整层控件，避免自动隐藏造成假阴性。
+            app.buttons["app.tab.examples"].firstMatch.tap()
+            videoTab.tap()
+            XCTAssertTrue(details.staticTexts[title].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(play.isHittable)
             XCTAssertFalse(back.exists)
         }
 
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         device.orientation = .portrait
-        revealControls()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.isHittable)
+        XCTAssertTrue(back.isHittable)
         back.tap()
         XCTAssertTrue(library.cells["video.card.bunny"].firstMatch.isHittable)
     }
@@ -193,10 +226,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
             return screen.width > screen.height
         }
         let appWindow = app.windows.firstMatch
-        if appWindow.frame.width < 760 || appWindow.frame.width <= appWindow.frame.height {
-            system.buttons["window-controls:com.sondra.Demo"].tap()
-            system.buttons["Zoom-button"].firstMatch.tap()
-        }
+        app.maximizeDemoWindowIfNeeded()
         waitFor(app) { appWindow.frame.width >= 760 && appWindow.frame.width > appWindow.frame.height }
         let search = app.searchFields.firstMatch
         search.tap()
@@ -276,17 +306,9 @@ final class AdaptiveNavigationUITests: XCTestCase {
         guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPadOS 26 system window controls") }
         let app = launch()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        func zoom() {
-            system.buttons["window-controls:com.sondra.Demo"].tap()
-            let button = system.buttons["Zoom-button"].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 5))
-            button.tap()
-        }
-        if app.windows.firstMatch.frame.width < system.windows.firstMatch.frame.width - 30 {
-            zoom()
-        }
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
+        app.maximizeDemoWindowIfNeeded()
         waitFor(app) { app.windows.firstMatch.frame.width > 1000 }
         let full = app.windows.firstMatch.frame
         let search = app.searchFields.firstMatch
@@ -296,17 +318,21 @@ final class AdaptiveNavigationUITests: XCTestCase {
         app.cells["demo.counter.title"].tap()
         let increment = app.buttons["counter.increment"]
         func revealControls() {
+            // 单栏重新进入详情时目录的 Tab 栏随转场消失，不能跨两次快照读取 exists 和 frame。
+            XCTAssertTrue(increment.waitForExistence(timeout: 5))
+            func overlapsTabBar() -> Bool {
+                // 双栏时 Tab 栏只占目录列，纵坐标重叠不代表它遮挡了详情列的按钮。
+                let button = increment.frame
+                guard let tabs = app.tabBars.allElementsBoundByIndex.first,
+                      let frame = try? tabs.snapshot().frame else { return false }
+                return frame.intersects(button)
+            }
             for _ in 0..<5 {
-                let bottomTabs = app.tabBars.firstMatch
-                let covered = bottomTabs.exists && bottomTabs.frame.minY > increment.frame.minY && increment.frame.maxY > bottomTabs.frame.minY
-                if increment.isHittable && !covered { break }
+                if increment.isHittable && !overlapsTabBar() { break }
                 app.scrollViews.firstMatch.swipeUp()
             }
             XCTAssertTrue(increment.isHittable)
-            let tabs = app.tabBars.firstMatch
-            if tabs.exists && tabs.frame.minY > increment.frame.minY {
-                XCTAssertLessThanOrEqual(increment.frame.maxY, tabs.frame.minY)
-            }
+            XCTAssertFalse(overlapsTabBar(), "计数按钮不能被 Tab 栏遮挡")
         }
         revealControls()
         increment.tap()
@@ -338,7 +364,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
                 XCTAssertTrue(count.exists, "返回目录再进入必须复用详情状态")
             }
         }
-        if app.windows.firstMatch.frame.width < full.width - 30 { zoom() }
+        app.maximizeDemoWindowIfNeeded()
         waitFor(app) { app.windows.firstMatch.frame.width == full.width }
         revealControls()
         XCTAssertTrue(count.exists)
@@ -448,31 +474,34 @@ final class AdaptiveNavigationUITests: XCTestCase {
         guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPadOS 26 system window controls") }
         let app = launch()
         defer { XCUIDevice.shared.orientation = .portrait }
-        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        if app.windows.firstMatch.frame.width < system.windows.firstMatch.frame.width - 30 {
-            system.buttons["window-controls:com.sondra.Demo"].tap()
-            system.buttons["Zoom-button"].firstMatch.tap()
-        }
         XCUIDevice.shared.orientation = .landscapeLeft
+        app.maximizeDemoWindowIfNeeded()
         waitFor(app) { app.windows.firstMatch.frame.width > 1000 }
         let frame = app.windows.firstMatch.frame
         let origin = system.coordinate(withNormalizedOffset: .zero)
-        origin.withOffset(CGVector(dx: frame.maxX - 8, dy: frame.maxY - 8))
-            .press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: frame.midX, dy: frame.midY)), withVelocity: .slow, thenHoldForDuration: 0.2)
-        system.buttons["window-controls:com.sondra.Demo"].tap()
-        system.buttons["Zoom-button"].firstMatch.press(forDuration: 1)
-        system.buttons.containing(.image, identifier: "inset.filled.lefthalf.righthalf.rectangle").firstMatch.tap()
-        let settingsIcons = system.icons.matching(NSPredicate(format: "identifier IN %@", ["设置", "Settings"]))
-        XCTAssertTrue(settingsIcons.firstMatch.waitForExistence(timeout: 5))
-        guard let settingsIcon = settingsIcons.allElementsBoundByIndex.first(where: \.isHittable) else { return XCTFail("设置图标不可点击") }
-        settingsIcon.tap()
+        // 系统会为每个应用恢复上次的窗口大小，分别指定两个窗口的位置。
+        func tile(_ target: XCUIApplication, bundleID: String, symbol: String) {
+            let window = target.windows.firstMatch
+            XCTAssertTrue(window.waitForExistence(timeout: 5))
+            if window.frame.width >= frame.width - 30 {
+                origin.withOffset(CGVector(dx: frame.maxX - 8, dy: frame.maxY - 8))
+                    .press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: frame.midX, dy: frame.midY)), withVelocity: .slow, thenHoldForDuration: 0.2)
+                waitFor(target) { window.frame.width < frame.width - 30 }
+            }
+            system.buttons["window-controls:\(bundleID)"].tap()
+            system.buttons["Zoom-button"].firstMatch.press(forDuration: 1)
+            system.buttons.containing(.image, identifier: symbol).firstMatch.tap()
+        }
+        tile(app, bundleID: "com.sondra.Demo", symbol: "inset.filled.lefthalf.rectangle")
         waitFor(app) { app.windows.firstMatch.frame.minX >= 0 && app.windows.firstMatch.frame.width < 800 }
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.launch()
+        defer { settings.terminate() }
+        tile(settings, bundleID: "com.apple.Preferences", symbol: "inset.filled.righthalf.rectangle")
         // 第二个应用由系统管理；只验证真实窗口，不假定“设置”内部使用 UITableView。
         XCTAssertTrue(system.otherElements["card:com.apple.Preferences:sceneID:com.apple.Preferences-default"].exists)
-        XCTAssertTrue(settings.windows.firstMatch.waitForExistence(timeout: 5))
-        let right = settings.windows.firstMatch.frame
-        XCTAssertGreaterThanOrEqual(right.minX, app.windows.firstMatch.frame.maxX)
+        waitFor(app) { settings.windows.firstMatch.frame.minX >= app.windows.firstMatch.frame.maxX }
         let search = app.searchFields.firstMatch
         search.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -492,7 +521,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
             let other = settings.windows.firstMatch.frame
             let divider = (before.maxX + other.minX) / 2
             origin.withOffset(CGVector(dx: divider, dy: before.midY))
-                .press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: system.windows.firstMatch.frame.width * fraction, dy: before.midY)), withVelocity: .slow, thenHoldForDuration: 0.2)
+                .press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: frame.width * fraction, dy: before.midY)), withVelocity: .slow, thenHoldForDuration: 0.2)
             waitFor(app) { abs(app.windows.firstMatch.frame.width - before.width) > 20 }
             XCTAssertTrue(count.exists)
             print("SYSTEM_TILE \(before) -> \(app.windows.firstMatch.frame)")
@@ -502,18 +531,25 @@ final class AdaptiveNavigationUITests: XCTestCase {
         XCTAssertTrue(count.waitForExistence(timeout: 5))
         capture(app, "system-two-apps-portrait")
         XCUIDevice.shared.orientation = .landscapeLeft
-        system.buttons["window-controls:com.sondra.Demo"].tap()
-        system.buttons["Zoom-button"].firstMatch.tap()
+        app.maximizeDemoWindowIfNeeded()
         waitFor(app) { app.windows.firstMatch.frame.width > 1000 }
         XCTAssertTrue(count.exists)
-        app.buttons["Hide Sidebar"].tap()
-        waitFor(app) { !app.cells["demo.counter.title"].isHittable }
+        let route = app.cells["demo.counter.title"]
+        waitFor(app) { route.isHittable }
+        // .automatic 下 UIKit 可能不提供边栏按钮，此时通过旋转折叠和展开目录。
+        let hide = app.buttons["Hide Sidebar"]
+        let useButton = hide.exists && hide.isHittable
+        if useButton { hide.tap() }
+        else { XCUIDevice.shared.orientation = .portrait }
+        waitFor(app) { !route.exists || !route.isHittable }
         XCTAssertTrue(count.exists)
-        app.buttons["Show Sidebar"].tap()
-        waitFor(app) { app.cells["demo.counter.title"].isHittable }
+        if useButton { app.buttons["Show Sidebar"].tap() }
+        else { XCUIDevice.shared.orientation = .landscapeLeft }
+        waitFor(app) { route.exists && route.isHittable }
+        XCTAssertTrue(route.isSelected)
+        XCTAssertTrue(app.buttons["app.tab.examples"].firstMatch.isHittable)
         XCTAssertEqual(search.value as? String, "Counter")
         XCTAssertTrue(count.exists)
-        settings.terminate()
         capture(app, "system-tiling-restored")
     }
 
@@ -678,13 +714,21 @@ final class AdaptiveNavigationUITests: XCTestCase {
         XCTAssertTrue(increment.isHittable)
         increment.tap()
         XCTAssertFalse(route.exists && route.isHittable, "竖向单栏应显示所选详情")
+        let examples = app.buttons["app.tab.examples"].firstMatch
+        XCTAssertFalse(examples.exists && examples.isHittable)
         capture(app, "navigation-portrait")
         XCUIDevice.shared.orientation = .landscapeLeft
+        app.maximizeDemoWindowIfNeeded()
         waitFor(app) { app.frame.width > app.frame.height && app.navigationBars["Counter"].exists }
-        app.buttons.matching(identifier: "app.tab.voiceRoom").firstMatch.tap()
-        XCTAssertTrue(app.buttons["liveRoom.lobby.join.9527"].waitForExistence(timeout: 5))
-        app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
-        XCTAssertTrue(increment.waitForExistence(timeout: 5))
+        if route.exists && route.isHittable {
+            XCTAssertTrue(examples.isHittable)
+            app.buttons["app.tab.voiceRoom"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["liveRoom.lobby.join.9527"].waitForExistence(timeout: 5))
+            examples.tap()
+            XCTAssertTrue(increment.waitForExistence(timeout: 5))
+        } else {
+            XCTAssertFalse(examples.exists && examples.isHittable)
+        }
         // 矮窗口中详情按设计滚动；验证按钮可滚动到达，而非要求所有内容同时可见。
         for _ in 0..<3 where !increment.isHittable {
             app.scrollViews.firstMatch.swipeUp()
@@ -701,10 +745,12 @@ final class AdaptiveNavigationUITests: XCTestCase {
             app.navigationBars.buttons.firstMatch.tap()
             XCTAssertTrue(route.waitForExistence(timeout: 5))
             XCTAssertTrue(route.isHittable)
+            XCTAssertTrue(examples.isHittable)
             XCTAssertEqual(search.value as? String, "Counter")
             route.tap()
             XCTAssertTrue(increment.waitForExistence(timeout: 5))
             XCTAssertTrue(increment.isHittable)
+            XCTAssertFalse(examples.exists && examples.isHittable)
             capture(app, "navigation-return-and-reopen")
         }
     }
@@ -743,6 +789,7 @@ final class AdaptiveNavigationUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en-US",
                                 "-imessage-basic-history"]
         app.launch()
+        app.maximizeDemoWindowIfNeeded()
         return app
     }
 

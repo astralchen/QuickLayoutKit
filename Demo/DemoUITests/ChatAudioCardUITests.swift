@@ -244,18 +244,28 @@ final class ChatAudioCardUITests: XCTestCase {
         draft.lifetime = .keepAlways
         add(draft)
         app.buttons["imessage.composer.send"].tap()
-        let alpha = app.otherElements["Alpha"]
-        let beta = app.otherElements["Beta"]
-        let gamma = app.otherElements["Gamma"]
-        XCTAssertTrue(alpha.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(beta.exists)
-        XCTAssertTrue(gamma.exists)
-        let cards = app.buttons.matching(identifier: "imessage.attachment.link.card").allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
-        XCTAssertEqual(cards.count, 2)
-        XCTAssertLessThan(alpha.frame.maxY, cards[0].frame.minY)
-        XCTAssertLessThan(cards[0].frame.maxY, beta.frame.minY)
-        XCTAssertLessThan(beta.frame.maxY, cards[1].frame.minY)
-        XCTAssertLessThan(cards[1].frame.maxY, gamma.frame.minY)
+        XCTAssertTrue(app.otherElements["Gamma"].waitForExistence(timeout: 10))
+        // 回复到达时列表会滚动，必须在同一个快照内比较这五条发出消息的位置。
+        let timeline = try app.collectionViews["imessage.timeline"].snapshot()
+        var messages: [String: CGRect] = [:]
+        func collect(_ item: XCUIElementSnapshot) {
+            if item.elementType == .other, ["Alpha", "Beta", "Gamma"].contains(item.label) {
+                messages[item.label] = item.frame
+            } else if item.identifier == "imessage.attachment.link.card", item.frame.midX > timeline.frame.midX {
+                // 中文会话的发送卡片在右侧，左侧模拟回复可能带有相同链接。
+                for host in ["first.invalid", "second.invalid"] where item.label.contains(host) {
+                    messages[host] = item.frame
+                }
+            }
+            item.children.forEach { collect($0) }
+        }
+        collect(timeline)
+        let frames = try ["Alpha", "first.invalid", "Beta", "second.invalid", "Gamma"].map {
+            try XCTUnwrap(messages[$0], $0)
+        }
+        for (before, after) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThan(before.maxY, after.minY)
+        }
         let sent = XCTAttachment(screenshot: app.screenshot())
         sent.name = "按位置发送五条独立消息"
         sent.lifetime = .keepAlways

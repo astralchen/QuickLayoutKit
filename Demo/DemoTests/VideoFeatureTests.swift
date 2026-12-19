@@ -302,7 +302,6 @@ struct VideoFeatureTests {
             section.list.topViewController is VideoLibraryViewController && section.list.viewIfLoaded?.window === window
         })
         let player = VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil))
-        player.hidesBottomBarWhenPushed = true
         section.open(player, animated: false)
         let navigation = try #require(player.navigationController)
         window.layoutIfNeeded()

@@ -72,7 +72,7 @@ struct SheetLayout {
         let regions = SheetRegionGeometry.regions(in: safe, divisions: active)
         let preferLeft = (sheet.preferredPlacement != .trailing) != rtl
         let sourceRegion = source.flatMap { rect in regions.first { $0.contains(CGPoint(x: rect.midX, y: rect.midY)) } }
-        let region = (form && sheet.preferredPlacement != .automatic ? nil : sourceRegion)
+        var region = (form && sheet.preferredPlacement != .automatic ? nil : sourceRegion)
             ?? regions.sorted {
                 if $0.midY != $1.midY { return $0.midY > $1.midY }
                 if sheet.preferredPlacement == .automatic && $0.width != $1.width { return $0.width > $1.width }
@@ -83,6 +83,9 @@ struct SheetLayout {
             + sheet.presentingViewController.view.layoutMargins.left + sheet.presentingViewController.view.layoutMargins.right
         let availableWidth = max(1, region.width)
         let readable = sheet.presenterEffect.readablePageWidth(readableWidth, available: availableWidth, in: container)
+        if floating, usesPageSizing, readable < availableWidth {
+            region = SheetRegionGeometry.floatingPageRegion(region, in: container, windowed: windowedPad)
+        }
         let sideGap = min(max(0, sheet.horizontalInset), availableWidth / 4)
         let bottomGap = min(max(0, sheet.bottomInset), max(0, region.height))
         var width = availableWidth

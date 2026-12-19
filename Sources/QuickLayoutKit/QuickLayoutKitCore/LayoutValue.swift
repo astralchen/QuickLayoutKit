@@ -64,6 +64,8 @@ private struct LayoutValueElement<Key: LayoutValueKey>: Layout, _LayoutValueProv
         child.quick_layoutThatFits(proposedSize)
     }
 
+    func quickInternal_isSpacer() -> Bool { child.quickInternal_isSpacer() }
+
     /// 沿用子元素在指定轴上的尺寸弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
         child.quick_flexibility(for: axis)
