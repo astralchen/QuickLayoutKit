@@ -143,7 +143,8 @@ final class ChatKeyboardUITests: XCTestCase {
         XCTAssertTrue(attachment.isEnabled)
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
-        XCTAssertEqual(composer.frame.maxY, originalFrame.maxY, accuracy: 1)
+        XCTAssertEqual(composer.frame.maxY, originalFrame.maxY, accuracy: 1,
+                       "composer=\(composer.frame), original=\(originalFrame), keyboard=\(app.keyboards.firstMatch.frame)")
         XCTAssertEqual(composer.frame.height, originalFrame.height, accuracy: 1)
         if linkTitle == nil && !draft.contains("\n") {
             XCTAssertEqual(

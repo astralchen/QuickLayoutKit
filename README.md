@@ -748,9 +748,9 @@ let measuredSize = hostedView.sizeThatFits(
 )
 ```
 
-也可以创建子类并重写 `body`。`quickLayoutHorizontalFlexibility` 和
-`quickLayoutVerticalFlexibility` 默认为 `nil`，表示从 `body` 推导尺寸弹性；仅在宿主本身
-需要覆盖内容尺寸契约时设置它们。
+也可以创建子类并重写 `body`。`QuickLayoutView` 与 `@QuickLayout` 一样，从当前
+`body` 推导各轴的尺寸弹性。用 `.resizable(axis:)` 声明可伸缩的轴，用 `.frame(width:)`
+或 `.frame(height:)` 固定尺寸。仅在特定容器中需要拉伸时，可在父布局中给视图添加修饰符。
 
 ### `QuickLayoutVisualEffectView`
 

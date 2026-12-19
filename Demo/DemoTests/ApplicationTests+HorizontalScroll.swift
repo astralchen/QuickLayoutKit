@@ -194,8 +194,9 @@ extension ApplicationTests {
 
     @Test func horizontalDestinationCardHeightFollowsItsContent() {
         let cardView = HorizontalDestinationCardView(palette: .lakeside)
-        #expect(cardView.quickLayoutHorizontalFlexibility == .fullyFlexible)
-        #expect(cardView.quickLayoutVerticalFlexibility == .fixedSize)
+        // 卡片本身由双轴弹性 frame 决定，轮播容器通过 resizable 统一卡片高度。
+        #expect(cardView.quick_flexibility(for: .horizontal) == .partial)
+        #expect(cardView.quick_flexibility(for: .vertical) == .partial)
         let baseContent = HorizontalDestinationCardContent(
             tag: "2 day trip",
             title: "Lakeside weekend",

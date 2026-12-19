@@ -198,6 +198,7 @@ struct ChatRecordingHintTests {
         composer.textView.text = "多行\n草稿"
         composer.textViewDidChange(composer.textView)
         for direction in [UIUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
+            applyTestLayoutDirection(direction, to: composer)
             composer.applyLayoutDirection(direction)
             #expect(!composer.validateAudioRecordingRequest())
             layout(composer)
@@ -209,6 +210,7 @@ struct ChatRecordingHintTests {
             #expect(hintFrame.width > 100)
             #expect(hintFrame.minY >= 8)
             #expect(hintFrame.maxY <= 52)
+            #expect(sendFrame.minY >= 8 && sendFrame.maxY <= 52)
             #expect(!hintFrame.intersects(sendFrame))
             #expect(abs(sendFrame.midY - hintFrame.midY) < 0.5)
             #expect(label.effectiveUserInterfaceLayoutDirection == direction)

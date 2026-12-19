@@ -90,8 +90,6 @@ extension ApplicationTests {
         let heroView = try #require(sections.first as? ProfileHeroView)
         #expect(heroView.intrinsicContentSize.width == UIView.noIntrinsicMetric)
         #expect(heroView.intrinsicContentSize.height == UIView.noIntrinsicMetric)
-        #expect(heroView.quickLayoutHorizontalFlexibility == nil)
-        #expect(heroView.quickLayoutVerticalFlexibility == nil)
         #expect(heroView.quick_flexibility(for: .horizontal) == .partial)
         #expect(heroView.quick_flexibility(for: .vertical) == .partial)
         let measuredHeroSize = heroView.sizeThatFits(

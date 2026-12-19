@@ -821,29 +821,30 @@ struct QuickLayoutKitTests {
     }
 
     @MainActor
-    @Test func quickLayoutViewSupportsExplicitAxisFlexibility() {
-        let hostedView = QuickLayoutView {
-            UIView()
-                .resizable(axis: .horizontal)
-                .frame(height: 44)
+    @Test func quickLayoutViewDerivesFlexibilityFromCurrentBody() {
+        final class Card: QuickLayoutView {
+            let content = UIView()
+            var isVertical = false
+
+            override var body: Layout {
+                if isVertical {
+                    content.resizable(axis: .vertical).frame(width: 44)
+                } else {
+                    content.resizable(axis: .horizontal).frame(height: 44)
+                }
+            }
         }
 
-        #expect(hostedView.quickLayoutHorizontalFlexibility == nil)
-        #expect(hostedView.quickLayoutVerticalFlexibility == nil)
+        let card = Card(frame: .zero)
+        let hostedView = QuickLayoutView { card }
         #expect(hostedView.quick_flexibility(for: .horizontal) == .fullyFlexible)
         #expect(hostedView.quick_flexibility(for: .vertical) == .fixedSize)
 
-        hostedView.quickLayoutHorizontalFlexibility = .fixedSize
-        hostedView.quickLayoutVerticalFlexibility = .fullyFlexible
-
+        card.isVertical = true
+        card.setNeedsQuickLayout()
         #expect(hostedView.quick_flexibility(for: .horizontal) == .fixedSize)
         #expect(hostedView.quick_flexibility(for: .vertical) == .fullyFlexible)
-
-        hostedView.quickLayoutHorizontalFlexibility = nil
-        hostedView.quickLayoutVerticalFlexibility = nil
-
-        #expect(hostedView.quick_flexibility(for: .horizontal) == .fullyFlexible)
-        #expect(hostedView.quick_flexibility(for: .vertical) == .fixedSize)
+        #expect(hostedView.sizeThatFits(CGSize(width: 160, height: 80)) == CGSize(width: 44, height: 80))
     }
 
     @MainActor

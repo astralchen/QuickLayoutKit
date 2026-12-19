@@ -71,33 +71,6 @@ open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnv
         set { keyboardLayoutGuide.keyboardDismissPadding = newValue }
     }
 
-    /// 宿主水平尺寸弹性的显式覆盖值。
-    ///
-    /// 默认值 `nil` 表示从 `body` 推导尺寸弹性，从而保留宿主布局表达的尺寸语义。
-    /// 仅当宿主本身需要针对其容器覆盖这些语义时，才应设置具体值。
-    open var quickLayoutHorizontalFlexibility: Flexibility? {
-        didSet {
-            guard quickLayoutHorizontalFlexibility != oldValue else { return }
-            invalidateIntrinsicContentSize()
-            setNeedsQuickLayout()
-            superview?.setNeedsLayout()
-        }
-    }
-
-    /// 宿主垂直尺寸弹性的显式覆盖值。
-    ///
-    /// 默认值 `nil` 表示从 `body` 推导尺寸弹性，从而保留宿主布局表达的尺寸语义。
-    /// 仅当宿主本身需要针对其容器覆盖这些语义时，才应设置具体值。
-    open var quickLayoutVerticalFlexibility: Flexibility? {
-        didSet {
-            guard quickLayoutVerticalFlexibility != oldValue else { return }
-            invalidateIntrinsicContentSize()
-            setNeedsQuickLayout()
-            superview?.setNeedsLayout()
-        }
-    }
-
-
     /// 用于解析宿主布局方向的语义角色。
     ///
     /// 显式局部语义变化会立即发布有效方向并使内容失效；普通内容保持 `.unspecified`。
@@ -241,17 +214,9 @@ open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnv
         }
     }
 
-    /// 优先使用显式轴弹性，否则从布局内容推导，最后回退到 UIKit 桥接默认值。
+    /// 按 QuickLayout 的规则从当前 body 推导弹性，禁用 body 时使用 UIKit 桥接默认值。
     open override func quick_flexibility(for axis: Axis) -> Flexibility {
-        let explicitFlexibility: Flexibility? = switch axis {
-        case .horizontal:
-            quickLayoutHorizontalFlexibility
-        case .vertical:
-            quickLayoutVerticalFlexibility
-        }
-
-        return explicitFlexibility
-            ?? _QuickLayoutViewImplementation.quick_flexibility(self, for: axis)
+        _QuickLayoutViewImplementation.quick_flexibility(self, for: axis)
             ?? super.quick_flexibility(for: axis)
     }
 

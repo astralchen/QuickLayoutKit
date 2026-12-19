@@ -196,21 +196,20 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
     /// 组织文本编辑器、媒体草稿与操作区域的布局容器。
     lazy var editorContainer: QuickLayoutView = QuickLayoutView { [weak self] in
         if let self {
-            ZStack(alignment: .topLeading) {
-                textView.resizable().padding(.vertical, scrollViewportPadding)
-                placeholderLabel
-                    .resizable(axis: .horizontal)
-                    .fixedSize(axis: .vertical)
-                    .padding(.horizontal, 8)
-                    .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
-                        alignment: .leading
-                    )
-                recordingUnavailableLabel
-                    .resizable()
-                    .padding(.horizontal, 8)
-            }
+            // 由编辑器决定视口尺寸，隐藏的占位文字在大字号下也不能撑高录音提示。
+            textView.resizable()
+                .padding(.vertical, scrollViewportPadding)
+                .overlay(alignment: .leading) {
+                    placeholderLabel
+                        .resizable(axis: .horizontal)
+                        .fixedSize(axis: .vertical)
+                        .padding(.horizontal, 8)
+                }
+                .overlay {
+                    recordingUnavailableLabel
+                        .resizable()
+                        .padding(.horizontal, 8)
+                }
         }
     }
 

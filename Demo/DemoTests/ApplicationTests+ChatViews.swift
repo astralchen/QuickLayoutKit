@@ -230,6 +230,8 @@ extension ApplicationTests {
         composer.configure(strings: ConversationPreviewData.composerStrings)
         composer.layoutIfNeeded()
 
+        #expect(composer.quick_flexibility(for: .horizontal) == .fullyFlexible)
+        #expect(composer.quick_flexibility(for: .vertical) == .fixedSize)
         #expect(!composer.sendButton.isUserInteractionEnabled)
         #expect(!composer.placeholderLabel.isHidden)
         #expect(composer.attachmentButton.menu?.children.count == 4)
@@ -324,6 +326,8 @@ extension ApplicationTests {
         composer.applyState(
             .recording(elapsed: 2, waveform: [0.3, 0.7])
         )
+        #expect(composer.quick_flexibility(for: .horizontal) == .fullyFlexible)
+        #expect(composer.quick_flexibility(for: .vertical) == .fixedSize)
         composer.frame.size.height = composer.intrinsicContentSize.height
         composer.layoutIfNeeded()
         let recordingWaveformFrame = composer.recordingWaveformView.convert(

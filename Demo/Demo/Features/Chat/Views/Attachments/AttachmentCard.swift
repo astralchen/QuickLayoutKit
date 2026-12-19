@@ -167,8 +167,6 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
     /// - Parameter frame: 在父视图坐标系中指定的初始边框。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .partial
-        quickLayoutVerticalFlexibility = .fixedSize
         backgroundColor = .tertiarySystemFill
         layer.cornerRadius = 20
         clipsToBounds = true

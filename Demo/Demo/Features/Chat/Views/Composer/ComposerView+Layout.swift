@@ -178,7 +178,7 @@ extension ComposerView {
         textActionContainer
             .resizable()
             .frame(width: Metrics.textActionWidth, height: documentActionHeight > 0
-                ? documentActionHeight : max(Metrics.textInputHeight, singleLineInputHeight))
+                ? documentActionHeight : singleLineInputHeight)
     }
 
     /// 根据草稿是否存在与听写状态选择按钮；导入中保留发送入口，仅禁用发送。
@@ -237,6 +237,8 @@ extension ComposerView {
     }
 
     private var singleLineInputHeight: CGFloat {
+        // 录音提示使用单行胶囊，操作区不能被隐藏草稿的大字号撑高。
+        if isShowingRecordingUnavailableHint { return Metrics.textInputHeight }
         let font = textView.font ?? .preferredFont(forTextStyle: .body)
         return max(
             Metrics.textInputHeight,
