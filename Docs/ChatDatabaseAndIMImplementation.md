@@ -1697,6 +1697,12 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
 
 [回归脚本](../Scripts/test-chat-regression.py) 增加 `--summary-stage P2-H16` 供逐项核对构建入口，脚本离线测试 **18/18**。两项升级后的 Debug 应用、宿主、UI 测试与清单文件的 SHA-256 前 12 位依次为 `de4d95232f6b`、`ceac975579e1`、`7235be03542d`、`78c6af6406c3`。iPhone 14 模拟器宿主 **429/429**，首屏 **3/3**，均无跳过、遗漏或运行时警告，计入 H16-D，后续验证复用同一份 Debug 构建。
 
+##### H16-D · 完整验收
+
+**Release 构建修复**　首轮通用 iOS Release 编译失败。基线中 `05180f9` 添加的瀑布流滚动诊断变量只在 Debug 声明，`viewDidLoad` 在 Release 仍引用它。为[该读取位置](../Demo/Demo/Features/ContentConfiguration/ContentConfigurationWaterfallViewController.swift)补齐同一对 `#if DEBUG` 与 `#endif`。未修改聊天实现。上述 Debug 包在补条件前已构建，两行条件不改变 Debug 中的执行语句，完整 UI 沿用原构建。
+
+同版本依赖重新构建通用 iOS Release 成功，`CODE_SIGNING_ALLOWED=NO`，主程序 SHA-256 前 12 位 `c42b1b7d188e`。包内包含 GRDB 和附件预览资源，未发现测试插件、调试动态库、SQLite 数据库或 CSV。未安装到真机，未验证分发签名。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
