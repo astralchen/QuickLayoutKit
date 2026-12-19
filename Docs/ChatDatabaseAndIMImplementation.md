@@ -1691,6 +1691,12 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
 
 **验证**　同一台 iPhone 14 模拟器，Debug。独立重启三轮均通过。录音提示与键盘恢复、带键盘连续菜单、媒体草稿布局与收起 **3/3**，均有数据库入口标记，无跳过、遗漏或运行时警告。两个 Debug 构建均有 `SidebarPresentationTests.swift:213` 的既有变量捕获警告。
 
+##### H16-C · 工程锁与清单核对
+
+`plutil -lint` 通过。对照 `ea64593`，工作区和 Demo 工程锁的 10 项依赖逐项相同，仅 SwiftProtobuf 与 QuickLayout 变化。StickyPagerKit 保持 `0cd1f3c`，SVGAView 保持 `39464c8`。核对 Debug 和 Release 的实际包检出、版本及干净状态，未修改项目配置或根锁。
+
+[回归脚本](../Scripts/test-chat-regression.py) 增加 `--summary-stage P2-H16` 供逐项核对构建入口，脚本离线测试 **18/18**。两项升级后的 Debug 应用、宿主、UI 测试与清单文件的 SHA-256 前 12 位依次为 `de4d95232f6b`、`ceac975579e1`、`7235be03542d`、`78c6af6406c3`。iPhone 14 模拟器宿主 **429/429**，首屏 **3/3**，均无跳过、遗漏或运行时警告，计入 H16-D，后续验证复用同一份 Debug 构建。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
