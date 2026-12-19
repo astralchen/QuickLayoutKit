@@ -19,7 +19,7 @@ public func VGrid(
 ) -> some Element & Layout {
     DirectionalGrid(items: columns, axis: .vertical,
                     alignment: Alignment(horizontal: alignment, vertical: .center),
-                    spacing: gridSpacing(spacing), children: content())
+                    spacing: gridSpacing(spacing), children: content()).grid
 }
 
 /// 按行规则逐列排列全部内容的非懒加载网格。
@@ -40,7 +40,7 @@ public func HGrid(
 ) -> some Element & Layout {
     DirectionalGrid(items: rows, axis: .horizontal,
                     alignment: Alignment(horizontal: .center, vertical: alignment),
-                    spacing: gridSpacing(spacing), children: content())
+                    spacing: gridSpacing(spacing), children: content()).grid
 }
 
 /// 两个方向共享同一套轨道分配和测量逻辑，坐标输出时再转换轴。
@@ -51,112 +51,99 @@ private struct DirectionalGrid: Layout {
     let spacing: CGFloat
     let children: [Element]
 
+    // 通过 QuickLayout 的单格入口建立网格测量上下文，保证 Spacer 和 Divider
+    // 在预先测量时也使用网格的行方向。空内容和空轨道直接使用上游空网格。
+    var grid: GridElement {
+        let rows = items.isEmpty || children.isEmpty ? [] : [GridRowElement(children: [self], alignment: nil)]
+        return GridElement(rows: rows, alignment: alignment, horizontalSpacing: 0, verticalSpacing: 0)
+    }
+
     func quick_layoutPriority() -> CGFloat { 0 }
 
     func quick_flexibility(for axis: Axis) -> Flexibility {
-        guard !items.isEmpty else { return .fixedSize }
         if axis == self.axis { return .fixedSize }
         // 即使所有轨道都是固定尺寸，网格仍接受交叉轴的可用空间。
         return .fullyFlexible
     }
 
     func quick_extractViewsIntoArray(_ views: inout [UIView]) {
-        guard !items.isEmpty else { return }
         children.forEach { $0.quick_extractViewsIntoArray(&views) }
     }
 
     func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode {
-        guard !items.isEmpty else { return .empty }
         let proposedCross = crossLength(proposedSize)
-        let measuredTracks = resolveTracks(proposedCross)
-        let cross = proposedCross.isFinite ? max(measuredTracks.extent, proposedCross) : measuredTracks.extent
-        // 空内容仍保留已声明轨道的交叉轴空间，增长轴长度为零。
-        guard !children.isEmpty else {
-            return LayoutNode(view: nil, dimensions: ElementDimensions(size(main: 0, cross: cross)))
-        }
-        // 报告阶段决定行列分组；放置阶段用报告的交叉轴尺寸重新分配轨道。
-        // 内容按最终轨道测量，其最新尺寸同时用于报告分组与放置分组。
-        // 两种分组必须分开，adaptive 展开后不能用放置行数覆盖报告行数。
-        let reportedCount = measuredTracks.values.count
-        let tracks = cross == proposedCross ? measuredTracks : resolveTracks(cross)
-        let count = tracks.values.count
+        let tracks = resolveTracks(proposedCross)
+        let cross = proposedCross.isFinite ? max(tracks.extent, proposedCross) : tracks.extent
+
+        // 同一份轨道分配同时决定测量、分组和放置。溢出的尺寸不能再作为新的父建议。
+        let count = min(tracks.values.count, children.count)
+        let lineCount = (children.count - 1) / count + 1
         var measured: [LayoutNode] = []
-        var reportedLines = [CGFloat](repeating: 0, count: (children.count - 1) / reportedCount + 1)
-        var lineLengths = [CGFloat](repeating: 0, count: (children.count - 1) / count + 1)
+        measured.reserveCapacity(children.count)
+        var lengths = [CGFloat](repeating: 0, count: lineCount)
         for (index, child) in children.enumerated() {
-            let node = child.quick_layoutThatFits(size(main: .infinity, cross: tracks.values[index % count].length))
+            let proposal = size(main: .infinity, cross: tracks.values[index % count].length)
+            let node = child.quick_layoutThatFits(proposal)
             measured.append(node)
-            let length = finiteLength(mainLength(node.size))
-            reportedLines[index / reportedCount] = max(reportedLines[index / reportedCount], length)
-            lineLengths[index / count] = max(lineLengths[index / count], length)
+            lengths[index / count] = max(lengths[index / count], finiteLength(mainLength(node.size)))
         }
-        // LazyGrid 向上取整增长轴报告长度；放置仍保留子元素和行列的分数尺寸。
-        let mainExtent = ceil(reportedLines.reduce(0, +) + CGFloat(reportedLines.count - 1) * spacing)
-        // 再次溢出从逻辑起点延伸，RTL 以报告边界镜像，而非实际轨道或行列的范围。
-        let container = size(main: max(0, mainExtent), cross: min(cross, tracks.extent))
-        let resultSize = size(main: mainLength(container), cross: cross)
-        let groupOrigin = frameOrigin(node: blankNode(container), size: resultSize, alignment: alignment)
-        let rtl = LayoutContext.layoutDirection == .rightToLeft
-        var mainOffset: CGFloat = 0
-        var layers: [Element] = []
-        for (index, node) in measured.enumerated() {
-            let track = tracks.values[index % count]
-            let cellSize = size(main: lineLengths[index / count], cross: track.length)
-            let cellAlignment = track.alignment ?? alignment
-            let defaultOrigin = frameOrigin(node: blankNode(node.size), size: cellSize, alignment: cellAlignment)
-            // LazyGrid 以单元格中心放置内容；轨道 alignment 决定默认位置，
-            // 显式 center 参考线的差值再加到位置上，与 frame 的减法语义不同。
-            let cellOrigin = CGPoint(x: defaultOrigin.x + (rtl ? -1 : 1) * (node.dimensions[HorizontalAlignment.center] - node.size.width / 2),
-                                     y: defaultOrigin.y + node.dimensions[VerticalAlignment.center] - node.size.height / 2)
-            let logicalX = axis == .vertical ? track.offset : mainOffset
-            let origin = CGPoint(x: groupOrigin.x + (rtl ? container.width - logicalX - cellSize.width : logicalX) + cellOrigin.x,
-                                 y: groupOrigin.y + (axis == .vertical ? mainOffset : track.offset) + cellOrigin.y)
-            appendViews(node, at: origin, in: resultSize, to: &layers)
-            if index % count == count - 1 { mainOffset += lineLengths[index / count] + spacing }
+
+        // GridElement 负责行列求和、RTL 顺序和像素对齐。独立的轨道间距以空行或空列表示。
+        var rows = [[Element]](repeating: [], count: axis == .vertical ? lineCount : 0)
+        func appendTrack(_ cells: [Element]) {
+            if axis == .horizontal {
+                rows.append(cells)
+            } else {
+                for (line, cell) in cells.enumerated() { rows[line].append(cell) }
+            }
         }
-        // 网格消耗单元格参考线。只保留测量完成的视图及其物理坐标，不能把内部
-        // 显式参考线传播到轨道组或外层栈；网格自身外加的 alignmentGuide 仍正常生效。
-        guard !layers.isEmpty else { return blankNode(resultSize) }
-        return ZStackElement(children: layers, alignment: .topLeading).quick_layoutThatFits(resultSize)
+        var end: CGFloat = 0
+        func appendGap(to offset: CGFloat) {
+            guard offset > end else { return }
+            let gap = emptyCell(size(main: 0, cross: offset - end))
+            appendTrack(Array(repeating: gap, count: lineCount))
+        }
+        for trackIndex in 0..<count {
+            let track = tracks.values[trackIndex]
+            appendGap(to: track.offset)
+            let cells: [Element] = (0..<lineCount).map { line in
+                let index = line * count + trackIndex
+                // 保留末行的空位，避免后续间距落入前一列。
+                guard index < measured.count else { return emptyCell(.zero) }
+                let node = measured[index]
+                let content = PrecomputedLayoutElement(node)
+                if children.count > 1, track.alignment == nil, crossLength(node.size) == track.length {
+                    return content
+                }
+                // 固定轨道允许内容越界。由 QuickLayout 在单元格内对齐，并隔离内部参考线。
+                let cellSize = size(main: lengths[line], cross: track.length)
+                return LayeringElement(target: emptyCell(cellSize), layer: content, type: .overlay,
+                                       alignment: track.alignment ?? alignment)
+            }
+            appendTrack(cells)
+            end = track.offset + track.length
+        }
+        // 稀疏自适应网格只需保留未占用轨道的总长度。
+        appendGap(to: tracks.extent)
+        let grid = GridElement(rows: rows.map { GridRowElement(children: $0, alignment: nil) },
+                               alignment: alignment,
+                               horizontalSpacing: axis == .horizontal ? spacing : 0,
+                               verticalSpacing: axis == .vertical ? spacing : 0)
+        guard cross > tracks.extent else { return grid.quick_layoutThatFits(proposedSize) }
+        return FixedFrameElement(child: grid, width: axis == .vertical ? cross : nil,
+                                 height: axis == .horizontal ? cross : nil, alignment: alignment)
+            .quick_layoutThatFits(proposedSize)
     }
 
-    private func blankNode(_ size: CGSize) -> LayoutNode {
-        LayoutNode(view: nil, dimensions: ElementDimensions(size))
-    }
-
-    private func frameOrigin(node: LayoutNode, size: CGSize, alignment: Alignment) -> CGPoint {
-        let origin = LayoutContext.$layoutDirection.withValue(.leftToRight) {
-            FixedFrameElement(child: GridMeasuredNode(node: node), width: size.width,
-                              height: size.height, alignment: alignment)
-                .quick_layoutThatFits(size).children[0].position
-        }
-        // SwiftUI 的自定义水平对齐值也以逻辑方向解释，不能只镜像内置 leading/trailing。
-        return CGPoint(x: LayoutContext.layoutDirection == .rightToLeft ? size.width - node.size.width - origin.x : origin.x,
-                       y: origin.y)
-    }
-
-    /// 当前 QuickLayout 的公开 LayoutNode 构造器只能创建叶节点，因此通过公开布局
-    /// 原语重建已测量的视图位置，避免依赖内部参考线字典或重复测量用户内容。
-    private func appendViews(_ node: LayoutNode, at origin: CGPoint, in size: CGSize, to layers: inout [Element]) {
-        if let view = node.view {
-            let leaf = LayoutNode(view: view, dimensions: ElementDimensions(node.size))
-            let rtl = LayoutContext.layoutDirection == .rightToLeft
-            let offset = CGPoint(x: rtl ? size.width - node.size.width - origin.x : origin.x, y: origin.y)
-            layers.append(FixedFrameElement(
-                child: OffsetElement(child: GridMeasuredNode(node: leaf), offset: offset),
-                width: size.width, height: size.height, alignment: .topLeading))
-        }
-        for child in node.children {
-            appendViews(child.layout, at: CGPoint(x: origin.x + child.position.x, y: origin.y + child.position.y),
-                        in: size, to: &layers)
-        }
+    private func emptyCell(_ size: CGSize) -> PrecomputedLayoutElement {
+        PrecomputedLayoutElement(LayoutNode(view: nil, dimensions: ElementDimensions(size)))
     }
 
     /// 先扣除固定轨道及间距，再依声明顺序分配弹性与自适应轨道。
     private func resolveTracks(_ proposal: CGFloat) -> (values: [GridTrack], extent: CGFloat) {
         let gaps = items.map { gridSpacing($0.spacing) }
         var lengths = [CGFloat](repeating: 0, count: items.count)
-        var remaining = proposal.isFinite ? max(0, proposal) - gaps.dropLast().reduce(0, +) : .infinity
+        var remaining = proposal.isFinite ? proposal - gaps.dropLast().reduce(0, +) : .infinity
         var flexibleCount = 0
         for (index, item) in items.enumerated() {
             if case let .fixed(value) = item.size {
@@ -172,7 +159,7 @@ private struct DirectionalGrid: Layout {
                 let lower = finiteLength(minimum)
                 lengths[index] = min(max(lower, share.isFinite ? share : 10), upperBound(maximum, minimum: lower))
             case .adaptive:
-                // 与 SwiftUI 的未指定交叉轴建议一致，使用 10 点理想轨道；
+                // 无界建议下使用 10 点理想轨道；
                 // adaptive 的 minimum 用于决定重复数量，不强制撑大可用空间。
                 lengths[index] = share.isFinite ? max(0, share) : 10
             }
@@ -217,15 +204,6 @@ private struct GridTrack {
     let length: CGFloat
     let offset: CGFloat
     let alignment: Alignment?
-}
-
-/// 保留最终测量的结果，单元格包装和定位不会额外测量用户内容。
-private struct GridMeasuredNode: Layout {
-    let node: LayoutNode
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode { node }
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    func quick_layoutPriority() -> CGFloat { 0 }
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
 }
 
 private func gridSpacing(_ value: CGFloat) -> CGFloat {

@@ -19,6 +19,8 @@ final class ApplicationLaunchTests: XCTestCase {
 
     @MainActor
     func testLaunch() throws {
+        // XCTest 会轮换启动方向，最后一次横屏截图不应改变后续用例的初始方向。
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launch()
 

@@ -335,7 +335,7 @@ public extension Element {
     /// 向元素可见的安全区域添加固定边距。
     ///
     /// 该修饰符先占用继承的安全区域边距，再添加指定间距并布局元素。
-    /// 负值与非有限值按 `0` 处理。
+    /// 沿用 QuickLayout 的 padding 规则，保留有限负值，非有限值按 `0` 处理。
     ///
     /// - Parameter insets: 添加到各个安全区域边缘的间距。
     /// - Returns: 应用安全区域内边距后的元素。
@@ -343,14 +343,14 @@ public extension Element {
         SafeAreaPaddingElement(
             child: self,
             edges: .all,
-            additionalInsets: insets.sanitizedSafeAreaPadding
+            additionalInsets: insets.sanitized
         )
     }
 
     /// 向选定的安全区域边缘添加固定内边距。
     ///
     /// 额外间距默认为零，但仍会消费选中边缘继承的安全区域。
-    /// 不采用 SwiftUI 的平台默认间距。负值与非有限值按 `0` 处理。
+    /// 不采用 SwiftUI 的平台默认间距。沿用 QuickLayout 的 padding 规则，保留有限负值，非有限值按 `0` 处理。
     ///
     /// - Parameters:
     ///   - edges: 需要添加内边距的安全区域边缘。
@@ -360,7 +360,7 @@ public extension Element {
         _ edges: EdgeSet = .all,
         _ length: CGFloat = 0
     ) -> Element & Layout {
-        let value = sanitizedSafeAreaPaddingValue(length)
+        let value = sanitized(length)
         return SafeAreaPaddingElement(
             child: self,
             edges: edges,
@@ -375,7 +375,7 @@ public extension Element {
 
     /// 向所有安全区域边缘添加相同的固定内边距。
     ///
-    /// 负值与非有限值按 `0` 处理。
+    /// 沿用 QuickLayout 的 padding 规则，保留有限负值，非有限值按 `0` 处理。
     ///
     /// - Parameter length: 添加到每个安全区域边缘的间距。
     /// - Returns: 应用安全区域内边距后的元素。
@@ -459,7 +459,7 @@ private struct SafeAreaPaddingElement: Layout {
     let child: Element
     /// 本层需要消费并添加内边距的边缘。
     let edges: EdgeSet
-    /// 已归一化为有限非负值的额外边距。
+    /// 已移除非有限值的额外边距。
     let additionalInsets: EdgeInsets
 
     /// 沿用子元素在指定轴上的尺寸弹性。
@@ -597,7 +597,7 @@ private struct SafeAreaInsetElement: Layout, QuickLayoutSafeAreaInsetTarget {
             next.insets.right = inherited + length + spacing; next.selected.right = 1
         }
         let node = target.quick_layoutWithSafeAreaInset(proposedSize, reservation: next)
-        return SafeAreaMeasuredElement(node: node)
+        return PrecomputedLayoutElement(node)
             .overlay(alignment: alignment) {
                 scopedInset
                     .frame(width: edge.axis == .horizontal ? length : nil,
@@ -662,7 +662,7 @@ private struct IgnoresSafeAreaElement: Layout {
                 height: proposedSize.height + expansion.top + expansion.bottom
             )
             let placed = child.quick_layoutThatFits(expanded)
-            return SafeAreaMeasuredElement(node: placed)
+            return PrecomputedLayoutElement(placed)
                 .frame(width: measured.size.width, height: measured.size.height, alignment: .topLeading)
                 .offset(x: -expansion.leading, y: -expansion.top)
                 .quick_layoutThatFits(proposedSize)
@@ -673,15 +673,6 @@ private struct IgnoresSafeAreaElement: Layout {
     func quick_extractViewsIntoArray(_ views: inout [UIView]) {
         child.quick_extractViewsIntoArray(&views)
     }
-}
-
-/// 保留扩展建议测得的节点，同时由外层框架报告未扩展尺寸。
-private struct SafeAreaMeasuredElement: Layout {
-    let node: LayoutNode
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    func quick_layoutPriority() -> CGFloat { 0 }
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode { node }
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
 }
 
 /// 在子元素测量时重新发布安全区域，并同步本层容器尺寸。
@@ -707,7 +698,7 @@ private struct SafeAreaScopedElement: Layout {
         guard var values else {
             return child.quick_layoutThatFits(proposedSize)
         }
-        values.containerSize = proposedSize.normalizedContainerSize
+        values.containerSize = proposedSize
         return QuickLayoutSafeAreaContext.withValues(values) {
             child.quick_layoutThatFits(proposedSize)
         }
@@ -790,16 +781,6 @@ private extension EdgeInsets {
         )
     }
 
-    /// 将各边归一化为有限非负的额外 padding。
-    var sanitizedSafeAreaPadding: EdgeInsets {
-        EdgeInsets(
-            top: sanitizedSafeAreaPaddingValue(top),
-            leading: sanitizedSafeAreaPaddingValue(leading),
-            bottom: sanitizedSafeAreaPaddingValue(bottom),
-            trailing: sanitizedSafeAreaPaddingValue(trailing)
-        )
-    }
-
     /// 读取指定方向性边缘的边距。
     func value(for edge: Edge) -> CGFloat {
         switch edge {
@@ -812,11 +793,6 @@ private extension EdgeInsets {
 }
 
 private extension CGSize {
-
-    /// 将尺寸归一化为非负建议，并将最大有限哨兵转为无穷。
-    var normalizedContainerSize: CGSize {
-        CGSize(width: normalized(width), height: normalized(height))
-    }
 
     /// 读取指定轴对应的长度。
     func length(for axis: Axis) -> CGFloat {
@@ -837,29 +813,12 @@ private func sanitizedSafeAreaValue(_ value: CGFloat) -> CGFloat {
     sanitized(value)
 }
 
-/// 将额外安全区域内边距限制为有限非负值。
-private func sanitizedSafeAreaPaddingValue(_ value: CGFloat) -> CGFloat {
-    max(0, sanitized(value))
-}
-
-/// 规范容器长度：`NaN` 和负值归零，最大有限哨兵转为无穷。
-private func normalized(_ value: CGFloat) -> CGFloat {
-    if value.isNaN {
-        return 0
-    }
-    if value == .greatestFiniteMagnitude {
-        return .infinity
-    }
-    return max(0, value)
-}
-
 /// 从有限长度中扣除两端边距并限制为非负；无界长度直接保留。
 private func insetDimension(
     _ length: CGFloat,
     before: CGFloat,
     after: CGFloat
 ) -> CGFloat {
-    let length = normalized(length)
     guard length.isFinite else {
         return length
     }

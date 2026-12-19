@@ -8,21 +8,29 @@ private typealias Vertical = QuickLayout.VerticalAlignment
 
 @MainActor
 struct AlignmentGuideTests {
-    @Test func chainedGuidesAreResolvedOnceAndRetainPreviousValues() {
+    @Test func chainedGuidesUseQuickLayoutResolution() {
         let view = UIView()
         let layout = view.resizable().frame(width: 40, height: 20)
             .alignmentGuide(Horizontal.center) { $0[Horizontal.center] + 12 }
             .alignmentGuide(Vertical.center) { $0[Vertical.center] - 9 }
             .alignmentGuide(Horizontal.center) { $0[Horizontal.center] + 3 }
-        let node = layout.quick_layoutThatFits(CGSize(width: 200, height: 200))
-        #expect(node.dimensions[Horizontal.center] == 35)
-        #expect(node.dimensions[Vertical.center] == 1)
+        let box = UIView().resizable().frame(width: 40, height: 20)
+        let first = AlignmentGuideElement(child: box, horizontalAlignment: .center) { $0[Horizontal.center] + 12 }
+        let second = AlignmentGuideElement(child: first, verticalAlignment: .center) { $0[Vertical.center] - 9 }
+        let reference = AlignmentGuideElement(child: second, horizontalAlignment: .center) { $0[Horizontal.center] + 3 }
+        let proposal = CGSize(width: 200, height: 200)
+        let node = layout.quick_layoutThatFits(proposal)
+        let expected = reference.quick_layoutThatFits(proposal)
+        #expect(node.dimensions[Horizontal.center] == expected.dimensions[Horizontal.center])
+        #expect(node.dimensions[Vertical.center] == expected.dimensions[Vertical.center])
         #expect(layout.views().map(ObjectIdentifier.init) == [ObjectIdentifier(view)])
 
         let framed = layout.frame(width: 100, height: 100)
         framed.applyFrame(CGRect(x: 0, y: 0, width: 100, height: 100), alignment: .topLeading,
                           layoutDirection: .leftToRight)
-        #expect(view.frame.origin == CGPoint(x: 15, y: 49))
+        let frame = FixedFrameElement(child: reference, width: 100, height: 100, alignment: .center)
+        let expectedOrigin = frame.quick_layoutThatFits(proposal).children.first?.position
+        #expect(view.frame.origin == expectedOrigin)
     }
 
     @Test func leafGuidesAndCrossAxisReferencesSurviveWrappers() {

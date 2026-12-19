@@ -39,6 +39,22 @@ enum SheetRegionGeometry {
         return size.width < screen.width - 1 || size.height < screen.height - 1
     }
 
+    /// iPadOS 26 的页式面板窄于宿主时，所有档位共用同一条悬浮底边。
+    /// 用窗口坐标确定上下限，再与安全区、键盘以及宿主已扣除的区域相交。
+    @MainActor
+    static func floatingPageRegion(_ region: CGRect, in view: UIView, windowed: Bool) -> CGRect {
+        guard #available(iOS 26, *), view.traitCollection.userInterfaceIdiom == .pad,
+              let window = view.window else { return region }
+        if #available(iOS 27, *) { return region }
+        let bounds = view.convert(window.bounds, from: window)
+        // 系统页式面板在可调整大小的窗口里上下各多留一行空间。
+        let windowMargin: CGFloat = windowed ? 32 : 0
+        let top = max(region.minY, bounds.minY + 42 + windowMargin)
+        let bottom = min(region.maxY, bounds.maxY - 52 - windowMargin)
+        guard bottom > top else { return region }
+        return CGRect(x: region.minX, y: top, width: region.width, height: bottom - top)
+    }
+
     static func pageFrame(x: CGFloat, bottom: CGFloat, width: CGFloat, height: CGFloat,
                           maximum: CGFloat, highestFloatingHeight: CGFloat, safeBottom: CGFloat,
                           sideGap: CGFloat, bottomGap: CGFloat, floatingPage: Bool, compactHeight: Bool) -> CGRect {
@@ -84,13 +100,20 @@ enum SheetRegionGeometry {
 
     @MainActor
     static func updateCorners(of surface: UIView, relativeTo backdrop: UIView, frame: CGRect,
-                              preferredRadius: CGFloat?, fullScreen: Bool, logicalWidth: CGFloat, attachment: PageAttachment? = nil, isLifted: Bool = false) {
+                              preferredRadius: CGFloat?, fullScreen: Bool, logicalWidth: CGFloat, attachment: PageAttachment? = nil, isLifted: Bool = false,
+                              pageSizing: Bool = false) {
         let bounds = backdrop.bounds
         let lift = max(0, bounds.maxY - frame.maxY)
         let attached = lift < 0.5 / max(1, backdrop.traitCollection.displayScale)
         if #available(iOS 26, *) {
-            let wide = backdrop.traitCollection.horizontalSizeClass == .regular
+            let floatingPadPage = pageSizing && backdrop.traitCollection.userInterfaceIdiom == .pad
+                && logicalWidth < bounds.width && backdrop.traitCollection.verticalSizeClass == .regular
+            let wide = floatingPadPage || backdrop.traitCollection.horizontalSizeClass == .regular
             let scale = logicalWidth > 0 ? min(1, frame.width / logicalWidth) : 1
+            let wideRadius: CGFloat
+            if #unavailable(iOS 27), floatingPadPage {
+                wideRadius = 32
+            } else { wideRadius = 40 }
             // 只在靠近显示器对应角时使用同心半径。折叠外屏的窄角可以小于 40 pt。
             func pageRadius(_ corner: UIRectCorner, distance: CGFloat) -> CGFloat {
                 let displayRadius = backdrop.effectiveRadius(corner: corner)
@@ -98,7 +121,7 @@ enum SheetRegionGeometry {
             }
             func top(_ corner: UIRectCorner, sideGap: CGFloat) -> UICornerRadius {
                 if fullScreen { return .fixed(0) }
-                let base: CGFloat = attachment != nil || wide ? 40 : 38
+                let base: CGFloat = attachment != nil || wide ? wideRadius : 38
                 guard let attachment, preferredRadius == nil else { return .fixed(max(0, preferredRadius ?? base) * scale) }
                 let travel = attachment.floatingTop - attachment.largestTop
                 let t = travel > 0 ? min(1, max(0, (attachment.floatingTop - frame.minY) / travel))
@@ -119,7 +142,7 @@ enum SheetRegionGeometry {
                 if let attachment {
                     return .fixed(pageRadius(corner, distance: max(attachment.gap, sideGap)) * scale * progress)
                 }
-                let minimum: CGFloat = wide ? 40 : 24
+                let minimum: CGFloat = wide ? wideRadius : 24
                 if #unavailable(iOS 27) { return .containerConcentric(minimum: minimum * scale) }
                 // UIKit 27 的整页缩放同时作用于每个角。左右分别参考宿主对应的底角。
                 let radius = backdrop.effectiveRadius(corner: corner) - max(lift, sideGap)

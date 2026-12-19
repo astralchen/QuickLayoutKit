@@ -1,4 +1,4 @@
-// 同时导入依赖和聚合模块，验证公开入口不会歧义并实际使用本库适配。
+// 同时导入依赖和聚合模块，验证公开入口不会歧义并沿用 QuickLayout 规则。
 import QuickLayout
 import QuickLayoutKit
 import Testing
@@ -8,7 +8,7 @@ import UIKit
 struct StackAdapterTests {
     private let proposal = CGSize(width: 200, height: 160)
 
-    @Test func singleChildConsumesAllBuiltInGuides() {
+    @Test func singleChildForwardsAllBuiltInGuides() {
         for rtl in [false, true] {
             func makeChild() -> any QuickLayout.Layout {
                 UIView().resizable().frame(width: 40, height: 20)
@@ -22,12 +22,12 @@ struct StackAdapterTests {
             for stack in [HStack { makeChild() }, VStack { makeChild() }] {
                 LayoutContext.$layoutDirection.withValue(rtl ? .rightToLeft : .leftToRight) {
                     let node = stack.quick_layoutThatFits(proposal)
-                    let defaults = ElementDimensions(node.size)
+                    let expected = makeChild().quick_layoutThatFits(proposal).dimensions
                     for guide: HorizontalAlignment in [.leading, .center, .trailing] {
-                        #expect(node.dimensions[guide] == defaults[guide])
+                        #expect(node.dimensions[guide] == expected[guide])
                     }
                     for guide: VerticalAlignment in [.top, .center, .bottom] {
-                        #expect(node.dimensions[guide] == defaults[guide])
+                        #expect(node.dimensions[guide] == expected[guide])
                     }
                 }
             }
@@ -118,6 +118,11 @@ struct StackAdapterTests {
             counter.proposals.removeAll()
             #expect(stack.fixedSize(axis: .horizontal).layoutThatFits(proposal, layoutDirection: direction).size
                     == CGSize(width: 140, height: 52))
+            #expect(counter.proposals.count == 2)
+            #expect(counter.proposals.allSatisfy { $0.width.isInfinite })
+            counter.proposals.removeAll()
+            let equal = stack.idealLayout().fixedSize(axis: .horizontal)
+            #expect(equal.layoutThatFits(proposal, layoutDirection: direction).size == CGSize(width: 140, height: 52))
             #expect(counter.proposals.count == 4)
             #expect(counter.proposals.filter { $0.width.isInfinite }.count == 2)
             #expect(counter.proposals.filter { $0.width == 140 }.count == 2)

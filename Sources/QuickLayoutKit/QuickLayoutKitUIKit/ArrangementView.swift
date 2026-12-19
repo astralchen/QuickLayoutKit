@@ -11,6 +11,7 @@ public struct ArrangementViewStyleConfiguration {
         public func quick_layoutThatFits(_ size: CGSize) -> LayoutNode { content.quick_layoutThatFits(size) }
         public func quick_flexibility(for axis: Axis) -> Flexibility { content.quick_flexibility(for: axis) }
         public func quick_layoutPriority() -> CGFloat { content.quick_layoutPriority() }
+        public func quickInternal_isSpacer() -> Bool { content.quickInternal_isSpacer() }
         public func quick_extractViewsIntoArray(_ views: inout [UIView]) { content.quick_extractViewsIntoArray(&views) }
     }
 
@@ -21,6 +22,7 @@ public struct ArrangementViewStyleConfiguration {
         public func quick_layoutThatFits(_ size: CGSize) -> LayoutNode { content.quick_layoutThatFits(size) }
         public func quick_flexibility(for axis: Axis) -> Flexibility { content.quick_flexibility(for: axis) }
         public func quick_layoutPriority() -> CGFloat { content.quick_layoutPriority() }
+        public func quickInternal_isSpacer() -> Bool { content.quickInternal_isSpacer() }
         public func quick_extractViewsIntoArray(_ views: inout [UIView]) { content.quick_extractViewsIntoArray(&views) }
     }
 
@@ -58,6 +60,7 @@ public struct ArrangementView: @MainActor Layout {
     public func quick_layoutThatFits(_ size: CGSize) -> LayoutNode { storage.body.quick_layoutThatFits(size) }
     public func quick_flexibility(for axis: Axis) -> Flexibility { storage.body.quick_flexibility(for: axis) }
     public func quick_layoutPriority() -> CGFloat { storage.body.quick_layoutPriority() }
+    public func quickInternal_isSpacer() -> Bool { storage.body.quickInternal_isSpacer() }
     public func quick_extractViewsIntoArray(_ views: inout [UIView]) { storage.body.quick_extractViewsIntoArray(&views) }
 
     @MainActor
@@ -121,6 +124,9 @@ private struct StyledArrangementContent: @MainActor Layout {
     }
     func quick_flexibility(for axis: Axis) -> Flexibility {
         ArrangementStyleScope.$current.withValue(style) { content.quick_flexibility(for: axis) }
+    }
+    func quickInternal_isSpacer() -> Bool {
+        ArrangementStyleScope.$current.withValue(style) { content.quickInternal_isSpacer() }
     }
     func quick_layoutPriority() -> CGFloat {
         ArrangementStyleScope.$current.withValue(style) { content.quick_layoutPriority() }

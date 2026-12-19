@@ -21,7 +21,7 @@ enum FixedSizeScenario: Int, CaseIterable {
         case .fill:
             "HStack {\n    card.frame(maxHeight: .infinity)\n}\n.frame(height: 420)"
         case .equal:
-            "HStack(alignment: .top, spacing: 16) {\n    card.frame(maxHeight: .infinity)\n}\n.fixedSize(axis: .vertical)"
+            "HStack(alignment: .top, spacing: 16) {\n    card.frame(maxHeight: .infinity)\n}\n.idealLayout()\n.fixedSize(axis: .vertical)"
         }
     }
 }

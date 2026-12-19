@@ -156,6 +156,7 @@ final class SidebarRevealUITests: XCTestCase {
         let peek = app.buttons["QuickLayoutKit.Sidebar.close"]
         let newThread = app.buttons["sidebar.new"]
         let workspace = app.descendants(matching: .any)["sidebar.workspace"].firstMatch
+        let workspaceBar = app.navigationBars.containing(.button, identifier: "sidebar.open").firstMatch
         let title = app.staticTexts["sidebar.thread.title"]
         let composer = app.textFields["sidebar.composer"]
 
@@ -198,6 +199,8 @@ final class SidebarRevealUITests: XCTestCase {
             print("SIDEBAR_IPAD \(state) window=\(window.frame) expected=\(expected) actual=\(frames)")
             XCTAssertEqual(result, .completed, state)
             XCTAssertTrue(open.isHittable)
+            // 双栏时目录也有语言按钮，必须验证工作区自己的导航栏。
+            XCTAssertTrue(workspaceBar.buttons["demo.language.menu"].isHittable, state)
             XCTAssertTrue(title.isHittable)
             XCTAssertTrue(composer.isHittable)
         }

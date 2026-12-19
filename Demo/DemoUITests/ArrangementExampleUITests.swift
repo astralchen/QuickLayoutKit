@@ -22,7 +22,7 @@ final class ArrangementExampleUITests: XCTestCase {
         let secondary = app.staticTexts["arrangement.secondary"]
         XCTAssertTrue(primary.label.contains("z = 1"))
         XCTAssertTrue(secondary.label.contains("z = 0"))
-        app.sliders.firstMatch.adjust(toNormalizedSliderPosition: 0)
+        app.sliders.firstMatch.dragSliderToMinimum()
         XCTAssertTrue(primary.label.contains("180 pt"))
         XCTAssertFalse(primary.frame.intersects(secondary.frame))
         capture(app, "Overlapping panes at minimum height")

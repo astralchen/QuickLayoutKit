@@ -175,7 +175,7 @@ private final class DashboardProfileSummaryView: QuickLayoutView {
     private let achievementBackgroundView = UIView()
     private let scoreTrendImageView = UIImageView()
     private let scoreTrendLabel = LocalizedLabel()
-    private let dividerView = UIView()
+    private let dividerView = Divider()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -220,9 +220,6 @@ private final class DashboardProfileSummaryView: QuickLayoutView {
         scoreTrendLabel.numberOfLines = 1
         scoreTrendLabel.adjustsFontSizeToFitWidth = true
         scoreTrendLabel.minimumScaleFactor = 0.8
-
-        dividerView.backgroundColor = .separator
-        dividerView.isAccessibilityElement = false
 
         cardBackgroundView.backgroundColor = .secondarySystemGroupedBackground
         cardBackgroundView.layer.cornerRadius = 16
@@ -274,8 +271,6 @@ private final class DashboardProfileSummaryView: QuickLayoutView {
             }
 
             dividerView
-                .resizable(axis: .horizontal)
-                .frame(height: 1)
 
             HStack(spacing: 8) {
                 scoreLabel
@@ -524,13 +519,11 @@ private final class DashboardActivityCardView: QuickLayoutView {
         symbolName: "medal.fill",
         tintColor: .systemOrange
     )
-    private let separatorView = UIView()
+    private let separatorView = Divider()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
 
-        separatorView.backgroundColor = .separator
-        separatorView.isAccessibilityElement = false
         cardBackgroundView.backgroundColor = .secondarySystemGroupedBackground
         cardBackgroundView.layer.cornerRadius = 16
         cardBackgroundView.layer.cornerCurve = .continuous
@@ -555,8 +548,6 @@ private final class DashboardActivityCardView: QuickLayoutView {
             goalActivityView
                 .resizable(axis: .horizontal)
             separatorView
-                .resizable(axis: .horizontal)
-                .frame(height: 1)
                 .padding(.leading, 62)
             badgeActivityView
                 .resizable(axis: .horizontal)

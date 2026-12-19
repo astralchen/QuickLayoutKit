@@ -1,4 +1,4 @@
-#if DEBUG && compiler(>=6.4)
+#if DEBUG
 import QuickLayoutKit
 import UIKit
 
@@ -52,6 +52,7 @@ final class DuoSheetGestureProbe: UIViewController {
         }
     }
 
+    #if compiler(>=6.4)
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard #available(iOS 27.1, *), let window = view.window, !window.interactions.contains(where: { $0 is UIHingeInteraction }) else { return }
@@ -67,6 +68,8 @@ final class DuoSheetGestureProbe: UIViewController {
             updatePose()
         })
     }
+
+    #endif
 
     override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); updatePose() }
 

@@ -132,8 +132,7 @@ final class FixedSizeStageView: QuickLayoutView {
     private var carousel: Layout {
         ScrollView(carouselScrollView, .horizontal, showsIndicators: false) {
             if selectedScenario == .equal {
-                // 接收者保持 StackElement 类型，命中 QuickLayoutKit 的专用重载。
-                row.fixedSize(axis: .vertical)
+                row.idealLayout().fixedSize(axis: .vertical)
             } else if selectedScenario == .fill {
                 // 横向滚动视图先按内容测量自然高度；在内容容器上明确提供有限高度。
                 row.frame(height: 420)

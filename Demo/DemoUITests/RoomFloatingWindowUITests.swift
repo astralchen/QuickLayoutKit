@@ -270,12 +270,14 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let app = enterRoom()
         collapseToFloatingWindow(app)
         let restore = app.buttons["floatingWindow.restore"]
-        // 从底部停靠位置开始，使键盘遮挡场景不依赖上一次拖动留下的偏好。
+        // 从远离视频标签的一侧底部开始，保留键盘避让场景并避免浮窗拦截标签点击。
         let window = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
+        let video = app.buttons.matching(identifier: "app.tab.video").firstMatch
+        let dockX: CGFloat = video.frame.midX > window.frame.midX ? 0.2 : 0.8
         restore.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
-            .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: .init(dx: 0.8, dy: 0.98)))
+            .press(forDuration: 0.15, thenDragTo: window.coordinate(withNormalizedOffset: .init(dx: dockX, dy: 0.98)))
         let dockedFrame = restore.frame
-        app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
+        video.tap()
         app.cells["video.card.sintel"].firstMatch.tap()
         let handle = app.buttons["floatingWindow.reveal"]
         XCTAssertTrue(handle.waitForExistence(timeout: 10))
@@ -332,9 +334,15 @@ final class RoomFloatingWindowUITests: XCTestCase {
     private func verifyFloatingKeyboardAvoidance(_ scenario: FloatingKeyboardScenario, onLeft: Bool = false) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires the iPad floating keyboard")
         let app = enterRoom()
+        let hostBounds = app.windows.firstMatch.frame
         collapseToFloatingWindow(app)
         let card = app.buttons["floatingWindow.restore"]
         let window = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
+        // 收起房间的动画会缩放浮窗，过早取值会把动画中途的宽度当作屏幕边缘。
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            window.frame.size == hostBounds.size && card.isHittable
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
         let windowBounds = window.frame
         // 左侧起点略高，键盘覆盖把手后仍能点击评论弹层左侧的取消按钮。
         let dock = window.coordinate(withNormalizedOffset: onLeft ? .init(dx: 0.15, dy: 0.18) : .init(dx: 0.85, dy: 0.33))
@@ -388,6 +396,12 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertFalse(keyboard.frame.intersects(original))
         XCTAssertEqual(target.frame, original)
         moveKeyboard(to: .init(x: original.midX, y: original.midY))
+        // 键盘与浮窗来自不同窗口，等待两个窗口都发布本次拖动后的几何信息。
+        let avoided = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = keyboard.frame
+            return frame.contains(CGPoint(x: original.midX, y: original.midY)) && !frame.intersects(target.frame)
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [avoided], timeout: 5), .completed)
         print("PAD_KEYBOARD after drag", scenario, target.frame, keyboard.frame)
         captureDisplays("浮动键盘覆盖原停靠位置")
         XCTAssertTrue(keyboard.frame.contains(.init(x: original.midX, y: original.midY)))

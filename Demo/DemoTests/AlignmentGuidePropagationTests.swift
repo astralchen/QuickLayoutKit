@@ -99,13 +99,15 @@ struct AlignmentGuidePropagationTests {
         }
     }
 
-    @Test func rtlBuiltInCustomDefaultQueryIsLogical() {
+    @Test func rtlCustomDefaultUsesQuickLayoutLeading() {
         let guide = HorizontalAlignment(PropagationDerivedGuide.self)
         let child = UIView().resizable().frame(width: 40, height: 20)
             .alignmentGuide(guide) { $0[guide] }
             .alignmentGuide(VerticalAlignment.top) { $0[guide] }
         let actual = child.layoutThatFits(proposal, layoutDirection: .rightToLeft)
-        #expect(actual.dimensions[VerticalAlignment.top] == 5)
+        LayoutContext.$layoutDirection.withValue(.rightToLeft) {
+            #expect(actual.dimensions[VerticalAlignment.top] == 45)
+        }
     }
 }
 

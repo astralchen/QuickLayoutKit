@@ -16768,19 +16768,19 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "يوفر QuickLayoutKit نسخة من fixedSize خاصة بالمكدس، تستخدم idealLayout داخلياً. طبّقها مباشرة على HStack قبل padding أو محو النوع."
+            "value" : "يسمح fixedSize لكل بطاقة باستخدام ارتفاعها الطبيعي. لمساواة ارتفاع البطاقات المرنة، استدعِ idealLayout() على HStack أولاً."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "QuickLayoutKit adds a stack-specific fixedSize overload. It uses idealLayout internally. Apply fixedSize directly to HStack, before padding or type erasure."
+            "value" : "fixedSize lets each card use its natural height. To make flexible cards equally tall, call idealLayout() on the HStack first."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "QuickLayoutKit 提供栈专用 fixedSize 重载，内部复用 idealLayout。请直接对 HStack 调用，再添加 padding；类型擦除后仍使用上游行为。"
+            "value" : "fixedSize 让卡片采用自然高度。要让可伸展的卡片等高，先在 HStack 上调用 idealLayout()。"
           }
         }
       }

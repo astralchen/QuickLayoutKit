@@ -1,3 +1,4 @@
+import QuickLayoutKitCore
 import UIKit
 
 /// 在 QuickLayout `body` 中嵌入子视图控制器的 UIKit 视图。
@@ -248,6 +249,7 @@ public final class QuickLayoutViewControllerRepresentable: UIView, QuickLayoutUp
             return .zero
         }
 
+        let size = ProposedSize.normalized(size)
         let preferredSize = viewController.preferredContentSize
         updatePreferredContentSizeIfNeeded(preferredSize)
         if preferredSize != .zero {

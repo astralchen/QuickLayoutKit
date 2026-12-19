@@ -16,7 +16,10 @@ struct DirectionalGridTests {
         #expect(item.size == .flexible())
         #expect(item.spacing == 0)
         #expect(item.alignment == nil)
-        #expect(VGrid(columns: [item]) {}.sizeThatFits(CGSize(width: 300, height: 300)) == CGSize(width: 300, height: 0))
+        let empty = GridElement(rows: [], alignment: .center, horizontalSpacing: 0, verticalSpacing: 0)
+        let proposal = CGSize(width: 300, height: 300)
+        #expect(VGrid(columns: [item]) {}.sizeThatFits(proposal) == empty.sizeThatFits(proposal))
+        #expect(HGrid(rows: [item]) {}.sizeThatFits(proposal) == empty.sizeThatFits(proposal))
         #expect(HGrid(rows: []) { UIView() }.views().isEmpty)
     }
 
@@ -171,8 +174,6 @@ struct DirectionalGridTests {
         for horizontal in [false, true] {
             await compare(items: [.init(.adaptive(minimum: 60), spacing: 10)],
                           horizontal: horizontal, rtl: false, itemCount: 1, context: "single adaptive cell")
-            await compare(items: [.init(), .init()], horizontal: horizontal, rtl: false,
-                          itemCount: 0, context: "empty content")
             await compare(items: [], horizontal: horizontal, rtl: false, context: "empty tracks")
             await compare(items: [.init(.fixed(200)), .init(.fixed(200))],
                           horizontal: horizontal, rtl: false, context: "fixed track overflow")
@@ -184,7 +185,6 @@ struct DirectionalGridTests {
             [.init(.flexible(minimum: 10, maximum: 60)), .init(.flexible(minimum: 10, maximum: 60))],
             [.init(.adaptive(minimum: 70, maximum: 80), spacing: 7), .init(.adaptive(minimum: 40, maximum: 50), spacing: 13)],
             [.init(.adaptive(minimum: 40), spacing: 7), .init(.fixed(60), spacing: 3), .init(.adaptive(minimum: 80), spacing: 13)],
-            [.init(.flexible(minimum: 10, maximum: 100), spacing: 9), .init(.flexible(minimum: 80, maximum: 120)), .init(.fixed(30))],
             [.init(.flexible(minimum: 200)), .init(.flexible(minimum: 20))],
             [.init(.fixed(0)), .init(.flexible(minimum: 0, maximum: 0))],
             [.init(.adaptive(minimum: 50, maximum: 50), spacing: 0)],
@@ -192,11 +192,15 @@ struct DirectionalGridTests {
         ]
         for horizontal in [false, true] {
             for rtl in [false, true] {
+                // 同一组轨道在 120 pt 时溢出，由包内测试直接对照 QuickLayout。
+                await compare(items: [.init(.flexible(minimum: 10, maximum: 100), spacing: 9),
+                                      .init(.flexible(minimum: 80, maximum: 120)), .init(.fixed(30))],
+                              horizontal: horizontal, rtl: rtl, crossProposal: 301.5, itemCount: 11,
+                              context: "mixed flexible tracks, horizontal=\(horizontal), RTL=\(rtl)")
                 for (index, items) in configurations.enumerated() {
                     for width: CGFloat in [120, 301.5] {
                         await compare(items: items, horizontal: horizontal, rtl: rtl,
                                       crossProposal: width, itemCount: 11,
-                                      knownEstimatedMainSize: index == 3 && width == 120,
                                       context: "limits \(index), cross=\(width), horizontal=\(horizontal), RTL=\(rtl)")
                     }
                 }
@@ -219,163 +223,87 @@ struct DirectionalGridTests {
                                   cellCross: index.isMultiple(of: 2) ? 120 : 30,
                                   nativeAlignments: [pair.1, pair.1],
                                   context: "cell alignment=\(index), horizontal=\(horizontal), RTL=\(rtl)")
-                    await compare(items: [.init(.fixed(70), spacing: 13, alignment: pair.0),
-                                          .init(.fixed(90), alignment: pair.0)],
-                                  horizontal: horizontal, rtl: rtl, alignmentIndex: 0,
-                                  nativeAlignments: [pair.1, pair.1], mainGuideOffset: 12, crossGuideOffset: -9,
-                                  context: "guided cell alignment=\(index), horizontal=\(horizontal), RTL=\(rtl)")
                 }
             }
         }
     }
 
-    @Test func childAlignmentGuidesMatchSwiftUI() async {
+    @Test func cellGuidesMatchQuickLayoutFrames() throws {
+        let guides: [(QLHorizontalAlignment, QLVerticalAlignment)] = [
+            (.leading, .top), (.center, .top), (.trailing, .top),
+            (.leading, .center), (.center, .center), (.trailing, .center),
+            (.leading, .bottom), (.center, .bottom), (.trailing, .bottom),
+            (.init(GridHorizontalGuide.self), .init(GridVerticalGuide.self))
+        ]
         for horizontal in [false, true] {
-            for rtl in [false, true] {
+            let size = horizontal ? CGSize(width: 30, height: 70) : CGSize(width: 70, height: 20)
+            for (h, v) in guides {
+                let alignment = QLAlignment(horizontal: h, vertical: v)
                 for offset: CGFloat in [-12, 0, 12] {
-                    await compare(items: [.init(.fixed(70)), .init(.fixed(90))],
-                                  horizontal: horizontal, rtl: rtl, fixedCross: true,
-                                  mainGuideOffset: offset, mainGuideOnly: true,
-                                  context: "single main-axis guide=\(offset), horizontal=\(horizontal), RTL=\(rtl)")
-                    await compare(items: [.init(.fixed(70)), .init(.fixed(90))],
-                                  horizontal: horizontal, rtl: rtl, fixedCross: true,
-                                  mainGuideOffset: offset,
-                                  context: "main-axis guides=\(offset), horizontal=\(horizontal), RTL=\(rtl)")
-                    await compare(items: [.init(.fixed(70)), .init(.fixed(90))],
-                                  horizontal: horizontal, rtl: rtl, fixedCross: true,
-                                  mainGuideOffset: 0, crossGuideOffset: offset,
-                                  context: "cross-axis guides=\(offset), horizontal=\(horizontal), RTL=\(rtl)")
-                }
-                await compare(items: [.init(.adaptive(minimum: 60), spacing: 10)],
-                              horizontal: horizontal, rtl: rtl, itemCount: 1,
-                              mainGuideOffset: 0,
-                              context: "sparse explicit guides, horizontal=\(horizontal), RTL=\(rtl)")
-            }
-        }
-    }
-
-    @Test func childGuidesDoNotPropagateToParentStacks() async {
-        for horizontal in [false, true] {
-            for rtl in [false, true] {
-                for alignmentIndex in 0..<3 {
-                    await compare(items: [.init(.fixed(70)), .init(.fixed(90))],
-                                  horizontal: horizontal, rtl: rtl, alignmentIndex: alignmentIndex,
-                                  fixedCross: true, mainGuideOffset: 12, crossGuideOffset: -9,
-                                  nested: true,
-                                  context: "parent stack alignment=\(alignmentIndex), horizontal=\(horizontal), RTL=\(rtl)")
-                    await compare(items: [.init(.adaptive(minimum: 60), spacing: 10)],
-                                  horizontal: horizontal, rtl: rtl, alignmentIndex: alignmentIndex,
-                                  itemCount: 1, mainGuideOffset: 0, nested: true,
-                                  context: "sparse parent alignment=\(alignmentIndex), horizontal=\(horizontal), RTL=\(rtl)")
-                }
-            }
-        }
-    }
-
-    @Test func explicitGridGuidesMatchSwiftUIInParentStacks() async {
-        for horizontal in [false, true] {
-            for rtl in [false, true] {
-                for alignmentIndex in 0..<3 {
-                    for offset: CGFloat in [-17, 0, 17] {
-                        await compare(items: [.init(.fixed(70)), .init(.fixed(90))],
-                                      horizontal: horizontal, rtl: rtl, alignmentIndex: alignmentIndex,
-                                      fixedCross: true, mainGuideOffset: 12, crossGuideOffset: -9,
-                                      nested: true, outerGuideOffset: offset,
-                                      context: "explicit grid guide=\(offset), alignment=\(alignmentIndex), horizontal=\(horizontal), RTL=\(rtl)")
+                    let view = UIView()
+                    let cell = view.resizable().frame(width: 30, height: 20)
+                        .alignmentGuide(h) { $0[h] + offset }
+                        .alignmentGuide(v) { $0[v] - offset }
+                    let track = QuickLayoutKitCore.GridItem(.fixed(70), alignment: alignment)
+                    let grid: any QuickLayout.Layout = horizontal
+                        ? HGrid(rows: [track]) { cell }
+                        : VGrid(columns: [track]) { cell }
+                    let frame = FixedFrameElement(child: cell, width: size.width, height: size.height, alignment: alignment)
+                    for direction: QuickLayout.LayoutDirection in [.leftToRight, .rightToLeft] {
+                        let expected = frame.layoutThatFits(size, layoutDirection: direction)
+                        let node = grid.layoutThatFits(size, layoutDirection: direction)
+                        grid._applyFrame(CGRect(origin: .zero, size: size), alignment: .topLeading,
+                                         layoutDirection: direction, cachedLayout: node)
+                        #expect(node.size == expected.size)
+                        let origin = try #require(expected.children.first?.position)
+                        #expect(abs(view.frame.minX - origin.x) < 1e-9)
+                        #expect(abs(view.frame.minY - origin.y) < 1e-9)
                     }
                 }
             }
         }
     }
 
-    @Test func customTrackGuidesMatchSwiftUI() async {
-        let actualAlignment = QLAlignment(horizontal: QLHorizontalAlignment(GridHorizontalGuide.self),
-                                                   vertical: QLVerticalAlignment(GridVerticalGuide.self))
-        let nativeAlignment = SwiftUI.Alignment(horizontal: SwiftUI.HorizontalAlignment(GridHorizontalGuide.self),
-                                               vertical: SwiftUI.VerticalAlignment(GridVerticalGuide.self))
+    @Test func parentStackUsesOnlyTheGridsOwnGuides() {
+        let h = QLHorizontalAlignment(GridHorizontalGuide.self)
+        let v = QLVerticalAlignment(GridVerticalGuide.self)
+        let track = QuickLayoutKitCore.GridItem(.fixed(70), alignment: .init(horizontal: h, vertical: v))
+        let cell = UIView().resizable().frame(width: 30, height: 20)
+            .alignmentGuide(h) { _ in 12 }
+            .alignmentGuide(v) { _ in -9 }
+        let sibling = UIView().resizable().frame(width: 80, height: 80)
         for horizontal in [false, true] {
-            for rtl in [false, true] {
-                for nested in [false, true] {
-                    await compare(items: [.init(.fixed(70), spacing: 9, alignment: actualAlignment),
-                                          .init(.fixed(90), alignment: actualAlignment)],
-                                  horizontal: horizontal, rtl: rtl, nativeAlignments: [nativeAlignment, nativeAlignment],
-                                  mainGuideOffset: 12, crossGuideOffset: -9, customGuides: true,
-                                  parentUsesCustomGuide: true, nested: nested,
-                                  context: "custom track guides, horizontal=\(horizontal), RTL=\(rtl), nested=\(nested)")
-                }
-            }
-        }
-    }
-
-    @Test func overflowingTracksHaveKnownReportedSizeDifference() async {
-        for count in [3, 6, 9, 10, 11, 12] {
-            await compare(items: [.init(.flexible(minimum: 10, maximum: 100), spacing: 9),
-                                  .init(.flexible(minimum: 80, maximum: 120)), .init(.fixed(30))],
-                          horizontal: false, rtl: false, crossProposal: 120, itemCount: count,
-                          knownEstimatedMainSize: count >= 9,
-                          context: "overflow reported size, count=\(count)")
-        }
-    }
-
-    @Test func overflowingTracksUseReportedCrossSizeWhenCommittingCachedLayout() async {
-        let configurations: [[QuickLayoutKitCore.GridItem]] = [
-            [.init(.flexible(minimum: 10, maximum: 100), spacing: 9),
-             .init(.flexible(minimum: 80, maximum: 120)), .init(.fixed(30))],
-            [.init(.flexible(minimum: 50), spacing: 8), .init(.flexible(minimum: 120))],
-            [.init(.adaptive(minimum: 20), spacing: 4), .init(.flexible(minimum: 160)), .init(.fixed(30))]
-        ]
-        for (configuration, items) in configurations.enumerated() {
-            for horizontal in [false, true] {
-                for rtl in [false, true] {
-                    for alignment in 0..<3 {
-                        for nested in [false, true] {
-                            // 等长内容隔离 LazyGrid 的增长轴估算；仍验证全部报告尺寸和每个矩形。
-                            // 11 个元素同时覆盖多行/列以及不完整的末行/列。
-                            await compare(items: items, horizontal: horizontal, rtl: rtl,
-                                          alignmentIndex: alignment, crossProposal: configuration == 1 ? 200 : 120,
-                                          itemCount: 11, mainStep: 0, nested: nested,
-                                          context: "cached overflow \(configuration), H=\(horizontal), RTL=\(rtl), alignment=\(alignment), nested=\(nested)")
-                        }
+            let grid: any QuickLayout.Layout = horizontal
+                ? HGrid(rows: [track]) { cell }
+                : VGrid(columns: [track]) { cell }
+            // 固定轨道占 70 pt，网格本身仍接受父栈给出的整个交叉轴尺寸。
+            let proposal = CGSize(width: 200, height: 200)
+            let box = UIView().resizable().frame(width: horizontal ? 30 : proposal.width,
+                                                 height: horizontal ? proposal.height : 20)
+            for offset: CGFloat? in [nil, -17, 0, 17] {
+                func stack(_ child: any QuickLayout.Layout) -> StackElement {
+                    var item = child
+                    if let offset {
+                        item = horizontal
+                            ? item.alignmentGuide(v) { $0[v] + offset }
+                            : item.alignmentGuide(h) { $0[h] + offset }
                     }
+                    return horizontal
+                        ? StackElement.horizontalStack(children: [item, sibling], spacing: 7, alignment: v)
+                        : StackElement.verticalStack(children: [item, sibling], spacing: 7, alignment: h)
+                }
+                for direction: QuickLayout.LayoutDirection in [.leftToRight, .rightToLeft] {
+                    let actual = stack(grid).layoutThatFits(proposal, layoutDirection: direction)
+                    let expected = stack(box).layoutThatFits(proposal, layoutDirection: direction)
+                    #expect(actual.size == expected.size)
+                    #expect(actual.children.map(\.position) == expected.children.map(\.position))
                 }
             }
         }
     }
 
-    @Test func overflowingTracksWithVariableAndResponsiveCellsMatchSwiftUI() async {
-        let items: [QuickLayoutKitCore.GridItem] = [
-            .init(.flexible(minimum: 10, maximum: 100), spacing: 9),
-            .init(.flexible(minimum: 80, maximum: 120)), .init(.fixed(30))
-        ]
-        for horizontal in [false, true] {
-            for rtl in [false, true] {
-                for responsive in [false, true] {
-                    for nested in [false, true] {
-                        for count in [3, 6] {
-                            await compare(items: items, horizontal: horizontal, rtl: rtl,
-                                          crossProposal: 120, itemCount: count, responsiveCells: responsive,
-                                          nested: nested,
-                                          context: "responsive overflow H=\(horizontal), RTL=\(rtl), responsive=\(responsive), nested=\(nested), count=\(count)")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @Test func fractionalMainLengthsMatchSwiftUI() async {
-        for horizontal in [false, true] {
-            for rtl in [false, true] {
-                for count in [3, 6] {
-                    await compare(items: [.init(.fixed(60)), .init(.fixed(80)), .init(.fixed(30))],
-                                  horizontal: horizontal, rtl: rtl, itemCount: count, mainStep: 0.6,
-                                  context: "fractional main H=\(horizontal), RTL=\(rtl), count=\(count)")
-                }
-            }
-        }
-    }
-
-    @Test func overflowingTracksMeasureFinalProposalsOnce() {
+    // 溢出、嵌套与分数尺寸由包内 DirectionalGridOverflowTests 对照 QuickLayout.GridElement。
+    @Test func overflowingTracksUseOriginalProposalOnce() {
         for horizontal in [false, true] {
             let counter = GridCounter()
             let items: [QuickLayoutKitCore.GridItem] = [
@@ -390,7 +318,7 @@ struct DirectionalGridTests {
                 let size = grid.layoutThatFits(CGSize(width: horizontal ? 300 : 120,
                                                      height: horizontal ? 120 : 300), layoutDirection: rtl ? .rightToLeft : .leftToRight).size
                 #expect(size == CGSize(width: horizontal ? 80 : 159.5, height: horizontal ? 159.5 : 80))
-                #expect(Array(counter.crossProposals.suffix(11)) == [60.25, 80, 30, 60.25, 80, 30, 60.25, 80, 30, 60.25, 80])
+                #expect(Array(counter.crossProposals.suffix(11)) == [40.5, 80, 30, 40.5, 80, 30, 40.5, 80, 30, 40.5, 80])
             }
             #expect(counter.measures == 22)
         }
@@ -399,24 +327,13 @@ struct DirectionalGridTests {
     private func compare(items: [QuickLayoutKitCore.GridItem], horizontal: Bool, rtl: Bool,
                          alignmentIndex: Int = 1, fixedCross: Bool = false, lineSpacing: CGFloat = 11,
                          unspecifiedCross: Bool = false, crossProposal: CGFloat = 300,
-                         itemCount: Int = 7, mainStep: CGFloat = 3,
-                         knownEstimatedMainSize: Bool = false,
-                         responsiveCells: Bool = false,
+                         itemCount: Int = 7,
                          cellCross: CGFloat = 30,
                          nativeAlignments: [SwiftUI.Alignment?]? = nil,
-                         mainGuideOffset: CGFloat? = nil,
-                         crossGuideOffset: CGFloat = 0,
-                         mainGuideOnly: Bool = false,
-                         customGuides: Bool = false,
-                         parentUsesCustomGuide: Bool = false,
-                         nested: Bool = false,
-                         outerGuideOffset: CGFloat = 0,
                          context: String) async {
         let actualViews = (0..<itemCount).map { _ in UIView() }
         let referenceViews = (0..<itemCount).map { _ in UIView() }
         let boundsProbe = UIView()
-        let actualSibling = UIView()
-        let referenceSibling = UIView()
         let nativeItems = items.enumerated().map { index, item -> SwiftUI.GridItem in
             let size: SwiftUI.GridItem.Size
             switch item.size {
@@ -429,60 +346,19 @@ struct DirectionalGridTests {
                 ?? (item.alignment == nil ? nil : (item.size == .fixed(70) ? .bottomTrailing : .topLeading))
             return .init(size, spacing: item.spacing, alignment: alignment)
         }
-        let nativeHorizontal = customGuides ? SwiftUI.HorizontalAlignment(GridHorizontalGuide.self) : .center
-        let nativeVertical = customGuides ? SwiftUI.VerticalAlignment(GridVerticalGuide.self) : .center
-        let actualHorizontal = customGuides ? QLHorizontalAlignment(GridHorizontalGuide.self) : .center
-        let actualVertical = customGuides ? QLVerticalAlignment(GridVerticalGuide.self) : .center
         let usesFixedCross = fixedCross || items.contains { $0.alignment != nil }
         let content = SwiftUI.ForEach(0..<itemCount, id: \.self) { index in
-            let cell = responsiveCells && index % 3 == 0
-                ? AnyView(SwiftUI.Color.blue.aspectRatio(horizontal ? 2 : 0.5, contentMode: .fit))
-                : AnyView(SwiftUI.Color.blue.frame(width: horizontal ? (20 + CGFloat(index) * mainStep) : (usesFixedCross ? cellCross : nil),
-                       height: horizontal ? (usesFixedCross ? cellCross : nil) : (20 + CGFloat(index) * mainStep)))
-            if let mainGuideOffset, mainGuideOnly {
-                if horizontal {
-                    cell.alignmentGuide(SwiftUI.HorizontalAlignment.center) { $0[SwiftUI.HorizontalAlignment.center] + CGFloat(index % 2) * mainGuideOffset }
-                        .background(GridBoundsProbe(view: referenceViews[index]))
-                } else {
-                    cell.alignmentGuide(SwiftUI.VerticalAlignment.center) { $0[SwiftUI.VerticalAlignment.center] + CGFloat(index % 2) * mainGuideOffset }
-                        .background(GridBoundsProbe(view: referenceViews[index]))
-                }
-            } else if let mainGuideOffset {
-                cell
-                .alignmentGuide(nativeHorizontal) { dimensions in
-                    dimensions[nativeHorizontal] + CGFloat(index % 2) * (horizontal ? mainGuideOffset : crossGuideOffset)
-                }
-                .alignmentGuide(nativeVertical) { dimensions in
-                    dimensions[nativeVertical] + CGFloat(index % 2) * (horizontal ? crossGuideOffset : mainGuideOffset)
-                }
-                .background(GridBoundsProbe(view: referenceViews[index]))
-            } else {
-                cell.background(GridBoundsProbe(view: referenceViews[index]))
-            }
+            let main = 20 + CGFloat(index) * 3
+            let cross = usesFixedCross ? cellCross : nil
+            let cell = SwiftUI.Color.blue.frame(width: horizontal ? main : cross, height: horizontal ? cross : main)
+            cell.background(GridBoundsProbe(view: referenceViews[index]))
         }
-        var native: AnyView = horizontal
+        let native: AnyView = horizontal
             ? AnyView(SwiftUI.LazyHGrid(rows: nativeItems, alignment: [.top, .center, .bottom][alignmentIndex], spacing: lineSpacing) { content })
             : AnyView(SwiftUI.LazyVGrid(columns: nativeItems, alignment: [.leading, .center, .trailing][alignmentIndex], spacing: lineSpacing) { content })
-        if outerGuideOffset != 0 {
-            let h: SwiftUI.HorizontalAlignment = [.leading, .center, .trailing][alignmentIndex]
-            let v: SwiftUI.VerticalAlignment = [.top, .center, .bottom][alignmentIndex]
-            native = horizontal
-                ? AnyView(native.alignmentGuide(v) { $0[v] + outerGuideOffset })
-                : AnyView(native.alignmentGuide(h) { $0[h] + outerGuideOffset })
-        }
-        // 扩大增长轴视口并检查所有元素创建；溢出轨道仍可能触发原生尺寸估算，
-        // 因此已知估算差异只标记增长轴尺寸及受其影响的 RTL x 坐标。
+        // 扩大增长轴视口，确保原生对照元素都已创建。
         let mainProposal = max(CGFloat(300), CGFloat(itemCount) * 70)
-        let nativeRoot: AnyView
-        if nested {
-            let sibling = SwiftUI.Color.red.frame(width: horizontal ? 20 : crossProposal,
-                                                  height: horizontal ? crossProposal : 20)
-                .background(GridBoundsProbe(view: referenceSibling))
-            nativeRoot = horizontal
-                ? AnyView(SwiftUI.HStack(alignment: parentUsesCustomGuide ? nativeVertical : [.top, .center, .bottom][alignmentIndex], spacing: 7) { native; sibling })
-                : AnyView(SwiftUI.VStack(alignment: parentUsesCustomGuide ? nativeHorizontal : [.leading, .center, .trailing][alignmentIndex], spacing: 7) { native; sibling })
-        } else { nativeRoot = native }
-        let host = UIHostingController(rootView: nativeRoot
+        let host = UIHostingController(rootView: native
             .background(GridBoundsProbe(view: boundsProbe))
             .fixedSize(horizontal: unspecifiedCross && !horizontal, vertical: unspecifiedCross && horizontal)
             .frame(width: horizontal ? mainProposal : crossProposal, height: horizontal ? crossProposal : mainProposal, alignment: .topLeading)
@@ -497,85 +373,31 @@ struct DirectionalGridTests {
             try? await Task.sleep(for: .milliseconds(10))
         }
         let children: [QuickLayout.Element] = actualViews.enumerated().map { index, view in
-            let cell: any QuickLayout.Layout = responsiveCells && index % 3 == 0
-                ? AspectRatioElement(child: view.resizable(), aspectRatio: horizontal ? 2 : 0.5, contentMode: .fit)
-                : view.resizable().frame(width: horizontal ? (20 + CGFloat(index) * mainStep) : (usesFixedCross ? cellCross : nil),
-                                   height: horizontal ? (usesFixedCross ? cellCross : nil) : (20 + CGFloat(index) * mainStep))
-            guard let mainGuideOffset else { return cell }
-            if mainGuideOnly {
-                if horizontal {
-                    return cell.alignmentGuide(QLHorizontalAlignment.center) { $0[QLHorizontalAlignment.center] + CGFloat(index % 2) * mainGuideOffset }
-                } else {
-                    return cell.alignmentGuide(QLVerticalAlignment.center) { $0[QLVerticalAlignment.center] + CGFloat(index % 2) * mainGuideOffset }
-                }
-            }
-            return cell
-                .alignmentGuide(actualHorizontal) { dimensions in
-                    dimensions[actualHorizontal] + CGFloat(index % 2) * (horizontal ? mainGuideOffset : crossGuideOffset)
-                }
-                .alignmentGuide(actualVertical) { dimensions in
-                    dimensions[actualVertical] + CGFloat(index % 2) * (horizontal ? crossGuideOffset : mainGuideOffset)
-                }
+            let main = 20 + CGFloat(index) * 3
+            let cross = usesFixedCross ? cellCross : nil
+            return view.resizable().frame(width: horizontal ? main : cross, height: horizontal ? cross : main)
         }
-        var grid: any QuickLayout.Layout = horizontal
+        let grid: any QuickLayout.Layout = horizontal
             ? HGrid(rows: items, alignment: [.top, .center, .bottom][alignmentIndex], spacing: lineSpacing) { for child in children { child } }
             : VGrid(columns: items, alignment: [.leading, .center, .trailing][alignmentIndex], spacing: lineSpacing) { for child in children { child } }
-        if outerGuideOffset != 0 {
-            let h: QLHorizontalAlignment = [.leading, .center, .trailing][alignmentIndex]
-            let v: QLVerticalAlignment = [.top, .center, .bottom][alignmentIndex]
-            grid = horizontal
-                ? grid.alignmentGuide(v) { $0[v] + outerGuideOffset }
-                : grid.alignmentGuide(h) { $0[h] + outerGuideOffset }
-        }
-        let actual: any QuickLayout.Layout
-        if nested {
-            let sibling = actualSibling.resizable().frame(width: horizontal ? 20 : crossProposal,
-                                                         height: horizontal ? crossProposal : 20)
-            actual = horizontal
-                ? StackElement.horizontalStack(children: [grid, sibling], spacing: 7, alignment: parentUsesCustomGuide ? actualVertical : [.top, .center, .bottom][alignmentIndex])
-                : StackElement.verticalStack(children: [grid, sibling], spacing: 7, alignment: parentUsesCustomGuide ? actualHorizontal : [.leading, .center, .trailing][alignmentIndex])
-        } else { actual = grid }
         let cross: CGFloat = unspecifiedCross ? .infinity : crossProposal
         let proposal = CGSize(width: horizontal ? mainProposal : cross, height: horizontal ? cross : mainProposal)
-        let measured = actual.layoutThatFits(proposal, layoutDirection: rtl ? .rightToLeft : .leftToRight)
+        let measured = grid.layoutThatFits(proposal, layoutDirection: rtl ? .rightToLeft : .leftToRight)
         let size = measured.size
         // 直接提交同一次测量的节点，避免重新测量掩盖网格溢出时的放置差异。
-        actual._applyFrame(CGRect(origin: .zero, size: size), alignment: .topLeading,
+        grid._applyFrame(CGRect(origin: .zero, size: size), alignment: .topLeading,
                            layoutDirection: rtl ? .rightToLeft : .leftToRight, cachedLayout: measured)
         let actualCross = horizontal ? size.height : size.width
         let referenceCross = horizontal ? boundsProbe.bounds.height : boundsProbe.bounds.width
         #expect(abs(actualCross - referenceCross) < 0.6, "\(context): cross size \(size) vs \(boundsProbe.bounds.size)")
-        let checkMainSize = {
-            let actualMain = horizontal ? size.width : size.height
-            let referenceMain = horizontal ? boundsProbe.bounds.width : boundsProbe.bounds.height
-            #expect(abs(actualMain - referenceMain) < 0.6, "\(context): main size \(size) vs \(boundsProbe.bounds.size)")
-        }
-        if knownEstimatedMainSize {
-            // 已知估算差异不豁免本库的完整报告长度：此固定三轨道案例独立计算每行最大值。
-            let completeMain = stride(from: 0, to: itemCount, by: 3).reduce(CGFloat.zero) {
-                $0 + 20 + CGFloat(min($1 + 2, itemCount - 1)) * mainStep
-            } + CGFloat((itemCount - 1) / 3) * lineSpacing
-            #expect(abs((horizontal ? size.width : size.height) - ceil(completeMain)) < 0.001)
-            withKnownIssue("原生 LazyGrid 的增长轴报告长度仍受估算影响，与完整测量不同") { checkMainSize() }
-        } else { checkMainSize() }
-        if nested {
-            let expected = referenceSibling.convert(referenceSibling.bounds, to: boundsProbe)
-            #expect(abs(actualSibling.frame.minX - expected.minX) < 0.6 && abs(actualSibling.frame.minY - expected.minY) < 0.6,
-                    "\(context): sibling \(actualSibling.frame) vs \(expected)")
-        }
+        let actualMain = horizontal ? size.width : size.height
+        let referenceMain = horizontal ? boundsProbe.bounds.width : boundsProbe.bounds.height
+        #expect(abs(actualMain - referenceMain) < 0.6, "\(context): main size \(size) vs \(boundsProbe.bounds.size)")
         for index in actualViews.indices where !items.isEmpty {
             #expect(referenceViews[index].superview != nil, "\(context), item=\(index): 原生对照元素必须实际创建")
             let expected = referenceViews[index].convert(referenceViews[index].bounds, to: boundsProbe)
             let actual = actualViews[index].frame
-            let checkX = {
-                #expect(abs(actual.minX - expected.minX) < 0.6, "\(context), item=\(index): x \(actual) vs \(expected)")
-            }
-            if knownEstimatedMainSize && horizontal && rtl {
-                // 绝对原点仍记录为差异；距各自报告右边界的位置必须与原生一致。
-                #expect(abs((actual.maxX - size.width) - (expected.maxX - boundsProbe.bounds.width)) < 0.6,
-                        "\(context), item=\(index): RTL distance from reported boundary")
-                withKnownIssue("RTL HGrid 原点受原生增长轴估算宽度影响") { checkX() }
-            } else { checkX() }
+            #expect(abs(actual.minX - expected.minX) < 0.6, "\(context), item=\(index): x \(actual) vs \(expected)")
             #expect(abs(actual.minY - expected.minY) < 0.6
                     && abs(actual.width - expected.width) < 0.6 && abs(actual.height - expected.height) < 0.6,
                     "\(context), item=\(index): \(actual) vs \(expected)")
@@ -607,18 +429,15 @@ private struct GridProbe: QuickLayout.Layout {
     func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
 }
 
-/// 两套布局使用同一个自定义参考线定义，独立验证内置 center 以外的参考线。
-private enum GridHorizontalGuide: QuickLayout.AlignmentID, SwiftUI.AlignmentID {
+private enum GridHorizontalGuide: QuickLayout.AlignmentID {
     static func defaultValue(in context: ElementDimensions) -> CGFloat { context.width / 3 }
-    static func defaultValue(in context: SwiftUI.ViewDimensions) -> CGFloat { context.width / 3 }
 }
 
-private enum GridVerticalGuide: QuickLayout.AlignmentID, SwiftUI.AlignmentID {
+private enum GridVerticalGuide: QuickLayout.AlignmentID {
     static func defaultValue(in context: ElementDimensions) -> CGFloat { context.height / 3 }
-    static func defaultValue(in context: SwiftUI.ViewDimensions) -> CGFloat { context.height / 3 }
 }
 
-/// 记录最终建议尺寸；两阶段轨道分配只测量一次内容。
+/// 记录每个元素实际收到的轨道尺寸。
 private struct GridCrossProposalProbe: QuickLayout.Layout {
     let counter: GridCounter
     let horizontal: Bool

@@ -1,9 +1,19 @@
 import XCTest
 
 final class WaterfallScrollingUITests: XCTestCase {
+    @MainActor private func preparePortrait() {
+        // 紧凑高度下导航栏始终使用小标题，没有可供测试的折叠过渡。
+        let original = XCUIDevice.shared.orientation
+        addTeardownBlock { @MainActor in
+            if original.isPortrait || original.isLandscape { XCUIDevice.shared.orientation = original }
+        }
+        XCUIDevice.shared.orientation = .portrait
+    }
+
     @MainActor
     func testNavigationTransitionsKeepContentAndScrollDirectionStable() throws {
         continueAfterFailure = false
+        preparePortrait()
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans",
                                "-waterfall-scroll-diagnostics"]
@@ -61,8 +71,10 @@ final class WaterfallScrollingUITests: XCTestCase {
     @MainActor
     func testCardsSurviveNavigationBarCollapseAndReturnToTop() {
         continueAfterFailure = false
+        preparePortrait()
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en",
+                               "-waterfall-scroll-diagnostics"]
         app.launch()
         let sidebar = app.buttons["Show Sidebar"]
         if sidebar.waitForExistence(timeout: 2), sidebar.isHittable { sidebar.tap() }

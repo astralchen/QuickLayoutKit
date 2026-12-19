@@ -20,9 +20,7 @@ final class ProfileUITests: XCTestCase {
                                "-quicklayoutkit.demo.locale.identifier", locale,
                                "-profile-scroll-probe"]
         app.launch()
-        let route = app.cells["demo.profile.title"]
-        XCTAssertTrue(route.waitForExistence(timeout: 10))
-        route.tap()
+        app.openExample("demo.profile.title")
         let scroll = app.scrollViews.firstMatch
         let label = scroll.staticTexts[name]
         XCTAssertTrue(label.waitForExistence(timeout: 5))

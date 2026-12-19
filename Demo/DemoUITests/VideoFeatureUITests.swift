@@ -150,10 +150,10 @@ final class VideoFeatureUITests: XCTestCase {
         XCTAssertFalse(back.exists)
         XCTAssertFalse(language.exists)
         center.tap()
+        // 先暂停，避免等待其他控件时播放器再次自动隐藏操作栏。
+        play.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 3))
         XCTAssertTrue(language.exists)
-        // 暂停以稳定显示控件，再检查几何、语言菜单和返回操作。
-        play.tap()
         XCTAssertTrue(back.isHittable)
         XCTAssertTrue(language.isHittable)
         XCTAssertLessThan(back.frame.midX, language.frame.midX)
@@ -777,6 +777,10 @@ final class VideoFeatureUITests: XCTestCase {
         app.buttons["video.action.comment"].tap()
         let editor = app.textViews["video.comment.editor"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(editor.frame.height, 44)
+        XCTAssertLessThanOrEqual(editor.frame.maxY, keyboard.frame.minY + 1)
         let note = "Film " + UUID().uuidString.prefix(5)
         editor.tap()
         editor.typeText(note)

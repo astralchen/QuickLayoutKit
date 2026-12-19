@@ -223,6 +223,7 @@ final class HorizontalScrollViewViewController:
         scrollView.delegate = self
 
 
+        eyebrowLabel.accessibilityIdentifier = "horizontal.eyebrow"
         eyebrowLabel.font = .preferredFont(forTextStyle: .caption1)
         eyebrowLabel.adjustsFontForContentSizeCategory = true
         eyebrowLabel.textColor = .systemBlue
@@ -245,6 +246,7 @@ final class HorizontalScrollViewViewController:
         gestureLabel.adjustsFontForContentSizeCategory = true
         gestureLabel.textColor = .secondaryLabel
 
+        pageLabel.accessibilityIdentifier = "horizontal.page"
         pageLabel.font = .monospacedDigitSystemFont(
             ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize,
             weight: .semibold

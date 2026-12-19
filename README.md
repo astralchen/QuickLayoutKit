@@ -81,11 +81,11 @@ QuickLayoutKit 使用部分与 SwiftUI 相同的 API 名称和重载形式，目
 | API 或取值 | 当前契约 |
 | --- | --- |
 | `VStack`、`HStack`、`Grid / GridRow` 和 `Spacer` | 保持 QuickLayout 的测量、间距和弹性语义 |
-| `HGrid`、`VGrid` 和 `GridItem` | 参照 SwiftUI 的网格尺寸与对齐语义，采用非懒加载内容 |
-| 直接对 `StackElement` 调用 `fixedSize(axis:)` | 固定交叉轴时内部启用 `idealLayout`，协调可伸展子元素的理想尺寸；只固定主轴时保留原有行为 |
+| `HGrid`、`VGrid` 和 `GridItem` | 按父建议分配轨道，由 QuickLayout 的 `GridElement` 对齐并放置全部内容 |
+| `StackElement.fixedSize(axis:)` | 使用 QuickLayout 的通用实现。等高或等宽需要显式调用 `idealLayout()` |
 | `aspectRatio(nil, contentMode:)` | 从元素的理想尺寸推导宽高比 |
 | 弹性 `frame` 的最小、理想、最大尺寸为 `nil` | 不为对应项目提供约束；理想尺寸只在父级没有有限建议时作为备用值 |
-| `ProposedSize` 的维度为 `nil` | 该轴未指定；转换为 QuickLayout 提案时使用无穷大，不表示数值零 |
+| `sizeThatFits(_ proposal: ProposedSize)` | 遵循 QuickLayout 规则，`nil`、`.infinity` 和 `.greatestFiniteMagnitude` 均请求该轴的理想长度，`0` 请求最小长度 |
 | `safeAreaPadding(..., length: CGFloat = 0)` | 消耗选中边缘继承的安全区域，额外间距为非可选值，默认 `0` |
 | `safeAreaInset(..., spacing: CGFloat = 0)` | 为插入内容和安全区域预留空间，间距为非可选值，默认 `0` |
 | `safeAreaInset` 内容构建结果为 `nil` | 使用空布局；选中边缘继承的安全区域仍会被消费和预留 |
@@ -102,6 +102,14 @@ QuickLayoutKit 使用部分与 SwiftUI 相同的 API 名称和重载形式，目
 | `QuickLayoutKeyboardAvoider.setActiveView(nil)` | 清除需要自动滚动到键盘上方的目标视图 |
 | 列表复用标识符为 `nil` | 原样交给 UIKit，表示该实例没有复用标识符 |
 | `QuickLayoutButton` 外观 | 完全由应用的 `body` 和状态回调提供，没有隐式按钮样式 |
+
+进入 QuickLayout 测量时，宽高分别处理。`nil` 和 `.greatestFiniteMagnitude` 转为
+`.infinity`，负数、负无穷和 `NaN` 归零。自定义 `LayoutAlgorithm` 收到的无界轴为
+`nil`。直接调用 UIKit 原生文本测量时仍可使用 `.greatestFiniteMagnitude` 作为上限。
+
+测量布局请调用 `sizeThatFits` 或 `layoutThatFits`。QuickLayout 在这些入口统一处理
+尺寸建议，内部的 `quick_layoutThatFits` 接收已处理的尺寸。QuickLayoutKit 在独立的
+UIKit 测量入口和自定义布局传入新建议时执行相同的转换。
 
 当设计要求固定距离时，应明确传入堆栈间距、内边距、内容边距和安全区域附加值。
 
@@ -647,10 +655,12 @@ iOS 27.1 起，浮窗可跟随手指经过摄像头区域，拖过活动折叠�
 
 ### 栈的 `fixedSize`
 
-导入 `QuickLayoutKit` 后，直接对 `HStack` 调用 `.fixedSize(axis: .vertical)`
-会命中 `StackElement` 专用重载。内部复用官方 `idealLayout(true)`，先测量卡片的自然
-高度，再向可伸展卡片提出最高卡片的高度建议。`VStack` 固定水平轴时对称地实现等宽。
-固定尺寸子元素仍保持自身尺寸，只有接受有限尺寸建议的子元素才会伸展。
+`fixedSize(axis:)` 沿用 QuickLayout 的通用实现。无论直接调用、先包装还是先擦除类型，
+它都只将所选轴的尺寸建议改为 `.infinity`。例如，两个自然高度为 80 pt 和 140 pt 的卡片
+放进 `HStack` 后，单独使用 `.fixedSize(axis: .vertical)` 会保留各自的自然高度。
+
+需要等高时，先对栈调用 `.idealLayout()`。QuickLayout 会先测量自然高度，再向可伸展的卡片
+提出最高卡片的高度建议。固定高度的卡片保持原尺寸。`VStack` 等宽时使用相同方法并固定水平轴。
 
 ```swift
 HStack(alignment: .top, spacing: 16) {
@@ -660,17 +670,53 @@ HStack(alignment: .top, spacing: 16) {
             .frame(maxHeight: .infinity, alignment: .topLeading)
     }
 }
+.idealLayout()
 .fixedSize(axis: .vertical)
 .padding(20)
 ```
 
-修饰符顺序和静态类型决定重载选择：先调用 `.padding(...)`，或先擦除为 `Element` /
-`Layout`，再调用 `fixedSize`，仍使用上游通用实现，不额外协调等高。仅固定主轴或传入
-空轴集合也保持原有策略；已有 `.idealLayout()` 与专用重载组合不会嵌套额外的理想栈。
-这是一项栈专用兼容扩展，不表示整个布局系统与 SwiftUI 完全等价。
-
 Demo 首页的 **FixedSize 实验室** 使用自然高度、撑满容器、内容等高三个状态展示差异。
 示例参考 [SwiftDifferently 的 fixedSize 用例](https://www.swiftdifferently.com/blog/swiftui/fixedsize-usecase)。
+
+### `Divider`
+
+`Divider()` 是 `QuickLayoutDivider` 的简写。它沿最近一层栈的交叉轴铺开，在
+`VStack` 中横向显示，在 `HStack` 中纵向显示，单独使用时默认横向显示。
+线宽为一个物理像素，默认使用系统分隔色，可通过 `backgroundColor` 改色。
+
+```swift
+VStack(spacing: 12) {
+    titleLabel
+    Divider().padding(.horizontal, 16)
+    HStack(spacing: 8) {
+        countLabel
+        Divider()
+        dateLabel
+    }
+    .idealLayout()
+    .fixedSize(axis: .vertical)
+}
+```
+
+这里的 `.idealLayout()` 让竖线与较高的标签等高。仅对整行调用 `.fixedSize(axis: .vertical)`
+时，竖线使用 10 pt 的理想长度。对分割线本身调用 `Divider().fixedSize()` 也会保持理想长度。
+
+若同时导入 SwiftUI，可用 `QuickLayoutKit.Divider()` 区分同名类型。
+测量时，QuickLayout 的无穷大对应 SwiftUI 的未指定尺寸。
+
+```swift
+let line = Divider()
+let proposal = ProposedSize(width: 180, height: nil)
+line.sizeThatFits(proposal).width             // 180
+line.fixedSize().sizeThatFits(proposal).width // 10
+line.sizeThatFits(.unspecified).width         // 10
+line.sizeThatFits(.infinity).width            // 10
+```
+
+`LayoutSubview.sizeThatFits(_:)` 和 `dimensions(in:)` 使用同一约定。
+`fixedSize(axis:)` 仅将所选轴改为理想尺寸建议，其余轴继续使用父布局的建议。
+栈内 `Spacer()` 沿用 QuickLayout 规则，理想长度为零，紧邻它的两侧不额外插入栈间距。
+添加 `layoutValue`、`zIndex` 或几何观察修饰符后，栈仍会把它识别为 `Spacer`。
 
 ### `QuickLayoutView`
 
@@ -803,8 +849,8 @@ let scrollView = QuickLayoutScrollView(
 
 ### 交叉轴尺寸
 
-垂直滚动视图使用容器宽度并让内容决定滚动高度。水平滚动视图使用容器宽度作为视口宽度，
-同时根据内容的自然高度确定视口高度。这使本地化文本和动态字体能够决定轮播高度。
+滚动轴可以填满视口，交叉轴沿用内容的尺寸和弹性。例如，横向轮播中高度固定的卡片
+会让视口高度也具有固定弹性。内容为空且整个视口尺寸为零时，QuickLayout 栈会跳过该项的间距。
 
 ### 滚动到边缘
 
@@ -873,8 +919,8 @@ contentLayout
 ```
 
 连续调用会按修饰器顺序逐边累加；不同边缘彼此独立。同一边缘先增加 `8`、再增加 `12`，
-最终会在继承安全区域之外再增加 `20`。负值与非有限值按 `0` 处理，不会把内容推出原始
-安全区域。
+最终会在继承安全区域之外再增加 `20`。与 QuickLayout 的 `padding` 一致，有限负值会减少
+对应边缘的内边距，非有限值按 `0` 处理。例如前缘安全区域为 10 pt 时，额外传入 −6 pt 后为 4 pt。
 
 `length` 为非可选 `CGFloat`，默认 `0`。无参数调用或只指定边缘会消耗继承的安全区域，
 额外间距为零，不采用 SwiftUI 的平台默认间距。安全区域值会在每次测量和布局时重新读取，
@@ -974,69 +1020,43 @@ HGrid(rows: [GridItem(.fixed(56)), GridItem(.fixed(56))], spacing: 12) {
   在布局时按 0 处理。末尾没有额外间距。
 - `GridItem.alignment` 可以覆盖网格的默认对齐方式。布局遵循当前 LTR / RTL 方向，
   末行或末列不足时保留前面轨道的位置和尺寸。
+- 在布局树中查询 `.tag(_:)` 时，可以取得被标记节点的尺寸和位置，包括没有关联
+  `UIView` 的节点。标签加在 `padding` 前后，分别对应内容和带内边距的范围。
 - 网格接纳交叉轴的可用空间，固定轨道或受 `maximum` 限制的轨道按网格对齐方式放置。
   无界交叉轴建议使用理想尺寸；自适应轨道的理想尺寸为 10 点，`minimum` 用于计算
   有限空间内的重复数量。
-- 空内容保留已声明轨道的交叉轴空间，增长轴长度为零；空轨道数组返回零尺寸布局。
+- 空内容或空轨道数组都返回 QuickLayout 的空网格，两个轴的尺寸均为零。网格中的 `Spacer`
+  和 `Divider` 按 QuickLayout 的行方向测量，外层栈不会改变它们的方向。
 - 与现有 `Grid / GridRow` 并存；这里的接口不包含 Section、固定标题或 `pinnedViews`。
   同时导入 SwiftUI 时，可用 `QuickLayoutKitCore.GridItem` 区分同名类型。
 
-兼容边界（2026-11-05，iOS 27.2 模拟器与原生 SwiftUI 对照）：
+#### 网格布局规则和 SwiftUI 对照
 
 - 这是 QuickLayout 的非懒加载布局函数，使用 `Element` 构建器；不是 SwiftUI `View` 的可直接替换类型。
   `GridItem.Size` 支持 `Equatable`，但 `GridItem` 尚未实现 SwiftUI 在 iOS 26 新增的
   `Equatable` 一致性。当前依赖的 QuickLayout `Alignment` 不公开其两个轴，也不支持相等比较，
   因此不能用可靠的公开 API 合成同等比较。
-- 单元格的 `center` 参考线偏移按原生网格的方向叠加；内部参考线不向网格外层传播。
-  稀疏 adaptive 内容显式返回默认参考线时不会额外居中；网格自身的 `alignmentGuide`
-  仍可用于父栈对齐。自定义水平轨道对齐按 LTR / RTL 镜像。
-  内置对齐、组合参考线、嵌套父栈以及自定义 `AlignmentID` 均有原生矩形对照。
-- 本库为 `Layout` 和 `LeafElement` 提供参考线修饰器重载，每次测量先计算参考线值再传播，
-  避免上游重复执行 `d[guide] + offset` 导致偏移累计；同轴的后续修饰器可读取前一个值。
-  接收者若先擦除为仅有 `Element` 的类型，仍会选择上游通用重载；需要保留 `Layout`
-  或 `LeafElement` 的静态类型才能使用本库实现。
-- 水平参考线闭包读取逻辑坐标，向 RTL 父栈提供物理坐标时进行方向转换。
-  正负偏移、绝对参考线值、连续同轴修饰、跨轴读取，以及 frame / padding 包装后的值
-  均有原生对照；网格内部读取参考线时同步转换，避免 RTL 单元格偏移反向。
-- 本库的 `HStack` / `VStack` 入口在单元素时增加容器适配：消费六个内置参考线，
-  保留自定义参考线，并将参考线超出子元素尺寸的情况计入容器边界。
-  返回类型仍为 `StackElement`，`spacing: CGFloat = 0`、`fixedSize` / `idealLayout` 接口保留。
-  `import QuickLayoutKit` 会选择本库入口；只同时导入 `QuickLayout` 与 `QuickLayoutKitCore` 时，
-  使用 `QuickLayoutKitCore.HStack` / `QuickLayoutKitCore.VStack`，或显式 `import func` 消除同名歧义。
-  直接调用 `QuickLayout.HStack` / `QuickLayout.VStack`
-  或构造 `StackElement` 仍使用上游行为。
-- RTL 下自定义水平参考线经容器聚合后，后续修饰器仍读取逻辑坐标。
-  显式参考线标记随布局节点保留，并从最终返回的节点树读取：`ViewThatFits` 丢弃的候选项
-  不污染外层参考线，缓存节点的首次与后续读取保持一致，网格消费内部参考线时也消费标记。
-  单元素栈会区分显式参考线与自定义默认值，正确转换 RTL 下非中心默认值的坐标。
-  单元素原生对照统一使用 `AnyView` 包装内容，对应本库的 `Element` 类型擦除；
-  不将结果推广到 SwiftUI 可能消除容器的具体单元素类型优化路径。
-- 混合轨道溢出时分别保留报告尺寸与放置结果：先按交叉轴建议尺寸确定报告范围，再按报告的
-  交叉轴尺寸重新分配轨道。报告分组与放置分组分别使用最终测量的内容尺寸，
-  adaptive 展开数量变化不覆盖报告阶段的行列分组；增长轴报告长度向上取整，
-  放置保留分数尺寸，RTL 定位以报告边界镜像。内容按最终轨道只测量一次，
-  支持随宽度换行或保持宽高比的内容。父容器可直接提交缓存节点，无需依赖再次测量。
-  两阶段轨道分配参考 [objc.io 的原生网格分析](https://www.objc.io/blog/2020/11/23/grid-layout/)。
-- 部分混合轨道的最小尺寸超出建议空间时，原生懒网格的报告尺寸与完整测量结果不同。
-  例如宽度 120、轨道为 `flexible(10...100)`（spacing 9）、`flexible(80...120)`、`fixed(30)`，
-  11 个内容高度依次为 `20 + index * 3`、行间距 11 时，本库报告高度 188，原生报告 182。
-  同一组内容放进横向 / 纵向 ScrollView 后，原生分别报告 187 / 185，但实际内容仍延伸到 188。
-  这是当前系统下观察到的容器相关报告长度差异，不能用固定偏移修正，也不能据此推广到其他系统版本。
-  RTL 的水平网格仍会因这部分报告宽度差异产生定位偏差，尚未宣称完全对齐。
-- 本库多元素 `VStack` 的自定义水平对齐使用私有放置参考线，分别处理显式值与默认值，
-  不把默认值发布为用户的显式参考线。对齐原点计入容器边界，支持正负值与越界值，
-  并保留子元素的弹性、优先级、spacing 和 `fixedSize` 测量流程。
-  LTR / RTL、默认值与显式值混合，以及缓存后嵌套父栈均有原生矩形对照。
-  直接构造上游 `StackElement` 或调用 `QuickLayout.VStack` 仍不经过本库适配。
-- 上述估算相关差异仅在增长轴报告尺寸及受其影响的 RTL x 坐标断言中使用 `withKnownIssue`；
-  交叉轴尺寸、其他坐标和单元格尺寸仍必须通过普通断言，测试运行成功不代表已知案例已对齐。
-  原生对照会扩大可见区域并检查子元素已创建；全部创建仍不能保证 LazyGrid 的报告长度没有估算。
-  混合轨道的缓存提交测试覆盖两个方向、LTR / RTL、三种对齐、adaptive 轨道数量变化及父栈兄弟元素。
+- 单元格按 QuickLayout 的参考线对齐。RTL 下由 `GridElement` 按从右向左的顺序排布水平轨道，
+  自定义参考线直接使用 QuickLayout 的坐标。单元格的参考线只用于网格内部放置，
+  在网格上添加的 `alignmentGuide` 可参与父栈对齐。
+- `HStack` 和 `VStack` 直接构造 QuickLayout 的 `StackElement`。单元素和多元素栈均由
+  QuickLayout 计算参考线、尺寸和子元素位置，`alignmentGuide` 也使用 QuickLayout 的实现。
+  同时导入 `QuickLayout` 与 `QuickLayoutKitCore` 时，可用 `QuickLayoutKitCore.HStack` /
+  `QuickLayoutKitCore.VStack` 或显式 `import func` 消除同名歧义。
+- 每次布局按父建议分配一次轨道。测量、分组和放置共用这组轨道。若轨道最小尺寸导致溢出，
+  网格报告轨道与间距的实际总长度。缓存提交时保留同一次测量的结果。
+- 例如，交叉轴建议为 120 pt，轨道为 `flexible(10...100)`（间距 9）、`flexible(80...120)`、
+  `fixed(30)`。三条轨道分别占 40.5、80、30 pt，含间距共 159.5 pt。
+  若 11 个元素的增长轴长度为 `20 + index * 3`，行间距为 11 pt，四行最大长度分别为
+  26、35、44、50 pt，总长度为 188 pt。横向网格在 RTL 下也按完整宽度定位。
+- QuickLayout 对放置坐标做像素对齐，网格总长度保留分数。SwiftUI 的懒网格可能返回估算长度，
+  上例在模拟器中曾报告 182 pt。溢出、分数尺寸和缓存放置以
+  `Tests/QuickLayoutKitTests/DirectionalGridOverflowTests.swift` 中的 QuickLayout 对照为准。
 
 Demo 的“布局 → HGrid 与 VGrid”页面提供方向、尺寸规则、对齐方式、LTR / RTL
 和可用空间控制。网格原生对照位于 `Demo/DemoTests/DirectionalGridTests.swift`；
 `AlignmentGuidePropagationTests` 覆盖候选项选择与缓存传播，`SingleChildStackGuideTests`、
-`MultiChildStackGuideTests` 和 `ViewThatFitsGuideTests` 提供对应的原生 SwiftUI 矩形对照。
+`MultiChildStackGuideTests` 和 `ViewThatFitsGuideTests` 对照 QuickLayout 的布局结果。
 运行网格单元测试、原生对照和页面 UI 回归：
 
 ```sh
@@ -1109,7 +1129,8 @@ preview.containerRelativeSize(.vertical, maxSize: { container in
 大写 `ContainerRelativeSize` 声明共享参照容器，以自身收到的父布局建议尺寸为基准，
 仅为标记了 `.containerRelativeSize` 的子元素提供上限。
 
-声明保留内容在各轴上的尺寸弹性，使内容正常参与栈的空间分配和布局优先级处理。
+声明和修饰符均保留内容在各轴上的尺寸弹性和布局优先级。修饰符用 QuickLayout 的
+`ConstrainedSizeElement` 收紧所选轴的建议。
 最终尺寸由父布局分配、上限与内容测量共同决定。栈可能先预测量，再用新的建议尺寸
 重新测量；每次均重新计算上限，不缓存前一次测量结果。
 
@@ -1148,8 +1169,8 @@ ContainerRelativeSize([.horizontal, .vertical], maxSize: { container in
 
 `length` 接收 `(CGFloat, Axis)`，每次测量对每个所选轴调用一次；`maxSize` 接收 `CGSize`，
 每次测量调用一次，返回值只应用选中的轴。容器改变尺寸后重新计算，内容只在构建时生成一次。
-闭包应无副作用。无界输入也会传入闭包，允许返回有限回退；结果逐轴将负数及负无穷归零，
-NaN 和正无穷表示无界。
+闭包应无副作用。无界输入也会传入闭包，允许返回有限回退；结果逐轴将有限负数归零，
+非有限值和 `.greatestFiniteMagnitude` 表示无界。
 
 比例、封顶和等分都由闭包表达，不提供专用重载。例如 `min(420, width * 0.75)` 表示比例封顶，
 `(width - 10 * 3) / 4 * 2 + 10` 表示四等分中两份的上限。这里的间距仅参与计算，
@@ -1179,8 +1200,14 @@ ViewThatFits(in: .horizontal) {
 }
 ```
 
-父元素给出的有限尺寸建议优先于理想尺寸，之后再应用最小值和最大值。`ViewThatFits`
-按声明顺序选择在指定轴上能够容纳的第一个理想布局，最后一个布局作为备用项。
+父元素给出的有限尺寸建议优先于理想尺寸。QuickLayoutKit 仅在无界轴上补充
+`idealWidth` 或 `idealHeight`，随后由 QuickLayout 的 `FlexibleFrameElement`
+处理最小值、最大值、弹性与对齐。需要在可用宽度内伸展时，请使用
+`maxWidth: .infinity`。将 `minWidth` 设为 `.infinity` 可能得到无限宽度。
+
+`ViewThatFits` 通过 `fixedSize(axis:)` 查询指定轴的理想尺寸，按声明顺序选择
+能够容纳的第一个布局，最后一个布局作为备用项。所选轴均无界时直接测量第一项。
+未选视图收起为零尺寸，选中项决定容器尺寸、原点和对外参考线。
 
 ### 几何变化
 
@@ -1201,6 +1228,10 @@ cardView.onGeometryChange(for: CGFloat.self) { geometry in
 自定义值类型可以遵循 `LayoutAlgorithm`，在测量阶段返回容器尺寸，再在放置阶段设置每个
 `LayoutSubview` 的位置和尺寸建议。使用 `LayoutValueKey` 和
 `layoutValue(key:value:)` 可以为直接子元素附加元数据。
+
+算法通过 `LayoutSubview.priority` 读取子元素的优先级。与 QuickLayout 的栈相同，
+容器自身的优先级默认为 0。要调整容器在父栈中的空间分配，请将 `layoutPriority(_:)`
+应用到容器上。
 
 `position(_:)` 用于设置元素中心位置，与 SwiftUI 一样从布局前缘解析水平坐标：
 LTR 中心为 `(x, y)`，RTL 中心在 UIKit 物理坐标中为 `(容器宽度 - x, y)`。
@@ -1239,6 +1270,10 @@ App 内切换语言由 App 的本地化协调器提供方向环境：iOS 17+ 在
 框架提供 `QuickLayoutCollectionViewCell`、`QuickLayoutTableViewCell`、
 `QuickLayoutTableViewHeaderFooterView` 和 `QuickLayoutCollectionReusableView`。它们支持
 QuickLayout `body`、自适应尺寸、环境更新和 UIKit 原生方向继承。
+
+调用 `systemLayoutSizeFitting` 时，单元格和表格的页眉页脚仅在拟合优先级为
+`.required` 且目标长度有界的轴上保留目标值。传入 `.infinity` 或
+`.greatestFiniteMagnitude` 的轴使用内容测量值。
 
 `QuickLayoutCollectionViewCell` 和 `QuickLayoutCollectionReusableView` 使用相同的
 `quickLayoutHorizontalFlexibility`、`quickLayoutVerticalFlexibility` 测量配置，默认均为

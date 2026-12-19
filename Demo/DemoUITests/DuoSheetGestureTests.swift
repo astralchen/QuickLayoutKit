@@ -26,7 +26,7 @@ final class DuoSheetGestureTests: XCTestCase {
     }
 
     func testSheetReboundsAtLargestDetent() throws {
-        #if DEBUG && compiler(>=6.4)
+        #if DEBUG
         guard #available(iOS 17, *), UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("iPhone") }
         let device = XCUIDevice.shared
         let original = device.orientation
@@ -89,7 +89,7 @@ final class DuoSheetGestureTests: XCTestCase {
             XCTAssertTrue(button.waitForNonExistence(timeout: 5))
         }
         #else
-        throw XCTSkip("The gesture fixture requires a Debug build with Swift 6.4 or newer")
+        throw XCTSkip("The gesture fixture requires a Debug build")
         #endif
     }
 

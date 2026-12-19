@@ -180,8 +180,7 @@ extension ApplicationTests {
         #expect(destination.navigationItem.title == Localization.text("demo.fixedSize.title"))
     }
 
-    // This also compiles the public overload with both modules imported, as in client apps.
-    @Test func publicStackFixedSizeOverloadIsSelectedWithBothImports() {
+    @Test func explicitIdealLayoutEqualizesCardsWithBothImports() {
         let row = makeFixedSizeQuickLayoutReference()
         let result = row.quick_layoutThatFits(CGSize(width: 300, height: 420))
         #expect(result.size.height == 140)
@@ -198,7 +197,7 @@ func makeFixedSizeQuickLayoutReference() -> Layout {
             .frame(maxHeight: .infinity, alignment: .topLeading)
         second.resizable().frame(width: 100, height: 140)
             .frame(maxHeight: .infinity, alignment: .topLeading)
-    }.fixedSize(axis: .vertical)
+    }.idealLayout().fixedSize(axis: .vertical)
 }
 
 @MainActor

@@ -115,6 +115,13 @@ final class ChatAudioCardUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         let body = (text.value as? String)?.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\n", with: "")
         XCTAssertTrue(body?.contains("Keep") == true)
+        // 粘贴后编辑器滚到了插入点，先让卡片的删除区域回到可见范围。
+        if card.frame.minY < text.frame.minY {
+            let start = text.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(.init(dx: 0, dy: text.frame.minY - card.frame.minY + 24)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+            XCTAssertGreaterThanOrEqual(card.frame.minY + 26, text.frame.minY)
+        }
         let before = XCTAttachment(screenshot: app.screenshot())
         before.name = "原生粘贴与右上角删除-\(language)"
         before.lifetime = .keepAlways
@@ -225,18 +232,28 @@ final class ChatAudioCardUITests: XCTestCase {
         draft.lifetime = .keepAlways
         add(draft)
         app.buttons["imessage.composer.send"].tap()
-        let alpha = app.otherElements["Alpha"]
-        let beta = app.otherElements["Beta"]
-        let gamma = app.otherElements["Gamma"]
-        XCTAssertTrue(alpha.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(beta.exists)
-        XCTAssertTrue(gamma.exists)
-        let cards = app.buttons.matching(identifier: "imessage.attachment.link.card").allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
-        XCTAssertEqual(cards.count, 2)
-        XCTAssertLessThan(alpha.frame.maxY, cards[0].frame.minY)
-        XCTAssertLessThan(cards[0].frame.maxY, beta.frame.minY)
-        XCTAssertLessThan(beta.frame.maxY, cards[1].frame.minY)
-        XCTAssertLessThan(cards[1].frame.maxY, gamma.frame.minY)
+        XCTAssertTrue(app.otherElements["Gamma"].waitForExistence(timeout: 10))
+        // 回复到达时列表会滚动，必须在同一个快照内比较这五条发出消息的位置。
+        let timeline = try app.collectionViews["imessage.timeline"].snapshot()
+        var messages: [String: CGRect] = [:]
+        func collect(_ item: XCUIElementSnapshot) {
+            if item.elementType == .other, ["Alpha", "Beta", "Gamma"].contains(item.label) {
+                messages[item.label] = item.frame
+            } else if item.identifier == "imessage.attachment.link.card", item.frame.midX > timeline.frame.midX {
+                // 中文会话的发送卡片在右侧，左侧模拟回复可能带有相同链接。
+                for host in ["first.invalid", "second.invalid"] where item.label.contains(host) {
+                    messages[host] = item.frame
+                }
+            }
+            item.children.forEach { collect($0) }
+        }
+        collect(timeline)
+        let frames = try ["Alpha", "first.invalid", "Beta", "second.invalid", "Gamma"].map {
+            try XCTUnwrap(messages[$0], $0)
+        }
+        for (before, after) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThan(before.maxY, after.minY)
+        }
         let sent = XCTAttachment(screenshot: app.screenshot())
         sent.name = "按位置发送五条独立消息"
         sent.lifetime = .keepAlways
@@ -299,7 +316,7 @@ final class ChatAudioCardUITests: XCTestCase {
             for index in 1...2 {
                 photos.element(boundBy: index).coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
             }
-            text.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.98)).tap()
+            tapAfterAttachment(card, in: text)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
             text.typeText("The only")
             app.buttons["imessage.composer.send"].tap()
@@ -335,7 +352,7 @@ final class ChatAudioCardUITests: XCTestCase {
         picture.lifetime = .keepAlways
         add(picture)
         // 关闭照片面板后，通过真实键盘移动到附件后并删除附件字符。
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        tapAfterAttachment(card, in: text)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         text.typeText("a")
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
@@ -346,5 +363,15 @@ final class ChatAudioCardUITests: XCTestCase {
         deleted.name = "键盘删除音频后保留照片-\(language)"
         deleted.lifetime = .keepAlways
         add(deleted)
+    }
+
+    @MainActor private func tapAfterAttachment(_ card: XCUIElement, in text: XCUIElement) {
+        // 多张照片或大字号下附件可能占满编辑器，先滚到附件后的文本行，避免点开预览。
+        if card.frame.maxY >= text.frame.maxY {
+            let start = text.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.8))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(.init(dx: 0, dy: -card.frame.height)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
     }
 }

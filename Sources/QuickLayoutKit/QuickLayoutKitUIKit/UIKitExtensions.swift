@@ -1,3 +1,4 @@
+import QuickLayoutKitCore
 import UIKit
 import QuickLayout
 
@@ -85,7 +86,7 @@ extension UIView {
 ///   - map: 根据视图返回布局元素的闭包。
 /// - Returns: 按原有顺序包含映射元素的快速表达式。
 public func ForEach<T>(_ list: [T], map: (T) -> Element) -> FastExpression where T: UIView {
-    BlockExpression(expressions: list.map { ValueExpression<Element>(value: map($0)) })
+    ForEach(list.map(map))
 }
 
 
@@ -118,15 +119,22 @@ extension UICollectionReusableView {
         flexibility: Flexibility
     ) -> CGFloat {
 
+        quickLayoutSizeLimit(
+            normalized: ProposedSize.normalized(proposed),
+            minimum: ProposedSize.normalized(minimum),
+            flexibility: flexibility
+        )
+    }
+
+    private func quickLayoutSizeLimit(
+        normalized proposed: CGFloat,
+        minimum: CGFloat = 0,
+        flexibility: Flexibility
+    ) -> CGFloat {
         switch flexibility {
-        case .fixedSize:
-            return proposed
-
-        case .partial:
-            return max(minimum, proposed)
-
-        case .fullyFlexible:
-            return .infinity
+        case .fixedSize: return proposed
+        case .partial: return max(minimum, proposed)
+        case .fullyFlexible: return .infinity
         }
     }
 }
@@ -142,15 +150,14 @@ extension UICollectionReusableView {
     public func quickLayoutSizeLimit(
         proposed size: CGSize
     ) -> CGSize {
+        quickLayoutSizeLimit(normalized: ProposedSize.normalized(size))
+    }
+
+    /// 列表测量入口已处理尺寸，直接按轴应用弹性。
+    func quickLayoutSizeLimit(normalized size: CGSize) -> CGSize {
         CGSize(
-            width: quickLayoutSizeLimit(
-                proposed: size.width,
-                flexibility: quickLayoutFlexibility(for: .horizontal)
-            ),
-            height: quickLayoutSizeLimit(
-                proposed: size.height,
-                flexibility: quickLayoutFlexibility(for: .vertical)
-            )
+            width: quickLayoutSizeLimit(normalized: size.width, flexibility: quickLayoutFlexibility(for: .horizontal)),
+            height: quickLayoutSizeLimit(normalized: size.height, flexibility: quickLayoutFlexibility(for: .vertical))
         )
     }
 }

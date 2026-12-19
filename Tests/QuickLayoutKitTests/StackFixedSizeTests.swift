@@ -10,13 +10,13 @@ import UIKit
 struct StackFixedSizeTests {
     private let proposal = CGSize(width: 300, height: 420)
 
-    @Test func horizontalStackOnlyNeedsFixedSizeToEqualizeFlexibleChildren() {
+    @Test func horizontalStackEqualizesOnlyWithExplicitIdealLayout() {
         let stack = horizontalStack()
         let natural = stack.quick_layoutThatFits(CGSize(width: 300, height: CGFloat.infinity))
         #expect(natural.children.map(\.layout.size.height) == [80, 140])
         let fill = stack.quick_layoutThatFits(proposal)
         #expect(fill.children.map(\.layout.size.height) == [420, 420])
-        let equal = stack.fixedSize(axis: .vertical).quick_layoutThatFits(proposal)
+        let equal = stack.idealLayout().fixedSize(axis: .vertical).quick_layoutThatFits(proposal)
         #expect(equal.size == CGSize(width: 216, height: 140))
         #expect(equal.children.map(\.layout.size.height) == [140, 140])
         #expect(equal.children.map(\.position.y) == [0, 0])
@@ -27,7 +27,7 @@ struct StackFixedSizeTests {
             SizeProbe(size: CGSize(width: 80, height: 100), flexible: .horizontal)
             SizeProbe(size: CGSize(width: 140, height: 100), flexible: .horizontal)
         }
-        let layout = stack.fixedSize(axis: .horizontal).quick_layoutThatFits(proposal)
+        let layout = stack.idealLayout().fixedSize(axis: .horizontal).quick_layoutThatFits(proposal)
         #expect(layout.size == CGSize(width: 140, height: 216))
         #expect(layout.children.map(\.layout.size.width) == [140, 140])
         #expect(layout.children.map(\.position.y) == [0, 116])
@@ -36,9 +36,9 @@ struct StackFixedSizeTests {
     @Test func axesAndExistingIdealLayoutKeepTheirContracts() {
         let stack = horizontalStack()
         for element in [stack.fixedSize(), stack.fixedSize(axis: [.horizontal, .vertical]),
-                        stack.idealLayout().fixedSize(axis: .vertical)] {
+                        stack.fixedSize(axis: .vertical), stack.idealLayout(false).fixedSize(axis: .vertical)] {
             let layout = element.quick_layoutThatFits(proposal)
-            #expect(layout.children.map(\.layout.size.height) == [140, 140])
+            #expect(layout.children.map(\.layout.size.height) == [80, 140])
         }
         let axisSets: [AxisSet] = [[], .horizontal]
         for axes in axisSets {
@@ -61,11 +61,11 @@ struct StackFixedSizeTests {
         #expect(result.children.map(\.position.y) == [60, 0])
     }
 
-    @Test func wrappingAndTypeErasureUseTheUpstreamOverload() {
+    @Test func fixedSizeIsIndependentOfWrappingAndTypeErasure() {
         let stack = horizontalStack()
         let erased: any Element = stack
         let erasedLayout: any Layout = stack
-        for element in [erased.fixedSize(axis: .vertical),
+        for element in [stack.fixedSize(axis: .vertical), erased.fixedSize(axis: .vertical),
                         erasedLayout.fixedSize(axis: .vertical),
                         stack.padding(0).fixedSize(axis: .vertical)] {
             let result = element.quick_layoutThatFits(proposal)
@@ -74,7 +74,7 @@ struct StackFixedSizeTests {
         let paddingAfter = stack.fixedSize(axis: .vertical).padding(20)
             .quick_layoutThatFits(proposal)
         #expect(paddingAfter.size == CGSize(width: 256, height: 180))
-        #expect(leafHeights(paddingAfter) == [140, 140])
+        #expect(leafHeights(paddingAfter) == [80, 140])
     }
 
     @Test func remeasurementIsBoundedAndRepeatedLayoutsAreStable() {
@@ -83,7 +83,11 @@ struct StackFixedSizeTests {
             SizeProbe(size: CGSize(width: 100, height: 80), flexible: .vertical, counter: counter)
             SizeProbe(size: CGSize(width: 100, height: 140), flexible: .vertical, counter: counter)
         }
-        let element = stack.fixedSize(axis: .vertical)
+        _ = stack.fixedSize(axis: .vertical).quick_layoutThatFits(proposal)
+        #expect(counter.proposals.count == 2)
+        #expect(counter.proposals.allSatisfy { $0.height.isInfinite })
+        counter.proposals.removeAll()
+        let element = stack.idealLayout().fixedSize(axis: .vertical)
         let first = element.quick_layoutThatFits(proposal)
         // Fixed main-axis sizes require one measurement per child in each of two passes.
         #expect(counter.proposals.count == 4)
@@ -92,9 +96,6 @@ struct StackFixedSizeTests {
         counter.proposals.removeAll()
         let second = element.quick_layoutThatFits(proposal)
         #expect(second.size == first.size)
-        #expect(counter.proposals.count == 4)
-        counter.proposals.removeAll()
-        _ = stack.idealLayout().fixedSize(axis: .vertical).quick_layoutThatFits(proposal)
         #expect(counter.proposals.count == 4)
     }
 
@@ -108,7 +109,7 @@ struct StackFixedSizeTests {
         }
         let result = stack.fixedSize(axis: .vertical).quick_layoutThatFits(proposal)
         #expect(result.size == CGSize(width: 300, height: 140))
-        #expect(result.children.first?.layout.size == CGSize(width: 50, height: 140))
+        #expect(result.children.first?.layout.size == CGSize(width: 50, height: 80))
         #expect(result.children.last?.position.x == 250)
         let rtl = stack.fixedSize(axis: .vertical).layoutDirection(.rightToLeft)
             .quick_layoutThatFits(proposal)
@@ -130,7 +131,7 @@ struct StackFixedSizeTests {
         let row = HStack(alignment: .top, spacing: 16) {
             short.frame(width: 120).frame(maxHeight: .infinity, alignment: .topLeading)
             long.frame(width: 120).frame(maxHeight: .infinity, alignment: .topLeading)
-        }.fixedSize(axis: .vertical)
+        }.idealLayout().fixedSize(axis: .vertical)
         let layout = VStack(spacing: 10) {
             row
             SizeProbe(size: CGSize(width: 20, height: 10), flexible: [])
@@ -146,7 +147,7 @@ struct StackFixedSizeTests {
             SizeProbe(size: CGSize(width: 100, height: 140), flexible: [.horizontal, .vertical])
         }
         let natural = stack.quick_layoutThatFits(CGSize(width: 300, height: CGFloat.infinity))
-        let equal = stack.fixedSize(axis: .vertical).quick_layoutThatFits(proposal)
+        let equal = stack.idealLayout().fixedSize(axis: .vertical).quick_layoutThatFits(proposal)
         #expect(equal.size.width == natural.size.width)
         #expect(equal.children.map(\.layout.size.width) == natural.children.map(\.layout.size.width))
         #expect(equal.children.map(\.position.x) == natural.children.map(\.position.x))

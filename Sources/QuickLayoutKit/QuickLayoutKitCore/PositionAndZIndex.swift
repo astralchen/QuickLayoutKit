@@ -59,17 +59,9 @@ private struct PositionElement: Layout, _LayoutValueProvidingElement {
 
     /// 测量理想尺寸并解析有限容器空间，沿用布局系统的方向性放置。
     func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode {
-        let childLayout = child.quick_layoutThatFits(
-            ProposedSize.unspecified.quickLayoutProposal
-        )
-        let size = CGSize(
-            width: proposedSize.width.isFinite
-                ? max(0, proposedSize.width)
-                : childLayout.size.width,
-            height: proposedSize.height.isFinite
-                ? max(0, proposedSize.height)
-                : childLayout.size.height
-        )
+        let childLayout = child.quick_layoutThatFits(CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
+        let size = ProposedSize(quickLayoutProposal: proposedSize)
+            .replacingUnspecifiedDimensions(by: childLayout.size)
         let origin = CGPoint(
             x: finite(position.x) - childLayout.size.width / 2,
             y: finite(position.y) - childLayout.size.height / 2
@@ -120,6 +112,8 @@ private struct ZIndexElement: Layout, _LayoutValueProvidingElement {
         child.quick_layoutThatFits(proposedSize)
     }
 
+    func quickInternal_isSpacer() -> Bool { child.quickInternal_isSpacer() }
+
     /// 沿用子元素在指定轴上的尺寸弹性。
     func quick_flexibility(for axis: Axis) -> Flexibility {
         child.quick_flexibility(for: axis)
@@ -149,21 +143,6 @@ private struct ZIndexElement: Layout, _LayoutValueProvidingElement {
     }
 }
 
-/// 保存位置计算前的测量节点，防止包装层改变子元素尺寸。
-private struct PositionPrecomputedLayoutElement: Layout {
-    /// 已完成测量的布局节点，供包装层直接复用。
-    let layout: LayoutNode
-
-    /// 直接返回已测量的节点，忽略包装层的新尺寸建议。
-    func quick_layoutThatFits(_ proposedSize: CGSize) -> LayoutNode { layout }
-    /// 以固定尺寸参与父布局，不要求额外伸缩空间。
-    func quick_flexibility(for axis: Axis) -> Flexibility { .fixedSize }
-    /// 使用默认布局优先级，不额外影响父布局的空间分配。
-    func quick_layoutPriority() -> CGFloat { 0 }
-    /// 不重复提取视图；实际视图由原内容或布局节点管理。
-    func quick_extractViewsIntoArray(_ views: inout [UIView]) {}
-}
-
 /// 以方向性偏移放置逻辑原点，并用固定容器维持外层尺寸。
 private func positionedPositionElement(
     _ layout: LayoutNode,
@@ -171,7 +150,7 @@ private func positionedPositionElement(
     in containerSize: CGSize
 ) -> Element & Layout {
     let offsetChild = OffsetElement(
-        child: PositionPrecomputedLayoutElement(layout: layout),
+        child: PrecomputedLayoutElement(layout),
         offset: origin
     )
         // 避免外层固定框架解析顶部前缘对齐时，子元素的对齐参考线改变此处的中心位置。

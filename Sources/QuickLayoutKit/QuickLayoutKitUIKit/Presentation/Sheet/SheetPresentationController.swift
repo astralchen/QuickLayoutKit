@@ -203,7 +203,8 @@ open class SheetPresentationController: UIPresentationController {
         guard let container = containerView else { return }
         let fullscreen = container.traitCollection.verticalSizeClass == .compact && !prefersEdgeAttachedInCompactHeight
         SheetRegionGeometry.updateCorners(of: surface, relativeTo: backdrop, frame: frame, preferredRadius: preferredCornerRadius,
-                                         fullScreen: fullscreen, logicalWidth: surface.logicalWidth, attachment: layout.attachment, isLifted: presenterEffect.isLifted)
+                                         fullScreen: fullscreen, logicalWidth: surface.logicalWidth, attachment: layout.attachment,
+                                         isLifted: presenterEffect.isLifted, pageSizing: prefersPageSizing)
     }
 
     private func setSuppliedBottomInset(_ value: CGFloat) {

@@ -1,9 +1,10 @@
 import CoreGraphics
+import QuickLayout
 
 /// 向元素提出的尺寸建议。
 ///
-/// 维度为 `nil` 表示该轴未指定约束，元素应返回其理想长度。可以分别使用零和无穷大
-/// 查询元素的最小尺寸和最大尺寸。
+/// 进入 QuickLayout 测量时，`nil`、正无穷和最大有限值都表示在该轴请求理想长度。
+/// 零表示请求最小长度。
 @frozen
 public struct ProposedSize: Equatable, Sendable {
 
@@ -55,25 +56,37 @@ public struct ProposedSize: Equatable, Sendable {
 }
 
 extension ProposedSize {
-
-    /// 根据 QuickLayout 使用无穷大表示未指定约束的约定创建尺寸建议。
-    init(quickLayoutProposal size: CGSize) {
-        width = size.width.isFinite ? max(0, size.width) : nil
-        height = size.height.isFinite ? max(0, size.height) : nil
+    /// 与 QuickLayout 的 Layout.sizeThatFits 一致。仅用于测量建议，不用于实际坐标或视图尺寸。
+    package static func normalized(_ value: CGFloat) -> CGFloat {
+        if value == .greatestFiniteMagnitude { return .infinity }
+        return value.isNaN ? 0 : max(0, value)
     }
 
-    /// 转换为 QuickLayout 使用的尺寸建议，以正无穷表示未指定轴。
+    package static func normalized(_ size: CGSize) -> CGSize {
+        CGSize(width: normalized(size.width), height: normalized(size.height))
+    }
+
+    /// QuickLayout 已在测量入口处理尺寸，这里仅将无界轴映射为 nil。
+    package init(quickLayoutProposal size: CGSize) {
+        width = size.width.isFinite ? size.width : nil
+        height = size.height.isFinite ? size.height : nil
+    }
+
+    /// UIKit 可以直接调用视图的 sizeThatFits，绕过 QuickLayout 的测量入口。
+    package init(uiKitProposal size: CGSize) {
+        self.init(quickLayoutProposal: Self.normalized(size))
+    }
+
+    /// 自定义布局的建议直接交给 quick_layoutThatFits，需要在此处处理外部输入。
     var quickLayoutProposal: CGSize {
-        CGSize(
-            width: quickLayoutDimension(width),
-            height: quickLayoutDimension(height)
-        )
+        Self.normalized(CGSize(width: width ?? .infinity, height: height ?? .infinity))
     }
+}
 
-    /// 归一化单轴建议：`nil` 转为无穷，`NaN` 和负数归零。
-    private func quickLayoutDimension(_ value: CGFloat?) -> CGFloat {
-        guard let value else { return .infinity }
-        guard !value.isNaN else { return 0 }
-        return max(0, value)
+public extension Element {
+    /// 使用 QuickLayout 的尺寸约定测量元素。含 UIView 的布局应在主线程查询。
+    @_disfavoredOverload
+    func sizeThatFits(_ proposal: ProposedSize) -> CGSize {
+        quick_layoutThatFits(proposal.quickLayoutProposal).size
     }
 }

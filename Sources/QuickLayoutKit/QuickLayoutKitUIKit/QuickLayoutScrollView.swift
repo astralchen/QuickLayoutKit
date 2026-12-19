@@ -109,6 +109,8 @@ open class QuickLayoutScrollView:
     private var needsSafeAreaInsetEndPosition = false
     /// 上次布局结束的调整后边距，用于判断安全区域变化前是否停留在起点。
     private var lastResolvedAdjustedContentInset: UIEdgeInsets?
+    /// UIKit 调整视口宽度时可能先改写偏移量，保留上一次确实贴靠前缘的视口宽度。
+    private var leadingViewportWidth: CGFloat?
     /// 内容和指示器边距的覆盖值及最近应用量。
     let quickLayoutContentMarginState = QuickLayoutContentMarginState()
 
@@ -256,10 +258,7 @@ open class QuickLayoutScrollView:
         quickLayoutEnvironmentState.update(self)
         quickLayoutUpdateContentMarginDirectionIfNeeded()
 
-        let containerSize = CGSize(
-            width: normalizedMeasurementLength(size.width),
-            height: normalizedMeasurementLength(size.height)
-        )
+        let containerSize = ProposedSize.normalized(size)
         let safeAreaRegionInsets = quickLayoutSafeAreaRegionInsets
         let measuredContentSize = withQuickLayoutManagedViewState {
             withQuickLayoutContainerSize(
@@ -293,16 +292,11 @@ open class QuickLayoutScrollView:
         }
     }
 
-    /// 滚动轴可填满可用空间；交叉轴按内容的理想尺寸参与空间分配。
-    ///
-    /// 至少使用 `.partial`，让空滚动视口仍参与栈布局。QuickLayout 会跳过尺寸为零的
-    /// `.fixedSize` 节点及其间距，但 SwiftUI 的空 ScrollView 仍保留与兄弟节点的间距。
+    /// 滚动轴可填满视口。交叉轴沿用内容的弹性，由 QuickLayout 栈决定空间分配和间距。
     open override func quick_flexibility(for axis: Axis) -> Flexibility {
         guard axis != self.axis else { return .fullyFlexible }
-        return max(
-            .partial,
-            _QuickLayoutViewImplementation.quick_flexibility(self, for: axis) ?? .fixedSize
-        )
+        return _QuickLayoutViewImplementation.quick_flexibility(self, for: axis)
+            ?? super.quick_flexibility(for: axis)
     }
 
     /// 测量并放置当前滚动内容，随后更新滚动范围。
@@ -315,6 +309,10 @@ open class QuickLayoutScrollView:
         super.layoutSubviews()
 
         withQuickLayoutManagedViewState {
+            if axis == .horizontal, let leadingViewportWidth, leadingViewportWidth != bounds.width,
+               !isTracking, !isDecelerating {
+                needsContentMarginStartPosition = true
+            }
             quickLayoutEnvironmentState.update(self)
             quickLayoutUpdateContentMarginDirectionIfNeeded()
             let layoutDirection = quickLayoutDirection
@@ -378,6 +376,8 @@ open class QuickLayoutScrollView:
             // 延迟滚动在对齐之后发起，其目标也使用本轮正确的交叉轴位置。
             applyPendingScrollIfPossible()
             lastResolvedAdjustedContentInset = adjustedContentInset
+            leadingViewportWidth = axis == .horizontal && canResolveScrollOffset(for: .leading)
+                && quickLayoutIsAtContentStart() ? bounds.width : nil
         }
         quickLayoutKeyboardAvoider?.refreshGeometry()
     }
@@ -436,11 +436,6 @@ open class QuickLayoutScrollView:
         case .horizontal:
             return CGSize(width: .infinity, height: viewportSize.height)
         }
-    }
-
-    /// 保留 QuickLayout 的无界提议，负数和 NaN 归零。
-    private func normalizedMeasurementLength(_ proposed: CGFloat) -> CGFloat {
-        proposed.isNaN ? 0 : max(0, proposed)
     }
 
     /// 当前边界扣除调整后内容边距所得的实际视口尺寸。

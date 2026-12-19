@@ -168,27 +168,29 @@ final class AdaptiveNavigationUITests: XCTestCase {
         let originalOrientation = device.orientation
         defer { device.orientation = originalOrientation }
         let app = try launchWideMediaWindow()
-        app.buttons["app.tab.video"].firstMatch.tap()
+        let videoTab = app.buttons["app.tab.video"].firstMatch
+        videoTab.tap()
         let library = app.collectionViews["video.shelf.featured"].firstMatch
-        let player = app.otherElements["video.player"].firstMatch
         let play = app.buttons["playback.play"].firstMatch
         let back = app.buttons["video.action.back"].firstMatch
-        func revealControls() {
-            if !play.isHittable { player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
-            XCTAssertTrue(play.isHittable)
-        }
         for (id, title) in [("sintel", "Sintel"), ("bunny", "Big Buck Bunny")] {
             library.cells["video.card." + id].firstMatch.tap()
             let details = app.collectionViews["video.details.scroll"].firstMatch
             XCTAssertTrue(details.staticTexts[title].firstMatch.waitForExistence(timeout: 5))
-            revealControls()
+            XCTAssertFalse(back.exists)
+            // 离开视频 Tab 会暂停播放。返回同一详情后再检查整层控件，避免自动隐藏造成假阴性。
+            app.buttons["app.tab.examples"].firstMatch.tap()
+            videoTab.tap()
+            XCTAssertTrue(details.staticTexts[title].firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(play.isHittable)
             XCTAssertFalse(back.exists)
         }
 
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         device.orientation = .portrait
-        revealControls()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertTrue(play.isHittable)
+        XCTAssertTrue(back.isHittable)
         back.tap()
         XCTAssertTrue(library.cells["video.card.bunny"].firstMatch.isHittable)
     }
@@ -262,17 +264,21 @@ final class AdaptiveNavigationUITests: XCTestCase {
         app.cells["demo.counter.title"].tap()
         let increment = app.buttons["counter.increment"]
         func revealControls() {
+            // 单栏重新进入详情时目录的 Tab 栏随转场消失，不能跨两次快照读取 exists 和 frame。
+            XCTAssertTrue(increment.waitForExistence(timeout: 5))
+            func overlapsTabBar() -> Bool {
+                // 双栏时 Tab 栏只占目录列，纵坐标重叠不代表它遮挡了详情列的按钮。
+                let button = increment.frame
+                guard let tabs = app.tabBars.allElementsBoundByIndex.first,
+                      let frame = try? tabs.snapshot().frame else { return false }
+                return frame.intersects(button)
+            }
             for _ in 0..<5 {
-                let bottomTabs = app.tabBars.firstMatch
-                let covered = bottomTabs.exists && bottomTabs.frame.minY > increment.frame.minY && increment.frame.maxY > bottomTabs.frame.minY
-                if increment.isHittable && !covered { break }
+                if increment.isHittable && !overlapsTabBar() { break }
                 app.scrollViews.firstMatch.swipeUp()
             }
             XCTAssertTrue(increment.isHittable)
-            let tabs = app.tabBars.firstMatch
-            if tabs.exists && tabs.frame.minY > increment.frame.minY {
-                XCTAssertLessThanOrEqual(increment.frame.maxY, tabs.frame.minY)
-            }
+            XCTAssertFalse(overlapsTabBar(), "计数按钮不能被 Tab 栏遮挡")
         }
         revealControls()
         increment.tap()

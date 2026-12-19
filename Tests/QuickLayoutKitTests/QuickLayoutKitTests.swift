@@ -805,7 +805,7 @@ struct QuickLayoutKitTests {
 
         #expect(size == CGSize(width: 300, height: 86))
         #expect(element.quick_flexibility(for: .horizontal) == .fullyFlexible)
-        #expect(element.quick_flexibility(for: .vertical) == .partial)
+        #expect(element.quick_flexibility(for: .vertical) == .fixedSize)
     }
 
     @MainActor
@@ -2046,7 +2046,7 @@ struct QuickLayoutKitTests {
         #expect(size == CGSize(width: 50, height: 41))
     }
 
-    @Test func safeAreaPaddingClampsNegativeAndNonFiniteValuesToZero() {
+    @Test func safeAreaPaddingPreservesFiniteNegativeInsets() {
         let intrinsicSize = CGSize(width: 20, height: 30)
         let proposal = CGSize(width: 200, height: 100)
         let negative = IntrinsicTestElement(size: intrinsicSize)
@@ -2076,8 +2076,10 @@ struct QuickLayoutKitTests {
             )
         }
 
-        #expect(sizes.0 == CGSize(width: 30, height: 30))
-        #expect(sizes.1 == CGSize(width: 48, height: 55))
+        let content = IntrinsicTestElement(size: intrinsicSize)
+        #expect(sizes.0 == content.padding(.leading, 10 - 6).sizeThatFits(proposal))
+        #expect(sizes.1 == content.padding(EdgeInsets(top: 20, leading: 10 - 4, bottom: 5, trailing: 15 + 3))
+            .sizeThatFits(proposal))
     }
 
     @MainActor
@@ -3240,56 +3242,17 @@ struct QuickLayoutKitTests {
         #expect(size == CGSize(width: 80, height: 40))
     }
 
-    @Test func flexibleFrameConstraintOrderingMatchesSwiftUIDiagnostics() {
-        #expect(
-            flexibleFrameConstraintsAreNondecreasing(
-                minimum: nil,
-                ideal: nil,
-                maximum: nil
-            )
-        )
-        #expect(
-            flexibleFrameConstraintsAreNondecreasing(
-                minimum: 40,
-                ideal: nil,
-                maximum: 100
-            )
-        )
-        #expect(
-            flexibleFrameConstraintsAreNondecreasing(
-                minimum: 40,
-                ideal: 60,
-                maximum: 100
-            )
-        )
-        #expect(
-            !flexibleFrameConstraintsAreNondecreasing(
-                minimum: 100,
-                ideal: nil,
-                maximum: 80
-            )
-        )
-        #expect(
-            !flexibleFrameConstraintsAreNondecreasing(
-                minimum: 100,
-                ideal: 80,
-                maximum: 160
-            )
-        )
-        #expect(
-            !flexibleFrameConstraintsAreNondecreasing(
-                minimum: 40,
-                ideal: 120,
-                maximum: 100
-            )
-        )
-        #expect(
-            !flexibleFrameConstraintsAreNondecreasing(
-                minimum: .nan,
-                ideal: nil,
-                maximum: nil
-            )
-        )
+    @Test func contradictoryFrameBoundsUseQuickLayoutConstraints() {
+        let box = IntrinsicTestElement(size: CGSize(width: 40, height: 30))
+        let frame = box.frame(minWidth: 90, idealWidth: 120, maxWidth: 60, idealHeight: 20, maxHeight: 10)
+        let reference = FlexibleFrameElement(child: box, minWidth: 90, maxWidth: 60, minHeight: nil, maxHeight: 10)
+        for length: CGFloat in [0, 50, .infinity] {
+            let actual = frame.quick_layoutThatFits(CGSize(width: length, height: length))
+            let expected = reference.quick_layoutThatFits(length.isFinite
+                ? CGSize(width: length, height: length) : CGSize(width: 120, height: 20))
+            #expect(actual.size == expected.size)
+            #expect(actual.children.first?.position == expected.children.first?.position)
+        }
     }
 
     @Test func flexibleFramePrefersFiniteProposalOverIdealSize() {

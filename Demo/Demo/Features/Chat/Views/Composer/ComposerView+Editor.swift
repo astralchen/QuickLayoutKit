@@ -182,6 +182,8 @@ extension ComposerView {
                 updateTextHeight()
                 textView.setNeedsLayout()
             }
+            // 链接预览异步增高时不会触发 textViewDidChange，重排后仍要露出当前光标。
+            textView.scheduleCaretRevealAfterEditing()
         }
         attachment.open = { [weak self] in
             guard let self, !isShowingRecordingUnavailableHint else { return }

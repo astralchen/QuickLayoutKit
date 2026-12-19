@@ -16,14 +16,12 @@ final class HorizontalScrollUITests: XCTestCase {
     @MainActor private func verifyRotation(locale: String, rtl: Bool, rotates: Bool = true) throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        defer { XCUIDevice.shared.orientation = .portrait }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(locale))",
                                "-quicklayoutkit.demo.locale.identifier", locale]
         app.launch()
-        let route = app.cells["demo.horizontalScroll.title"]
-        XCTAssertTrue(route.waitForExistence(timeout: 10))
-        route.tap()
+        app.openExample("demo.horizontalScroll.title")
         let first = app.buttons["horizontal.destination.lakeside"]
         XCTAssertTrue(first.waitForExistence(timeout: 5))
         verifyCards(in: app, rtl: rtl)
@@ -42,30 +40,48 @@ final class HorizontalScrollUITests: XCTestCase {
 
         // 从卡片内部拖动，验证后面的目的地仍然可达。
         let last = app.buttons["horizontal.destination.coast"]
-        let window = app.windows.firstMatch
-        let origin = window.coordinate(withNormalizedOffset: .zero)
-        let start = origin.withOffset(CGVector(dx: window.frame.width * (rtl ? 0.2 : 0.8), dy: first.frame.midY))
-        let end = origin.withOffset(CGVector(dx: window.frame.width * (rtl ? 0.8 : 0.2), dy: first.frame.midY))
-        // 等分宽度在像素对齐后可产生不足 1 pt 的舍入误差。
-        let visibleBounds = window.frame.insetBy(dx: 15, dy: 0)
-        for _ in 0..<5 where !visibleBounds.contains(last.frame) {
+        let viewport = carouselViewport(in: app, rtl: rtl)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let y = first.frame.intersection(viewport).midY - app.frame.minY
+        func point(_ fraction: CGFloat) -> XCUICoordinate {
+            origin.withOffset(CGVector(dx: viewport.minX - app.frame.minX + viewport.width * fraction, dy: y))
+        }
+        let start = point(rtl ? 0.2 : 0.8)
+        let end = point(rtl ? 0.8 : 0.2)
+        // 横屏下卡片可能高于页面，由外层纵向滚动负责。这里验证横向滚动范围。
+        func fullyVisibleHorizontally() -> Bool {
+            let frame = last.frame
+            return frame.minX >= viewport.minX - 1 && frame.maxX <= viewport.maxX + 1
+        }
+        // 紧凑视口的一次拖动不足一张卡片宽度，不能依赖松手后的惯性补足距离。
+        for _ in 0..<8 where !fullyVisibleHorizontally() {
             start.press(forDuration: 0.05, thenDragTo: end)
         }
-        XCTAssertTrue(visibleBounds.contains(last.frame), "last=\(last.frame), visible=\(visibleBounds)")
+        XCTAssertTrue(fullyVisibleHorizontally(), "last=\(last.frame), visible=\(viewport)")
         XCTAssertTrue(last.isHittable)
         last.tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 3))
     }
 
+    @MainActor private func carouselViewport(in app: XCUIApplication, rtl: Bool) -> CGRect {
+        // 标题和页码分别贴靠安全区的前后缘，边距为 20 pt，卡片边距为 16 pt。
+        let header = app.staticTexts["horizontal.eyebrow"].frame
+        let page = app.staticTexts["horizontal.page"].frame
+        let left = (rtl ? page.minX : header.minX) - 4
+        let right = (rtl ? header.maxX : page.maxX) + 4
+        return CGRect(x: left, y: app.frame.minY, width: right - left, height: app.frame.height)
+    }
+
     @MainActor private func verifyCards(in app: XCUIApplication, rtl: Bool) {
         let first = app.buttons["horizontal.destination.lakeside"]
         let second = app.buttons["horizontal.destination.bamboo"]
-        let width = app.windows.firstMatch.frame.width - 32
+        let viewport = carouselViewport(in: app, rtl: rtl)
+        let width = viewport.width
+        XCTAssertEqual(rtl ? first.frame.maxX : first.frame.minX, rtl ? viewport.maxX : viewport.minX, accuracy: 1)
         // 根据实际可见卡片验证最小宽度和最大宽度，覆盖不同尺寸的 iPad。
         let identifiers = ["lakeside", "bamboo", "city", "garden", "coast"]
         let frames = identifiers.map { app.buttons["horizontal.destination.\($0)"].frame }
-        let trailingEdge = app.windows.firstMatch.frame.maxX - 16
-        let count = frames.filter { $0.minX >= 15 && $0.maxX <= trailingEdge + 1 }.count
+        let count = frames.filter { $0.minX >= viewport.minX - 1 && $0.maxX <= viewport.maxX + 1 }.count
         print("CAROUSEL window=\(app.windows.firstMatch.frame) cards=\(frames) visibleCount=\(count)")
         XCTAssertGreaterThanOrEqual(count, 1)
         XCTAssertLessThan(count, frames.count)
@@ -73,7 +89,7 @@ final class HorizontalScrollUITests: XCTestCase {
         XCTAssertGreaterThan(CGFloat(count + 1) * (280 + 16) + 32, width)
         XCTAssertGreaterThanOrEqual(first.frame.width, 280)
         XCTAssertLessThanOrEqual(first.frame.width, 360)
-        let preview = rtl ? frames[count].maxX - 16 : trailingEdge - frames[count].minX
+        let preview = rtl ? frames[count].maxX - viewport.minX : viewport.maxX - frames[count].minX
         XCTAssertGreaterThanOrEqual(preview, 31)
         if first.frame.width < 359 {
             XCTAssertEqual(preview, 32, accuracy: 1)

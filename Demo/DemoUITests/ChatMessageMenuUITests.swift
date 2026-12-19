@@ -413,10 +413,12 @@ final class ChatMessageMenuUITests: XCTestCase {
 
     /// 在横屏、RTL 与辅助功能大字号组合下检查媒体菜单，并在结束时恢复竖屏。
     @MainActor func testMediaMenuLandscapeRTLAndLargeText() throws {
-        XCUIDevice.shared.orientation = .landscapeLeft
-        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let app = open(["-imessage-save-fixture", "stack5",
                         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], locale: "ar")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
         let media = app.descendants(matching: .any).matching(identifier: "imessage.media.message").firstMatch
         XCTAssertTrue(media.waitForExistence(timeout: 15))
         let visible = media.frame.intersection(app.collectionViews["imessage.timeline"].frame)

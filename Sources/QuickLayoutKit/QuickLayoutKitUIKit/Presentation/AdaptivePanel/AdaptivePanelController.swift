@@ -330,12 +330,18 @@ public final class AdaptivePanelController: UIViewController {
             }
         }
         guard !safe.isNull, safe.width > 0, safe.height > 0 else { return }
-        // 容器接入窗口前，已由父控制器指定的尺寸类别仍可用于预布局。
-        let traits = view.window == nil ? traitCollection : view.traitCollection
-        let compactHeight = traits.verticalSizeClass == .compact
-        let floating = traits.horizontalSizeClass == .regular && !compactHeight
         let window = view.window
         let coversWindow = window.map { view.convert(view.bounds, to: $0).equalTo($0.bounds) } ?? false
+        // 覆盖整个窗口的面板使用窗口的尺寸类别，避免继承分栏为单列导航覆盖的 compact。
+        // 局部容器仍按自身环境布局，预布局沿用父控制器指定的尺寸类别。
+        let traits: UITraitCollection
+        if coversWindow, safeAreaSource == .window, let window {
+            traits = window.traitCollection
+        } else {
+            traits = window == nil ? traitCollection : view.traitCollection
+        }
+        let compactHeight = traits.verticalSizeClass == .compact
+        let floating = traits.horizontalSizeClass == .regular && !compactHeight
         let preferred = contentViewController.preferredContentSize
         let innerFoldablePhone = traits.userInterfaceIdiom == .phone
             && (hingeState == .partiallyOpen || hingeState == .fullyOpen)
@@ -398,6 +404,10 @@ public final class AdaptivePanelController: UIViewController {
         let readableWidth = view.readableContentGuide.layoutFrame.width
         let naturalPageWidth = readableWidth > 0 ? readableWidth + (parent?.view.layoutMargins.left ?? 0) + (parent?.view.layoutMargins.right ?? 0) : region.width
         let readablePageWidth = presenterEffect.readablePageWidth(naturalPageWidth, available: region.width, in: view)
+        let windowedPad = coversWindow && SheetRegionGeometry.isWindowedPad(view)
+        if coversWindow, floating, usesPageSizing, readablePageWidth < region.width {
+            region = SheetRegionGeometry.floatingPageRegion(region, in: view, windowed: windowedPad)
+        }
         // regular/regular 的手机 Sheet 仍以底部为锚点，并包含底部安全区。
         let phonePage = (floating || foldedPage) && usesPageSizing && traits.userInterfaceIdiom == .phone
         let fillsRegion = traits.verticalSizeClass == .regular && !phonePage
@@ -420,7 +430,6 @@ public final class AdaptivePanelController: UIViewController {
         let stackedTopGap = usesPageSizing ? presenterEffect.additionalTop(in: view, foldedPage: foldedPage) : 0
         topGap += stackedTopGap
         var maximum = max(1, region.height - topGap)
-        let windowedPad = coversWindow && SheetRegionGeometry.isWindowedPad(view)
         if #available(iOS 26, *), coversWindow, compactHeight, prefersEdgeAttachedInCompactHeight {
             if #unavailable(iOS 27) { maximum = max(maximum, min(384, region.height + safeBottom)) }
         }
@@ -528,7 +537,7 @@ public final class AdaptivePanelController: UIViewController {
                                  y: min(y + displayHeight * 0.5, view.bounds.maxY - displayHeight * 0.5))
         SheetRegionGeometry.updateCorners(of: surface, relativeTo: backdrop, frame: CGRect(x: x, y: y, width: width, height: displayHeight),
             preferredRadius: preferredCornerRadius, fullScreen: compactHeight && !prefersEdgeAttachedInCompactHeight,
-            logicalWidth: logicalWidth, attachment: attachment, isLifted: presenterEffect.isLifted)
+            logicalWidth: logicalWidth, attachment: attachment, isLifted: presenterEffect.isLifted, pageSizing: prefersPageSizing)
         surface.layer.borderWidth = 1 / max(1, traits.displayScale)
         surface.layer.borderColor = UIColor.separator.resolvedColor(with: traits).withAlphaComponent(0.2).cgColor
         let grabberHeight: CGFloat = prefersGrabberVisible ? min(24, height) : 0
