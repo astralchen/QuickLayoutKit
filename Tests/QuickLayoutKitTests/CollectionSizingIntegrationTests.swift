@@ -190,8 +190,7 @@ private final class SizingCollectionDataSource: NSObject, UICollectionViewDataSo
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cell", for: indexPath) as! SizingTextCell
-        cell.quickLayoutHorizontalFlexibility = .fixedSize
-        cell.quickLayoutVerticalFlexibility = fixedHeight == nil ? .fullyFlexible : .fixedSize
+        cell.isFixedHeight = fixedHeight != nil
         cell.label.text = text
         cell.setNeedsQuickLayout()
         return cell
@@ -201,7 +200,6 @@ private final class SizingCollectionDataSource: NSObject, UICollectionViewDataSo
         let view = collectionView.dequeueReusableSupplementaryView(
             ofKind: kind, withReuseIdentifier: "supplementary", for: indexPath
         ) as! SizingTextSupplementaryView
-        view.quickLayoutHorizontalFlexibility = .fixedSize
         view.label.text = text
         view.setNeedsQuickLayout()
         return view
@@ -212,6 +210,11 @@ private final class SizingCollectionDataSource: NSObject, UICollectionViewDataSo
 private final class SizingTextCell: QuickLayoutCollectionViewCell {
     let label = makeSizingLabel()
     var wasReused = false
+    var isFixedHeight = false
+
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal || isFixedHeight ? .fixedSize : .fullyFlexible
+    }
 
     @LayoutBuilder
     override var body: Layout {
@@ -231,6 +234,10 @@ private final class SizingTextCell: QuickLayoutCollectionViewCell {
 
 @MainActor
 private final class SizingTextSupplementaryView: QuickLayoutCollectionReusableView {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     let label = makeSizingLabel()
 
     @LayoutBuilder

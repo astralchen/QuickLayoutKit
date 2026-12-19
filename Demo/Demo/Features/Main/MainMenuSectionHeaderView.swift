@@ -9,6 +9,10 @@ import QuickLayoutKit
 
 /// ListKit 注册补充视图，由 QuickLayoutKit 布局并保留 UIKit 列表文字样式和动态字体。
 final class MainMenuSectionHeaderView: QuickLayoutCollectionReusableView {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     let listContentView = UIListContentView(configuration: MainMenuSectionHeaderView.makeContentConfiguration())
 
     private static func makeContentConfiguration() -> UIListContentConfiguration {
@@ -26,8 +30,6 @@ final class MainMenuSectionHeaderView: QuickLayoutCollectionReusableView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
         isAccessibilityElement = true
         accessibilityTraits = .header
         listContentView.accessibilityElementsHidden = true

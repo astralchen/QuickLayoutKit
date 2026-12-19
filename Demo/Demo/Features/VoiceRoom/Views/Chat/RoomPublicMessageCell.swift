@@ -4,14 +4,16 @@ import UIKit
 
 /// 富文本中的徽标、昵称和正文共享基线及换行，避免长昵称挤压正文。
 final class RoomPublicMessageCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     private let messageLabel = UILabel()
     private var presentation: RoomPublicMessagePresentation?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         // 集合单元格的 fixedSize 表示测量时使用列表给定宽度；fullyFlexible 会按无限宽测量。
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
         messageLabel.numberOfLines = 0
         messageLabel.textAlignment = .natural
         messageLabel.adjustsFontForContentSizeCategory = true

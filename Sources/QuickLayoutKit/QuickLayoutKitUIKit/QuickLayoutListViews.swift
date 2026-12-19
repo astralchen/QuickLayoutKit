@@ -15,6 +15,48 @@ private extension ProposedSize {
     }
 }
 
+/// 交给 UIKit 持有和复用内容视图。每次读取当前 body，避免在单元格初始化期间访问子类视图。
+private struct CellBodyConfiguration: UIContentConfiguration {
+    weak var host: (UIView & HasBody)?
+
+    func makeContentView() -> UIView & UIContentView { CellBodyView(self) }
+    func updated(for state: UIConfigurationState) -> Self { self }
+}
+
+/// 复用 QuickLayoutView 的测量、放置和环境处理，不另行计算固有尺寸。
+private final class CellBodyView: QuickLayoutView, UIContentView {
+    private var source: CellBodyConfiguration
+
+    init(_ source: CellBodyConfiguration) {
+        self.source = source
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    var configuration: any UIContentConfiguration {
+        get { source }
+        set {
+            guard let next = newValue as? CellBodyConfiguration else { return }
+            source = next
+            setNeedsLayout()
+        }
+    }
+
+    func supports(_ configuration: any UIContentConfiguration) -> Bool {
+        configuration is CellBodyConfiguration
+    }
+
+    override var body: Layout {
+        if let host = source.host, host.isBodyEnabled {
+            host.body
+        } else {
+            EmptyLayout()
+        }
+    }
+}
+
 /// 使用 QuickLayout 描述内容的集合视图单元格。
 open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
 
@@ -27,13 +69,6 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
         }
     }
 
-    /// 单元格的水平尺寸弹性。
-    open var quickLayoutHorizontalFlexibility: Flexibility = .fullyFlexible
-
-    /// 单元格的垂直尺寸弹性。
-    open var quickLayoutVerticalFlexibility: Flexibility = .fullyFlexible
-
-
     /// 以内联初始化方式提供内容的构建闭包；未设置时由 `body` 的默认实现返回空布局。
     private var contentProvider: (() -> Layout)?
     /// 记录上一次环境快照，并向宿主合并发布实际环境变化。
@@ -44,6 +79,7 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
     /// - Parameter frame: 视图的初始矩形。
     public override init(frame: CGRect) {
         super.init(frame: frame)
+        contentConfiguration = CellBodyConfiguration(host: self)
     }
 
     /// 从 UIKit 归档创建列表复用视图。
@@ -51,6 +87,7 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
     /// - Parameter coder: 包含视图状态的归档解码器。
     public required init?(coder: NSCoder) {
         super.init(coder: coder)
+        contentConfiguration = CellBodyConfiguration(host: self)
     }
 
     /// 创建以内联方式提供 QuickLayout 内容的单元格。
@@ -69,12 +106,6 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
         } else {
             EmptyLayout()
         }
-    }
-
-    /// 在窗口归属变化前通知 QuickLayout 桥接层更新宿主。
-    open override func willMove(toWindow newWindow: UIWindow?) {
-        super.willMove(toWindow: newWindow)
-        _QuickLayoutViewImplementation.willMove(self, toWindow: newWindow)
     }
 
     /// 加入或离开窗口后，刷新原生继承的环境快照。
@@ -114,16 +145,12 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
         quickLayoutEnvironmentState.update(self, explicitReason: .layoutMargins)
     }
 
-    /// 读取 UIKit 有效环境后，在受管理状态与容器作用域中应用内容布局。
+    /// UIKit 决定内容区域，实际布局使用 contentView 的边界。
     open override func layoutSubviews() {
         super.layoutSubviews()
         quickLayoutEnvironmentState.update(self)
-        QuickLayoutDiagnostics.recordLayoutPass(for: String(describing: Self.self), measuredSize: bounds.size)
-        withQuickLayoutManagedViewState {
-            withQuickLayoutContainerSize(bounds.size) {
-                _QuickLayoutViewImplementation.layoutSubviews(self)
-            }
-        }
+        QuickLayoutDiagnostics.recordLayoutPass(for: String(describing: Self.self), measuredSize: contentView.bounds.size)
+        if contentView is CellBodyView { contentView.setNeedsLayout() }
     }
 
     /// 通过统一的 QuickLayout 测量入口计算尺寸，无法测量时使用 UIKit 默认实现。
@@ -133,7 +160,8 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
 
     /// 通过子类可重写的测量入口拟合尺寸，并保留集合布局提供的原始属性。
     open override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
-        // 不调用 super，避免 UIKit 的拟合路径绕过 sizeThatFits 或重复测量 body。
+        guard contentView is CellBodyView else { return super.preferredLayoutAttributesFitting(layoutAttributes) }
+        // 直接使用子类的公开测量结果，避免重复测量。
         let attributes = layoutAttributes.copy() as! UICollectionViewLayoutAttributes
         attributes.size = sizeThatFits(layoutAttributes.size)
         return attributes
@@ -158,18 +186,10 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
                             vertical: verticalFittingPriority).replacingUnspecifiedDimensions(by: size)
     }
 
-    /// 返回指定轴上显式配置的尺寸弹性。
-    open override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
-        switch axis {
-        case .horizontal:
-            return quickLayoutHorizontalFlexibility
-        case .vertical:
-            return quickLayoutVerticalFlexibility
-        }
-    }
-
     /// 标记宿主内容需要在后续 UIKit 布局周期更新。
     open func setNeedsQuickLayout() {
+        contentView.setNeedsLayout()
+        contentView.invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
 
@@ -187,18 +207,11 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
         setNeedsQuickLayout()
     }
 
-    /// 读取 UIKit 有效环境后，在宿主状态与容器作用域中测量内容。测量建议先按宿主各轴弹性解析。
+    /// 用户提供其他 contentConfiguration 时，让 UIKit 处理该配置的自适应测量。
     private func quickLayoutSizeThatFits(_ size: CGSize) -> CGSize? {
+        guard isBodyEnabled, let content = contentView as? CellBodyView else { return nil }
         quickLayoutEnvironmentState.update(self)
-        let proposedSize = quickLayoutSizeLimit(normalized: size)
-        return withQuickLayoutManagedViewState {
-            withQuickLayoutContainerSize(proposedSize) {
-                _QuickLayoutViewImplementation.sizeThatFits(
-                    self,
-                    size: proposedSize
-                )
-            }
-        }
+        return content.sizeThatFits(quickLayoutSizeLimit(normalized: size))
     }
 }
 
@@ -227,6 +240,7 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
     ///   - reuseIdentifier: 复用标识；`nil` 表示不指定。
     public override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        contentConfiguration = CellBodyConfiguration(host: self)
     }
 
     /// 从 UIKit 归档创建列表复用视图。
@@ -234,6 +248,7 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
     /// - Parameter coder: 包含视图状态的归档解码器。
     public required init?(coder: NSCoder) {
         super.init(coder: coder)
+        contentConfiguration = CellBodyConfiguration(host: self)
     }
 
     /// 创建以内联方式提供 QuickLayout 内容的单元格。
@@ -259,12 +274,6 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
         } else {
             EmptyLayout()
         }
-    }
-
-    /// 在窗口归属变化前通知 QuickLayout 桥接层更新宿主。
-    open override func willMove(toWindow newWindow: UIWindow?) {
-        super.willMove(toWindow: newWindow)
-        _QuickLayoutViewImplementation.willMove(self, toWindow: newWindow)
     }
 
     /// 加入或离开窗口后，刷新原生继承的环境快照。
@@ -294,16 +303,12 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
         quickLayoutEnvironmentState.update(self, explicitReason: .layoutMargins)
     }
 
-    /// 读取 UIKit 有效环境后，在受管理状态与容器作用域中应用内容布局。
+    /// UIKit 决定内容区域，实际布局使用 contentView 的边界。
     open override func layoutSubviews() {
         super.layoutSubviews()
         quickLayoutEnvironmentState.update(self)
-        QuickLayoutDiagnostics.recordLayoutPass(for: String(describing: Self.self), measuredSize: bounds.size)
-        withQuickLayoutManagedViewState {
-            withQuickLayoutContainerSize(bounds.size) {
-                _QuickLayoutViewImplementation.layoutSubviews(self)
-            }
-        }
+        QuickLayoutDiagnostics.recordLayoutPass(for: String(describing: Self.self), measuredSize: contentView.bounds.size)
+        if contentView is CellBodyView { contentView.setNeedsLayout() }
     }
 
     /// 通过统一的 QuickLayout 测量入口计算尺寸，无法测量时使用 UIKit 默认实现。
@@ -334,6 +339,8 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
 
     /// 标记宿主内容需要在后续 UIKit 布局周期更新。
     open func setNeedsQuickLayout() {
+        contentView.setNeedsLayout()
+        contentView.invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
 
@@ -351,17 +358,11 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
         setNeedsQuickLayout()
     }
 
-    /// 读取 UIKit 有效环境后，在宿主状态与容器作用域中测量内容。
+    /// 用户提供其他 contentConfiguration 时，让 UIKit 处理该配置的自适应测量。
     private func quickLayoutSizeThatFits(_ size: CGSize) -> CGSize? {
+        guard isBodyEnabled, let content = contentView as? CellBodyView else { return nil }
         quickLayoutEnvironmentState.update(self)
-        return withQuickLayoutManagedViewState {
-            withQuickLayoutContainerSize(size) {
-                _QuickLayoutViewImplementation.sizeThatFits(
-                    self,
-                    size: size
-                )
-            }
-        }
+        return content.sizeThatFits(size)
     }
 }
 
@@ -553,12 +554,6 @@ open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, Ha
 /// 使用 QuickLayout 描述内容的集合复用视图。
 open class QuickLayoutCollectionReusableView: UICollectionReusableView, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
 
-    /// 复用视图的水平尺寸弹性。
-    open var quickLayoutHorizontalFlexibility: Flexibility = .fullyFlexible
-
-    /// 复用视图的垂直尺寸弹性。
-    open var quickLayoutVerticalFlexibility: Flexibility = .fullyFlexible
-
     /// 用于解析复用视图布局方向的语义角色。
     open override var semanticContentAttribute: UISemanticContentAttribute {
         didSet {
@@ -677,16 +672,6 @@ open class QuickLayoutCollectionReusableView: UICollectionReusableView, HasBody,
         let attributes = layoutAttributes.copy() as! UICollectionViewLayoutAttributes
         attributes.size = sizeThatFits(layoutAttributes.size)
         return attributes
-    }
-
-    /// 返回指定轴上显式配置的尺寸弹性。
-    open override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
-        switch axis {
-        case .horizontal:
-            return quickLayoutHorizontalFlexibility
-        case .vertical:
-            return quickLayoutVerticalFlexibility
-        }
     }
 
     /// 标记宿主内容需要在后续 UIKit 布局周期更新。

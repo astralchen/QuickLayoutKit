@@ -9,7 +9,8 @@ import UIKit
 import QuickLayout
 import QuickLayoutKit
 
-final class ContentConfigurationView: QuickLayoutContentView {
+@QuickLayout
+final class ContentConfigurationView: UIView, UIContentView {
 
     struct Configuration: UIContentConfiguration {
         var model: ContentConfigurationModel
@@ -36,7 +37,7 @@ final class ContentConfigurationView: QuickLayoutContentView {
     let titleLabel = LocalizedLabel()
     let detailLabel = LocalizedLabel()
 
-    override var body: Layout {
+    var body: Layout {
         HStack(alignment: .top, spacing: 8) {
             iconView
                 .resizable()
@@ -53,7 +54,8 @@ final class ContentConfigurationView: QuickLayoutContentView {
     }
 
     init(configuration: Configuration) {
-        super.init(configuration: configuration)
+        appliedConfiguration = configuration
+        super.init(frame: .zero)
 
         iconView.backgroundColor = .systemPink.withAlphaComponent(0.2)
         iconView.contentMode = .scaleAspectFill
@@ -67,16 +69,30 @@ final class ContentConfigurationView: QuickLayoutContentView {
         detailLabel.adjustsFontForContentSizeCategory = true
         detailLabel.numberOfLines = 0
 
-        applyCurrentContentConfiguration()
+        apply(configuration)
     }
 
-    override func applyContentConfiguration(
-        _ configuration: UIContentConfiguration
-    ) {
-        guard let configuration = configuration as? Configuration else {
-            assertionFailure("Unexpected content configuration")
-            return
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var appliedConfiguration: Configuration
+
+    var configuration: any UIContentConfiguration {
+        get { appliedConfiguration }
+        set {
+            guard let next = newValue as? Configuration else { return }
+            let needsMeasurement = appliedConfiguration.model != next.model
+            appliedConfiguration = next
+            apply(next)
+            if needsMeasurement { invalidateIntrinsicContentSize() }
         }
+    }
+
+    func supports(_ configuration: any UIContentConfiguration) -> Bool {
+        configuration is Configuration
+    }
+
+    private func apply(_ configuration: Configuration) {
         let model = configuration.model
         titleLabel.text = model.title
         detailLabel.text = model.detail
@@ -92,7 +108,7 @@ final class ContentConfigurationView: QuickLayoutContentView {
         iconView.alpha = contentAlpha
         titleLabel.alpha = contentAlpha
         detailLabel.alpha = contentAlpha
-        super.applyContentConfiguration(configuration)
+        setNeedsLayout()
     }
 }
 

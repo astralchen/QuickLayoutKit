@@ -9,6 +9,10 @@ import UIKit
 
 /// 在时间线中显示本地化时间分隔文本的单元格。
 final class TimestampCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
 
     /// 显示消息组时间的居中标签。
     let timestampLabel = UILabel()
@@ -26,8 +30,6 @@ final class TimestampCell: QuickLayoutCollectionViewCell {
     /// - Parameter frame: 在父视图坐标系中指定的初始边框。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
         timestampLabel.font = .preferredFont(forTextStyle: .caption1)
         timestampLabel.adjustsFontForContentSizeCategory = true
         timestampLabel.textColor = .secondaryLabel

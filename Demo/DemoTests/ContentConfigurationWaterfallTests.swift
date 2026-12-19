@@ -11,6 +11,33 @@ private let logger = Logger(subsystem: "Demo.Tests", category: "ContentConfigura
 
 @MainActor
 extension ContentConfigurationCollectionTests {
+    @Test func waterfallContentIgnoresOnlyTheEstimatedAxis() throws {
+        let item = try #require(ContentConfigurationWaterfallItem.samples(localizer: .live).first)
+        let column = UICollectionViewWaterfallLayout.ItemSizing(
+            constraint: CGSize(width: 180, height: CGFloat.infinity),
+            horizontalFlexibility: .fixedSize, verticalFlexibility: .fullyFlexible)
+        let card = ContentConfigurationWaterfallCard(configuration: .init(item: item, sizing: column))
+        let columnSize = card.sizeThatFits(column.constraint)
+        #expect(columnSize.width == 180)
+        #expect(columnSize.height > 44)
+        #expect(card.sizeThatFits(CGSize(width: 180, height: 44)) == columnSize)
+
+        let row = UICollectionViewWaterfallLayout.ItemSizing(
+            constraint: CGSize(width: CGFloat.infinity, height: 220),
+            horizontalFlexibility: .fullyFlexible, verticalFlexibility: .fixedSize)
+        card.configuration = ContentConfigurationWaterfallCard.Configuration(item: item, sizing: row)
+        let rowSize = card.sizeThatFits(row.constraint)
+        #expect(rowSize.height == 220)
+        #expect(rowSize.width > 44)
+        #expect(card.sizeThatFits(CGSize(width: 44, height: 220)) == rowSize)
+
+        let fixed = UICollectionViewWaterfallLayout.ItemSizing(
+            constraint: CGSize(width: 180, height: 240),
+            horizontalFlexibility: .fixedSize, verticalFlexibility: .fixedSize)
+        card.configuration = ContentConfigurationWaterfallCard.Configuration(item: item, sizing: fixed)
+        #expect(card.sizeThatFits(column.constraint) == fixed.constraint)
+    }
+
     @Test func waterfallRouteAndThreeLanguagesUseContentConfiguration() async throws {
         let previousLocale = Localization.localizationController.currentLocale.identifier
         let followedSystem = Localization.localizationController.followsSystemLocale
@@ -304,7 +331,7 @@ extension ContentConfigurationCollectionTests {
         defer { fixture.window.isHidden = true }
         await fixture.settle()
         let collection = try #require(fixture.controller.collectionView)
-        let cell = UICollectionViewListCell(frame: .zero)
+        let cell = UICollectionViewCell(frame: .zero)
         // 模拟几何失效期间创建、错过可见项刷新通知的预取 cell。
         #expect(cell.contentConfiguration == nil)
         collection.delegate?.collectionView?(collection, willDisplay: cell, forItemAt: IndexPath(item: 0, section: 0))
@@ -319,7 +346,7 @@ extension ContentConfigurationCollectionTests {
         let controller = fixture.controller
         let collection = try #require(controller.collectionView)
         let firstPath = IndexPath(item: 0, section: 0)
-        let cell = try #require(collection.cellForItem(at: firstPath) as? UICollectionViewListCell)
+        let cell = try #require(collection.cellForItem(at: firstPath))
         let card = try #require(WaterfallFixture.card(in: cell))
         let original = try #require(cell.contentConfiguration as? ContentConfigurationWaterfallCard.Configuration)
         let snapshots = controller.snapshotApplicationCount
@@ -330,7 +357,7 @@ extension ContentConfigurationCollectionTests {
         #expect((cell.contentConfiguration as? ContentConfigurationWaterfallCard.Configuration)?.sizing == original.sizing)
 
         // 同一过渡中进入屏幕的复用 cell 必须使用当前条目，不能保留上一条目的正文。
-        let reused = UICollectionViewListCell(frame: cell.frame)
+        let reused = UICollectionViewCell(frame: cell.frame)
         reused.contentConfiguration = original
         controller.collectionView(collection, willDisplay: reused, forItemAt: IndexPath(item: 1, section: 0))
         let next = try #require(reused.contentConfiguration as? ContentConfigurationWaterfallCard.Configuration)
@@ -358,8 +385,9 @@ extension ContentConfigurationCollectionTests {
                 cell.layoutIfNeeded()
                 card.layoutIfNeeded()
                 let sizing = layout.sizingForItem(at: path)
-                #expect(card.quickLayoutHorizontalFlexibility == .fullyFlexible)
-                #expect(card.quickLayoutVerticalFlexibility == .fixedSize)
+                #expect(sizing.constraint.width == .infinity)
+                #expect(sizing.constraint.height.isFinite)
+                #expect(abs(card.bounds.height - sizing.constraint.height) <= 1)
                 let expected = card.sizeThatFits(sizing.constraint)
                 #expect(abs(cell.bounds.width - expected.width) <= 1)
                 #expect(abs(cell.bounds.height - sizing.constraint.height) <= 1)
@@ -651,7 +679,7 @@ private final class MixedWaterfallSource: NSObject, UICollectionViewDataSource {
         collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
         super.init()
         collection.contentInsetAdjustmentBehavior = .never
-        collection.register(UICollectionViewListCell.self, forCellWithReuseIdentifier: "mixed")
+        collection.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "mixed")
         collection.dataSource = self
         layout.itemMetadataProvider = { .init(identifier: $0.item) }
         layout.sizingInvalidationHandler = { [weak self] in self?.refreshVisible() }

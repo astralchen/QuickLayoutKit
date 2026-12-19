@@ -219,6 +219,16 @@ private struct NativeProbeConfiguration: UIContentConfiguration {
     func updated(for state: UIConfigurationState) -> Self { self }
 }
 
-private final class NativeProbeContent: QuickLayoutContentView {
-    override var body: Layout { EmptyLayout() }
+@QuickLayout
+private final class NativeProbeContent: UIView, UIContentView {
+    var configuration: any UIContentConfiguration
+    var body: Layout { EmptyLayout() }
+
+    init(configuration: NativeProbeConfiguration) {
+        self.configuration = configuration
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }

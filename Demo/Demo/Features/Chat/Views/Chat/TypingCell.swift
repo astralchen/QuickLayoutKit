@@ -9,6 +9,10 @@ import UIKit
 
 /// 在时间线语义起始侧显示输入状态气泡的单元格。
 final class TypingCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
 
     /// 显示三个圆点及辅助功能输入状态的气泡视图。
     let typingView = TypingBubbleView(frame: .zero)
@@ -30,8 +34,6 @@ final class TypingCell: QuickLayoutCollectionViewCell {
     /// - Parameter frame: 在父视图坐标系中指定的初始边框。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
     }
 
     /// 不支持从归档创建 `TypingCell`。

@@ -11,6 +11,10 @@ import UIKit
 
 /// 在时间线中显示媒体内容、发送状态和保存入口的自适应单元格。
 final class MediaBubbleCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     /// 随 Cell 复用重置的菜单辅助功能绑定。
     let messageMenu = MessageMenuAccessibility()
 
@@ -65,8 +69,6 @@ final class MediaBubbleCell: QuickLayoutCollectionViewCell {
     /// - Parameter frame: 在父视图坐标系中指定的初始边框。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
         backgroundColor = .clear
         contentView.backgroundColor = .clear
         deliveryLabel.font = .preferredFont(forTextStyle: .caption2)

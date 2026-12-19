@@ -4,6 +4,10 @@ import QuickLayoutKit
 
 final class ContentConfigurationCollectionHeaderFooterView:
     QuickLayoutCollectionReusableView {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
 
     let sectionContentView = ContentConfigurationSectionView(frame: .zero)
 
@@ -15,8 +19,6 @@ final class ContentConfigurationCollectionHeaderFooterView:
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
     }
 
     required init?(coder: NSCoder) {

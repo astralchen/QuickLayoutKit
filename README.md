@@ -1275,19 +1275,21 @@ QuickLayout `body`、自适应尺寸、环境更新和 UIKit 原生方向继承�
 `.required` 且目标长度有界的轴上保留目标值。传入 `.infinity` 或
 `.greatestFiniteMagnitude` 的轴使用内容测量值。
 
-`QuickLayoutCollectionViewCell` 和 `QuickLayoutCollectionReusableView` 使用相同的
-`quickLayoutHorizontalFlexibility`、`quickLayoutVerticalFlexibility` 测量配置，默认均为
-`.fullyFlexible`。对于宽度由列表决定、高度随内容变化的单元格或分组标题，将水平弹性设为
-`.fixedSize`，垂直弹性保留 `.fullyFlexible`，即可由基类完成自适应测量，无需重写
-`preferredLayoutAttributesFitting(_:)`。
+`QuickLayoutCollectionViewCell` 和 `QuickLayoutTableViewCell` 通过 UIKit 的
+`contentConfiguration` 将 `body` 交给可复用的内容视图。需要自定义配置时，可在原生 cell
+上设置自己的 `UIContentConfiguration`。集合视图的分组标题继续使用 `QuickLayoutCollectionReusableView`。
 
-集合单元格通过 UIKit 默认的拟合流程调用 `sizeThatFits(_:)`；补充视图在布局属性副本上
-使用同一个测量入口更新尺寸。需要调整测量结果时，可重写 `sizeThatFits(_:)` 并调用
-`super`，框架不会再用一次额外的 `body` 测量覆盖该结果。
+集合 cell 和补充视图通过 `quickLayoutFlexibility(for:)` 声明各轴的测量约束，默认两轴
+均为 `.fullyFlexible`。原先分别设置两轴属性的子类改为重写这个方法。以下示例保留列表给定的
+宽度，高度随内容变化。自定义测量时可以重写 `sizeThatFits(_:)`，布局属性拟合只使用一次测量结果。
 
 ```swift
 final class MessageCell: QuickLayoutCollectionViewCell {
     private let titleLabel = UILabel()
+
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
 
     override var body: Layout {
         titleLabel
@@ -1302,19 +1304,19 @@ final class MessageCell: QuickLayoutCollectionViewCell {
 }
 ```
 
-自定义 `UIContentConfiguration` 使用 `QuickLayoutContentView`。子类在初始化末尾调用一次
-`applyCurrentContentConfiguration()`，并重写 `applyContentConfiguration(_:)` 验证具体配置
-类型、更新内容，最后调用 `super`。
+自定义 `UIContentConfiguration` 可以直接返回带 `@QuickLayout` 的 `UIView & UIContentView`。
+让内容视图在 `body` 中声明布局，宏生成的 `sizeThatFits(_:)` 负责测量。表格行使用
+`automaticDimension`，集合布局指定交叉轴尺寸并为滚动轴设置估算值。普通 cell 可以直接复用。
 
-`QuickLayoutContentView` 默认由容器提供宽度、内容决定高度。基类将 UIKit 的
-`intrinsicContentSize` 测量转发到公开的 `sizeThatFits(_:)`，并在宽度变化或调用
-`setNeedsQuickLayout()` 时使固有尺寸失效，因此子类无需重复实现这些适配。尚未获得
-有效宽度时先按不受限宽度测量。其他策略可通过继承的双轴弹性属性配置：纵向自适应使用
-水平 `.fixedSize`、垂直 `.fullyFlexible`，横向则相反。固定轴不提供固有尺寸，弹性轴通过
-公开测量提供结果；双轴固定时不进行固有尺寸测量。只有约束轴变化才触发尺寸失效，
-不向上查找 cell，也不从 `body` 的布局弹性推断 UIKit 的尺寸策略。
+从原内容视图基类迁移时，在初始化方法中保存并应用具体配置，随后通过 `configuration`
+接收更新。用 `supports(_:)` 声明可复用的配置类型。内容改变后调用 `setNeedsLayout()`，
+尺寸可能变化时再调用 `invalidateIntrinsicContentSize()` 通知 UIKit 重新测量。
+如果独立的 Auto Layout 宿主依赖固有尺寸，需要另行实现 `intrinsicContentSize`。
 
-Demo 主菜单的「内容配置瀑布流」使用原生 `UICollectionViewListCell` 承载图文卡片。
+示例见 [卡片内容视图](Demo/Demo/Features/ContentConfiguration/MacroCardContentConfiguration.swift)
+和[表格与集合控制器](Demo/Demo/Features/ContentConfiguration/MacroContentConfigurationListViewControllers.swift)。
+
+Demo 主菜单的「内容配置瀑布流」使用原生 `UICollectionViewCell` 承载图文卡片。
 切换纵向／横向滚动、点击展开正文、切换语言或系统字号，可以验证自适应尺寸及复用。
 页面根据容器自动计算行列数并显示当前数量：纵向最小列宽约 160pt、横向最小行高约 200pt，
 最小尺寸随 Dynamic Type 缩放。方向控件保留在顶部，背景及内容 inset 避免滚动内容遮挡控件。

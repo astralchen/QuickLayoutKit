@@ -8,6 +8,10 @@ import QuickLayoutKit
 
 /// 一个可复用预览页，负责只读内容、缩放和可取消的原图加载。
 final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDelegate {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        .fixedSize
+    }
+
 
     let imageScrollView = UIScrollView()
     let imageView = UIImageView()
@@ -81,8 +85,6 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fixedSize
         contentView.backgroundColor = .clear
         imageScrollView.minimumZoomScale = 1
         imageScrollView.maximumZoomScale = 4
