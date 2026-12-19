@@ -264,7 +264,7 @@ final class UIKitLocalizationShowcaseViewController: LocalizedQuickLayoutHosting
 
     @objc private func showModal() {
         let modal = LocalizationModalViewController()
-        let navigationController = UINavigationController(rootViewController: modal)
+        let navigationController = AppNavigationController(rootViewController: modal)
         present(navigationController, animated: true)
     }
 }

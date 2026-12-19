@@ -20,7 +20,7 @@ final class ChatSection: NavigationSection {
 
     init() {
         inbox = ConversationListController(directory: directory)
-        super.init(list: UINavigationController(rootViewController: inbox), placeholder: ConversationPlaceholder())
+        super.init(list: AppNavigationController(rootViewController: inbox), placeholder: DetailPlaceholderViewController(tab: .chat))
         inbox.choose = { [weak self] in self?.select($0) }
         inbox.compose = { [weak self] in self?.showContacts() }
         inbox.delete = { [weak self] in self?.confirmDelete($0) }
@@ -119,7 +119,7 @@ final class ChatSection: NavigationSection {
         picker.choose = { [weak self] contact in
             self?.host?.dismiss(animated: true) { self?.select(contact) }
         }
-        host?.present(UINavigationController(rootViewController: picker), animated: true)
+        host?.present(AppNavigationController(rootViewController: picker), animated: true)
     }
 
     private func confirmDelete(_ contact: ChatContact) {
@@ -153,7 +153,7 @@ final class ChatSection: NavigationSection {
             compactDetail = false
             focusDetail = false
             host?.show(.primary)
-            detail.setViewControllers([ConversationPlaceholder()], animated: false)
+            detail.setViewControllers([DetailPlaceholderViewController(tab: .chat)], animated: false)
         }
         updatePresentation()
     }
@@ -211,18 +211,4 @@ final class ChatSplitViewController: AdaptiveSplitViewController {
         install(primary: chat.list)
     }
     required init?(coder: NSCoder) { fatalError() }
-}
-
-@available(iOS 26.0, *)
-/// 宽栏首次打开、或删除当前会话后的详情占位页。
-private final class ConversationPlaceholder: LocalizedViewController {
-    override func reloadLocalizedContent() {
-        super.reloadLocalizedContent()
-        var state = UIContentUnavailableConfiguration.empty()
-        state.image = UIImage(systemName: "bubble.left.and.bubble.right")
-        state.text = Localization.text("chats.select")
-        state.secondaryText = Localization.text("chats.selectHint")
-        contentUnavailableConfiguration = state
-        view.accessibilityIdentifier = "chats.placeholder"
-    }
 }

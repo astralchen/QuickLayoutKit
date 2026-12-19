@@ -45,7 +45,7 @@ struct WorkspaceThread {
     ]
 }
 
-final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingController, UITextFieldDelegate {
+final class WorkspaceThreadViewController: LocalizedQuickLayoutHostingController, UITextFieldDelegate {
     override var localizedTitleKey: String? { "sidebar.workspace" }
 
     static let accent = UIColor { trait in
@@ -58,7 +58,7 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
     private var selectedID = "release"
     private var messages: [Layout] = []
     private let heading = UILabel()
-    private let empty = UILabel()
+    private var empty: UIView?
     private let scroll = QuickLayoutScrollView(.vertical)
     private let composerBackground = UIView()
     private let composer = LocalizedTextField()
@@ -74,7 +74,7 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
             ScrollView(scroll) {
                 VStack(alignment: .leading, spacing: 20) {
                     heading
-                    if messages.isEmpty { empty }
+                    if let empty { empty.resizable(axis: .horizontal) }
                     for message in messages { message }
                 }
                 .frame(maxWidth: 620)
@@ -146,7 +146,6 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
         openButton.accessibilityLabel = Localization.text("sidebar.open")
         composer.placeholder = Localization.text("sidebar.message")
         send.accessibilityLabel = Localization.text("sidebar.send")
-        empty.text = Localization.text("sidebar.thread.empty")
         renderThread()
     }
 
@@ -158,11 +157,6 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
         heading.numberOfLines = 0
         heading.accessibilityTraits.insert(.header)
         heading.accessibilityIdentifier = "sidebar.thread.title"
-
-        empty.font = .preferredFont(forTextStyle: .body)
-        empty.adjustsFontForContentSizeCategory = true
-        empty.numberOfLines = 0
-        empty.textColor = .secondaryLabel
     }
 
     private func configureComposer() {
@@ -191,7 +185,7 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
 
     private func makeSidebar() -> UIViewController {
         view.endEditing(true)
-        return WorkspaceSidebarViewController(threads: threads, selectedID: selectedID, onSelect: { [weak self] id in
+        return WorkspaceThreadListViewController(threads: threads, selectedID: selectedID, onSelect: { [weak self] id in
             self?.showThread(id)
         }, onCreate: { [weak self] in
             guard let self else { return }
@@ -224,6 +218,9 @@ final class SidebarWorkspaceViewController: LocalizedQuickLayoutHostingControlle
         for reply in thread.replies {
             messages.append(makeMessage(author: you, detail: reply, symbol: "person.crop.circle", isReply: true))
         }
+        empty = messages.isEmpty ? EmptyState(
+            text: Localization.text("sidebar.thread.empty"), symbol: "bubble.left"
+        ).makeView() : nil
         composer.text = thread.draft
         send.isEnabled = !thread.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         setNeedsQuickLayout()

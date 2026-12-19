@@ -9,7 +9,7 @@ final class CatalogSection: NavigationSection {
     private let factory = MainRouter()
 
     init() {
-        super.init(list: UINavigationController(rootViewController: menuController), placeholder: CatalogDetailPlaceholderController())
+        super.init(list: AppNavigationController(rootViewController: menuController), placeholder: DetailPlaceholderViewController(tab: .examples))
     }
     override var hasDetail: Bool { viewModel.selectedRoute != nil }
     func select(_ route: MainRoute) {
@@ -55,35 +55,4 @@ final class CatalogSplitViewController: AdaptiveSplitViewController {
         install(primary: catalog.list)
     }
     required init?(coder: NSCoder) { fatalError() }
-}
-
-private final class CatalogDetailPlaceholderController: LocalizedViewController {
-    private let message = LocalizedLabel()
-    override var localizedTitleKey: String? { "app.tab.examples" }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
-        message.font = .preferredFont(forTextStyle: .title3)
-        message.adjustsFontForContentSizeCategory = true
-        message.numberOfLines = 0
-        message.textAlignment = .center
-        message.textColor = .secondaryLabel
-        message.accessibilityIdentifier = "examples.placeholder"
-        message.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(message)
-        NSLayoutConstraint.activate([
-            message.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
-            message.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
-            message.leadingAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
-            message.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
-            message.widthAnchor.constraint(lessThanOrEqualToConstant: 540)
-        ])
-        reloadLocalizedContent()
-    }
-
-    override func reloadLocalizedContent() {
-        super.reloadLocalizedContent()
-        message.text = Localization.text("app.examples.select")
-    }
 }

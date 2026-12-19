@@ -78,7 +78,7 @@ struct SidebarPresentationTests {
     }
 
     @Test func workspaceSidebarShowsControlsWhilePresentationIsUnsettled() throws {
-        let sidebar = WorkspaceSidebarViewController(threads: [], selectedID: "", onSelect: { _ in }, onCreate: {})
+        let sidebar = WorkspaceThreadListViewController(threads: [], selectedID: "", onSelect: { _ in }, onCreate: {})
         sidebar.loadViewIfNeeded()
         sidebar.view.frame = CGRect(x: 0, y: 0, width: 310, height: 700)
         sidebar.view.layoutIfNeeded()

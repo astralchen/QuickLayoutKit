@@ -11285,6 +11285,52 @@
       }
     }
   },
+  "app.voiceRoom.select": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Select a voice room"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "选择一个语音房"
+        }
+      },
+      "ar": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "اختر غرفة صوتية"
+        }
+      }
+    }
+  },
+  "app.video.select": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Select a video"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "选择一个视频"
+        }
+      },
+      "ar": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "اختر مقطع فيديو"
+        }
+      }
+    }
+  },
   "app.examples.select": {
     "extractionState": "manual",
     "localizations": {

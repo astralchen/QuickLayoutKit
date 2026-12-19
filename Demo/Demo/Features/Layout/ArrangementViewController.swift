@@ -120,7 +120,7 @@ final class ArrangementViewController: LocalizedQuickLayoutHostingController {
         page.isWindowPreview = true
         page.example = example
         page.startsInSwiftUI = engine.selectedSegmentIndex == 1
-        let navigation = UINavigationController(rootViewController: page)
+        let navigation = AppNavigationController(rootViewController: page)
         navigation.modalPresentationStyle = .fullScreen
         present(navigation, animated: true)
     }

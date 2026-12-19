@@ -67,7 +67,7 @@ extension AppNavigationTests {
     })
     func splitSafeAreaScenariosPreserveModifierContrast() async throws {
         let split = CatalogSplitViewController()
-        let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 1133, height: 744))
+        let window = try await makeAppearedTestWindow(rootViewController: split, size: CGSize(width: 1133, height: 744))
         defer { window.isHidden = true }
         split.select(.safeAreaPadding)
         let page = try #require(split.detailNavigationController.viewControllers.first as? SafeAreaPaddingViewController)
@@ -103,7 +103,7 @@ extension AppNavigationTests {
     })
     func splitDetailRespectsAsymmetricSafeAreaAcrossColumnWidths() async throws {
         let split = CatalogSplitViewController()
-        let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 1133, height: 744))
+        let window = try await makeAppearedTestWindow(rootViewController: split, size: CGSize(width: 1133, height: 744))
         defer { window.isHidden = true }
         split.select(.counter)
         let detail = try #require(split.detailNavigationController.viewControllers.first as? CounterViewController)

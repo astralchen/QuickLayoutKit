@@ -55,7 +55,15 @@ private final class LocalizedScreenDirectionState {
     }
 }
 
-class LocalizedQuickLayoutHostingController: QuickLayoutHostingController, UIKitLocalizationApplying {
+/// UIKit 的双参数方法不会触发 toolbarItems 属性观察，转发页面已完成的更新。
+class AppQuickLayoutHostingController: QuickLayoutHostingController {
+    override func setToolbarItems(_ toolbarItems: [UIBarButtonItem]?, animated: Bool) {
+        super.setToolbarItems(toolbarItems, animated: animated)
+        (navigationController as? AppNavigationController)?.toolbarItemsDidChange(on: self, animated: animated)
+    }
+}
+
+class LocalizedQuickLayoutHostingController: AppQuickLayoutHostingController, UIKitLocalizationApplying {
     var localizedTitleKey: String? { nil }
     private let directionState = LocalizedScreenDirectionState()
 
@@ -98,6 +106,11 @@ class LocalizedQuickLayoutHostingController: QuickLayoutHostingController, UIKit
 }
 
 class LocalizedViewController: UIViewController, UIKitLocalizationApplying {
+    override func setToolbarItems(_ toolbarItems: [UIBarButtonItem]?, animated: Bool) {
+        super.setToolbarItems(toolbarItems, animated: animated)
+        (navigationController as? AppNavigationController)?.toolbarItemsDidChange(on: self, animated: animated)
+    }
+
     var localizedTitleKey: String? { nil }
     private let directionState = LocalizedScreenDirectionState()
 

@@ -18,8 +18,9 @@ final class VideoLibraryViewModel {
         library.videos(in: channel, query: query)
     }
 
+    var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     func emptyMessage(_ channel: VideoChannel) -> String {
-        Localization.text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                          ? "video.empty." + channel.rawValue : "video.empty.search")
+        Localization.text(isSearching ? "video.empty.search" : "video.empty." + channel.rawValue)
     }
 }

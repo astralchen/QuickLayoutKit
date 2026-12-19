@@ -101,7 +101,7 @@ final class DailyRecordViewController: LocalizedQuickLayoutHostingController {
     private func showRecord(date: Date) {
         guard presentedViewController == nil else { return }
         let content = DailyRecordSheetViewController(date: date)
-        let navigation = UINavigationController(rootViewController: content)
+        let navigation = AppNavigationController(rootViewController: content)
         navigation.modalPresentationStyle = .pageSheet
         if let sheet = navigation.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
@@ -126,7 +126,7 @@ final class DailyRecordSheetViewController: LocalizedQuickLayoutHostingControlle
     private let dateLabel = recordLabel(.title3, color: .secondaryLabel)
     private let summary = RecordSummaryView()
     private let record = RecordSessionView()
-    private let empty = recordLabel(.body, color: .secondaryLabel)
+    private var empty: UIView?
 
     init(date: Date) {
         self.date = date
@@ -154,9 +154,10 @@ final class DailyRecordSheetViewController: LocalizedQuickLayoutHostingControlle
         super.reloadLocalizedContent()
         recordMonth = DailyRecordMonth()
         dateLabel.text = formattedRecordDate(date, template: "yyyyMMMMdEEEE")
-        summary.configure(hasRecord: recordMonth.isToday(date))
+        let hasRecord = recordMonth.isToday(date)
+        summary.configure(hasRecord: hasRecord)
         record.reloadLocalizedContent()
-        empty.text = Localization.text("dailyRecord.empty")
+        empty = hasRecord ? nil : EmptyState(text: Localization.text("dailyRecord.empty"), symbol: "calendar").makeView()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -174,10 +175,10 @@ final class DailyRecordSheetViewController: LocalizedQuickLayoutHostingControlle
             VStack(alignment: .leading, spacing: 20) {
                 dateLabel
                 summary.resizable(axis: .horizontal)
-                if recordMonth.isToday(date) {
-                    record.resizable(axis: .horizontal)
+                if let empty {
+                    empty.resizable(axis: .horizontal)
                 } else {
-                    empty
+                    record.resizable(axis: .horizontal)
                 }
             }
             .padding(.vertical, 24)

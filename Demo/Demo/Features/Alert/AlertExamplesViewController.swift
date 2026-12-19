@@ -84,7 +84,7 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
     ) -> UINavigationController {
         let screen = AlertExamplesViewController()
         screen.initialPreview = (example, style, imageMode, useUIKit)
-        return UINavigationController(rootViewController: screen)
+        return AppNavigationController(rootViewController: screen)
     }
 
     override func viewDidAppear(_ animated: Bool) {

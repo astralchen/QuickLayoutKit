@@ -3,7 +3,7 @@ import UIKit
 
 final class NavigationRouteList: QuickLayoutView {
     private let heading = JournalLabel(.title2)
-    private let empty = JournalLabel(.body, color: .secondaryLabel)
+    private var empty: UIView?
     private let card = NavigationGuideCard()
     private let rows: [RouteRow]
     private var visibleRows: [RouteRow]
@@ -22,11 +22,11 @@ final class NavigationRouteList: QuickLayoutView {
     func configure(selected: JournalPhoto, saved: Set<String>, query: String) {
         isFiltering = !query.isEmpty
         heading.text = Localization.text(isFiltering ? "navLab.results" : "navLab.routes")
-        empty.text = Localization.text("navLab.empty")
         visibleRows = rows.filter { row in
             query.isEmpty || row.photo.title.localizedStandardContains(query)
                 || row.photo.album.title.localizedStandardContains(query)
         }
+        empty = visibleRows.isEmpty ? EmptyState(text: Localization.text("navLab.empty"), isSearch: true).makeView() : nil
         for row in visibleRows { row.configure(selected: row.photo === selected, saved: saved.contains(row.photo.id)) }
         setNeedsQuickLayout()
     }
@@ -34,8 +34,8 @@ final class NavigationRouteList: QuickLayoutView {
     override var body: Layout {
         VStack(alignment: .leading, spacing: 18) {
             heading
-            if visibleRows.isEmpty {
-                empty.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            if let empty {
+                empty.resizable(axis: .horizontal)
             } else {
                 VStack(spacing: 0) {
                     for row in visibleRows { row.resizable(axis: .horizontal) }

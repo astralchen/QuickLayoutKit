@@ -32,7 +32,6 @@ final class VideoLibraryViewController: LocalizedQuickLayoutHostingController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
-        navigationController?.setToolbarHidden(true, animated: animated)
     }
 
     override func reloadLocalizedContent() {
@@ -69,6 +68,6 @@ final class VideoLibraryViewController: LocalizedQuickLayoutHostingController {
 #if DEBUG
 @available(iOS 17.0, *)
 #Preview("视频片库") {
-    UINavigationController(rootViewController: VideoLibraryViewController(viewModel: VideoLibraryViewModel(library: VideoPreviewData.makeLibrary())))
+    AppNavigationController(rootViewController: VideoLibraryViewController(viewModel: VideoLibraryViewModel(library: VideoPreviewData.makeLibrary())))
 }
 #endif

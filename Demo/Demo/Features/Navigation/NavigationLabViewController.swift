@@ -54,8 +54,7 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
         }
         systemPreview = preview
         guide.toolbar.moveItems(to: preview)
-        let navigation = UINavigationController(rootViewController: preview)
-        navigation.setToolbarHidden(false, animated: false)
+        let navigation = AppNavigationController(rootViewController: preview)
         navigation.modalPresentationStyle = .fullScreen
         refresh()
         present(navigation, animated: true)
@@ -179,7 +178,7 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
 }
 
 /// 独立的导航栈让系统底部工具栏在折叠分栏及标签页容器中都拥有自己的显示区域。
-private final class NavigationLabPhotoController: QuickLayoutHostingController {
+private final class NavigationLabPhotoController: AppQuickLayoutHostingController {
     let cover: RouteCover
 
     init(photos: [JournalPhoto], title: String, onPageChange: @escaping (JournalPhoto) -> Void) {

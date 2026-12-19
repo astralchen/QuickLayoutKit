@@ -4,7 +4,7 @@ import UIKit
 
 /// 一个分区始终持有同一对导航栈。切换 Tab 或改变窗口尺寸只改变它们的呈现。
 @MainActor
-class NavigationSection: NSObject, AppTabActivity, UINavigationControllerDelegate {
+class NavigationSection: AppTabActivity {
     let list: UINavigationController
     let detail: UINavigationController
     weak var host: AdaptiveSplitViewController?
@@ -12,11 +12,10 @@ class NavigationSection: NSObject, AppTabActivity, UINavigationControllerDelegat
     weak var tabs: AppTabBarController?
     private(set) var restoresDetailInSingleColumn = false
 
-    init(list: UINavigationController, placeholder: UIViewController) {
+    init(list: AppNavigationController, placeholder: UIViewController) {
         self.list = list
-        detail = UINavigationController(rootViewController: placeholder)
-        super.init()
-        list.delegate = self
+        detail = AppNavigationController(rootViewController: placeholder)
+        list.listSection = self
         // 旧系统折叠时 UIKit 会将整个详情导航器压入目录栈。
         if #unavailable(iOS 18) { detail.hidesBottomBarWhenPushed = true }
     }
@@ -44,15 +43,6 @@ class NavigationSection: NSObject, AppTabActivity, UINavigationControllerDelegat
         let inDetail = showingDetail ?? (list.topViewController !== list.viewControllers.first)
         tabs.applyTabBarVisibility(hidden: isCollapsed && (inDetail || hidesTabsInDirectory),
                                    for: self, animated: animated)
-    }
-
-    func navigationController(_ navigationController: UINavigationController, willShow page: UIViewController, animated: Bool) {
-        updateTabBarVisibility(showingDetail: page !== list.viewControllers.first, animated: animated)
-    }
-
-    func navigationController(_ navigationController: UINavigationController, didShow page: UIViewController, animated: Bool) {
-        // 交互式返回取消时，按最终显示的页面恢复。
-        updateTabBarVisibility()
     }
 
     var hasDetail: Bool { false }
@@ -251,12 +241,12 @@ extension UIViewController {
 /// 单栏时媒体页直接压入列表栈；双栏时在右侧替换内容，栈底表示尚未选择媒体。
 @MainActor
 final class MediaSection: NavigationSection {
-    private let empty: MediaPlaceholder
+    private let placeholder: DetailPlaceholderViewController
     private weak var selection: UIViewController?
 
     init(tab: AppTab, list: FeatureNavigationController) {
-        empty = MediaPlaceholder(tab: tab)
-        super.init(list: list, placeholder: empty)
+        placeholder = DetailPlaceholderViewController(tab: tab)
+        super.init(list: list, placeholder: placeholder)
     }
 
     override var compactColumn: UISplitViewController.Column { .primary }
@@ -276,7 +266,7 @@ final class MediaSection: NavigationSection {
             }
         } else {
             if detail.topViewController !== page {
-                detail.setViewControllers([empty, page], animated: false)
+                detail.setViewControllers([placeholder, page], animated: false)
             }
             if host.displayMode != .oneBesideSecondary { host.show(.secondary) }
         }
@@ -306,28 +296,4 @@ final class MediaSection: NavigationSection {
 @MainActor
 protocol MediaColumnMoving: AnyObject {
     var isMovingBetweenMediaColumns: Bool { get set }
-}
-
-private final class MediaPlaceholder: LocalizedViewController {
-    let sectionID: AppTab
-    init(tab: AppTab) {
-        self.sectionID = tab
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override var localizedTitleKey: String? { sectionID.titleKey }
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
-        let icon = UIImageView(image: UIImage(systemName: sectionID.symbol))
-        icon.tintColor = .tertiaryLabel
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(icon)
-        NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
-                                     icon.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor)])
-    }
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        navigationController?.setToolbarHidden(true, animated: animated)
-    }
 }

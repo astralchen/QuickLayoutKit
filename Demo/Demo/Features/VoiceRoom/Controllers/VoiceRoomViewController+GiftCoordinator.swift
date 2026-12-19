@@ -171,7 +171,7 @@ extension VoiceRoomViewController {
                 animated: true
             )
         } else {
-            let navigationController = UINavigationController(
+            let navigationController = AppNavigationController(
                 rootViewController: rechargeViewController
             )
             navigationController.modalPresentationStyle = .fullScreen

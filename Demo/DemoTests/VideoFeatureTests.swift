@@ -294,7 +294,7 @@ struct VideoFeatureTests {
 
     @Test func detailUsesNavigationToolbarAndLastCardClearsIt() async throws {
         let tabs = AppTabBarController()
-        let window = try makeVisibleTestWindow(rootViewController: tabs)
+        let window = try await makeAppearedTestWindow(rootViewController: tabs)
         defer { window.isHidden = true }
         tabs.select(.video)
         let section = try #require(tabs.sections[.video] as? MediaSection)

@@ -2,7 +2,7 @@ import ListKit
 import QuickLayoutKit
 import UIKit
 
-final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingController, UISearchBarDelegate {
+final class WorkspaceThreadListViewController: LocalizedQuickLayoutHostingController, UISearchBarDelegate {
     private static let contentInsetAtPageEdge: CGFloat = 10
 
     private enum Section: Hashable {
@@ -20,7 +20,6 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
     private let search = UISearchBar()
     private let table = UITableView(frame: .zero, style: .plain)
     private lazy var adapter = TableListAdapter<Section>(tableView: table)
-    private let empty = UILabel()
 
     init(threads: [WorkspaceThread], selectedID: String, onSelect: @escaping (String) -> Void,
          onCreate: @escaping () -> Void) {
@@ -49,11 +48,7 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
                 .padding(.trailing, 8 + trailingInset)
                 .padding(.bottom, 2)
 
-            table.resizable().overlay {
-                if !empty.isHidden {
-                    empty.padding(.horizontal, 16)
-                }
-            }
+            table.resizable()
         }
         .frame(maxWidth: 620)
         .safeAreaPadding(EdgeInsets(top: 12, leading: 0, bottom: 0, trailing: 0))
@@ -67,7 +62,7 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
         table.estimatedSectionFooterHeight = 0
         super.viewDidLoad()
         view.backgroundColor = .secondarySystemBackground
-        view.tintColor = SidebarWorkspaceViewController.accent
+        view.tintColor = WorkspaceThreadViewController.accent
 
         titleLabel.font = UIFontMetrics(forTextStyle: .title1).scaledFont(for: .systemFont(ofSize: 28, weight: .bold))
         titleLabel.adjustsFontForContentSizeCategory = true
@@ -90,11 +85,6 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
         table.keyboardDismissMode = .onDrag
         table.accessibilityIdentifier = "sidebar.history"
 
-        empty.textAlignment = .center
-        empty.font = .preferredFont(forTextStyle: .body)
-        empty.adjustsFontForContentSizeCategory = true
-        empty.textColor = .secondaryLabel
-        empty.numberOfLines = 0
         setPresentedAppearance(false)
     }
 
@@ -117,7 +107,6 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
         titleLabel.text = Localization.text("sidebar.history")
         newThread.accessibilityLabel = Localization.text("sidebar.new")
         search.placeholder = Localization.text("sidebar.search")
-        empty.text = Localization.text("sidebar.noResults")
         updateSearch(search.text ?? "")
     }
 
@@ -151,7 +140,7 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
             background.cornerRadius = 12
         }
         background.backgroundColor = selected && showsSelectionBackground
-            ? SidebarWorkspaceViewController.accent.withAlphaComponent(0.12)
+            ? WorkspaceThreadViewController.accent.withAlphaComponent(0.12)
             : .clear
         return background
     }
@@ -171,10 +160,9 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
             sections = [(.search, nil, matches)]
         }
         let showsResults = sections.contains { !$0.threads.isEmpty }
-        if empty.isHidden != showsResults {
-            empty.isHidden = showsResults
-            setNeedsQuickLayout()
-        }
+        table.backgroundView = showsResults ? nil : EmptyState(
+            text: Localization.text("sidebar.noResults"), isSearch: true
+        ).makeView()
         adapter.apply(transaction: .disabled) {
             for section in sections where !section.threads.isEmpty {
                 TableSection(section.id) {
@@ -221,7 +209,7 @@ final class WorkspaceSidebarViewController: LocalizedQuickLayoutHostingControlle
         content.secondaryTextProperties.lineBreakMode = .byTruncatingTail
         content.secondaryTextProperties.color = .secondaryLabel
         content.image = UIImage(systemName: thread.symbol)
-        content.imageProperties.tintColor = SidebarWorkspaceViewController.accent
+        content.imageProperties.tintColor = WorkspaceThreadViewController.accent
         content.imageProperties.reservedLayoutSize = CGSize(width: 28, height: 28)
         content.directionalLayoutMargins = NSDirectionalEdgeInsets(
             top: 10, leading: 16, bottom: 10, trailing: 12 + Self.contentInsetAtPageEdge

@@ -7,7 +7,6 @@ final class VideoChannelViewController: QuickLayoutHostingController {
     private let channel: VideoChannel
     private let open: (VideoItem) -> Void
     private let collection = VideoCollectionView()
-    private let empty = JournalLabel(.body, color: .secondaryLabel)
 
     init(viewModel: VideoLibraryViewModel, channel: VideoChannel, open: @escaping (VideoItem) -> Void) {
         self.viewModel = viewModel
@@ -20,7 +19,6 @@ final class VideoChannelViewController: QuickLayoutHostingController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        empty.textAlignment = .center
         collection.accessibilityIdentifier = "video.shelf." + channel.rawValue
         // 只在纵向为搜索行、频道栏和底栏留出滚动边距。横向安全区由网格布局处理。
         collection.contentInsetAdjustmentBehavior = .scrollableAxes
@@ -45,8 +43,11 @@ final class VideoChannelViewController: QuickLayoutHostingController {
         let positions = channel == .history
             ? Dictionary(uniqueKeysWithValues: videos.map { ($0.id, viewModel.library.position($0)) })
             : [:]
-        empty.text = videos.isEmpty ? viewModel.emptyMessage(channel) : nil
-        collection.backgroundView = videos.isEmpty ? empty : nil
+        collection.backgroundView = videos.isEmpty ? EmptyState(
+            text: viewModel.emptyMessage(channel),
+            symbol: viewModel.isSearching ? nil : (channel == .history ? "clock" : "bookmark"),
+            isSearch: viewModel.isSearching
+        ).makeView() : nil
         collection.display(videos: videos, positions: positions)
     }
 

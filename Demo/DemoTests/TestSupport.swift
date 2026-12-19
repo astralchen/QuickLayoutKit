@@ -167,6 +167,77 @@ func makeVisibleTestWindow(
     return window
 }
 
+final class TestAppearanceProbe: UIViewController {
+    enum Event: Equatable {
+        case willAppear(Bool), didAppear(Bool), willDisappear(Bool), didDisappear(Bool)
+    }
+
+    private var events: [Event] = []
+    private(set) var hasAppeared = false
+
+    func takeEvents() -> [Event] {
+        defer { events.removeAll() }
+        return events
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        events.append(.willAppear(animated))
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
+        events.append(.didAppear(animated))
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        events.append(.willDisappear(animated))
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        events.append(.didDisappear(animated))
+    }
+}
+
+/// view.window 在 viewDidAppear 之前就可能非空。等待初始页面完成显示后再操作导航栈或释放窗口。
+@MainActor
+func makeAppearedTestWindow(rootViewController: UIViewController, size: CGSize? = nil) async throws -> UIWindow {
+    // 将探针挂到内容页，不能直接往 UIKit 管理的导航、标签或分栏容器添加子控制器。
+    let navigation: UINavigationController?
+    if let tabs = rootViewController as? AppTabBarController {
+        navigation = tabs.sections[tabs.selectedFeature]?.list
+    } else if let split = rootViewController as? AdaptiveSplitViewController {
+        navigation = split.section.list
+    } else {
+        navigation = rootViewController as? UINavigationController
+    }
+    let page: UIViewController
+    if let navigation {
+        if navigation.viewControllers.isEmpty { navigation.loadViewIfNeeded() }
+        page = try #require(navigation.topViewController)
+    } else {
+        page = rootViewController
+    }
+    let probe = TestAppearanceProbe()
+    page.addChild(probe)
+    probe.view.frame = .zero
+    page.view.addSubview(probe.view)
+    probe.didMove(toParent: page)
+    defer {
+        probe.willMove(toParent: nil)
+        probe.view.removeFromSuperview()
+        probe.removeFromParent()
+    }
+    let window = try makeVisibleTestWindow(rootViewController: rootViewController, size: size)
+    let appeared = await waitForCondition { probe.hasAppeared }
+    if !appeared { window.isHidden = true }
+    try #require(appeared)
+    return window
+}
+
 @MainActor
 func activate(_ control: UIControl) {
     if let button = control as? QuickLayoutButton {
