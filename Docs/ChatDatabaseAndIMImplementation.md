@@ -2,6 +2,8 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
+**H16 依赖更新（2026-12-19）**　[Demo 两份锁](#h16--demo-依赖更新与回归)已同步 SwiftProtobuf 1.43.0、QuickLayout `77e1165`，其余 8 项与 `ea64593` 一致。宿主 **429/429**，[完整 UI](ChatRegressionP2H16Results.md) 首轮 **98/101**，补测后 **101/101**。修复瀑布流示例的 Release 编译错误，未签名 iOS Release 构建成功，模拟器 Release 核心 **24/24**。保留两条实况线程警告与六次动画通知等待，继续使用模拟后台，未合并。
+
 **工作区依赖审查（2026-12-18）**　[三组模拟器对照](#h15-后的工作区依赖独立审查)的聊天宿主均为 **429/429**，定向 UI 均为 **11/11**。建议先单独升级 SwiftProtobuf 至 1.43.0，再单独更新 QuickLayout 以修正按钮淡入后的透明度。暂缓 StickyPagerKit 和 SVGAView。保留原有工程及锁文件差异，未合并。
 
 **H15 合并前最终验收（2026-12-18）**　[静态图呈现](#h15-a--静态图收尾与帧呈现)六轮未记录卡顿。Debug 聊天宿主 **429/429**，[完整 UI](ChatRegressionP2H15Results.md) 首轮 **95/101**、末次 **101/101**。Release 核心测试 24/24 个方法。Debug 隔离复测 46/46 个方法，iPhone 14 包内素材最终复测 12/12 个方法。[结论及遗留风险](#h15-d--最终复核与合并前结论)保留 2 条实况线程警告、6 次自动化动画通知等待和首轮失败记录。本轮未改聊天生产代码，保持模拟后台，未合并。
@@ -1702,6 +1704,16 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
 **Release 构建修复**　首轮通用 iOS Release 编译失败。基线中 `05180f9` 添加的瀑布流滚动诊断变量只在 Debug 声明，`viewDidLoad` 在 Release 仍引用它。为[该读取位置](../Demo/Demo/Features/ContentConfiguration/ContentConfigurationWaterfallViewController.swift)补齐同一对 `#if DEBUG` 与 `#endif`。未修改聊天实现。上述 Debug 包在补条件前已构建，两行条件不改变 Debug 中的执行语句，完整 UI 沿用原构建。
 
 同版本依赖重新构建通用 iOS Release 成功，`CODE_SIGNING_ALLOWED=NO`，主程序 SHA-256 前 12 位 `c42b1b7d188e`。包内包含 GRDB 和附件预览资源，未发现测试插件、调试动态库、SQLite 数据库或 CSV。未安装到真机，未验证分发签名。
+
+**Release 模拟器**　沿用 [Release 性能脚本](../Scripts/test-chat-performance.sh) 的 10 个测试文件范围，启用 `ENABLE_TESTABILITY=YES`，完整编译应用。iPhone 14 模拟器 iOS 26.5 的 `ChatDatabaseTests`、`ChatSearchIndexTests`、`ChatServiceTests`、`ChatTimelineTests`、`ChatWindowTests` 合计 **24/24** 个方法，参数展开 **29/29**，无失败、跳过或运行时警告。未重跑百万行压力测试。
+
+**Debug 首轮**　H16-C 的 429 项宿主无失败。UI 首轮 **98/101**，无跳过、漏测或数据库入口标记缺失。iPhone 14（iOS 26.5）首屏 3/3、聊天 35/37、菜单 21/21。另一台专用 iPhone 14 同系统媒体预览 37/37、保存 1/1，实况及 GIF 只写入专用模拟器相册。iPad Pro 13 英寸 M5（iPadOS 27.3）1/2，窗口缩放保留草稿通过。
+
+**首轮诊断**　实况标记菜单转发送与系统实况选择各出现 1 条线程优先级警告，与 H15 涉及相同用例，两项功能断言均通过。XCTest 记录 6 次动画通知等待，分别在日期、航班、电话、快递、单位换算与网址长按用例。未记录事件循环通知等待。未关闭检查器，通知等待次数不直接代表用户可见卡顿。
+
+**补测与结论**　[逐项回归报告](ChatRegressionP2H16Results.md)保留首轮和补测轨迹。链接卡片录音提示用例在等待标题包含 Apple 的 25 秒断言超时。新建会话用例在输入文字时 XCTest 报告编辑器没有键盘焦点。iPad 横屏照片面板用例未在 20 秒内等到系统相册首张缩略图。沿用相同构建和各自原模拟器，先复测两项手机用例，再单独启动 iPad 复测横屏照片面板。**3/3 通过，主清单按末次结果 101/101**。补测无新警告或通知等待。未修改 UI 手势、等待阈值或断言。首轮故障的原因未单独确定，保留偶发风险。
+
+复核前后四份 Debug 产物摘要一致，两份工程锁与实际检出一致。三台专用模拟器均已关机。此次未接入真实 IM，未进行真机、分发签名、额外跨设备金额对照或性能耐久验收，未合并或推送。
 
 ## iPhone 14 隔离验证与 IM 接入契约
 
