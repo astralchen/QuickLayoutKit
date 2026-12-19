@@ -1675,6 +1675,16 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
 
 建议分两次处理依赖，先升级 SwiftProtobuf，再更新 QuickLayout。StickyPagerKit 和 SVGAView 维持已提交版本。正式更新时分别核对工作区和 `Demo/Demo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` 的目标修订，保留各自的 `originHash`，再跑完整 UI 与 Release 验证。仓库根目录的 `Package.resolved` 服务于独立 Swift 包，未纳入本次 Demo 对照。此次未提交任何依赖、工程设置或业务代码变更，未合并。
 
+#### H16 · Demo 依赖更新与回归
+
+**基线**　2026-12-19，`ea64593`。上轮审查之后分支已合入主分支变更，涉及分栏、输入栏和 UI 用例。本轮从当前代码重新构建。两份 Demo 锁分别位于 `QuickLayoutKit.xcworkspace` 和 `Demo/Demo.xcodeproj/project.xcworkspace` 下的 `xcshareddata/swiftpm/Package.resolved`，保留各自的 `originHash`。开发工作区原有的四项候选中，仅采用上文建议的两项。独立 Swift 包的根锁不变，继续使用本机数据库与 `MockIMProvider`。
+
+##### H16-A · SwiftProtobuf
+
+先将两份锁的 SwiftProtobuf 从 1.41.0 提升到 1.43.0（`0c8bd809`），其余 9 项保持基线版本。Xcode 27.3，arm64，禁止自动更新依赖。隔离构建额外加入上轮的临时测试和两份包内 SVGA 样例，不将第三方样例加入仓库。核对 10 项检出及 Demo、Sources、工作区与根包文件的一致性。
+
+**验证**　专用 iPhone 14 模拟器，iOS 26.5。首次宿主执行在 `SimDevice.launchApplication` 阻塞，终止时执行 0 项。仅重启该专用模拟器，复用原构建，宿主 **429/429**，创建发送搜索重开与草稿退出重启恢复 **2/2**，无遗漏、跳过或运行时警告。礼物预取和播放 **28/28**，本地解码 **1/1**，确认 `banner.svga` 与 `bubble.svga` 均解析、缓存命中并再次加载。
+
 ## iPhone 14 隔离验证与 IM 接入契约
 
 2026-12-17，基于 H7 的 `16c357b`，Xcode 27.3（27C47）。本次补测与 H7 的 101 项 UI 主清单单独统计。应用和测试源码保持不变。日常入口继续使用本机数据库和 `MockIMProvider`。
