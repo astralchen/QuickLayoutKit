@@ -29,6 +29,7 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
         self.sections = sections
         self.viewModel = viewModel
         super.init(nibName: nil, bundle: nil)
+        for section in sections.values { section.tabs = self }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -106,7 +107,22 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
             selectedViewController = destination
             invalidateInterfaceOrientationPolicy()
         }
-        if let section = sections[state.selectedTab] { padHost?.activate(section) }
+        if let section = sections[state.selectedTab] {
+            padHost?.activate(section)
+            section.updateTabBarVisibility()
+        }
+    }
+
+    func applyTabBarVisibility(hidden: Bool, for section: NavigationSection, animated: Bool) {
+        guard sections[selectedFeature] === section else { return }
+        if #available(iOS 18, *) {
+            guard isTabBarHidden != hidden else { return }
+            setTabBarHidden(hidden, animated: animated)
+        } else if tabBar.isHidden != hidden {
+            // 分栏嵌套的导航栈可能不会把 hidesBottomBarWhenPushed 传递给外层 Tab。
+            tabBar.isHidden = hidden
+            view.setNeedsLayout()
+        }
     }
 
     func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {

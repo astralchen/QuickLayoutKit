@@ -14,12 +14,11 @@ final class CatalogSection: NavigationSection {
     override var hasDetail: Bool { viewModel.selectedRoute != nil }
     func select(_ route: MainRoute) {
         guard route.isAvailable, AppTab(route: route) == nil else { return }
-        if viewModel.select(route), let page = factory.makeViewController(for: route) {
-            page.navigationItem.largeTitleDisplayMode = .never
-            detail.setViewControllers([page], animated: false)
-        }
+        let destination = viewModel.select(route) ? factory.makeViewController(for: route) : detail.topViewController
+        guard let page = destination else { return }
+        page.navigationItem.largeTitleDisplayMode = .never
         menuController.selectedRoute = route
-        host?.show(.secondary)
+        showDetail(page)
     }
     override func didChangeColumns() {
         menuController.updateSplitPresentation()

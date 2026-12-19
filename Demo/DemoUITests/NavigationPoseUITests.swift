@@ -14,6 +14,7 @@ final class NavigationPoseUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en",
                                 "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
         app.launch()
+        app.maximizeDemoWindowIfNeeded()
         tab("chat").tap()
         XCTAssertTrue(row.waitForExistence(timeout: 10))
     }

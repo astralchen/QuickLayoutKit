@@ -85,7 +85,6 @@ final class RoomLobbyViewController: LocalizedQuickLayoutHostingController, TabP
             guard let stage else { return }
             coordinator?.collapseToFloatingWindow(stage, room: room)
         }
-        stage.hidesBottomBarWhenPushed = true
         if #available(iOS 18.0, *) {
             stage.preferredTransition = .zoom { [weak self] context in
                 guard context.sourceViewController === self else { return nil }
