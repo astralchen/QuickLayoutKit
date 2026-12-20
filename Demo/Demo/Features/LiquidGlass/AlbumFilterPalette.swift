@@ -62,7 +62,7 @@ final class AlbumFilterPalette: QuickLayoutView {
         glass.layoutIfNeeded()
         isExpanded.toggle()
         updateControls()
-        glass.setNeedsQuickLayout()
+        glass.setNeedsLayout()
         let changes = {
             self.glass.layoutIfNeeded()
             // 只淡出按钮内容，保留其玻璃材质参与整个融合动画。

@@ -293,9 +293,9 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
         guard let cell = cell as? DraftCell else { return }
         // 首次加入时先排好图片、圆角和角标，避免内部从零尺寸继承父级展开动画。
         UIView.performWithoutAnimation {
-            cell.setNeedsQuickLayout()
-            cell.quickLayoutIfNeeded()
-            cell.itemView.quickLayoutIfNeeded()
+            cell.setNeedsLayout()
+            cell.layoutIfNeeded()
+            cell.itemView.layoutIfNeeded()
         }
         cell.itemView.imageView.isContentActive = cell.frame.intersects(collectionView.bounds)
             && cell.representedID.map { !awaitingVideoGeometry.contains($0) } == true
@@ -516,11 +516,11 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
                     accessibilityLabel = "\(position), \(videoDescription)"
                 }
             }
-            durationBackgroundView.setNeedsQuickLayout()
+            durationBackgroundView.setNeedsLayout()
             removeButton.accessibilityIdentifier = "imessage.composer.media.remove.\(item.id.uuidString)"
             removeButton.accessibilityLabel = strings.remove
             accessibilityIdentifier = "imessage.composer.media.\(item.id.uuidString)"
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
 
         /// 将删除按钮事件转发给项目删除回调。

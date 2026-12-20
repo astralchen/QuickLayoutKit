@@ -46,6 +46,7 @@ final class TypingCell: QuickLayoutCollectionViewCell {
     /// 更新输入状态气泡的辅助功能描述，并使布局失效。
     func configure(accessibilityLabel: String) {
         typingView.configure(accessibilityLabel: accessibilityLabel)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

@@ -83,7 +83,7 @@ final class ViewControllerRepresentableViewController: LocalizedQuickLayoutHosti
         if let host = lazyChild.ifLoaded {
             applyLayoutDirection(direction, to: host)
         }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {
@@ -215,8 +215,8 @@ private extension ViewControllerRepresentableViewController {
 
     func refreshLayout() {
         refreshStateLabel()
-        setNeedsQuickLayout()
-        quickLayoutIfNeeded()
+        viewIfLoaded?.setNeedsLayout()
+        viewIfLoaded?.layoutIfNeeded()
         refreshStateLabel()
     }
 
@@ -228,7 +228,7 @@ private extension ViewControllerRepresentableViewController {
         if let applying = host.viewController as? UIKitLocalizationApplying {
             applying.applyLocalization(update)
         }
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
     }
 
     func makeLoggingChild(name: String) -> LoggingChildViewController {

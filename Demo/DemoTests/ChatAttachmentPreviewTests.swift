@@ -108,6 +108,12 @@ struct ChatAttachmentPreviewTests {
         page.configure(item)
         let player = AVPlayer()
         page.bind(player: player)
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402)] {
+            page.frame.size = size
+            page.setNeedsLayout()
+            page.layoutIfNeeded()
+            #expect(page.playerLayer.bounds.size == size)
+        }
         #expect(page.transitionSnapshot(afterScreenUpdates: true) == nil)
         let cover = try #require(UIImage(systemName: "play.fill"))
         page.imageView.image = cover

@@ -173,7 +173,7 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
         guide.configure(photo: photo, position: selectedIndex + 1, total: photos.count, saved: saved, query: query)
         systemPreview?.cover.configure(photo, position: selectedIndex + 1, total: photos.count)
         if #available(iOS 26.0, *) { navigationItem.subtitle = photo.album.title }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 

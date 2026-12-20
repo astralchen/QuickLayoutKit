@@ -155,8 +155,8 @@ final class TrailCoverView: QuickLayoutView {
         backdropImage.image = image.image
         heading.text = title
         self.subtitle.text = subtitle
-        captions.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        captions.setNeedsLayout()
+        setNeedsLayout()
     }
 
     func captionHeight(for width: CGFloat) -> CGFloat {

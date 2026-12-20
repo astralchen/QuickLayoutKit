@@ -64,13 +64,15 @@ final class SeatCollectionCell: QuickLayoutCollectionViewCell {
             metrics: metrics
         )
         accessibilityElements = [currentSeatView]
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 纯内容更新不启动快照或打断正在运行的 Cell 几何动画。
     func refresh(item: SeatCollectionItem, metrics: SeatLayoutMetrics) {
         configure(currentSeatView, item: item, metrics: metrics)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 返回当前可见头像在指定视图坐标系中的实时送礼锚点。

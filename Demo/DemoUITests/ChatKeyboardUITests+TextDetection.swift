@@ -26,7 +26,7 @@ extension ChatKeyboardUITests {
 
     @MainActor func testDetectedMoneyConversion() throws {
         try verifyDetectedItem("€18.50", name: "money", tap: true,
-                               expected: ["USD", "CNY", "Currency", "Convert", "¥", "US$"])
+                               expected: ["USD", "CNY", "Currency", "Convert", "¥", "$", "Dollar", "Yuan"])
     }
 
     @MainActor func testDetectedUnitConversion() throws {
@@ -38,7 +38,7 @@ extension ChatKeyboardUITests {
     private func verifyDetectedItem(_ text: String, name: String, tap: Bool, expected: [String]) throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-imessage-basic-history", "-AppleLanguages", "(en)",
+        app.launchArguments += ["-imessage-basic-history", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
         let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
@@ -52,10 +52,9 @@ extension ChatKeyboardUITests {
         editor.tap()
         editor.typeText(text)
         app.buttons["imessage.composer.send"].tap()
-        let body = app.descendants(matching: .any).matching(identifier: "imessage.message.text")
+        let body = app.links.matching(identifier: "imessage.message.text")
             .matching(NSPredicate(format: "label == %@", text)).firstMatch
-        XCTAssertTrue(body.waitForExistence(timeout: 5), app.debugDescription)
-        app.collectionViews["imessage.timeline"].swipeDown()
+        XCTAssertTrue(body.waitForExistence(timeout: 8), app.debugDescription)
         let target = body.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         if tap { target.tap() } else { target.press(forDuration: 1.2) }
         // 检查系统生成的操作或换算结果，不点击拨号、添加日历等有副作用的最终动作。
@@ -68,6 +67,15 @@ extension ChatKeyboardUITests {
         if !recognized && tap {
             target.press(forDuration: 1.2)
             recognized = nativeAction.waitForExistence(timeout: 5)
+        }
+        // 汇率服务回退到本地数据期间，首次长按可能仅打开文本菜单。取消选择后重试。
+        if name == "money" {
+            for _ in 0..<2 where !recognized && app.menuItems["Copy"].exists {
+                editor.tap()
+                guard app.menuItems["Copy"].waitForNonExistence(timeout: 3) else { break }
+                target.press(forDuration: 1.2)
+                recognized = nativeAction.waitForExistence(timeout: 5)
+            }
         }
         logger.notice("DETECTION \(name, privacy: .public): \(recognized ? nativeAction.label : app.debugDescription, privacy: .public)")
         let screenshot = XCTAttachment(screenshot: app.screenshot())

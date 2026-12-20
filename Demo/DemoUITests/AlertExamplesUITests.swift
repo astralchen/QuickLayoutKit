@@ -997,7 +997,7 @@ final class AlertExamplesUITests: XCTestCase {
                 scrollTable(table, towardsTop: true)
             }
             // 最窄的横屏列表不足一行，扣除手势识别距离后，每行可能需要多次拖动。
-            let attempts = table.frame.height < 100 ? table.cells.count * 3 : 8
+            let attempts = max(8, Int(ceil(CGFloat(table.cells.count) * 60 / max(20, table.frame.height * 0.6 - 20))))
             for _ in 0..<attempts {
                 if item.isHittable { break }
                 scrollTable(table, towardsTop: false)

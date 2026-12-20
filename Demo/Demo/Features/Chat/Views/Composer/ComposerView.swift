@@ -141,8 +141,8 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
         (availableViewportHeight ?? .greatestFiniteMagnitude) < 265 && !expandedCompactMedia
     }
     private func updateAttachmentStripHeight() {
-        inputGlassView.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        inputGlassView.setNeedsLayout()
+        setNeedsLayout()
         invalidateIntrinsicContentSize()
         notifyHeightChange(.immediate)
     }

@@ -124,7 +124,8 @@ final class CapsuleTextButton: MinimumHitTargetButton {
             ?? borderColor.withAlphaComponent(0.62)
         self.contentInsets = contentInsets
         layer.borderWidth = borderWidth
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
         apply(state: buttonState)
     }
 
@@ -236,7 +237,8 @@ final class SymbolButton: MinimumHitTargetButton {
                 weight: weight
             )
         )
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
         apply(state: buttonState)
     }
 
@@ -318,7 +320,8 @@ final class IconTitleButton: QuickLayoutButton {
         titleLabel.text = title
         imageView.image = UIImage(systemName: symbolName)
         accessibilityLabel = title
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在按钮状态变化时刷新对应的文字、颜色和交互外观。

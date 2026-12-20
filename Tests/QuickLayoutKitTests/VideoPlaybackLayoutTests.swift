@@ -106,10 +106,46 @@ struct VideoPlaybackLayoutTests {
     }
 
     @Test func timecodePadsMinutesAndSeconds() {
+        #expect(VideoPlaybackSurface.timecode(.nan) == "--:--")
         #expect(VideoPlaybackSurface.timecode(0) == "00:00")
         #expect(VideoPlaybackSurface.timecode(65.9) == "01:05")
         #expect(VideoPlaybackSurface.timecode(3599) == "59:59")
         #expect(VideoPlaybackSurface.timecode(3600) == "1:00:00")
+    }
+
+    @Test func timelineReservesBothTimesWhileLoading() throws {
+        let surface = VideoPlaybackSurface()
+        surface.localization = VideoPlaybackLocalization(locale: Locale(identifier: "zh-Hans"))
+        let controls = try #require(surface.slider.superview)
+        let time = try #require(controls.subviews.first { $0.accessibilityIdentifier == "playback.time" } as? UILabel)
+        let preview = try #require(controls.subviews.flatMap(\.subviews).first { $0.accessibilityIdentifier == "playback.previewTime" } as? UILabel)
+        for fullscreen in [false, true] {
+            surface.fullscreen = fullscreen
+            for width: CGFloat in [402, 270, 220] {
+                surface.frame.size = CGSize(width: width, height: 220)
+                for duration: Double in [.nan, .infinity, -1, 0] {
+                    surface.updateTime(elapsed: 65, duration: duration)
+                    surface.layoutIfNeeded()
+                    #expect(time.text == "--:-- / --:--")
+                    #expect(preview.text == time.text)
+                    #expect(surface.slider.accessibilityValue == "时长未知")
+                    #expect(time.bounds.width >= time.intrinsicContentSize.width)
+                }
+                let track = surface.slider.frame
+                let reserved = time.frame
+                surface.updateTime(elapsed: 65, duration: 750)
+                surface.layoutIfNeeded()
+                #expect(time.text == "01:05 / 12:30")
+                #expect(surface.slider.accessibilityValue == time.text && preview.text == time.text)
+                #expect(surface.slider.frame == track && time.frame == reserved)
+                #expect(time.bounds.width >= time.intrinsicContentSize.width * time.minimumScaleFactor)
+                surface.updateTime(elapsed: 65, duration: 3723)
+                surface.layoutIfNeeded()
+                #expect(time.text == "0:01:05 / 1:02:03")
+                #expect(surface.slider.accessibilityValue == time.text && preview.text == time.text)
+                #expect(time.bounds.width >= time.intrinsicContentSize.width * time.minimumScaleFactor)
+            }
+        }
     }
 
     @Test func fullScreenControlsStayInAContinuousRegion() {
@@ -147,12 +183,16 @@ struct VideoPlaybackLayoutTests {
         surface.frame = window.bounds
         window.layoutIfNeeded()
         #expect(surface.traitCollection.preferredContentSizeCategory == category)
+        let time = surface.slider.superview?.subviews.first { $0.accessibilityIdentifier == "playback.time" } as? UILabel
+        #expect(time?.text == "--:-- / --:--")
         surface.updateTime(elapsed: 3661, duration: 8000)
         surface.layoutIfNeeded()
         for control in [surface.play, surface.expand, surface.slider] as [UIControl] {
             #expect(control.bounds.width >= 44 && control.bounds.height >= 44)
         }
         #expect(surface.slider.frame.maxY <= surface.play.frame.minY)
+        #expect(time?.text == "1:01:01 / 2:13:20")
+        if let time { #expect(time.bounds.width >= time.intrinsicContentSize.width * time.minimumScaleFactor) }
         #expect(surface.slider.accessibilityTraits.contains(.adjustable))
         surface.slider.value = 0.5
         surface.slider.accessibilityIncrement()

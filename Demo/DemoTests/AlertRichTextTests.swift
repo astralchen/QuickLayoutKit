@@ -605,7 +605,8 @@ struct AlertRichTextTests {
         let host = UIViewController()
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let alert = AlertController(title: "Actions", preferredStyle: .alert)
-        alert.view.semanticContentAttribute = .forceLeftToRight
+        applyTestLayoutDirection(.leftToRight, to: host)
+        applyTestLayoutDirection(.leftToRight, to: alert)
         let action = AlertAction(title: "Delete", style: .destructive, appearance: .init(image: UIImage(systemName: "trash")))
         action.titleTextAlignment = .right
         alert.addAction(action)

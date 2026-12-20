@@ -53,7 +53,8 @@ final class HistoryStatusCell: QuickLayoutCollectionViewCell {
         button.accessibilityIdentifier = failed ? "imessage.history.retry" : "imessage.history.status"
         button.accessibilityValue = String(describing: presentation.state)
         if presentation.state == .loading { indicator.startAnimating() } else { indicator.stopAnimating() }
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 清除旧会话的重试回调并停止动画，防止复用后执行过期操作。

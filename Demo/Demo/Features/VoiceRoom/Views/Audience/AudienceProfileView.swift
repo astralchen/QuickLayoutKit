@@ -208,7 +208,7 @@ final class AudienceProfileView: QuickLayoutView {
         presenceLabel.textColor = content.themeColor
         presenceBackgroundView.backgroundColor = content.themeColor
             .withAlphaComponent(0.14)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

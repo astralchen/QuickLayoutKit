@@ -108,7 +108,9 @@ struct AlertPublicAPITests {
         native.addAction(nativeSave)
         native.preferredAction = nativeSave
         await withCheckedContinuation { done in host.present(native, animated: false) { done.resume() } }
-        let expected = hasReturn(native)
+        // 部分系统由焦点系统提交首选操作，未将回车公开在 UIAlertController.keyCommands。
+        let nativeHasCommand = hasReturn(native)
+        #expect(native.preferredAction === nativeSave)
         await withCheckedContinuation { done in native.dismiss(animated: false) { done.resume() } }
 
         let alert = AlertController(preferredStyle: .alert)
@@ -117,7 +119,12 @@ struct AlertPublicAPITests {
         alert.addAction(save)
         alert.preferredAction = save
         await withCheckedContinuation { done in host.presentAlert(alert, animated: false) { done.resume() } }
-        #expect(hasReturn(alert) == expected)
+        #expect(alert.preferredAction === save)
+        if #available(iOS 27, *), alert.traitCollection.userInterfaceIdiom == .pad {
+            #expect(hasReturn(alert) == nativeHasCommand)
+        } else {
+            #expect(hasReturn(alert))
+        }
         await withCheckedContinuation { done in alert.dismiss(animated: false) { done.resume() } }
     }
 

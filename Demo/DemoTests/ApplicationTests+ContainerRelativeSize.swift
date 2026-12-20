@@ -12,7 +12,7 @@ extension ApplicationTests {
         func measure(_ scenario: ContainerRelativeSizeViewController.Scenario, width: CGFloat) {
             preview.frame = CGRect(x: 0, y: 0, width: width, height: 240)
             preview.configure(scenario: scenario)
-            preview.quickLayoutIfNeeded()
+            preview.layoutIfNeeded()
             preview.layoutIfNeeded()
         }
         func expectSize(_ view: UIView, width: CGFloat, height: CGFloat) {

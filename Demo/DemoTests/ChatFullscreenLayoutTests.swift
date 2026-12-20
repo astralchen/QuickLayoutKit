@@ -13,6 +13,7 @@ struct ChatFullscreenLayoutTests {
         defer { fixture.close() }
         let page = fixture.page
         let composer = page.composerView
+        let keyboard = TestKeyboard()
         let editor = composer.textView
         try #require(editor.becomeFirstResponder())
         try #require(await eventually {
@@ -53,6 +54,7 @@ struct ChatFullscreenLayoutTests {
             #expect(inputFrame.maxY <= keyboardFrame.minY + 0.5)
             #expect(inputFrame.contains(lineFrame) && !lineFrame.intersects(sendFrame))
         }
+        await keyboard.dismiss(in: fixture.window)
     }
 
     @Test func wrappedDraftLeavesClearMarginsWhenTheKeyboardIsVisible() async throws {
@@ -61,6 +63,7 @@ struct ChatFullscreenLayoutTests {
         defer { fixture.close() }
         let page = fixture.page
         let composer = page.composerView
+        let keyboard = TestKeyboard()
         let editor = composer.textView
         try #require(editor.becomeFirstResponder())
         try #require(await eventually { page.view.keyboardLayoutGuide.layoutFrame.height > 100 })
@@ -95,6 +98,7 @@ struct ChatFullscreenLayoutTests {
             }
         }
         #expect(visibleLineCount == 5)
+        await keyboard.dismiss(in: fixture.window)
     }
 
     /// 使用实际系统照片 Sheet，检查容器边界和输入框内部都没有重复安全区留白。
@@ -107,7 +111,11 @@ struct ChatFullscreenLayoutTests {
         let navigation = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)
         navigation.select(.alex)
         let page = try #require(navigation.selectedChat)
-        defer { page.bottomObstructionCoordinator.stop(); window.isHidden = true }
+        defer {
+            window.endEditing(true)
+            page.bottomObstructionCoordinator.stop()
+            window.isHidden = true
+        }
         try await Task.sleep(for: .milliseconds(300))
         if fromKeyboard {
             page.composerView.textView.becomeFirstResponder()
@@ -151,7 +159,11 @@ struct ChatFullscreenLayoutTests {
         let nav = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)
         nav.select(.alex)
         let page = try #require(nav.selectedChat)
-        defer { page.bottomObstructionCoordinator.stop(); window.isHidden = true }
+        defer {
+            window.endEditing(true)
+            page.bottomObstructionCoordinator.stop()
+            window.isHidden = true
+        }
         window.layoutIfNeeded()
         let host = page.view!
         let height = host.safeAreaInsets.bottom + 160
@@ -164,10 +176,17 @@ struct ChatFullscreenLayoutTests {
         #expect(abs(coordinator.storedKeyboardContentHeight - 160) < 1)
         page.photoController.present(from: page, keyboardHeight: coordinator.storedKeyboardContentHeight)
         defer { page.photoController.dismissPicker(animated: false) }
-        try await Task.sleep(for: .milliseconds(1200))
+        try #require(await eventually { page.presentedViewController?.presentationController?.presentedView?.window === window })
         let sheet = try #require(page.presentedViewController?.presentationController?.presentedView)
-        let panelTop = sheet.convert(sheet.bounds, to: window).minY
         let input = page.composerView.inputGlassView
+        // 档位校准之后，输入栏还需要一帧来跟随选择器的呈现位置。
+        #expect(await eventually {
+            guard let panel = sheet.layer.presentation(), let root = window.layer.presentation() else { return false }
+            let top = panel.convert(panel.bounds, to: root).minY
+            return abs(top - sheet.convert(sheet.bounds, to: window).minY) <= 1
+                && abs(coordinator.currentHeight - 160) <= 1
+        })
+        let panelTop = sheet.convert(sheet.bounds, to: window).minY
         let gap = panelTop - input.convert(input.bounds, to: window).maxY
         #expect(abs(panelTop - host.convert(host.safeAreaLayoutGuide.layoutFrame, to: window).maxY + 160) <= 1)
         #expect(abs(gap - ComposerView.Metrics.verticalPadding) <= 1,
@@ -269,7 +288,7 @@ struct ChatFullscreenLayoutTests {
         for obstruction: CGFloat in [280, 340, 120, 0] {
             page.conversationView.prepareForViewportChange()
             page.bottomObstruction = obstruction
-            page.setNeedsQuickLayout()
+            page.view.setNeedsLayout()
             page.layoutChatContent()
             fixture.expectGeometry()
             #expect(abs(page.composerView.convert(page.composerView.bounds, to: page.view).maxY - (page.view.bounds.maxY
@@ -304,7 +323,7 @@ struct ChatFullscreenLayoutTests {
         for obstruction: CGFloat in [300, 100, 0] {
             page.conversationView.prepareForViewportChange()
             page.bottomObstruction = obstruction
-            page.setNeedsQuickLayout()
+            page.view.setNeedsLayout()
             page.layoutChatContent()
             let updated = try #require(list.captureReadingAnchor())
             #expect(updated.indexPath == anchor.indexPath)
@@ -438,6 +457,7 @@ struct ChatFullscreenLayoutTests {
         }
 
         func close() {
+            window.endEditing(true)
             page.viewModel.cancelPendingReply()
             page.audioTranscription.cancelAll()
             page.audioController.stopAll()

@@ -14,7 +14,10 @@ import UIKit
 final class DraftRemoveButton: QuickLayoutButton {
     /// 删除符号相对卡片边缘的视觉内缩量，单位为点。
     var visualInset: CGFloat = 4 {
-        didSet { setNeedsQuickLayout() }
+        didSet {
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
     }
     /// 承载删除符号的圆形背景视图。
     private let circleView = UIView()

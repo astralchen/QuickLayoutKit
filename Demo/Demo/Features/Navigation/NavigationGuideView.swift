@@ -35,7 +35,7 @@ final class NavigationGuideView: QuickLayoutScrollView, UIScrollViewDelegate {
         cover.configure(photo, position: position, total: total)
         toolbar.configure(position: position, count: total, saved: saved.contains(photo.id))
         routes.configure(selected: photo, saved: saved, query: query)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

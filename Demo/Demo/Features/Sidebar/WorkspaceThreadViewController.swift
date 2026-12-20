@@ -223,7 +223,7 @@ final class WorkspaceThreadViewController: LocalizedQuickLayoutHostingController
         ).makeView() : nil
         composer.text = thread.draft
         send.isEnabled = !thread.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func makeMessage(author: String, detail: String, symbol: String, isReply: Bool) -> Layout {

@@ -399,19 +399,20 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
                 playbackSeconds(progress) >= 3
             }, object: progress)
             XCTAssertEqual(XCTWaiter.wait(for: [started], timeout: 10), .completed)
-            let firstFrame = app.screenshot()
+            // 采集屏幕合成结果，避免应用窗口快照只包含 AVPlayerLayer 下方的封面。
+            let firstFrame = XCUIScreen.main.screenshot()
             capture(app, "发送视频-\(index + 1)-播放三秒", screenshot: firstFrame)
             let initialTime = playbackSeconds(progress)
             let advanced = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
                 playbackSeconds(progress) >= initialTime + 3
             }, object: progress)
             XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 10), .completed)
-            let laterFrame = app.screenshot()
+            let laterFrame = XCUIScreen.main.screenshot()
             capture(app, "发送视频-\(index + 1)-后续三秒", screenshot: laterFrame)
             let before = mediaSample(firstFrame), after = mediaSample(laterFrame)
             let difference = zip(before, after).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) }
             XCTAssertGreaterThan(difference / Double(max(1, before.count)), 2,
-                "播放时间已前进三秒，但主视频区域仍是同一张画面")
+                "视频 \(index + 1) 播放时间已前进三秒，但主视频区域仍是同一张画面")
         }
         app.buttons["imessage.media.preview.close"].tap()
     }
@@ -1300,15 +1301,26 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
     }
 
     @MainActor func testLandscapeVideoDraftInitialSize() {
+        // 固定使用 320 × 240 的真实视频，避免初始草稿尺寸依赖模拟器照片库。
+        let app = chat(fixture: "preview-video", extra: ["-imessage-preview-draft"])
+        let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(preview.frame.width, preview.frame.height)
+    }
+
+    @MainActor func testLandscapeVideoDraftFromSystemPicker() throws {
         let app = chat(fixture: "empty")
         app.buttons["imessage.composer.attachment"].tap()
         app.buttons["照片"].tap()
         let grabber = app.buttons["表单控制柄"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 10))
-        let videos = app.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "视频"))
-        XCTAssertTrue(videos.firstMatch.waitForExistence(timeout: 10))
-        let frame = videos.firstMatch.frame
+        let grid = app.images.matching(identifier: "PXGGridLayout-Info")
+        XCTAssertTrue(grid.firstMatch.waitForExistence(timeout: 10))
+        let video = grid.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "视频", "Video")).firstMatch
+        guard video.waitForExistence(timeout: 5) else {
+            throw XCTSkip("系统照片选择器当前未显示视频。此用例需要首个视频为横向素材。")
+        }
+        let frame = video.frame
         let sheet = app.otherElements.allElementsBoundByIndex.first {
             let f = $0.frame
             return f.minY > grabber.frame.minY && f.minY < grabber.frame.maxY

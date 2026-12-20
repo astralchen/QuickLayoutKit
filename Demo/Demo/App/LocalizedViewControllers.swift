@@ -96,12 +96,13 @@ class LocalizedQuickLayoutHostingController: AppQuickLayoutHostingController, UI
 
     func reloadLocalizedContent() {
         LocalizedScreenUpdater.reloadTitle(on: self, key: localizedTitleKey)
-        setNeedsQuickLayout()
+        viewIfLoaded?.invalidateIntrinsicContentSize()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     func reloadLayoutDirection(_ direction: UIUserInterfaceLayoutDirection) {
         directionState.didApply(direction, on: self)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 

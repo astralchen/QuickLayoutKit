@@ -71,7 +71,7 @@ final class AudienceSheetHeaderView: QuickLayoutView {
         titleLabel.text = title
         summaryLabel.text = summary
         subtitleLabel.text = subtitle
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

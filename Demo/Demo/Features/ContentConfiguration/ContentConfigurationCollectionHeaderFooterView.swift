@@ -31,7 +31,7 @@ final class ContentConfigurationCollectionHeaderFooterView:
         role: ContentConfigurationSectionRole
     ) {
         sectionContentView.configure(title: title, detail: detail, role: role)
-        setNeedsQuickLayout()
+        setNeedsLayout()
         // 同一补充视图被重配时，原生组合布局可能仍持有上次的估算高度。
         // 在数据源更新完成后走 UIKit 的自适应失效入口，不重建视图或覆盖语义。
         DispatchQueue.main.async { [weak self] in self?.invalidatePreferredSize() }
@@ -56,6 +56,6 @@ final class ContentConfigurationCollectionHeaderFooterView:
     override func prepareForReuse() {
         super.prepareForReuse()
         sectionContentView.reset()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }

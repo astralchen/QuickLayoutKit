@@ -109,7 +109,8 @@ final class AudienceMemberCell: QuickLayoutCollectionViewCell {
             "liveRoom.audience.profile.openHint"
         )
         accessibilityTraits.insert(.button)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

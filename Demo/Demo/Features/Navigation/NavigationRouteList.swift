@@ -28,7 +28,7 @@ final class NavigationRouteList: QuickLayoutView {
         }
         empty = visibleRows.isEmpty ? EmptyState(text: Localization.text("navLab.empty"), isSearch: true).makeView() : nil
         for row in visibleRows { row.configure(selected: row.photo === selected, saved: saved.contains(row.photo.id)) }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -62,6 +62,7 @@ private final class RouteRow: QuickLayoutView {
         thumbnail.clipsToBounds = true
         thumbnail.layer.cornerRadius = 8
         mark.contentMode = .scaleAspectFit
+        button.configuration = .plain()
         button.accessibilityIdentifier = "navLab.route." + photo.id
         button.addAction(UIAction { _ in onSelect() }, for: .touchUpInside)
         title.isAccessibilityElement = false
@@ -79,7 +80,7 @@ private final class RouteRow: QuickLayoutView {
         button.accessibilityLabel = [photo.title, photo.album.title].joined(separator: ", ")
         button.accessibilityValue = saved ? Localization.text("navLab.saved") : nil
         button.accessibilityTraits = selected ? [.button, .selected] : .button
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

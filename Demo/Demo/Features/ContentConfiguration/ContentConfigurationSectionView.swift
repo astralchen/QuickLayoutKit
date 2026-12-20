@@ -61,7 +61,7 @@ final class ContentConfigurationSectionView: QuickLayoutView {
         }
 
         backgroundColor = .clear
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     func reset() {
@@ -69,7 +69,7 @@ final class ContentConfigurationSectionView: QuickLayoutView {
         titleLabel.text = nil
         detailLabel.text = nil
         backgroundColor = .clear
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }
 

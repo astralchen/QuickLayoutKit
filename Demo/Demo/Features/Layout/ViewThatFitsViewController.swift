@@ -214,8 +214,8 @@ final class ViewThatFitsViewController: LocalizedQuickLayoutHostingController {
     ) {
         super.reloadLayoutDirection(direction)
 
-        previewView.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        previewView.setNeedsLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {
@@ -285,7 +285,7 @@ final class ViewThatFitsViewController: LocalizedQuickLayoutHostingController {
         heightSlider.value = Float(height)
         updateSizePresentation()
         updateExpectedPresentation()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func configureViews() {
@@ -395,7 +395,7 @@ final class ViewThatFitsViewController: LocalizedQuickLayoutHostingController {
             candidates: selectedScenario.candidates
         )
         updateScenarioPresentation()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func updateScenarioPresentation() {
@@ -436,7 +436,7 @@ final class ViewThatFitsViewController: LocalizedQuickLayoutHostingController {
         let text = Localization.text("viewThatFits.selected", selected)
         guard metricsLabel.text != text else { return }
         metricsLabel.text = text
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     @objc private func proposedSizeDidChange() {
@@ -524,7 +524,7 @@ final class ViewThatFitsPreviewView: QuickLayoutView {
             view.accessibilityLabel = "Candidate \(candidate.identifier)"
             view.accessibilityValue = format(candidate.size)
         }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     private var fittedContent: Layout {

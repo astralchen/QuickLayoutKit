@@ -329,7 +329,7 @@ class ScrollViewWithKeyboardViewController: LocalizedQuickLayoutHostingControlle
         }
 
         scrollView.setNeedsLayout()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func setupKeyboardObservers() {
@@ -377,7 +377,7 @@ class ScrollViewWithKeyboardViewController: LocalizedQuickLayoutHostingControlle
         notesFieldView.configure(title: state.notesTitle)
         updateButton(customInputButton, title: state.customInputTitle)
         updateButton(submitButton, title: state.submitTitle)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func updateButton(_ button: UIButton, title: String) {
@@ -390,10 +390,15 @@ class ScrollViewWithKeyboardViewController: LocalizedQuickLayoutHostingControlle
     }
 
     private func animateKeyboardChange() {
-        performLayoutUpdate(
-            duration: keyboardContext.animationDuration,
+        guard let view = viewIfLoaded else { return }
+        view.setNeedsLayout()
+        UIView.animate(
+            withDuration: keyboardContext.animationDuration,
+            delay: 0,
             options: keyboardContext.animationOptions
-        )
+        ) {
+            view.layoutIfNeeded()
+        }
     }
 
     @objc private func dismissKeyboard() {

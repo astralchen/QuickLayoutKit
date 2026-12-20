@@ -131,7 +131,7 @@ final class RechargePackageSectionView: QuickLayoutView {
                 self?.packageDidSelect?(package)
             }
         }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 按当前列数分组的充值档位按钮行。

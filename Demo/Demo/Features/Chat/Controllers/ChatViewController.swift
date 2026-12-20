@@ -85,7 +85,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     var opensWithoutKeyboard = false
     private let newMessagesButton = UIButton(type: .system)
     var hasNewMessages = false {
-        didSet { if oldValue != hasNewMessages { setNeedsQuickLayout() } }
+        didSet { if oldValue != hasNewMessages { viewIfLoaded?.setNeedsLayout() } }
     }
 
     /// 正常演示和显式指定命名空间的草稿测试允许访问磁盘，普通测试从隔离的空草稿开始。
@@ -413,7 +413,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
                 if previewVideoFile, let item = fixture.mediaGroup?.items.first {
                     viewModel.appendSavePreviewAttachment(.file(.init(id: UUID(), fileURL: item.originalFileURL,
                         displayName: "Portrait.mov", typeIdentifier: "com.apple.quicktime-movie", byteCount: 0)))
-                } else { viewModel.appendSavePreviewAttachment(fixture) }
+                } else if arguments.contains("-imessage-preview-draft"), let group = fixture.mediaGroup {
+                    photoController.applyPreviewFixture(group)
+                } else {
+                    viewModel.appendSavePreviewAttachment(fixture)
+                }
             }
         }
         #endif
@@ -562,7 +566,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 
     /// 高度与遮挡变化共用一个布局事务，避免独立回调重复滚动。
     func layoutChatContent() {
-        quickLayoutIfNeeded()
+        viewIfLoaded?.layoutIfNeeded()
         updateConversationViewport()
     }
 
@@ -727,7 +731,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 
         composerView.applyLayoutDirection(direction)
         conversationView.applyLayoutDirection(direction)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 

@@ -168,7 +168,7 @@ final class AttachmentPreviewControlsView: QuickLayoutView {
             headerDirection = direction
             closeButton.configuration?.image = UIImage(systemName: direction == .rightToLeft ? "chevron.right" : "chevron.left")
         }
-        glassContainer.setNeedsQuickLayout()
+        glassContainer.setNeedsLayout()
         glassContainer.layoutIfNeeded()
         titleView.layoutIfNeeded()
         playbackControls.layoutIfNeeded()
@@ -222,10 +222,10 @@ final class AttachmentPreviewControlsView: QuickLayoutView {
 
     /// 让信息和可播放性变化重新参与嵌套布局测量。
     private func invalidateContentLayout() {
-        glassContainer.setNeedsQuickLayout()
-        titleView.setNeedsQuickLayout()
+        glassContainer.setNeedsLayout()
+        titleView.setNeedsLayout()
         playbackControls.setNeedsLayout()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 返回和菜单共用系统玻璃按钮样式及原辅助功能标识。
@@ -256,8 +256,8 @@ final class AttachmentPreviewControlsView: QuickLayoutView {
         thumbnailStrip.setContentActive(controlsVisible && !hidesSurroundingControls)
         if !expanded { willRevealControls?() }
         playbackControls.setNeedsLayout()
-        glassContainer.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        glassContainer.setNeedsLayout()
+        setNeedsLayout()
         playbackControls.prepareExpansion(expanded)
         let changes = {
             self.layoutIfNeeded()

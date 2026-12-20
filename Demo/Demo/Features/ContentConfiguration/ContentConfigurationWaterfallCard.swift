@@ -183,6 +183,6 @@ final class ContentConfigurationWaterfallHeader: QuickLayoutCollectionReusableVi
         titleLabel.text = title
         titleLabel.textAlignment = .natural
         accessibilityLabel = title
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }

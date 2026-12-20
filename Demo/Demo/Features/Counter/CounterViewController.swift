@@ -112,7 +112,7 @@ final class CounterViewController: LocalizedQuickLayoutHostingController {
         heroView.configure(state)
         controlsView.configure(state)
         statusView.configure(state)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 
@@ -166,7 +166,7 @@ private final class CounterHeroView: CounterCardView {
         progressView.setProgress(state.progress, animated: window != nil)
         progressView.accessibilityLabel = state.headline
         progressView.accessibilityValue = state.progressText
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -283,7 +283,7 @@ private final class CounterControlsView: CounterCardView {
         // 当前计数负责播报整体进度。
         countLabel.accessibilityLabel = state.controlsTitle
         countLabel.accessibilityValue = state.progressText
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -384,7 +384,8 @@ private final class CounterActionButton: QuickLayoutButton {
             guard titleLabel.text != newValue else { return }
             titleLabel.text = newValue
             accessibilityLabel = newValue
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
         }
     }
 
@@ -515,7 +516,7 @@ private final class CounterStatusView: CounterCardView {
         iconBackgroundView.backgroundColor = (
             isComplete ? UIColor.systemGreen : UIColor.systemIndigo
         ).withAlphaComponent(0.12)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

@@ -134,7 +134,7 @@ final class SeatUserCardView: TranslucentCardView {
         )
         microphoneImageView.tintColor = seat.isMuted ? .systemRed : .systemGreen
         closeButton.accessibilityLabel = Localization.text("common.close")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

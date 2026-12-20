@@ -37,7 +37,8 @@ final class RoomPublicMessageCell: QuickLayoutCollectionViewCell {
         messageLabel.accessibilityIdentifier = identifier
         messageLabel.accessibilityLabel = presentation.accessibilityText
         renderText()
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

@@ -93,7 +93,8 @@ private final class GiftItemButton: QuickLayoutButton {
         accessibilityValue = isSelected
             ? Localization.text("liveRoom.gift.selected")
             : Localization.text("liveRoom.gift.price", gift.price)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在按钮状态变化时刷新对应的文字、颜色和交互外观。
@@ -160,7 +161,8 @@ final class GiftCollectionCell: QuickLayoutCollectionViewCell {
         self.giftDidTap = giftDidTap
         button.configure(gift: gift, isSelected: isSelected)
         button.accessibilityIdentifier = "liveRoom.gift.item.\(gift.id)"
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }
 

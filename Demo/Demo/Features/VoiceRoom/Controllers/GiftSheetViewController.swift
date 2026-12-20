@@ -361,7 +361,7 @@ final class GiftSheetViewController:
         _ direction: UIUserInterfaceLayoutDirection
     ) {
         super.reloadLayoutDirection(direction)
-        sheetView.setNeedsQuickLayout()
+        sheetView.setNeedsLayout()
     }
 
     /// 描述此组件当前内容和布局关系的 QuickLayout 布局。

@@ -14,8 +14,7 @@ extension ApplicationTests {
     ) {
         navigationController.view.setNeedsLayout()
         navigationController.view.layoutIfNeeded()
-        viewController.setNeedsQuickLayout()
-        viewController.quickLayoutIfNeeded()
+        viewController.view.setNeedsLayout()
         viewController.view.layoutIfNeeded()
     }
 }
@@ -244,6 +243,39 @@ func activate(_ control: UIControl) {
         button.performAction()
     } else {
         control.sendActions(for: .touchUpInside)
+    }
+}
+
+/// 在请求焦点前开始监听。布局指南在动画开始时就会到达目标位置，
+/// 这时立即收起键盘，UIKit 的下一次弹出框布局仍可能避让上一帧的键盘。
+@MainActor
+final class TestKeyboard: NSObject {
+    private var shown = false
+    private var hidden = false
+
+    override init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(didShow), name: UIResponder.keyboardDidShowNotification, object: nil)
+        center.addObserver(self, selector: #selector(willHide), name: UIResponder.keyboardWillHideNotification, object: nil)
+        center.addObserver(self, selector: #selector(didHide), name: UIResponder.keyboardDidHideNotification, object: nil)
+    }
+
+    @objc private func didShow() { shown = true }
+    @objc private func willHide() { shown = false }
+    @objc private func didHide() { hidden = true }
+
+    func dismiss(in window: UIWindow) async {
+        // 外接键盘下可能没有显示和收起通知。
+        let wasShown = await waitForCondition { shown }
+        hidden = false
+        window.endEditing(true)
+        if wasShown {
+            #expect(await waitForCondition { hidden })
+        }
+        if let view = window.rootViewController?.viewIfLoaded {
+            #expect(await waitForCondition { view.keyboardLayoutGuide.layoutFrame.height <= view.safeAreaInsets.bottom + 1 })
+        }
     }
 }
 

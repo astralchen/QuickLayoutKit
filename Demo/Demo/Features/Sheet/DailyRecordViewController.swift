@@ -208,7 +208,7 @@ private final class RecordSummaryView: QuickLayoutView {
         count.text = (hasRecord ? 1 : 0).formatted(.number.locale(Localization.localizationController.locale))
         durationTitle.text = Localization.text("dailyRecord.duration")
         duration.text = Localization.text(hasRecord ? "dailyRecord.sampleDuration" : "dailyRecord.zeroDuration")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -251,7 +251,7 @@ private final class RecordSessionView: QuickLayoutView {
         detail.text = Localization.text("dailyRecord.sessionDuration")
         accessibilityLabel = [time.text, detail.text, Localization.text("dailyRecord.completed")]
             .compactMap { $0 }.joined(separator: ", ")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

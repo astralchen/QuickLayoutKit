@@ -14,7 +14,6 @@ import UIKit
 open class QuickLayoutVisualEffectView:
     UIVisualEffectView,
     HasBody,
-    QuickLayoutUpdating,
     QuickLayoutEnvironmentUpdating {
 
     /// 以内联初始化方式提供内容的构建闭包；未设置时由 `body` 的默认实现返回空布局。
@@ -39,7 +38,7 @@ open class QuickLayoutVisualEffectView:
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -144,16 +143,6 @@ open class QuickLayoutVisualEffectView:
             ?? super.quick_flexibility(for: axis)
     }
 
-    /// 将宿主的 QuickLayout 内容标记为需要更新。
-    open func setNeedsQuickLayout() {
-        setNeedsLayout()
-    }
-
-    /// 根据需要立即布局视觉效果宿主。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-    }
-
     /// 返回 QuickLayout 内容最适合指定约束的尺寸。
     ///
     /// - Parameter size: 内容可使用的最大尺寸。
@@ -171,7 +160,7 @@ open class QuickLayoutVisualEffectView:
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
 }

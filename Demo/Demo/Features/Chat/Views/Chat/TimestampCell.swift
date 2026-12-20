@@ -49,7 +49,8 @@ final class TimestampCell: QuickLayoutCollectionViewCell {
     func configure(_ timestamp: TimestampPresentation) {
         timestampLabel.text = timestamp.text
         timestampLabel.accessibilityLabel = timestamp.text
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 为复用清理 `TimestampCell` 的内容与临时状态。

@@ -15,7 +15,8 @@ final class VideoCommentCell: QuickLayoutCollectionViewCell {
         let date = note.date.formatted(.dateTime.year().month().day().locale(Localization.localizationController.locale))
         author.text = Localization.text("video.me") + "   ·   " + date
         message.text = note.text
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     override var body: Layout {

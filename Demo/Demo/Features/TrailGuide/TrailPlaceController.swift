@@ -72,7 +72,7 @@ final class TrailPlaceController: LocalizedQuickLayoutHostingController, QLPrevi
         configuration.imagePadding = 8
         save.configuration = configuration
         save.accessibilityValue = Localization.text(saved ? "trail.saved" : "trail.unsaved")
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {

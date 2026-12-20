@@ -54,6 +54,7 @@ final class ChatWallpaperPreviewCell: QuickLayoutTableViewCell {
         backgroundView = background
         incoming.configure(.init(id: 0, direction: .incoming, text: Localization.text("chats.meet"), deliveryText: nil))
         outgoing.configure(.init(id: 1, direction: .outgoing, text: Localization.text("chats.arrived"), deliveryText: nil))
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

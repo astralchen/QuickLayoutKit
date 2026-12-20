@@ -114,7 +114,8 @@ final class MediaBubbleCell: QuickLayoutCollectionViewCell {
             frontIndex: frontIndex,
             strings: strings
         )
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 为复用清理 `MediaBubbleCell` 的内容与临时状态。
@@ -130,6 +131,7 @@ final class MediaBubbleCell: QuickLayoutCollectionViewCell {
         deliveryLabel.text = nil
         deliveryLabel.accessibilityLabel = nil
         mediaView.reset()
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

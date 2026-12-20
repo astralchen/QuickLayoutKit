@@ -127,12 +127,7 @@ final class AlertExampleFields: UIViewController, UITextFieldDelegate {
                 VStack(spacing: 0) {
                     fields[0].resizable().frame(height: 44)
                     if login {
-                        GeometryReader { geometry in
-                            divider.resizable()
-                                .frame(width: geometry.size.width * 0.88)
-                                .frame(width: geometry.size.width)
-                        }
-                        .frame(height: 1)
+                        divider.resizable().frame(height: 1).padding(.horizontal, 16)
                         fields[1].resizable().frame(height: 44)
                     }
                 }
@@ -368,7 +363,7 @@ final class AlertExampleList: QuickLayoutHostingController, UISearchBarDelegate 
         status.text = message
         guard isViewLoaded else { return }
         status.isHidden = message == nil
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
         applyFilter(search.text ?? "")
     }
 

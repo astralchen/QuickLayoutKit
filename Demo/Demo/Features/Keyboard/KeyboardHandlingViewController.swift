@@ -31,7 +31,7 @@ class KeyboardHandlingViewController: LocalizedQuickLayoutHostingController {
     ) {
         super.reloadLayoutDirection(direction)
         keyboardView.applyLayoutDirection(direction)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
 }

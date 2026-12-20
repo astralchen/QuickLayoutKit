@@ -75,7 +75,7 @@ struct GeometryProxyTests {
             target.resizable().geometryAnchor(anchor)
                 .onGeometryChange(for: CGRect?.self) { $0.resolve(anchor) } action: { _ in
                     callbacks += 1
-                    host.setNeedsQuickLayout()
+                    host.setNeedsLayout()
                 }
                 .coordinateSpace(.named("stable"))
         }
@@ -84,7 +84,7 @@ struct GeometryProxyTests {
         for _ in 0..<3 { host.layoutIfNeeded(); GeometryWindowMonitor.forWindow(window).refresh() }
         let settled = callbacks
         for _ in 0..<5 {
-            host.setNeedsQuickLayout(); host.layoutIfNeeded()
+            host.setNeedsLayout(); host.layoutIfNeeded()
             GeometryWindowMonitor.forWindow(window).refresh()
             try? await Task.sleep(nanoseconds: 10_000_000)
         }

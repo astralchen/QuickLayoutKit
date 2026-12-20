@@ -78,7 +78,7 @@ struct FrameLabState {
 
 /// 背景标记参与真实布局，避免用推算的矩形冒充 frame 测量结果。
 final class FrameLabPreviewView: QuickLayoutView {
-    var state = FrameLabState() { didSet { setNeedsQuickLayout() } }
+    var state = FrameLabState() { didSet { setNeedsLayout() } }
     let sample = FrameLabSampleLabel()
     /// 蓝色边界测量 frame 包装后的尺寸，可能与橙色内容尺寸不同。
     let frameMarker = FrameLabBoundaryView(color: .systemBlue)

@@ -116,7 +116,8 @@ final class AudioBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.configure(message)
         deliveryLabel.text = message.deliveryText
         deliveryLabel.accessibilityLabel = message.deliveryText
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在不改变 Cell 消息身份的情况下更新播放进度。
@@ -151,6 +152,7 @@ final class AudioBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.retryRequested = nil
         deliveryLabel.text = nil
         deliveryLabel.accessibilityLabel = nil
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

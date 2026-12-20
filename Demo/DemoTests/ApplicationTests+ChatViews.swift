@@ -489,7 +489,7 @@ extension ApplicationTests {
         #expect(abs(deliveryFrame.maxX - outgoingFrame.maxX) < 1)
 
         outgoingCell.semanticContentAttribute = .forceRightToLeft
-        outgoingCell.setNeedsQuickLayout()
+        outgoingCell.setNeedsLayout()
         outgoingCell.layoutIfNeeded()
         let rtlOutgoingFrame = outgoingCell.bubbleView.convert(
             outgoingCell.bubbleView.bounds,
@@ -557,7 +557,7 @@ extension ApplicationTests {
         #expect(cell.bubbleView.playButton.accessibilityLabel == "Pause")
 
         cell.semanticContentAttribute = .forceRightToLeft
-        cell.setNeedsQuickLayout()
+        cell.setNeedsLayout()
         cell.layoutIfNeeded()
         let rtlFrame = cell.bubbleView.convert(
             cell.bubbleView.bounds,

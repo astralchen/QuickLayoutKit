@@ -145,7 +145,7 @@ final class FrameLabView: QuickLayoutView {
     /// 延迟到布局后恢复，确保使用当前窗口尺寸下的 contentSize 限制偏移。
     func prepareScrollRestoration() {
         needsScrollRestoration = true
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
@@ -163,7 +163,7 @@ final class FrameLabView: QuickLayoutView {
     func toggleMoreParameters() {
         showsMoreParameters.toggle()
         parameters.updateMore(supportsStretching: state.supportsStretching, expanded: showsMoreParameters)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 按场景声明顺序前后移动；首尾不循环跳转。
@@ -229,7 +229,7 @@ final class FrameLabView: QuickLayoutView {
         preview.invalidateLayout()
         options.invalidateLayout()
         parameters.invalidateLayout()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 场景、选项或语言变化时刷新全部展示内容；连续尺寸调节不走此路径。
@@ -247,7 +247,7 @@ final class FrameLabView: QuickLayoutView {
     private func refreshContainer() {
         parameters.updateContainer(widthFraction: state.widthFraction, height: state.containerHeight)
         preview.updateContainer(state: state)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 接收真实布局结果；只有读数或引导提示变化时才请求下一次布局。
@@ -255,7 +255,7 @@ final class FrameLabView: QuickLayoutView {
         let metricsChanged = preview.updateMetrics(scenario: state.scenario)
         let hintChanged = presentation == .guided && state.scenario == .alignment
             ? introduction.updateMeasuredHint(previewView.sample.bounds.size) : false
-        if metricsChanged || hintChanged { setNeedsQuickLayout() }
+        if metricsChanged || hintChanged { setNeedsLayout() }
     }
 
     private func copyCode() {
@@ -266,7 +266,7 @@ final class FrameLabView: QuickLayoutView {
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 }

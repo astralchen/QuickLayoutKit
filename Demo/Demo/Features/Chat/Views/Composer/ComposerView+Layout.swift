@@ -39,7 +39,7 @@ extension ComposerView {
                 heightDidChange?(.immediate)
             }
             // 单行文字变化也会切换麦克风/发送按钮，不能仅依赖高度回调。
-            quickLayoutIfNeeded()
+            layoutIfNeeded()
             superview?.layoutIfNeeded()
         }
         let finish = { [weak self] in
@@ -343,15 +343,15 @@ extension ComposerView {
         // 文本视口外保留固定留白，避免滚动中的字形贴到玻璃边缘。
         if abs(viewportPadding - scrollViewportPadding) > 0.01 {
             scrollViewportPadding = viewportPadding
-            editorContainer.setNeedsQuickLayout()
+            editorContainer.setNeedsLayout()
         }
         textView.isScrollEnabled = shouldScroll
 
         guard abs(resolvedHeight - currentInputHeight) > 0.5 else { return }
         currentInputHeight = resolvedHeight
-        textActionContainer.setNeedsQuickLayout()
-        inputGlassView.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        textActionContainer.setNeedsLayout()
+        inputGlassView.setNeedsLayout()
+        setNeedsLayout()
         invalidateIntrinsicContentSize()
         superview?.setNeedsLayout()
         let shouldAnimate = animated && window != nil && !UIAccessibility.isReduceMotionEnabled

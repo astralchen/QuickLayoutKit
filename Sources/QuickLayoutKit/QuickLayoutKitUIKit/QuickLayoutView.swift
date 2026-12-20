@@ -23,7 +23,7 @@ private final class QuickLayoutKeyboardSafeAreaDependencies {
 ///
 /// 需要将 QuickLayout 层级嵌入现有 UIKit 视图控制器、表格视图单元格、集合视图单元格
 /// 或复用视图，并且不需要单独创建视图控制器子类时，使用 `QuickLayoutView`。
-open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
+open class QuickLayoutView: UIView, HasBody, QuickLayoutEnvironmentUpdating {
 
     /// 以内联初始化方式提供内容的构建闭包；未设置时由 `body` 的默认实现返回空布局。
     private var contentProvider: (() -> Layout)?
@@ -78,7 +78,8 @@ open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnv
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
         }
     }
 
@@ -220,19 +221,6 @@ open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnv
             ?? super.quick_flexibility(for: axis)
     }
 
-    /// 将宿主布局标记为需要更新。
-    ///
-    /// 本地化内容发生变化但布局方向未改变时，应调用此方法，因为 UIKit 不会为应用自定义
-    /// 区域设置发送通知。
-    open func setNeedsQuickLayout() {
-        setNeedsLayout()
-    }
-
-    /// 根据需要立即布局宿主 QuickLayout 内容。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-    }
-
     /// 返回最适合指定约束的尺寸。
     ///
     /// - Parameter size: 宿主内容可使用的最大尺寸。
@@ -252,7 +240,8 @@ open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnv
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 仅在键盘边距变化时更新宿主；有有效动画上下文且已挂载窗口时同步动画。
@@ -264,7 +253,8 @@ open class QuickLayoutView: UIView, HasBody, QuickLayoutUpdating, QuickLayoutEnv
             quickLayoutKeyboardSafeAreaInsets = insets
             keyboardLayoutPending = true
             pendingKeyboardTransition = transition
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
         } else if keyboardLayoutPending, let transition {
             // 同一目标可能先由零时长的 didChangeFrame 发布，再收到 will 通知。
             pendingKeyboardTransition = transition

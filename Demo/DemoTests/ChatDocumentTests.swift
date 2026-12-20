@@ -28,7 +28,7 @@ struct ChatDocumentTests {
                 #expect(abs(fitted.size.height - measured.height) < 1)
                 #expect(measured.height >= 88)
                 cell.frame.size = measured
-                cell.setNeedsQuickLayout()
+                cell.setNeedsLayout()
                 cell.layoutIfNeeded()
                 let card = cell.card.convert(cell.card.bounds, to: cell)
                 let ideal = cell.card.sizeThatFits(CGSize(width: card.width, height: CGFloat.infinity))
@@ -69,7 +69,7 @@ struct ChatDocumentTests {
         func layout() {
             for _ in 0..<3 {
                 composer.frame.size.height = composer.intrinsicContentSize.height
-                composer.setNeedsQuickLayout()
+                composer.setNeedsLayout()
                 composer.layoutIfNeeded()
                 composer.textView.layoutIfNeeded()
             }
@@ -731,7 +731,7 @@ struct ChatDocumentTests {
             composer.applyLayoutDirection(direction)
             composer.traitOverrides.preferredContentSizeCategory = large ? .accessibilityExtraExtraExtraLarge : .large
             composer.frame.size.height = composer.intrinsicContentSize.height
-            composer.setNeedsQuickLayout()
+            composer.setNeedsLayout()
             composer.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(200))
             composer.frame.size.height = composer.intrinsicContentSize.height

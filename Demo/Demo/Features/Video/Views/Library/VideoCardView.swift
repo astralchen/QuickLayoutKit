@@ -30,7 +30,7 @@ final class VideoCardView: QuickLayoutView {
         summary.text = video.summary
         duration.text = "  " + video.duration + "  "
         progress.progress = Float(min(1, resume / Double(video.seconds)))
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

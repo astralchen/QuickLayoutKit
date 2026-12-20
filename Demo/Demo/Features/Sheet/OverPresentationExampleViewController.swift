@@ -109,7 +109,7 @@ final class OverPresentationExampleViewController: LocalizedQuickLayoutHostingCo
 
     private func refreshGallery() {
         sectionHeader.configure(album)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func select(_ album: JournalAlbum) {
@@ -214,7 +214,7 @@ private final class JournalCoverView: QuickLayoutView {
         name.text = Localization.text("over.name")
         bio.text = Localization.text("over.bio")
         menu.accessibilityLabel = Localization.text("over.menu")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -246,7 +246,7 @@ private final class JournalSectionHeader: QuickLayoutView {
         heading.accessibilityIdentifier = "over.gallery.title"
         heading.accessibilityTraits.insert(.header)
         count.text = Localization.text("over.count", Int64(album.photos.count))
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -276,6 +276,7 @@ private final class JournalPhotoTile: QuickLayoutView {
         image.layer.cornerCurve = .continuous
         caption.isAccessibilityElement = false
         category.isAccessibilityElement = false
+        button.configuration = .plain()
         button.accessibilityIdentifier = "over.photo." + photo.id
         reloadText()
     }
@@ -287,7 +288,7 @@ private final class JournalPhotoTile: QuickLayoutView {
         caption.text = photo.title
         category.text = photo.album.title
         button.accessibilityLabel = [photo.title, photo.album.title].joined(separator: " · ")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

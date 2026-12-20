@@ -48,6 +48,7 @@ final class PopoverPresentationExampleViewController: LocalizedQuickLayoutHostin
         engine.addAction(UIAction { [weak self] _ in self?.reloadLocalizedContent() }, for: .valueChanged)
         engine.selectedSegmentIndex = 0
         engine.accessibilityIdentifier = "popover.engine"
+        options.configuration = .plain()
         options.showsMenuAsPrimaryAction = true
         options.accessibilityIdentifier = "popover.options"
         canvas.backgroundColor = .secondarySystemGroupedBackground
@@ -80,7 +81,7 @@ final class PopoverPresentationExampleViewController: LocalizedQuickLayoutHostin
         barItem.accessibilityLabel = Localization.text("popover.item")
         canvas.hint.text = Localization.text("popover.hint")
         canvas.accessibilityLabel = canvas.hint.text
-        canvas.setNeedsQuickLayout()
+        canvas.setNeedsLayout()
         let choices: [(UIPopoverArrowDirection, String)] = [(.any, "any"), (.up, "up"), (.down, "down"), (.left, "left"), (.right, "right")]
         let actions = choices.map { dir, key in
             UIAction(title: Localization.text("popover." + key), state: dir == directions ? .on : .off) { [weak self] _ in
@@ -227,6 +228,8 @@ private final class PopoverExampleContent: LocalizedQuickLayoutHostingController
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // 让所选的 Popover 背景透过内容区域显示。
+        view.backgroundColor = .clear
         input.borderStyle = .roundedRect
         input.accessibilityIdentifier = "popover.input"
         input.returnKeyType = .done

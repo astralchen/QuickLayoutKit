@@ -94,7 +94,7 @@ final class LocalizationOverviewViewController: LocalizedQuickLayoutHostingContr
             }
             updateLanguageButton(button, option: option)
         }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func makeLanguageButton(
@@ -548,8 +548,8 @@ final class SemanticGestureViewController: LocalizedQuickLayoutHostingController
             ),
             Localization.text("gesture.backSwipe", backSwipeText),
         ].joined(separator: "\n")
-        containerView.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        containerView.setNeedsLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 

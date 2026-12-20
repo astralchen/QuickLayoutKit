@@ -26,6 +26,16 @@ struct MacroContentConfigurationTests {
         #expect(router.makeViewController(for: .macroWaterfallContentConfiguration) is MacroListKitWaterfallViewController)
     }
 
+    @Test func catalogShowsMacroListNavigationTitles() throws {
+        let catalog = CatalogSection()
+        for route in [MainRoute.macroTableContentConfiguration, .macroCollectionContentConfiguration] {
+            catalog.select(route)
+            let page = try #require(catalog.detail.topViewController)
+            page.loadViewIfNeeded()
+            #expect(page.navigationItem.title == Localization.text(route.titleKey))
+        }
+    }
+
     @Test func tableViewSelfSizesAndReconfiguresOnTap() throws {
         let controller = MacroContentConfigurationTableViewController()
         let window = try makeVisibleTestWindow(

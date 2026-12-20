@@ -183,9 +183,9 @@ final class SafeAreaPaddingViewController: LocalizedQuickLayoutHostingController
             $0.setNeedsLayout()
         }
         sampleViews.forEach {
-            $0.setNeedsQuickLayout()
+            $0.setNeedsLayout()
         }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {
@@ -348,7 +348,7 @@ final class SafeAreaPaddingViewController: LocalizedQuickLayoutHostingController
         selectedScenario = scenario
         shouldScrollPageToTop = true
         updateScenarioPresentation()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func updateScenarioPresentation() {
@@ -382,7 +382,7 @@ final class SafeAreaPaddingViewController: LocalizedQuickLayoutHostingController
         """
         guard metricsLabel.text != text else { return }
         metricsLabel.text = text
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func format(_ insets: UIEdgeInsets) -> String {

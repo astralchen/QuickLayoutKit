@@ -231,7 +231,7 @@ final class MediaMessageView: QuickLayoutView, UIGestureRecognizerDelegate {
         accessibilityHint = strings.openPreview
         updateAccessibilityLabel()
         if interaction == nil && !isAnimating { bindCards() }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 清空媒体绑定、标题、遮罩和辅助功能状态，并重置全部卡片。
@@ -250,7 +250,7 @@ final class MediaMessageView: QuickLayoutView, UIGestureRecognizerDelegate {
         accessibilityHint = nil
         cards.forEach { $0.reset(); $0.isHidden = true }
         panGesture.isEnabled = false
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 通过辅助功能递增操作切换到下一媒体项目。

@@ -522,8 +522,8 @@ struct QuickLayoutKitTests {
         #expect(header.first.frame.minX < header.second.frame.minX)
 
         setNativeTestDirection(.rightToLeft, on: tableView)
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         tableView.setNeedsLayout()
         window.layoutIfNeeded()
 
@@ -533,8 +533,8 @@ struct QuickLayoutKitTests {
         #expect(header.first.frame.minX > header.second.frame.minX)
 
         setNativeTestDirection(.leftToRight, on: tableView)
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         tableView.setNeedsLayout()
         window.layoutIfNeeded()
 
@@ -598,8 +598,8 @@ struct QuickLayoutKitTests {
 
         setNativeTestDirection(.rightToLeft, on: collectionView)
         collectionView.collectionViewLayout.invalidateLayout()
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         window.layoutIfNeeded()
 
         #expect(cell.effectiveUserInterfaceLayoutDirection == .rightToLeft)
@@ -609,8 +609,8 @@ struct QuickLayoutKitTests {
 
         setNativeTestDirection(.leftToRight, on: collectionView)
         collectionView.collectionViewLayout.invalidateLayout()
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         window.layoutIfNeeded()
 
         #expect(cell.first.frame == cellLeftToRightFrames.0)
@@ -841,7 +841,7 @@ struct QuickLayoutKitTests {
         #expect(hostedView.quick_flexibility(for: .vertical) == .fixedSize)
 
         card.isVertical = true
-        card.setNeedsQuickLayout()
+        card.setNeedsLayout()
         #expect(hostedView.quick_flexibility(for: .horizontal) == .fixedSize)
         #expect(hostedView.quick_flexibility(for: .vertical) == .fullyFlexible)
         #expect(hostedView.sizeThatFits(CGSize(width: 160, height: 80)) == CGSize(width: 44, height: 80))
@@ -1594,7 +1594,7 @@ struct QuickLayoutKitTests {
         defer { window.isHidden = true }
 
         window.layoutIfNeeded()
-        representable.quickLayoutIfNeeded()
+        representable.layoutIfNeeded()
         let directionView = childViewController.directionView
         let leftToRightFrames = (
             directionView.first.frame,
@@ -1610,7 +1610,7 @@ struct QuickLayoutKitTests {
             hosts: [representable, directionView]
         )
         window.layoutIfNeeded()
-        representable.quickLayoutIfNeeded()
+        representable.layoutIfNeeded()
 
         #expect(representable.semanticContentAttribute == .unspecified)
         #expect(directionView.semanticContentAttribute == .unspecified)
@@ -1623,7 +1623,7 @@ struct QuickLayoutKitTests {
             hosts: [representable, directionView]
         )
         window.layoutIfNeeded()
-        representable.quickLayoutIfNeeded()
+        representable.layoutIfNeeded()
 
         #expect(directionView.first.frame == leftToRightFrames.0)
         #expect(directionView.second.frame == leftToRightFrames.1)
@@ -3097,7 +3097,7 @@ struct QuickLayoutKitTests {
         )
 
         layoutDirection = .leftToRight
-        hostingView.setNeedsQuickLayout()
+        hostingView.setNeedsLayout()
         hostingView.layoutIfNeeded()
 
         #expect(
@@ -3530,17 +3530,17 @@ struct QuickLayoutKitTests {
         #expect(host.child.layer.zPosition == 10)
 
         host.zIndexMode = .none
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         host.layoutIfNeeded()
         #expect(host.child.layer.zPosition == 3)
 
         host.zIndexMode = .nested(inner: -2, outer: 7)
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         host.layoutIfNeeded()
         #expect(host.child.layer.zPosition == 7)
 
         host.zIndexMode = .none
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         host.layoutIfNeeded()
         #expect(host.child.layer.zPosition == 3)
     }
@@ -3571,7 +3571,7 @@ struct QuickLayoutKitTests {
         // The old host no longer owns the view and must not overwrite the new
         // host's managed value during a later pass.
         firstHostIncludesChild = false
-        firstHost.setNeedsQuickLayout()
+        firstHost.setNeedsLayout()
         firstHost.layoutIfNeeded()
         #expect(child.layer.zPosition == -5)
     }
@@ -3592,7 +3592,7 @@ struct QuickLayoutKitTests {
         _ = ScrollView(scrollView, .vertical) {
             child.frame(width: 20, height: 20)
         }
-        scrollView.setNeedsQuickLayout()
+        scrollView.setNeedsLayout()
         scrollView.layoutIfNeeded()
         #expect(child.layer.zPosition == 6)
     }

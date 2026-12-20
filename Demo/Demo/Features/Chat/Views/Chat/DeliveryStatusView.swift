@@ -75,6 +75,7 @@ final class DeliveryStatusView: QuickLayoutButton {
         accessibilityHint = isFailed ? Localization.text("imessage.status.retry.hint") : nil
         accessibilityTraits = isFailed ? .button : .staticText
         accessibilityIdentifier = isFailed ? "imessage.message.retry" : "imessage.message.status"
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

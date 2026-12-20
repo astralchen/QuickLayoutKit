@@ -100,7 +100,7 @@ final class AudienceSheetViewController:
         } else {
             sheetView.collectionView.collectionViewLayout.invalidateLayout()
         }
-        sheetView.setNeedsQuickLayout()
+        sheetView.setNeedsLayout()
     }
 
     /// 描述此组件当前内容和布局关系的 QuickLayout 布局。

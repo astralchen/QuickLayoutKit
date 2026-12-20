@@ -47,7 +47,7 @@ final class MainMenuSectionHeaderView: QuickLayoutCollectionReusableView {
 
         accessibilityLabel = title
         accessibilityIdentifier = identifier
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override func prepareForReuse() {
@@ -55,7 +55,7 @@ final class MainMenuSectionHeaderView: QuickLayoutCollectionReusableView {
         listContentView.configuration = Self.makeContentConfiguration()
         accessibilityLabel = nil
         accessibilityIdentifier = nil
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }
 

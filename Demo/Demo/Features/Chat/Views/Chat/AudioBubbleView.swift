@@ -119,7 +119,7 @@ final class AudioBubbleView: QuickLayoutView {
 
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: AudioBubbleView, _: UITraitCollection) in
             view.updateFonts()
-            view.setNeedsQuickLayout()
+            view.setNeedsLayout()
         }
         transcriptLabel.font = .preferredFont(forTextStyle: .subheadline)
         transcriptLabel.adjustsFontForContentSizeCategory = true
@@ -200,7 +200,7 @@ final class AudioBubbleView: QuickLayoutView {
             waveformView.unplayedColor = .white
         }
         accessibilityLabel = "\(playButton.accessibilityLabel ?? ""), \(durationLabel.text ?? "")"
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 在所属 Cell 复用前移除消息特定状态。
@@ -212,7 +212,7 @@ final class AudioBubbleView: QuickLayoutView {
         waveformView.progress = 0
         durationLabel.text = nil
         transcriptLabel.text = nil
-        setNeedsQuickLayout()
+        setNeedsLayout()
         playButton.accessibilityLabel = nil
         playButton.accessibilityValue = nil
         accessibilityLabel = nil
@@ -222,7 +222,7 @@ final class AudioBubbleView: QuickLayoutView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         updateFonts()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 根据当前内容大小类别更新动态字体。

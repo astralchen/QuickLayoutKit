@@ -33,7 +33,7 @@ final class VideoLibraryHeaderView: QuickLayoutVisualEffectView, UITextFieldDele
         search.placeholder = Localization.text("video.search")
         language.menu = Localization.languageMenu()
         language.accessibilityLabel = Localization.text("language.menu.accessibility")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     @objc private func queryChanged() { searchDidChange?(search.text ?? "") }

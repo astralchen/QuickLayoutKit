@@ -23,7 +23,7 @@ extension GiftSheetView {
         balanceLabel.textColor = showsInsufficientBalancePrompt
             ? .systemPink
             : UIColor.white.withAlphaComponent(0.72)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 根据已选收礼人数和提示状态更新收礼区域标题。

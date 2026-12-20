@@ -19,6 +19,32 @@ struct VideoPlaybackInteractionTests {
         return (window, player)
     }
 
+    @Test func timelineUsesPlaceholdersUntilDurationArrives() async throws {
+        let (window, player) = try mount()
+        defer { player.session.stop(); window.isHidden = true }
+        let surface = player.surface
+        let label = try #require(surface.allSubviews(of: UILabel.self).first { $0.accessibilityIdentifier == "playback.time" })
+        let url = try #require(VideoItem.titles[0].url)
+        player.session.load(.init(id: "timeline", url: url), autoplay: false)
+        player.setVisible(true)
+        window.layoutIfNeeded()
+        surface.layoutIfNeeded()
+        let track = surface.slider.frame
+        #expect(label.text == "--:-- / --:--")
+        #expect(label.frame.width >= label.intrinsicContentSize.width)
+        let bar = try #require(label.superview)
+        let image = UIGraphicsImageRenderer(bounds: CGRect(x: 0, y: label.frame.minY, width: bar.bounds.width, height: label.frame.height)).image { _ in
+            bar.drawHierarchy(in: bar.bounds, afterScreenUpdates: true)
+        }
+        Attachment.record(try #require(image.pngData()), named: "TimelineLoading.png")
+        try #require(await waitForCondition(attempts: 800) {
+            player.session.state.progress.duration != nil && label.text != "--:-- / --:--"
+        })
+        surface.layoutIfNeeded()
+        #expect(label.text == surface.slider.accessibilityValue)
+        #expect(surface.slider.frame == track)
+    }
+
     @Test func switchControlCancelsHideAndKeepsScanningTargetsAvailable() async throws {
         let (window, player) = try mount()
         defer { player.session.stop(); window.isHidden = true }

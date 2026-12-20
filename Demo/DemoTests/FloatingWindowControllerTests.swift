@@ -802,6 +802,7 @@ struct FloatingWindowControllerTests {
         let page = UIViewController()
         let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
+        page.view.semanticContentAttribute = .forceLeftToRight
         let floating = FloatingWindowController(window: window, usesSeparateWindow: true)
         let content = UIView()
         var config = FloatingWindowController.Configuration()
@@ -1020,6 +1021,7 @@ struct FloatingWindowControllerTests {
         page.view.backgroundColor = .systemBackground
         let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
+        page.view.semanticContentAttribute = .forceLeftToRight
         let controller = FloatingWindowController(window: window)
         var config = FloatingWindowController.Configuration()
         config.initialDockingPosition = .init(edge: onLeft ? .leading : .trailing)
@@ -1240,6 +1242,7 @@ struct FloatingWindowControllerTests {
         let page = UIViewController()
         let window = try await makeAppearedTestWindow(rootViewController: page, size: CGSize(width: 700, height: 600))
         defer { window.isHidden = true }
+        page.view.semanticContentAttribute = .forceLeftToRight
         let controller = FloatingWindowController(window: window)
         var config = FloatingWindowController.Configuration()
         config.preferredContentSize = CGSize(width: 110, height: 120)

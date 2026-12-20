@@ -284,7 +284,7 @@ final class SeatView: QuickLayoutView {
         if isPK {
             if lastPKWidth != bounds.width {
                 lastPKWidth = bounds.width
-                setNeedsQuickLayout()
+                setNeedsLayout()
             }
         }
         super.layoutSubviews()
@@ -355,7 +355,7 @@ final class SeatView: QuickLayoutView {
         interactionButton.accessibilityLabel = accessibilityLabel
         interactionButton.accessibilityValue = accessibilityValue
         applyVisualStyle()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 从真实头像的表示层取中心，包含 Cell、舞台及头像自身正在播放的几何动画。
@@ -465,14 +465,14 @@ final class SeatView: QuickLayoutView {
         guard self.sizeClass != sizeClass else { return }
         self.sizeClass = sizeClass
         configureTypography()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 根据当前样式更新外圈边框、字体和布局需求。
     private func applyVisualStyle() {
         haloView.layer.borderWidth = slotPresentation?.role == .host ? 3 : 2
         configureTypography()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

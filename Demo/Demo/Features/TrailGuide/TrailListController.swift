@@ -138,7 +138,8 @@ private final class TrailRowCell: QuickLayoutTableViewCell {
         thumbnail.backgroundColor = .secondarySystemBackground
         accessibilityIdentifier = identifier
         accessibilityLabel = [title, subtitle].joined(separator: ", ")
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     override var body: Layout {

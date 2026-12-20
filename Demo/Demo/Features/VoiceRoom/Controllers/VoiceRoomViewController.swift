@@ -250,7 +250,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
         ) > 0.5
         if didChangeActionBarReservedHeight {
             actionBarReservedHeight = requiredActionBarHeight
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
         }
         if #available(iOS 17.0, *) {
             let dismissPadding = actionBarView.bounds.height
@@ -271,7 +271,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         seatStageView.finishUpdatesImmediately()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     /// 容器尺寸变化前结束舞台转场，避免使用旧尺寸继续动画。
@@ -345,7 +345,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
             $0.setNeedsLayout()
         }
         messagesView.updateLayoutDirection(direction)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     /// 描述此组件当前内容和布局关系的 QuickLayout 布局。
@@ -407,7 +407,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
             : nil
         if next != chatColumnInsets {
             chatColumnInsets = next
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
         }
     }
 
@@ -445,7 +445,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
             "liveRoom.gift.effect.container"
         seatStageView.layoutMetricsDidChange = { [weak self] in
             self?.stageContainer.setNeedsLayout()
-            self?.setNeedsQuickLayout()
+            self?.viewIfLoaded?.setNeedsLayout()
         }
         seatStageView.seatDidSelect = { [weak self] seat in
             self?.presentUserCard(for: seat)
@@ -486,7 +486,7 @@ final class VoiceRoomViewController: LocalizedQuickLayoutHostingController {
             presentation: state.stagePresentation,
             animated: transition.requiresTransition
         )
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
         view.layoutIfNeeded()
         giftSheetViewController?.updateRecipients(state.visibleRecipients)
         if previousState?.audienceMembers != state.audienceMembers

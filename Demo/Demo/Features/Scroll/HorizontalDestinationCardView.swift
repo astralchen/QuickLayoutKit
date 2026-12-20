@@ -164,7 +164,7 @@ final class HorizontalDestinationCardView: QuickLayoutView {
             content.price
         ].joined(separator: ", ")
         accessibilityHint = content.accessibilityHint
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     func updateCornerRadius(_ cornerRadius: CGFloat) {

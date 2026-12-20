@@ -19,7 +19,7 @@ struct ChatTextDetectionTests {
                 for width: CGFloat in [834, 160, 390, 1210, 834] {
                     let measured = cell.sizeThatFits(CGSize(width: width, height: 52))
                     cell.frame = CGRect(origin: .zero, size: measured)
-                    cell.setNeedsQuickLayout()
+                    cell.setNeedsLayout()
                     cell.layoutIfNeeded()
                     let bubble = cell.bubbleView.convert(cell.bubbleView.bounds, to: cell)
                     let body = cell.bubbleView.messageTextView
@@ -42,7 +42,7 @@ struct ChatTextDetectionTests {
                 cell.configure(.init(id: 2, direction: direction, text: "OK", deliveryText: nil))
                 let compact = cell.sizeThatFits(CGSize(width: 834, height: 52))
                 cell.frame = CGRect(origin: .zero, size: compact)
-                cell.setNeedsQuickLayout()
+                cell.setNeedsLayout()
                 cell.layoutIfNeeded()
                 #expect(cell.bubbleView.bounds.width < 100)
                 #expect(cell.bubbleView.messageTextView.text == "OK")

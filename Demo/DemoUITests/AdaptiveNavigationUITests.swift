@@ -336,15 +336,17 @@ final class AdaptiveNavigationUITests: XCTestCase {
         let editor = app.textViews["imessage.composer.text"]
         editor.tap()
         editor.typeText("Window draft")
-        // 停靠键盘覆盖窗口右下角。先点它的收起键，露出系统拖柄后再开始窗口手势。
-        let keyboard = app.keyboards.firstMatch
-        if keyboard.exists && keyboard.frame.height > 0 {
-            let keyboardTop = keyboard.frame.minY
-            keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.965, dy: 0.88)).tap()
-            // 收起后系统可能保留键盘节点。等输入框回到原先被键盘覆盖的区域。
-            waitFor(app) { editor.frame.midY > keyboardTop }
-        }
+        // 只收起覆盖拖柄的停靠键盘。浮动键盘右下角是回车键。
         let window = app.windows.firstMatch
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists, keyboard.frame.contains(CGPoint(x: window.frame.maxX - 8, y: window.frame.maxY - 8)) {
+            let timeline = app.collectionViews["imessage.timeline"]
+            let start = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.99))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            waitFor(app) { editor.frame.midY > window.frame.maxY - 120 }
+        }
+        XCTAssertEqual(editor.value as? String, "Window draft")
         let full = window.frame
         let origin = system.coordinate(withNormalizedOffset: .zero)
         func resize(to target: CGPoint) {

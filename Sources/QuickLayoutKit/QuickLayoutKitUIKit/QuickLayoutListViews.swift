@@ -58,14 +58,15 @@ private final class CellBodyView: QuickLayoutView, UIContentView {
 }
 
 /// 使用 QuickLayout 描述内容的集合视图单元格。
-open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
+open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLayoutEnvironmentUpdating {
 
     /// 用于解析单元格布局方向的语义角色。
     open override var semanticContentAttribute: UISemanticContentAttribute {
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
         }
     }
 
@@ -186,25 +187,13 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
                             vertical: verticalFittingPriority).replacingUnspecifiedDimensions(by: size)
     }
 
-    /// 标记宿主内容需要在后续 UIKit 布局周期更新。
-    open func setNeedsQuickLayout() {
-        contentView.setNeedsLayout()
-        contentView.invalidateIntrinsicContentSize()
-        setNeedsLayout()
-    }
-
-    /// 在宿主布局已失效时立即执行布局。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-    }
-
-
     /// 响应可能影响布局的 UIKit 环境变化。
     open func quickLayoutEnvironmentDidChange(
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 用户提供其他 contentConfiguration 时，让 UIKit 处理该配置的自适应测量。
@@ -216,14 +205,15 @@ open class QuickLayoutCollectionViewCell: UICollectionViewCell, HasBody, QuickLa
 }
 
 /// 使用 QuickLayout 描述内容的表格视图单元格。
-open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
+open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutEnvironmentUpdating {
 
     /// 用于解析单元格布局方向的语义角色。
     open override var semanticContentAttribute: UISemanticContentAttribute {
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
         }
     }
 
@@ -337,25 +327,13 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
         )
     }
 
-    /// 标记宿主内容需要在后续 UIKit 布局周期更新。
-    open func setNeedsQuickLayout() {
-        contentView.setNeedsLayout()
-        contentView.invalidateIntrinsicContentSize()
-        setNeedsLayout()
-    }
-
-    /// 在宿主布局已失效时立即执行布局。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-    }
-
-
     /// 响应可能影响布局的 UIKit 环境变化。
     open func quickLayoutEnvironmentDidChange(
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 用户提供其他 contentConfiguration 时，让 UIKit 处理该配置的自适应测量。
@@ -367,14 +345,14 @@ open class QuickLayoutTableViewCell: UITableViewCell, HasBody, QuickLayoutUpdati
 }
 
 /// 使用 QuickLayout 描述内容的表格视图页眉或页脚。
-open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
+open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, HasBody, QuickLayoutEnvironmentUpdating {
 
     /// 用于解析复用视图布局方向的语义角色。
     open override var semanticContentAttribute: UISemanticContentAttribute {
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -509,23 +487,12 @@ open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, Ha
         )
     }
 
-    /// 标记宿主内容需要在后续 UIKit 布局周期更新。
-    open func setNeedsQuickLayout() {
-        setNeedsLayout()
-    }
-
-    /// 在宿主布局已失效时立即执行布局。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-    }
-
-
     /// 响应可能影响布局的 UIKit 环境变化。
     open func quickLayoutEnvironmentDidChange(
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 读取 UIKit 有效环境后，在宿主状态与容器作用域中测量内容。
@@ -552,14 +519,14 @@ open class QuickLayoutTableViewHeaderFooterView: UITableViewHeaderFooterView, Ha
 }
 
 /// 使用 QuickLayout 描述内容的集合复用视图。
-open class QuickLayoutCollectionReusableView: UICollectionReusableView, HasBody, QuickLayoutUpdating, QuickLayoutEnvironmentUpdating {
+open class QuickLayoutCollectionReusableView: UICollectionReusableView, HasBody, QuickLayoutEnvironmentUpdating {
 
     /// 用于解析复用视图布局方向的语义角色。
     open override var semanticContentAttribute: UISemanticContentAttribute {
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -674,23 +641,12 @@ open class QuickLayoutCollectionReusableView: UICollectionReusableView, HasBody,
         return attributes
     }
 
-    /// 标记宿主内容需要在后续 UIKit 布局周期更新。
-    open func setNeedsQuickLayout() {
-        setNeedsLayout()
-    }
-
-    /// 在宿主布局已失效时立即执行布局。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-    }
-
-
     /// 响应可能影响布局的 UIKit 环境变化。
     open func quickLayoutEnvironmentDidChange(
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 读取 UIKit 有效环境后，在宿主状态与容器作用域中测量内容。测量建议先按宿主各轴弹性解析。

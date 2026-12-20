@@ -51,7 +51,7 @@ struct GeometryReaderTests {
         #expect(b.frame == CGRect(x: 0, y: 0, width: 30, height: 20))
         let readerHost = a.superview
         host.frame.size.width = 360
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         await settle(host)
         #expect(a.frame.width == 180)
         #expect(a.superview === readerHost)
@@ -91,7 +91,7 @@ struct GeometryReaderTests {
         let reader = wide.superview
         #expect(reader != nil)
         useWide = false
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         await settle(host)
         #expect(wide.superview == nil)
         #expect(narrow.superview === reader)
@@ -116,7 +116,7 @@ struct GeometryReaderTests {
         #expect(children.allSatisfy { $0.superview === host })
         #expect(children.allSatisfy { $0.frame.size == CGSize(width: 120, height: 120) })
         let parents = children.map(\.superview)
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         await settle(host)
         #expect(children[0].superview === parents[0])
         #expect(children[1].superview === parents[1])
@@ -178,7 +178,7 @@ struct GeometryReaderTests {
         await settle(host)
         #expect(size == CGSize(width: 240, height: 10))
         explicit = true
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         await settle(host)
         #expect(size == CGSize(width: 240, height: 90))
     }
@@ -337,7 +337,7 @@ struct GeometryReaderTests {
         await settle(host)
         #expect(weakChild != nil)
         visible = false
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         await settle(host)
         #expect(weakChild == nil)
     }
@@ -474,7 +474,7 @@ struct GeometryReaderTests {
                                        CGRect(x: 110, y: 70, width: 100, height: 60)])
         host.semanticContentAttribute = .forceRightToLeft
         host.frame.size.width = 310
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         await settle(host)
         #expect(cells[0].frame == CGRect(x: 160, y: 0, width: 150, height: 60))
         #expect(cells[1].frame == CGRect(x: 0, y: 0, width: 150, height: 60))
@@ -529,7 +529,7 @@ struct GeometryReaderTests {
         host.frame.size.width = 320
         host.semanticContentAttribute = .forceRightToLeft
         nested.semanticContentAttribute = .forceRightToLeft
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         await settle(host)
         #expect(child.frame == CGRect(x: 160, y: 0, width: 160, height: 30))
         #expect(child.superview === nested)

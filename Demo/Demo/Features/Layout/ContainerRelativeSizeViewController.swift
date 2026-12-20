@@ -187,7 +187,7 @@ final class ContainerRelativeSizeViewController: LocalizedQuickLayoutHostingCont
         widthSlider.value = Float(widthFraction)
         previewStage.widthFraction = widthFraction
         updateWidthLabel()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func updatePresentation() {
@@ -203,7 +203,7 @@ final class ContainerRelativeSizeViewController: LocalizedQuickLayoutHostingCont
         codeLabel.text = selectedScenario.code
         previewView.configure(scenario: selectedScenario)
         updateWidthLabel()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func updateWidthLabel() {
@@ -226,7 +226,7 @@ final class ContainerRelativeSizeViewController: LocalizedQuickLayoutHostingCont
         }.joined(separator: "\n")
         guard metricsLabel.text != text else { return }
         metricsLabel.text = text
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     @objc private func widthChanged() { setWidthFraction(CGFloat(widthSlider.value)) }
@@ -242,7 +242,7 @@ final class ContainerRelativeSizeViewController: LocalizedQuickLayoutHostingCont
 private final class ContainerRelativeSizePreviewStage: QuickLayoutView {
     let preview: ContainerRelativeSizePreviewView
     var widthFraction: CGFloat = 1 {
-        didSet { setNeedsQuickLayout() }
+        didSet { setNeedsLayout() }
     }
 
     init(preview: ContainerRelativeSizePreviewView) {
@@ -300,7 +300,7 @@ final class ContainerRelativeSizePreviewView: QuickLayoutView {
         firstSample.text = Localization.text("containerRelativeSize.\(scenario.key).first")
         secondSample.text = scenario == .crossAxis ? nil
             : Localization.text("containerRelativeSize.\(scenario.key).second")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {

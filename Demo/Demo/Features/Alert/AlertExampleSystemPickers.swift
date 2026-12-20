@@ -143,7 +143,7 @@ final class AlertExampleLocation: QuickLayoutHostingController, UISearchBarDeleg
         annotation = pin
         selectionName = name
         status.text = pin.title
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
@@ -156,7 +156,7 @@ final class AlertExampleLocation: QuickLayoutHostingController, UISearchBarDeleg
         let operation = MKLocalSearch(request: request)
         pendingSearch = operation
         status.text = Localization.text("demo.alertExamples.map.searching")
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
         Task { @MainActor [weak self] in
             let response = try? await operation.start()
             guard let self, pendingSearch === operation else { return }
@@ -164,7 +164,7 @@ final class AlertExampleLocation: QuickLayoutHostingController, UISearchBarDeleg
             let places = response?.mapItems ?? []
             resultsButton.isHidden = places.isEmpty
             status.text = response == nil ? Localization.text("demo.alertExamples.map.searchUnavailable") : Localization.text("demo.alertExamples.map.found", places.count)
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
             resultsButton.menu = UIMenu(children: places.map { place in
                 UIAction(title: place.name ?? Localization.text("demo.alertExamples.map.location")) { [weak self] _ in
                     guard let self else { return }
@@ -184,7 +184,7 @@ final class AlertExampleLocation: QuickLayoutHostingController, UISearchBarDeleg
         case .authorizedAlways, .authorizedWhenInUse: locationManager.requestLocation()
         default:
             status.text = Localization.text("demo.alertExamples.map.denied")
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
         }
     }
 
@@ -202,7 +202,7 @@ final class AlertExampleLocation: QuickLayoutHostingController, UISearchBarDeleg
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
         status.text = Localization.text("demo.alertExamples.map.currentUnavailable")
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 
@@ -288,8 +288,8 @@ final class AlertExampleAttachments: QuickLayoutHostingController {
         addChild(next)
         if visible { next.beginAppearanceTransition(true, animated: false) }
         next.loadViewIfNeeded()
-        setNeedsQuickLayout()
-        quickLayoutIfNeeded()
+        viewIfLoaded?.setNeedsLayout()
+        viewIfLoaded?.layoutIfNeeded()
         next.didMove(toParent: self)
         if visible { next.endAppearanceTransition() }
         updateHeight(for: next)

@@ -141,8 +141,15 @@ final class VideoFeatureUITests: XCTestCase {
         let player = app.otherElements["video.player"].firstMatch
         let play = app.buttons["playback.play"].firstMatch
         let center = player.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        if !play.exists { center.tap() }
-        if play.label == "暂停" { play.tap() }
+        // 等本轮自动隐藏结束再唤起控制栏，避免在读取按钮文案与点击之间消失。
+        if play.waitForNonExistence(timeout: 6) {
+            // 仅播放中会自动隐藏。唤起后立即暂停，避免下一轮自动隐藏抢先完成。
+            center.tap()
+            play.tap()
+        } else if play.label == "暂停" {
+            play.tap()
+        }
+        XCTAssertEqual(play.label, "播放")
         let timeline = app.descendants(matching: .any)["playback.progress"].firstMatch
         timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         play.tap()

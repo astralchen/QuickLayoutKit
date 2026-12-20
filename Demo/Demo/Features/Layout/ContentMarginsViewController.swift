@@ -183,9 +183,9 @@ final class ContentMarginsViewController: LocalizedQuickLayoutHostingController 
             $0.setNeedsLayout()
         }
         contentRows.forEach {
-            $0.setNeedsQuickLayout()
+            $0.setNeedsLayout()
         }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {
@@ -356,7 +356,7 @@ final class ContentMarginsViewController: LocalizedQuickLayoutHostingController 
         previewScrollView.setContentOffset(.zero, animated: false)
         shouldFlashIndicators = true
         updateScenarioPresentation()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func updateScenarioPresentation() {
@@ -391,7 +391,7 @@ final class ContentMarginsViewController: LocalizedQuickLayoutHostingController 
         """
         guard metricsLabel.text != text else { return }
         metricsLabel.text = text
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func format(_ insets: UIEdgeInsets) -> String {

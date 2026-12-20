@@ -13,12 +13,20 @@ import UIKit
 /// 包裹公屏文本框并提供圆角背景的输入容器。
 final class RoomMessageInputView: QuickLayoutView {
 
+    /// 按正文高度增长到五行，保留 UITextView 显示末行光标所需的完整高度。
+    private final class MessageField: QuickLayoutTextField {
+        override func sizeThatFits(_ size: CGSize) -> CGSize {
+            let fitted = super.sizeThatFits(size)
+            return CGSize(width: fitted.width, height: min(fitted.height, naturalHeight(forLineCount: 5)))
+        }
+    }
+
     /// 组件布局允许的最小高度，单位为点。
     private static let minimumHeight: CGFloat = 35
     private static let verticalPadding: CGFloat = 6
 
     /// 接收公屏消息输入的文本框。
-    let textField = QuickLayoutTextField().lineLimit(5)
+    let textField: QuickLayoutTextField = MessageField()
     let clearButton = UIButton(type: .system)
 
     /// 使用指定初始矩形创建视图并配置初始外观。
@@ -66,6 +74,7 @@ final class RoomMessageInputView: QuickLayoutView {
         clipsToBounds = true
         textField.textContainer.lineFragmentPadding = 0
         textField.textContainerInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+        textField.scrollsWhenHeightConstrained = true
         clearButton.setImage(UIImage(systemName: "xmark.circle.fill"), for: .normal)
         clearButton.tintColor = .secondaryLabel
         clearButton.accessibilityIdentifier = "liveRoom.message.clear"
@@ -310,7 +319,7 @@ final class RoomActionBarView: QuickLayoutView, UITextViewDelegate {
         guard !isShowingMessageComposer else { return }
         isShowingMessageComposer = true
         updateComposerAppearance()
-        setNeedsQuickLayout()
+        setNeedsLayout()
         layoutIfNeeded()
 
         messageTextField.becomeFirstResponder()
@@ -350,7 +359,7 @@ final class RoomActionBarView: QuickLayoutView, UITextViewDelegate {
         messageTextField.resignFirstResponder()
         isShowingMessageComposer = false
         updateComposerAppearance()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 响应键盘发送动作，提交当前消息。
@@ -373,8 +382,8 @@ final class RoomActionBarView: QuickLayoutView, UITextViewDelegate {
         let hideClear = messageTextField.text.isEmpty
         if clearButton.isHidden != hideClear {
             clearButton.isHidden = hideClear
-            messageInputView.setNeedsQuickLayout()
-            setNeedsQuickLayout()
+            messageInputView.setNeedsLayout()
+            setNeedsLayout()
         }
         sendButton.isEnabled = !normalizedMessageText.isEmpty
     }

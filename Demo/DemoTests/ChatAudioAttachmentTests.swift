@@ -266,7 +266,7 @@ struct ChatAudioAttachmentTests {
     @available(iOS 26.0, *)
     private func layout(_ composer: ComposerView) {
         composer.frame.size.height = composer.intrinsicContentSize.height
-        composer.setNeedsQuickLayout()
+        composer.setNeedsLayout()
         composer.layoutIfNeeded()
         composer.frame.size.height = composer.intrinsicContentSize.height
         composer.layoutIfNeeded()

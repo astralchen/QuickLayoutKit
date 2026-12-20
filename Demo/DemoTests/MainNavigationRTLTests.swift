@@ -28,6 +28,7 @@ struct MainNavigationRTLTests {
                 field.isSecureTextEntry = kind == "secure"
                 field.autocorrectionType = .no
             }
+            let keyboard = TestKeyboard()
             let input = view as! any UITextInput
             view.becomeFirstResponder()
             try #require(await waitForCondition { view.isFirstResponder })
@@ -66,6 +67,7 @@ struct MainNavigationRTLTests {
             view.resignFirstResponder()
             view.becomeFirstResponder()
             #expect(view.isFirstResponder)
+            await keyboard.dismiss(in: window)
         }
     }
 
@@ -80,6 +82,7 @@ struct MainNavigationRTLTests {
                 Localization.unregister(window: window)
                 window.isHidden = true
             }
+            let keyboard = TestKeyboard()
             let fields = controller.view.allSubviews(of: UITextField.self)
             let notes = controller.view.allSubviews(of: UITextView.self).filter(\.isEditable)
             try #require(!fields.isEmpty)
@@ -96,9 +99,9 @@ struct MainNavigationRTLTests {
                     field.insertText("uu天123")
                     #expect(field.isFirstResponder)
                     #expect(field.text == "uu天123")
-                    field.resignFirstResponder()
                 }
             }
+            await keyboard.dismiss(in: window)
         }
     }
 
@@ -114,6 +117,7 @@ struct MainNavigationRTLTests {
             Localization.unregister(window: window)
             Localization.setLocale(identifier: "zh-Hans")
         }
+        let keyboard = TestKeyboard()
         view.becomeFirstResponder()
         try #require(await waitForCondition { view.isFirstResponder })
         let undo = try #require(view.undoManager)
@@ -125,13 +129,14 @@ struct MainNavigationRTLTests {
         undo.undo()
         #expect(view.text.isEmpty)
         #expect(view.isFirstResponder)
+        await keyboard.dismiss(in: window)
     }
 
     @Test func searchKeepsNaturalWritingOrderAcrossLanguageChanges() async throws {
         Localization.setLocale(identifier: "ar")
         let main = MainViewController()
         let navigation = UINavigationController(rootViewController: main)
-        let window = try makeVisibleTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
+        let window = try await makeAppearedTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
         window.makeKeyAndVisible()
         Localization.register(window: window)
         let search = try #require(main.navigationItem.searchController)
@@ -142,6 +147,7 @@ struct MainNavigationRTLTests {
             window.isHidden = true
             Localization.setLocale(identifier: "en")
         }
+        let keyboard = TestKeyboard()
         search.isActive = true
         #expect(await waitForCondition { field.window != nil })
         field.becomeFirstResponder()
@@ -182,6 +188,9 @@ struct MainNavigationRTLTests {
             #expect(field.isFirstResponder)
             #expect(field.textAlignment == .natural)
         }
+        await keyboard.dismiss(in: window)
+        UIView.performWithoutAnimation { search.isActive = false }
+        #expect(await waitForCondition { navigation.presentedViewController == nil && !field.isFirstResponder })
     }
 
     @Test(arguments: ["zh-Hans", "ar"])

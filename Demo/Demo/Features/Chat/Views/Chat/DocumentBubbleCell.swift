@@ -63,7 +63,8 @@ final class DocumentBubbleCell: QuickLayoutCollectionViewCell {
         deliveryLabel.textColor = .secondaryLabel
         card.preferredSizeDidChange = { [weak self] in
             guard let self else { return }
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
             var ancestor = superview
             while let view = ancestor {
                 if let collection = view as? UICollectionView {
@@ -89,7 +90,8 @@ final class DocumentBubbleCell: QuickLayoutCollectionViewCell {
         card.open = { [weak self] in self?.open?(attachment) }
         deliveryStatusView.configure(message)
         deliveryLabel.text = message.deliveryText
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
     /// 为复用清理 `DocumentBubbleCell` 的内容与临时状态。
     override func prepareForReuse() {
@@ -104,6 +106,7 @@ final class DocumentBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.retryRequested = nil
         deliveryLabel.text = nil
         saveButton.configure(.hidden, isMedia: false)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

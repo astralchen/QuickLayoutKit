@@ -587,7 +587,7 @@ private final class FrameLabAlignmentButton: UIButton {
 /// 将页面提供的宽度比例应用到可用容器宽度，保持预览在舞台中居中。
 private final class FrameLabPreviewStage: QuickLayoutView {
     let preview: FrameLabPreviewView
-    var widthFraction: CGFloat = 1 { didSet { setNeedsQuickLayout() } }
+    var widthFraction: CGFloat = 1 { didSet { setNeedsLayout() } }
 
     init(preview: FrameLabPreviewView) {
         self.preview = preview
@@ -740,14 +740,14 @@ private final class FrameLabComponentPreview: QuickLayoutView {
     navigation.onSelect = { [weak navigation, weak host] in
         scenario = $0
         navigation?.update(scenario: scenario)
-        host?.setNeedsQuickLayout()
+        host?.setNeedsLayout()
     }
     navigation.onMove = { [weak navigation, weak host] delta in
         let index = FrameLabScenario.allCases.firstIndex(of: scenario)! + delta
         guard FrameLabScenario.allCases.indices.contains(index) else { return }
         scenario = FrameLabScenario.allCases[index]
         navigation?.update(scenario: scenario)
-        host?.setNeedsQuickLayout()
+        host?.setNeedsLayout()
     }
     return host
 }
@@ -760,7 +760,7 @@ private final class FrameLabComponentPreview: QuickLayoutView {
     preview.updateContainer(state: state)
     let host = FrameLabComponentPreview { _, _ in preview.layout(height: state.containerHeight) }
     preview.onMeasured = { [weak preview, weak host] in
-        if preview?.updateMetrics(scenario: state.scenario) == true { host?.setNeedsQuickLayout() }
+        if preview?.updateMetrics(scenario: state.scenario) == true { host?.setNeedsLayout() }
     }
     return host
 }
@@ -779,7 +779,7 @@ private final class FrameLabComponentPreview: QuickLayoutView {
     options.onSelectAlignment = { [weak options, weak host] in
         state.alignmentIndex = $0
         options?.update(state: state)
-        host?.setNeedsQuickLayout()
+        host?.setNeedsLayout()
     }
     return host
 }
@@ -795,7 +795,7 @@ private final class FrameLabComponentPreview: QuickLayoutView {
     options.onSelectOption = { [weak options, weak host] in
         state.option = $0
         options?.update(state: state)
-        host?.setNeedsQuickLayout()
+        host?.setNeedsLayout()
     }
     return host
 }
@@ -821,18 +821,18 @@ private final class FrameLabComponentPreview: QuickLayoutView {
     parameters.onWidthChange = { [weak parameters, weak host] in
         state.widthFraction = ($0 * 100).rounded() / 100
         parameters?.updateContainer(widthFraction: state.widthFraction, height: state.containerHeight)
-        host?.setNeedsQuickLayout()
+        host?.setNeedsLayout()
     }
     parameters.onHeightChange = { [weak parameters, weak host] in
         state.containerHeight = $0.rounded()
         parameters?.updateContainer(widthFraction: state.widthFraction, height: state.containerHeight)
-        host?.setNeedsQuickLayout()
+        host?.setNeedsLayout()
     }
     parameters.onStretchChange = { state.stretchesContent = $0 }
     parameters.onToggleMore = { [weak parameters, weak host] in
         expanded.toggle()
         parameters?.updateMore(supportsStretching: true, expanded: expanded)
-        host?.setNeedsQuickLayout()
+        host?.setNeedsLayout()
     }
     return host
 }

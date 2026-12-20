@@ -62,13 +62,13 @@ final class RechargeBalanceCardView: QuickLayoutView {
         captionLabel.text = caption
         valueLabel.text = balance
         requirementLabel.text = requirement
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 更新余额数字文案并使相关布局重新测量。
     func updateBalance(_ text: String) {
         valueLabel.text = text
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

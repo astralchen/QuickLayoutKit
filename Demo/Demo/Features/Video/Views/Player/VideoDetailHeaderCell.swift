@@ -11,7 +11,8 @@ final class VideoDetailHeaderCell: QuickLayoutCollectionViewCell {
 
     func display(_ header: UIView) {
         self.header = header
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     override var body: Layout {

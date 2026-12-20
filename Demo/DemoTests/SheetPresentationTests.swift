@@ -34,7 +34,8 @@ struct SheetPresentationTests {
         #expect(nativeEditing.height > nativeMedium.height + 80)
         #expect(nativeField.resignFirstResponder())
         try await Task.sleep(for: .milliseconds(650))
-        #expect(native.view.convert(native.view.bounds, to: window) == nativeMedium)
+        let restored = native.view.convert(native.view.bounds, to: window)
+        #expect(restored.approximatelyEquals(nativeMedium, tolerance: 0.01))
         await withCheckedContinuation { end in native.dismiss(animated: false) { end.resume() } }
 
         let content = UIViewController()

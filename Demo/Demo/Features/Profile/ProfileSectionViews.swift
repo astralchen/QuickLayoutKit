@@ -69,7 +69,7 @@ final class ProfileHeroView: ProfileSectionView {
         roleLabel.text = role
         locationLabel.text = location
         availabilityLabel.text = availability
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -198,7 +198,7 @@ final class ProfileStatsView: ProfileSectionView {
         projectsView.configure(projects)
         followersView.configure(followers)
         responseView.configure(response)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -242,7 +242,7 @@ private final class ProfileStatView: ProfileCardView {
     func configure(_ content: ProfileStatContent) {
         valueLabel.text = content.value
         titleLabel.text = content.title
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -287,7 +287,7 @@ final class ProfileAboutView: ProfileCardView {
     func configure(title: String, body: String) {
         titleLabel.text = title
         bodyLabel.text = body
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -329,7 +329,7 @@ final class ProfileActivityView: ProfileCardView {
         sectionTitleLabel.text = sectionTitle
         titleLabel.text = title
         detailLabel.text = detail
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -392,7 +392,7 @@ final class ProfileSkillsView: ProfileCardView {
     func configure(title: String, skills: [String]) {
         titleLabel.text = title
         skillCloudView.configure(titles: skills)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -428,7 +428,7 @@ final class ProfileActionsView: ProfileSectionView {
     func configure(messageTitle: String, portfolioTitle: String) {
         updateTitle(messageTitle, for: messageButton)
         updateTitle(portfolioTitle, for: portfolioButton)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -483,7 +483,7 @@ private final class ProfileSkillCloudView: ProfileSectionView {
         zip(chipViews, titles).forEach { chipView, title in
             chipView.configure(title: title)
         }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -530,7 +530,7 @@ private final class ProfileChipView: ProfileSectionView {
 
     func configure(title: String) {
         titleLabel.text = title
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

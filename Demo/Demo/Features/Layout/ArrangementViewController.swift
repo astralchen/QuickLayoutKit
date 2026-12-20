@@ -161,7 +161,7 @@ final class ArrangementViewController: LocalizedQuickLayoutHostingController {
                 poseLabel.attributedText = nil
             }
             poseLabel.accessibilityLabel = summary
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
         }
     }
 
@@ -177,7 +177,7 @@ final class ArrangementViewController: LocalizedQuickLayoutHostingController {
         previewHeight = heightInPoints
         heightLabel.text = title
         heightControl.accessibilityValue = height
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     @objc private func updateExample() {
@@ -190,7 +190,7 @@ final class ArrangementViewController: LocalizedQuickLayoutHostingController {
             }
         })
         preview.example = example
-        preview.setNeedsQuickLayout()
+        preview.setNeedsLayout()
         #if compiler(>=6.4)
         if #available(iOS 27.1, *), engine.selectedSegmentIndex == 1 {
             reference = makeArrangementReference(example, direction: view.effectiveUserInterfaceLayoutDirection)
@@ -201,6 +201,6 @@ final class ArrangementViewController: LocalizedQuickLayoutHostingController {
         explanation.text = Localization.text("arrangement.\(example.rawValue).detail")
         code.text = example.code(swiftUI: reference != nil)
         resizePreview()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }

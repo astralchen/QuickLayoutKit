@@ -60,15 +60,45 @@ final class FloatingWindowOverlay: UIView {
     private weak var sourceWindow: UIWindow?
     private var keyboardContext: QuickLayoutKeyboardContext?
     private var previousKeyboardFrame = CGRect.null
-    private let keyboardTrackingView = UIView()
+    private weak var keyboardTracker: KeyboardTracker?
+
+    /// 在输入焦点所在的业务窗口跟踪浮动键盘，避免布局指南随覆盖视图迁移并持有停靠窗口。
+    private final class KeyboardTracker: UIView {
+        weak var overlay: FloatingWindowOverlay?
+
+        init(window: UIWindow, overlay: FloatingWindowOverlay) {
+            self.overlay = overlay
+            super.init(frame: window.bounds)
+            autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            isUserInteractionEnabled = false
+            isHidden = true
+            let guide = keyboardLayoutGuide
+            guide.followsUndockedKeyboard = true
+            if #available(iOS 17.0, *) { guide.usesBottomSafeArea = false }
+            let marker = UIView()
+            marker.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(marker)
+            NSLayoutConstraint.activate([
+                marker.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+                marker.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+                marker.topAnchor.constraint(equalTo: guide.topAnchor),
+                marker.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+            ])
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            overlay?.setNeedsLayout()
+        }
+    }
 
     init(sourceWindow: UIWindow) {
         self.sourceWindow = sourceWindow
         super.init(frame: .zero)
-        keyboardLayoutGuide.followsUndockedKeyboard = true
-        if #available(iOS 17.0, *) { keyboardLayoutGuide.usesBottomSafeArea = false }
-        keyboardTrackingView.translatesAutoresizingMaskIntoConstraints = false
-        keyboardTrackingView.isHidden = true
+        // 首次挂载就需要安全区，包括尚未开始键盘跟踪的窗口。
+        _ = safeAreaLayoutGuide
         for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardDidChangeFrameNotification,
                      UIResponder.keyboardWillHideNotification, UIResponder.keyboardDidHideNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: name, object: nil)
@@ -101,9 +131,11 @@ final class FloatingWindowOverlay: UIView {
         // 只有明确收起时才忽略浮窗布局指南里暂存的键盘位置。
         if keyboardContext?.event == .willHide { return .null }
         // 拖动期间布局指南逐帧更新，通知只提供起止位置。
-        let guide = keyboardLayoutGuide.layoutFrame
-        if !guide.isEmpty, guide.width < bounds.width - 1, guide.minY < safeAreaLayoutGuide.layoutFrame.maxY {
-            return bounds.intersection(guide)
+        if let tracker = keyboardTracker {
+            let guide = convert(tracker.keyboardLayoutGuide.layoutFrame, from: tracker)
+            if !guide.isEmpty, guide.width < bounds.width - 1, guide.minY < safeAreaLayoutGuide.layoutFrame.maxY {
+                return bounds.intersection(guide)
+            }
         }
         if let keyboardContext { return keyboardContext.resolved(in: self).intersection }
         // 创建浮窗时键盘可能已经显示；输入焦点仍在原业务窗口。
@@ -134,16 +166,14 @@ final class FloatingWindowOverlay: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, keyboardTrackingView.superview == nil {
-            // 让键盘的移动触发覆盖视图布局，包括键盘尺寸不变的水平拖动。
-            insertSubview(keyboardTrackingView, at: 0)
-            let guide = keyboardLayoutGuide
-            NSLayoutConstraint.activate([
-                keyboardTrackingView.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-                keyboardTrackingView.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-                keyboardTrackingView.topAnchor.constraint(equalTo: guide.topAnchor),
-                keyboardTrackingView.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
-            ])
+        if window == nil {
+            keyboardTracker?.removeFromSuperview()
+            keyboardTracker = nil
+        } else if traitCollection.userInterfaceIdiom == .pad, keyboardTracker == nil,
+                  let sourceWindow, !sourceWindow.isHidden {
+            let tracker = KeyboardTracker(window: sourceWindow, overlay: self)
+            sourceWindow.addSubview(tracker)
+            keyboardTracker = tracker
         }
         setNeedsUpdateConstraints()
         setNeedsLayout()
@@ -179,7 +209,7 @@ final class FloatingWindowOverlay: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let safeBounds = safeAreaLayoutGuide.layoutFrame.insetBy(dx: 4, dy: 4)
+        let safeBounds = bounds.inset(by: safeAreaInsets).insetBy(dx: 4, dy: 4)
         let keyboard = keyboardFrame
         let needsDragArea = bounds != previousBounds || reservedRegionsChanged || keyboard != previousKeyboardFrame
         guard needsDragArea || dockingArea.bounds != safeBounds || needsContentMeasurement else { return }

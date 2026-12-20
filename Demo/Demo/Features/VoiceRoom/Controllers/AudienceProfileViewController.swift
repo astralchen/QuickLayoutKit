@@ -99,7 +99,7 @@ final class AudienceProfileViewController:
         _ direction: UIUserInterfaceLayoutDirection
     ) {
         super.reloadLayoutDirection(direction)
-        profileView.setNeedsQuickLayout()
+        profileView.setNeedsLayout()
     }
 
     /// 描述此组件当前内容和布局关系的 QuickLayout 布局。

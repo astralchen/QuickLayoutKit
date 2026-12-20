@@ -95,7 +95,7 @@ final class ContactTitleView: QuickLayoutView {
         subtitleLabel.text = subtitle
         accessibilityLabel = "\(name), \(subtitle)"
         invalidateIntrinsicContentSize()
-        setNeedsQuickLayout()
+        setNeedsLayout()
         superview?.setNeedsLayout()
     }
 

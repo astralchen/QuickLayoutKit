@@ -53,7 +53,7 @@ final class RechargeFooterView: QuickLayoutView {
     func setStatus(_ text: String?, color: UIColor) {
         statusLabel.text = text
         statusLabel.textColor = color
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 设置充值按钮的显示标题和统一样式。
@@ -75,7 +75,7 @@ final class RechargeFooterView: QuickLayoutView {
                 trailing: 20
             )
         )
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

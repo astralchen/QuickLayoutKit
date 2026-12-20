@@ -9,7 +9,7 @@ final class RoomPKDecorationView: QuickLayoutView {
     var sizeClass = SeatSizeClass.regular {
         didSet {
             guard sizeClass != oldValue else { return }
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
     /// 标示 PK 本房区域的标签。
@@ -54,7 +54,7 @@ final class RoomPKDecorationView: QuickLayoutView {
     func reloadLocalizedContent() {
         currentLabel.text = Localization.text("liveRoom.pk.current")
         opponentLabel.text = Localization.text("liveRoom.pk.opponent")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 描述此组件当前内容和布局关系的 QuickLayout 布局。

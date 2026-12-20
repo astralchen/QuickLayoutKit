@@ -175,7 +175,7 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
         let requiresAnchor = engine.selectedSegmentIndex == 1 && traitCollection.userInterfaceIdiom == .pad
         anchor.setEnabled(!requiresAnchor, forSegmentAt: 0)
         if requiresAnchor { anchor.selectedSegmentIndex = 1 }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func renderExamples() {
@@ -631,12 +631,12 @@ final class AlertExamplesViewController: LocalizedQuickLayoutHostingController {
     private func report(_ message: String) {
         hasResult = true
         result.text = message
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func showMeasurements(_ value: String) {
         measurements.text = value
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
         print("ALERT_LAYOUT \(value.replacingOccurrences(of: "\n", with: " | "))")
     }
 

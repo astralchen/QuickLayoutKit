@@ -15,7 +15,7 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
 
     let imageScrollView = UIScrollView()
     let imageView = UIImageView()
-    let playerLayer = AVPlayerLayer()
+    var playerLayer: AVPlayerLayer { videoSurface.playerLayer }
     private(set) var livePhotoPlayer: AttachmentLivePhotoPlayer?
     private var livePhotoMode: LivePhotoPlaybackMode = .live
     var photoGeometryDidChange: (() -> Void)?
@@ -25,8 +25,12 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
         guard imageSize.width > 0, imageSize.height > 0 else { return bounds }
         return AVMakeRect(aspectRatio: imageSize, insideRect: bounds)
     }
-    /// 布局引擎放置视频画布；AVPlayerLayer 只同步其本地 bounds。
-    private let videoSurface = UIView()
+    /// 播放图层随画布一起布局，避免翻页时 Cell 先于 contentView 布局而保留零尺寸。
+    private final class VideoSurface: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+    private let videoSurface = VideoSurface()
 
     /// 常规内容由 QuickLayout 放置，缩放图像保留 UIScrollView 的坐标语义。
     override var body: Layout {
@@ -96,7 +100,6 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
         imageScrollView.addSubview(imageView)
         playerLayer.videoGravity = .resizeAspect
         videoSurface.isUserInteractionEnabled = false
-        videoSurface.layer.addSublayer(playerLayer)
         messageLabel.font = .preferredFont(forTextStyle: .body)
         messageLabel.adjustsFontForContentSizeCategory = true
         messageLabel.textColor = .white
@@ -239,11 +242,6 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
         livePhotoPlayer?.view.frame = imageView.bounds
         livePhotoPlayer?.effect.view.frame = imageView.bounds
         photoGeometryDidChange?()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        playerLayer.frame = videoSurface.bounds
-        CATransaction.commit()
-
     }
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
     func scrollViewDidZoom(_ scrollView: UIScrollView) {

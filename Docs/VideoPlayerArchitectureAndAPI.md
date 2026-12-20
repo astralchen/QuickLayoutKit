@@ -135,6 +135,8 @@ public final class VideoPlayerSession {
 
 页面内、全屏和画中画共用同一份 `VideoPlaybackSnapshot` 快照。`playbackState` 描述媒体当前所处的七种状态之一，`intent` 记录用户想播放还是暂停。`isBuffering` 是只读计算属性，仅在 `playbackState` 为 `.buffering` 时返回 `true`。例如，缓冲时意图仍为 `.play`，实际速率为零，界面显示等待提示并允许用户点「暂停」。
 
+默认控制栏和拖动预览统一显示“已播时间 / 总时长”。总时长未知时显示 `--:-- / --:--`，预留完整的分秒宽度，旁白读出“时长未知”。取得时长后显示 `01:05 / 12:30` 这样的时间，满一小时的影片两侧都显示小时，如 `0:01:05 / 1:02:03`。
+
 | `PlayerPlaybackState` | 进入条件 | 默认控件与反馈 |
 |---|---|---|
 | `.idle` 空闲 | 尚未加载，或已执行 `stop()`，此时 `item == nil` | 隐藏时间轴，播放按钮不可用。 |

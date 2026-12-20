@@ -95,7 +95,8 @@ final class TextBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.configure(message)
         deliveryLabel.text = message.deliveryText
         deliveryLabel.accessibilityLabel = message.deliveryText
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 为复用清理 `TextBubbleCell` 的内容与临时状态。
@@ -108,6 +109,7 @@ final class TextBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.retryRequested = nil
         deliveryLabel.text = nil
         deliveryLabel.accessibilityLabel = nil
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

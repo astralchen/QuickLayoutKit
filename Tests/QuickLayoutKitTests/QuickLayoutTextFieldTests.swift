@@ -11,6 +11,31 @@ struct QuickLayoutTextFieldTests {
         return view
     }
 
+    @Test func visibleHeightChangesReachNestedHostsAndStopAtLineLimit() {
+        let field = editor().lineLimit(2)
+        let inner = QuickLayoutView { field.frame(width: 240) }
+        let host = QuickLayoutHostingController(sizingOptions: [.preferredContentSize, .intrinsicContentSize]) {
+            inner.fixedSize(axis: .vertical)
+        }
+        host.view.frame = CGRect(x: 0, y: 0, width: 240, height: 300)
+        host.view.layoutIfNeeded()
+        let initial = host.view.intrinsicContentSize.height
+        field.text = "one\ntwo"
+        host.view.layoutIfNeeded()
+        let expanded = host.view.intrinsicContentSize.height
+        #expect(expanded > initial)
+        #expect(host.preferredContentSize.height == expanded)
+        #expect(inner.bounds.height == expanded)
+        field.text = "one\ntwo\nthree"
+        host.view.layoutIfNeeded()
+        #expect(host.preferredContentSize.height == expanded)
+        #expect(field.isScrollEnabled)
+        field.text = ""
+        host.view.layoutIfNeeded()
+        #expect(host.preferredContentSize.height == initial)
+        #expect(inner.bounds.height == initial)
+    }
+
     @Test func quickLayoutMeasuresAtProposedWidthBeforePlacement() {
         let field = editor(width: 0).lineLimit(3)
         field.text = String(repeating: "word ", count: 10)

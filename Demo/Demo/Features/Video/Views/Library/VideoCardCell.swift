@@ -24,7 +24,8 @@ final class VideoCardCell: QuickLayoutCollectionViewCell {
         accessibilityLabel = [video.title, video.category, video.duration].joined(separator: ", ")
         accessibilityIdentifier = "video.card." + video.id
         card.configure(video: video, resume: resume)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     override var body: Layout {

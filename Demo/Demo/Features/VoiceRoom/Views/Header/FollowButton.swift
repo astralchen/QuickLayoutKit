@@ -82,7 +82,10 @@ final class FollowButton: MinimumHitTargetButton {
         accessibilityTraits = isFollowing ? [.button, .selected] : .button
         if isRequesting { accessibilityTraits.insert(.notEnabled) }
         isEnabled = !isRequesting
-        if textChanged { setNeedsQuickLayout() }
+        if textChanged {
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
 
         let animated = previous != nil && previous != next && !textChanged
             && window != nil && UIView.areAnimationsEnabled
@@ -207,7 +210,8 @@ final class FollowButton: MinimumHitTargetButton {
         )
         followLabel.font = font
         followedLabel.font = font
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     private func configureViews() {

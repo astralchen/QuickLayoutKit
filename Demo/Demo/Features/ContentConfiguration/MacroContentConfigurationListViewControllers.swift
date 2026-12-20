@@ -5,6 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import AppLocalization
 import QuickLayout
 import UIKit
 
@@ -30,7 +31,7 @@ struct CardItem: Hashable, Identifiable {
 }
 
 /// Self-sizing `UITableView` rows using `CardContentConfiguration` on a generic `UITableViewCell`.
-final class MacroContentConfigurationTableViewController: UITableViewController {
+final class MacroContentConfigurationTableViewController: UITableViewController, UIKitLocalizationApplying {
 
     private static let reuseIdentifier = "CardCell"
 
@@ -38,11 +39,16 @@ final class MacroContentConfigurationTableViewController: UITableViewController 
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        applyLocalization(Localization.currentUIKitUpdate)
         // A plain UITableViewCell is enough. The cell does not adopt @QuickLayout.
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.reuseIdentifier)
         // Default values, shown for clarity: rows are sized by the content view.
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 60
+    }
+
+    func applyLocalization(_ update: LocalizationUpdate) {
+        title = Localization.text(MainRoute.macroTableContentConfiguration.titleKey)
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -65,7 +71,7 @@ final class MacroContentConfigurationTableViewController: UITableViewController 
 
 /// Self-sizing `UICollectionView` items using the same `CardContentConfiguration`
 /// on a generic `UICollectionViewCell` with an estimated-height compositional layout.
-final class MacroContentConfigurationCollectionViewController: UIViewController, UICollectionViewDelegate {
+final class MacroContentConfigurationCollectionViewController: UIViewController, UICollectionViewDelegate, UIKitLocalizationApplying {
 
     private var items = Dictionary(uniqueKeysWithValues: CardItem.samples.map { ($0.id, $0) })
     private var dataSource: UICollectionViewDiffableDataSource<Int, CardItem.ID>?
@@ -93,6 +99,7 @@ final class MacroContentConfigurationCollectionViewController: UIViewController,
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        applyLocalization(Localization.currentUIKitUpdate)
         // A plain UICollectionViewCell is enough. The cell does not adopt @QuickLayout.
         let registration = UICollectionView.CellRegistration<UICollectionViewCell, CardItem> { cell, _, item in
             cell.contentConfiguration = item.contentConfiguration
@@ -109,6 +116,10 @@ final class MacroContentConfigurationCollectionViewController: UIViewController,
         snapshot.appendSections([0])
         snapshot.appendItems(CardItem.samples.map(\.id))
         dataSource?.apply(snapshot, animatingDifferences: false)
+    }
+
+    func applyLocalization(_ update: LocalizationUpdate) {
+        title = Localization.text(MainRoute.macroCollectionContentConfiguration.titleKey)
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
