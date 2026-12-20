@@ -363,11 +363,9 @@ final class RoomFloatingWindowUITests: XCTestCase {
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
         let originalCard = card.frame
         let handle = app.buttons["floatingWindow.reveal"]
-        if scenario != .card {
-            // 主动贴边，避免视频播放结束时自动展开临时把手。
-            dragToEdge(card, in: window, onLeft: onLeft)
-            XCTAssertTrue(handle.waitForExistence(timeout: 5))
-        }
+        // 主动贴边，避免视频续播到片尾时自动展开临时把手。
+        dragToEdge(card, in: window, onLeft: onLeft)
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
         app.cells["video.card.sintel"].firstMatch.tap()
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
         if scenario == .card { handle.tap() }
@@ -602,9 +600,15 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let app = enterRoom()
         collapseToFloatingWindow(app)
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
-        app.cells["video.card.sintel"].firstMatch.tap()
+        // 先由用户手势贴边，让把手在播放结束后的窗口缩放期间也保持可见。
+        let restore = app.buttons["floatingWindow.restore"]
+        let dock = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
+        dragToEdge(restore, in: dock, onLeft: true)
         let handle = app.buttons["floatingWindow.reveal"]
-        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        app.cells["video.card.sintel"].firstMatch.tap()
+        XCTAssertTrue(app.segmentedControls["video.sections"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(handle.isHittable)
         let window = app.windows.containing(.segmentedControl, identifier: "video.sections").firstMatch
         let original = window.frame
         XCTAssertFalse(original.isEmpty)
@@ -625,7 +629,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(window.frame.contains(handle.frame))
         XCTAssertTrue(handle.isHittable)
         handle.tap()
-        let restore = app.buttons["floatingWindow.restore"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
         XCTAssertTrue(window.frame.contains(restore.frame))
         resize(to: CGPoint(x: original.maxX - 8, y: original.maxY - 8))
         restore.tap()

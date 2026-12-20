@@ -66,16 +66,16 @@ final class FloatingWindowOverlay: UIView {
     private final class KeyboardTracker: UIView {
         weak var overlay: FloatingWindowOverlay?
 
-        init(window: UIWindow, overlay: FloatingWindowOverlay) {
+        init(host: UIView, overlay: FloatingWindowOverlay) {
             self.overlay = overlay
-            super.init(frame: window.bounds)
+            super.init(frame: host.bounds)
             autoresizingMask = [.flexibleWidth, .flexibleHeight]
             isUserInteractionEnabled = false
-            isHidden = true
             let guide = keyboardLayoutGuide
             guide.followsUndockedKeyboard = true
             if #available(iOS 17.0, *) { guide.usesBottomSafeArea = false }
             let marker = UIView()
+            marker.isHidden = true
             marker.translatesAutoresizingMaskIntoConstraints = false
             addSubview(marker)
             NSLayoutConstraint.activate([
@@ -115,6 +115,7 @@ final class FloatingWindowOverlay: UIView {
         guard let context = parsed ?? (notification.name == UIResponder.keyboardWillHideNotification ? .hidden : nil) else { return }
         keyboardContext = context
         guard window != nil else { return }
+        updateKeyboardTracker()
         setNeedsLayout()
         if context.event == .didChangeFrame {
             layoutIfNeeded()
@@ -169,14 +170,30 @@ final class FloatingWindowOverlay: UIView {
         if window == nil {
             keyboardTracker?.removeFromSuperview()
             keyboardTracker = nil
-        } else if traitCollection.userInterfaceIdiom == .pad, keyboardTracker == nil,
-                  let sourceWindow, !sourceWindow.isHidden {
-            let tracker = KeyboardTracker(window: sourceWindow, overlay: self)
-            sourceWindow.addSubview(tracker)
-            keyboardTracker = tracker
+        } else {
+            updateKeyboardTracker()
         }
         setNeedsUpdateConstraints()
         setNeedsLayout()
+    }
+
+    /// 弹层出现后，底层页面的键盘布局指南可能不再更新。跟随最上层的呈现容器，
+    /// 在键盘显示、移动或收起时重新确认容器，避免把指南挂到独立的停靠窗口上。
+    private func updateKeyboardTracker() {
+        guard traitCollection.userInterfaceIdiom == .pad, let sourceWindow, !sourceWindow.isHidden else { return }
+        var host: UIView = sourceWindow
+        var page = sourceWindow.rootViewController
+        while let presented = page?.presentedViewController, !presented.isBeingDismissed {
+            if let container = presented.presentationController?.containerView, container.window === sourceWindow {
+                host = container
+            }
+            page = presented
+        }
+        guard keyboardTracker?.superview !== host else { return }
+        keyboardTracker?.removeFromSuperview()
+        let tracker = KeyboardTracker(host: host, overlay: self)
+        host.addSubview(tracker)
+        keyboardTracker = tracker
     }
 
     override func updateConstraints() {

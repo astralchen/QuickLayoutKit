@@ -105,6 +105,32 @@ struct FloatingWindowControllerTests {
         #expect(await waitForCondition { dock == nil })
     }
 
+    @Test func closingVisibleDockReleasesWindow() async throws {
+        let page = UIViewController()
+        let window = try await makeAppearedTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let floating = FloatingWindowController(window: window, usesSeparateWindow: true)
+        let content = UIView()
+        weak var dock: FloatingCardWindow?
+        let probe = TestAppearanceProbe()
+        try autoreleasepool {
+            try #require(floating.collapse(page, contentView: content, animated: false,
+                                           onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
+            dock = content.window as? FloatingCardWindow
+            let host = try #require(dock?.rootViewController)
+            host.addChild(probe)
+            host.view.addSubview(probe.view)
+            probe.didMove(toParent: host)
+        }
+        try #require(await waitForCondition { probe.hasAppeared })
+        probe.willMove(toParent: nil)
+        probe.view.removeFromSuperview()
+        probe.removeFromParent()
+        floating.close(animated: false)
+        #expect(content.window == nil)
+        #expect(await waitForCondition { dock == nil })
+    }
+
     @Test func rejectsMountedContentAndReleasesChildOnClose() async throws {
         let page = UIViewController()
         let window = try await makeAppearedTestWindow(rootViewController: page)
