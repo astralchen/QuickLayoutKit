@@ -297,7 +297,8 @@ open class PopoverPresentationController: UIPresentationController {
             extendsContent = custom == nil
             if #available(iOS 26, *), container.traitCollection.userInterfaceIdiom == .phone {
                 // iOS 26 的 iPhone 四边各留 10 点，水平留白已计入上面的 margins。
-                layoutInsets = UIEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+                layoutInsets = UIEdgeInsets(top: max(0, 10 - margins.top), left: 0,
+                                            bottom: max(0, 10 - margins.bottom), right: 0)
                 usesClassicPhonePlacement = true
             } else {
                 layoutInsets = UIEdgeInsets(top: 30, left: 9, bottom: 10, right: 9)
@@ -586,7 +587,11 @@ private final class PopoverAdaptiveSheet: SheetPresentationController {
     #if os(iOS) && !targetEnvironment(macCatalyst)
     @available(iOS 26.1, *)
     override var backgroundEffect: UIVisualEffect? {
-        get { super.backgroundEffect ?? owner?.backgroundEffect }
+        get {
+            // iOS 26 的自适应 Sheet 独立管理背景效果。
+            if #available(iOS 27, *) { return super.backgroundEffect ?? owner?.backgroundEffect }
+            return super.backgroundEffect
+        }
         set { super.backgroundEffect = newValue }
     }
     #endif

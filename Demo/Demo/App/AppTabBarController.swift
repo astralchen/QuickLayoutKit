@@ -158,7 +158,7 @@ final class AppTabBarController: UITabBarController, UITabBarControllerDelegate,
 }
 
 /// 昂贵功能仅在第一次显示导航视图时创建；切换 Tab 保留同一实例。
-final class FeatureNavigationController: UINavigationController {
+final class FeatureNavigationController: AppNavigationController {
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
         resolvedInterfaceOrientationPolicy ?? super.supportedInterfaceOrientations
     }

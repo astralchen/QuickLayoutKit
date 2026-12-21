@@ -151,15 +151,15 @@ final class GeometryViewController: LocalizedQuickLayoutHostingController {
         canvas.rtl = isRTL
         controlsChanged()
         if let proxy = canvas.lastProxy { display(proxy, counting: false) }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     @objc private func controlsChanged() {
         canvas.fraction = CGFloat(width.value)
         canvas.margin = CGFloat(margin.value)
         canvas.radius = CGFloat(radius.value)
-        canvas.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        canvas.setNeedsLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     @objc private func toggleDirection() { isRTL.toggle(); updateControls() }
@@ -197,7 +197,7 @@ final class GeometryViewController: LocalizedQuickLayoutHostingController {
             } else { rows.append(Localization.text("geometry.requires271")) }
         }
         let text = rows.joined(separator: "\n")
-        if metrics.text != text { metrics.text = text; setNeedsQuickLayout() }
+        if metrics.text != text { metrics.text = text; viewIfLoaded?.setNeedsLayout() }
     }
 }
 
@@ -254,14 +254,14 @@ private final class GeometryCanvas: QuickLayoutView {
     var margin: CGFloat = 16 {
         didSet {
             adaptiveGrid.contentInset = margin
-            adaptiveGrid.setNeedsQuickLayout()
+            adaptiveGrid.setNeedsLayout()
         }
     }
     var radius: CGFloat = 48
     var rtl = false {
         didSet {
             adaptiveGrid.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
-            adaptiveGrid.setNeedsQuickLayout()
+            adaptiveGrid.setNeedsLayout()
         }
     }
     var includeInactive = false
@@ -375,7 +375,7 @@ private final class GeometryCanvas: QuickLayoutView {
             }
             if available != availableRegion {
                 availableRegion = available
-                DispatchQueue.main.async { [weak self] in self?.setNeedsQuickLayout() }
+                DispatchQueue.main.async { [weak self] in self?.setNeedsLayout() }
             }
         }
         overlay.rects = rects

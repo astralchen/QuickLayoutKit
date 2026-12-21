@@ -11,6 +11,10 @@ import UniformTypeIdentifiers
 /// 在时间线中呈现文件或链接卡片、发送状态和保存入口的单元格。
 @available(iOS 17.0, *)
 final class DocumentBubbleCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     /// 随 Cell 复用重置的菜单辅助功能绑定。
     let messageMenu = MessageMenuAccessibility()
 
@@ -53,15 +57,14 @@ final class DocumentBubbleCell: QuickLayoutCollectionViewCell {
     /// - Parameter frame: 在父视图坐标系中指定的初始边框。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
         saveButton.addAction(UIAction { [weak self] _ in self?.saveRequested?() }, for: .touchUpInside)
         deliveryLabel.font = .preferredFont(forTextStyle: .caption2)
         deliveryLabel.adjustsFontForContentSizeCategory = true
         deliveryLabel.textColor = .secondaryLabel
         card.preferredSizeDidChange = { [weak self] in
             guard let self else { return }
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
             var ancestor = superview
             while let view = ancestor {
                 if let collection = view as? UICollectionView {
@@ -87,7 +90,8 @@ final class DocumentBubbleCell: QuickLayoutCollectionViewCell {
         card.open = { [weak self] in self?.open?(attachment) }
         deliveryStatusView.configure(message)
         deliveryLabel.text = message.deliveryText
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
     /// 为复用清理 `DocumentBubbleCell` 的内容与临时状态。
     override func prepareForReuse() {
@@ -102,6 +106,7 @@ final class DocumentBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.retryRequested = nil
         deliveryLabel.text = nil
         saveButton.configure(.hidden, isMedia: false)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

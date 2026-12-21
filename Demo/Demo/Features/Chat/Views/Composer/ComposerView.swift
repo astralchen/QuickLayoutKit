@@ -141,8 +141,8 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
         (availableViewportHeight ?? .greatestFiniteMagnitude) < 265 && !expandedCompactMedia
     }
     private func updateAttachmentStripHeight() {
-        inputGlassView.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        inputGlassView.setNeedsLayout()
+        setNeedsLayout()
         invalidateIntrinsicContentSize()
         notifyHeightChange(.immediate)
     }
@@ -196,22 +196,20 @@ final class ComposerView: QuickLayoutView, UITextViewDelegate {
     /// 组织文本编辑器、媒体草稿与操作区域的布局容器。
     lazy var editorContainer: QuickLayoutView = QuickLayoutView { [weak self] in
         if let self {
-            ZStack(alignment: .topLeading) {
-                textView.resizable().padding(.vertical, scrollViewportPadding)
-                // 提示期间占位文字不可见，但仍在同一层级。此时不让大字号的行高撑开提示。
-                placeholderLabel
-                    .resizable(axis: isShowingRecordingUnavailableHint ? [.horizontal, .vertical] : .horizontal)
-                    .fixedSize(axis: isShowingRecordingUnavailableHint ? [] : .vertical)
-                    .padding(.horizontal, 8)
-                    .frame(
-                        maxWidth: .infinity,
-                        maxHeight: .infinity,
-                        alignment: .leading
-                    )
-                recordingUnavailableLabel
-                    .resizable()
-                    .padding(.horizontal, 8)
-            }
+            // 由编辑器决定视口尺寸，隐藏的占位文字在大字号下也不能撑高录音提示。
+            textView.resizable()
+                .padding(.vertical, scrollViewportPadding)
+                .overlay(alignment: .leading) {
+                    placeholderLabel
+                        .resizable(axis: .horizontal)
+                        .fixedSize(axis: .vertical)
+                        .padding(.horizontal, 8)
+                }
+                .overlay {
+                    recordingUnavailableLabel
+                        .resizable()
+                        .padding(.horizontal, 8)
+                }
         }
     }
 

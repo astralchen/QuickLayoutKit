@@ -66,9 +66,9 @@ extension ComposerView {
     /// 使用与媒体状态切换相同的高度通知，使页面继续遵守原有滚动规则。
     func refreshRecordingHintLayout() {
         updateComposerState()
-        inputGlassView.setNeedsQuickLayout()
-        editorContainer.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        inputGlassView.setNeedsLayout()
+        editorContainer.setNeedsLayout()
+        setNeedsLayout()
         invalidateIntrinsicContentSize()
         superview?.setNeedsLayout()
         notifyHeightChange(.immediate)

@@ -120,7 +120,7 @@ final class RoomInformationView: QuickLayoutView {
         profileCardView.configure(content: content.profile)
         detailsCardView.configure(content: content.details)
         announcementCardView.configure(content: content.announcement)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。
@@ -209,7 +209,7 @@ private final class RoomInformationProfileCardView: QuickLayoutView {
         roomSubtitleLabel.text = content.roomSubtitle
         avatarImageView.accessibilityLabel = content.avatarAccessibilityLabel
         liveStatusLabel.text = content.liveStatus
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。
@@ -331,7 +331,7 @@ private final class RoomInformationDetailsCardView: QuickLayoutView {
             title: content.audience.title,
             value: content.audience.value
         )
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。
@@ -384,7 +384,7 @@ private final class RoomInformationDetailRowView: QuickLayoutView {
     func configure(title: String, value: String) {
         titleLabel.text = title
         valueLabel.text = value
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。
@@ -443,7 +443,7 @@ private final class RoomInformationAnnouncementCardView: QuickLayoutView {
     func configure(content: RoomInformationView.Content.Announcement) {
         titleLabel.text = content.title
         announcementLabel.text = content.value
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。

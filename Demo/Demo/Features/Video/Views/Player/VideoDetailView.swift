@@ -31,7 +31,7 @@ final class VideoDetailView: QuickLayoutView {
             if section == viewModel.section { segments.selectedSegmentIndex = index }
         }
         pages.render()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

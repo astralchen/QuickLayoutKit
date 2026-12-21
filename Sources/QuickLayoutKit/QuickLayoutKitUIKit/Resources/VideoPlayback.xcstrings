@@ -70,6 +70,29 @@
         }
       }
     },
+    "Duration unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المدة غير معروفة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration unknown"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时长未知"
+          }
+        }
+      }
+    },
     "Enter fullscreen" : {
       "extractionState" : "manual",
       "localizations" : {

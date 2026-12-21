@@ -22,7 +22,6 @@ import UIKit
 open class QuickLayoutScrollView:
     UIScrollView,
     HasBody,
-    QuickLayoutUpdating,
     QuickLayoutEnvironmentUpdating {
 
     /// 可滚动内容的边缘。
@@ -68,7 +67,7 @@ open class QuickLayoutScrollView:
             }
             configureAxisBehavior(previousAxis: oldValue)
             quickLayoutUpdateContentMarginAxis()
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -89,14 +88,14 @@ open class QuickLayoutScrollView:
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
     /// 当前构建器生成的根元素，替换时使滚动布局失效。
     private var contentElements: [Element] = [] {
         didSet {
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -165,7 +164,7 @@ open class QuickLayoutScrollView:
             keepsContentAtStart: true
         )
         quickLayoutEnvironmentState.update(self)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 将 UIKit 特征变化发布给宿主环境，触发依赖环境的内容更新。
@@ -177,7 +176,7 @@ open class QuickLayoutScrollView:
             self,
             explicitReason: .traitCollection
         )
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 响应安全区域变化，更新内容边距并使依赖安全区域的布局失效。
@@ -382,19 +381,6 @@ open class QuickLayoutScrollView:
         quickLayoutKeyboardAvoider?.refreshGeometry()
     }
 
-    /// 将宿主滚动内容标记为需要更新。
-    ///
-    /// 本地化内容发生变化但布局方向未改变时，应调用此方法，因为 UIKit 不会为应用自定义
-    /// 区域设置发送通知。
-    open func setNeedsQuickLayout() {
-        setNeedsLayout()
-    }
-
-    /// 根据需要立即布局宿主滚动内容。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-    }
-
     /// 响应可能影响滚动内容的 UIKit 环境变化。
     ///
     /// 默认实现会使测量和放置失效，同时保留主轴的数值内容偏移量；交叉轴由布局统一对齐。
@@ -406,7 +392,7 @@ open class QuickLayoutScrollView:
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 垂直滚动从顶部排列，水平滚动从语义前缘排列。
@@ -569,13 +555,13 @@ open class QuickLayoutScrollView:
 
     func quickLayoutKeepContentAtEndAfterInsetChange() {
         needsSafeAreaInsetEndPosition = true
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 登记恢复内容起点的请求，等待新的边距和布局尺寸可用。
     func quickLayoutKeepContentAtStartAfterMarginChange() {
         needsContentMarginStartPosition = true
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     // MARK: - 私有辅助方法

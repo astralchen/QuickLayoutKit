@@ -89,7 +89,7 @@ final class DashboardViewController: LocalizedQuickLayoutHostingController {
             )
         )
 
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
 
@@ -244,7 +244,7 @@ private final class DashboardProfileSummaryView: QuickLayoutView {
         scoreLabel.text = score
         achievementLabel.text = achievement
         scoreTrendLabel.text = trend
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     @LayoutBuilder
@@ -334,7 +334,7 @@ private final class DashboardMetricsOverviewView: QuickLayoutView {
         focusMetricView.configure(value: focus.value, title: focus.title)
         streakMetricView.configure(value: streak.value, title: streak.title)
         rankingMetricView.configure(value: ranking.value, title: ranking.title)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     @LayoutBuilder
@@ -409,7 +409,7 @@ private final class DashboardMetricCardView: QuickLayoutView {
         titleLabel.text = title
         accessibilityLabel = title
         accessibilityValue = value
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     @LayoutBuilder
@@ -484,7 +484,7 @@ private final class DashboardWeeklyGoalCardView: QuickLayoutView {
         progressView.accessibilityLabel = title
         progressView.accessibilityValue = progressText
         detailLabel.text = detail
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
 
@@ -539,7 +539,7 @@ private final class DashboardActivityCardView: QuickLayoutView {
     ) {
         goalActivityView.configure(title: goal.title, detail: goal.detail)
         badgeActivityView.configure(title: badge.title, detail: badge.detail)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     @LayoutBuilder
@@ -598,7 +598,7 @@ private final class DashboardActivityRowView: QuickLayoutView {
         detailLabel.text = detail
         accessibilityLabel = title
         accessibilityValue = detail
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     @LayoutBuilder

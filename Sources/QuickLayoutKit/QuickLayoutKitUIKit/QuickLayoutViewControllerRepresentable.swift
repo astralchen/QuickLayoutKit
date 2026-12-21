@@ -8,7 +8,7 @@ import UIKit
 /// 会从 UIKit 响应者链解析父视图控制器。需要延迟创建时，应使用 QuickLayout 的
 /// `LazyView` 包装该视图。
 @MainActor
-public final class QuickLayoutViewControllerRepresentable: UIView, QuickLayoutUpdating {
+public final class QuickLayoutViewControllerRepresentable: UIView {
 
     /// representable 视图发出的包含关系和布局事件。
     public enum Event: Equatable {
@@ -276,22 +276,15 @@ public final class QuickLayoutViewControllerRepresentable: UIView, QuickLayoutUp
         return clamped(measuredSize, to: size)
     }
 
-    /// 将宿主控制器布局标记为需要更新。
-    public func setNeedsQuickLayout() {
-        setNeedsLayout()
-        viewController?.view?.setNeedsLayout()
-    }
-
-    /// 根据需要立即布局宿主控制器视图。
-    public func quickLayoutIfNeeded() {
-        layoutIfNeeded()
-        viewController?.view?.layoutIfNeeded()
+    /// 同步标记已加载的子视图，避免布局请求提前加载控制器。
+    public override func setNeedsLayout() {
+        super.setNeedsLayout()
+        viewController?.viewIfLoaded?.setNeedsLayout()
     }
 
     /// 使宿主子控制器布局和 representable 视图尺寸失效。
     public func invalidateChildLayout() {
-        viewController?.view?.setNeedsLayout()
-        viewController?.view?.invalidateIntrinsicContentSize()
+        viewController?.viewIfLoaded?.invalidateIntrinsicContentSize()
         invalidateIntrinsicContentSize()
         setNeedsLayout()
         superview?.setNeedsLayout()

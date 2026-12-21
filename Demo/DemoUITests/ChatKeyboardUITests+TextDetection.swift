@@ -41,7 +41,7 @@ extension ChatKeyboardUITests {
     private func verifyDetectedItem(_ text: String, name: String, tap: Bool, expected: [String]) throws {
         continueAfterFailure = false
         let app = XCUIApplication.chatRegression()
-        app.launchArguments += ["-imessage-basic-history", "-AppleLanguages", "(en)",
+        app.launchArguments += ["-imessage-basic-history", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
                                 "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
         let body = openSentText(text, in: app)
@@ -57,6 +57,15 @@ extension ChatKeyboardUITests {
         if !recognized && tap {
             target.press(forDuration: 1.2)
             recognized = nativeAction.waitForExistence(timeout: 5)
+        }
+        // 汇率服务回退到本地数据期间，首次长按可能仅打开文本菜单。取消选择后重试。
+        if name == "money" {
+            for _ in 0..<2 where !recognized && app.menuItems["Copy"].exists {
+                app.textViews["imessage.composer.text"].tap()
+                guard app.menuItems["Copy"].waitForNonExistence(timeout: 3) else { break }
+                target.press(forDuration: 1.2)
+                recognized = nativeAction.waitForExistence(timeout: 5)
+            }
         }
         logger.notice("DETECTION \(name, privacy: .public): \(recognized ? nativeAction.label : app.debugDescription, privacy: .public)")
         let screenshot = XCTAttachment(screenshot: app.screenshot())

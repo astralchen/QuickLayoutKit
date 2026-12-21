@@ -128,7 +128,7 @@ extension MediaMessageView {
             livePhotoBadge.isHidden = !item.isLivePhoto
             self.badgeLeadingInset = badgeLeadingInset
             imageView.setThumbnail(item.thumbnailFileURL)
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
 
         /// 取消图像任务并清空绑定内容、动画及复用状态。
@@ -145,7 +145,7 @@ extension MediaMessageView {
             transform = .identity
             alpha = 1
             layer.zPosition = 0
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 }

@@ -25,7 +25,8 @@ final class ChatKeyboardUITests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         editor.typeText("Hello rich text")
-        editor.press(forDuration: 1.2)
+        // 在已输入的单词上双击以建立选区，长按空白处只会显示插入点菜单。
+        editor.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5)).doubleTap()
         let selectAll = app.menuItems["Select All"]
         if selectAll.waitForExistence(timeout: 2) { selectAll.tap() }
         else {
@@ -49,8 +50,9 @@ final class ChatKeyboardUITests: XCTestCase {
         let send = app.buttons["imessage.composer.send"]
         XCTAssertTrue(send.waitForExistence(timeout: 3))
         send.tap()
-        XCTAssertTrue(app.staticTexts["Hello rich text"].waitForExistence(timeout: 5)
-                      || app.otherElements["Hello rich text"].waitForExistence(timeout: 3))
+        let message = app.textViews.matching(identifier: "imessage.message.text")
+            .matching(NSPredicate(format: "label == %@", "Hello rich text")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
         XCTAssertEqual(editor.value as? String, "")
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Formatted message sent through selection menu"
@@ -148,7 +150,8 @@ final class ChatKeyboardUITests: XCTestCase {
         XCTAssertTrue(attachment.isEnabled)
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
-        XCTAssertEqual(composer.frame.maxY, originalFrame.maxY, accuracy: 1)
+        XCTAssertEqual(composer.frame.maxY, originalFrame.maxY, accuracy: 1,
+                       "composer=\(composer.frame), original=\(originalFrame), keyboard=\(app.keyboards.firstMatch.frame)")
         XCTAssertEqual(composer.frame.height, originalFrame.height, accuracy: 1)
         if linkTitle == nil && !draft.contains("\n") {
             XCTAssertEqual(

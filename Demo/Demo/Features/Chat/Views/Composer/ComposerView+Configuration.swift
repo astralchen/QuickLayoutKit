@@ -24,8 +24,6 @@ extension ComposerView {
         }
         accessibilityIdentifier = "imessage.composer"
         backgroundColor = .clear
-        quickLayoutHorizontalFlexibility = .fullyFlexible
-        quickLayoutVerticalFlexibility = .fixedSize
 
         mediaDraftSeparatorView.backgroundColor = .separator
         mediaDraftSeparatorView.isAccessibilityElement = false

@@ -79,7 +79,7 @@ class SemanticContentViewController: LocalizedQuickLayoutHostingController {
         unspecifiedSection.applyLayoutDirection(update)
         ltrSection.applyLayoutDirection(update)
         rtlSection.applyLayoutDirection(update)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {

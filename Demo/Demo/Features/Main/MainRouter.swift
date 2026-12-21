@@ -85,7 +85,7 @@ final class MainRouter: MainRouting {
         case .overPresentation:
             OverPresentationExampleViewController()
         case .sidebarReveal:
-            SidebarWorkspaceViewController()
+            WorkspaceThreadViewController()
         case .sheetPresentation:
             SheetPresentationExampleViewController()
         case .alertExamples:

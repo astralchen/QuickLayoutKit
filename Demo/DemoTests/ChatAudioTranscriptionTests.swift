@@ -403,6 +403,7 @@ struct ChatAudioTranscriptionTests {
             previous?.makeKey()
         }
         controller.view.layoutIfNeeded()
+        let keyboard = TestKeyboard()
         let editor = controller.composerView.textView
         editor.text = "保留正在输入的草稿"
         #expect(editor.becomeFirstResponder())
@@ -411,7 +412,10 @@ struct ChatAudioTranscriptionTests {
         #expect(await eventually { transcriber.calls.count == 1 })
         let message = try #require(audioMessages(model.state).last)
         media.toggleMessagePlayback(messageID: message.id, attachment: audio)
-        #expect(await eventually { media.playbackState.isPlaying && media.playbackState.progress > 0 })
+        // 首次创建系统音频会话可能超过其他纯 UI 更新的等待时限。
+        try #require(await waitForCondition(attempts: 800) {
+            media.playbackState.isPlaying && media.playbackState.progress > 0
+        })
         let progress = media.playbackState.progress
         transcriber.resolve(.success("你好，你吃饭了吗？"))
         #expect(await eventually {
@@ -430,6 +434,7 @@ struct ChatAudioTranscriptionTests {
         #expect(editor.isFirstResponder)
         #expect(editor.text == "保留正在输入的草稿")
         #expect(controller.view.keyboardLayoutGuide.layoutFrame.height > 100)
+        await keyboard.dismiss(in: window)
     }
 
     @Test func listResizesInPlacePreservesHistoryAnchorAndFollowsBottom() async throws {

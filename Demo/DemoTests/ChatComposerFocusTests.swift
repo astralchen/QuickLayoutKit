@@ -29,7 +29,7 @@ struct ChatComposerFocusTests {
             composer.textView.text = text
             composer.textViewDidChange(composer.textView)
             composer.frame.size.height = composer.intrinsicContentSize.height
-            composer.setNeedsQuickLayout()
+            composer.setNeedsLayout()
             composer.layoutIfNeeded()
             composer.textView.layoutIfNeeded()
             let editor = composer.textView

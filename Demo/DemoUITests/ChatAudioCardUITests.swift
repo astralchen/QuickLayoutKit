@@ -312,9 +312,15 @@ final class ChatAudioCardUITests: XCTestCase {
             stop.tap()
             XCTAssertTrue(app.buttons["imessage.composer.audio.play"].waitForExistence(timeout: 10))
         }
-        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        if !preview {
+            let grabber = app.buttons["表单控制柄"]
+            XCTAssertTrue(grabber.waitForExistence(timeout: 10))
+            try XCTUnwrap(app.firstPhotoCoordinate(grabber: grabber)).tap()
+        } else {
+            let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 10))
+            photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        }
         let card = app.buttons["imessage.attachment.file.card"]
         if !preview {
             XCTAssertTrue(stop.waitForNonExistence(timeout: 10))

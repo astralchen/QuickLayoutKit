@@ -132,8 +132,8 @@ extension VoiceRoomViewController {
         reloadPublicChat(scrollToLatest: true)
         // 发送回调发生在输入条退出的同一事件周期内。主动提交根布局后再滚动，
         // 保证使用默认操作条和最终公屏高度，而不是键盘态的旧 bounds。
-        setNeedsQuickLayout()
-        quickLayoutIfNeeded()
+        viewIfLoaded?.setNeedsLayout()
+        viewIfLoaded?.layoutIfNeeded()
         view.layoutIfNeeded()
         messagesView.commitPendingScrollToLatest()
     }

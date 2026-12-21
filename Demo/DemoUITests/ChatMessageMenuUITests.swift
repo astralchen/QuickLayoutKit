@@ -180,6 +180,8 @@ final class ChatMessageMenuUITests: XCTestCase {
                 .withOffset(CGVector(dx: visible.midX, dy: visible.midY)).press(forDuration: 0.65)
             XCTAssertTrue(menu("copy", in: app).waitForExistence(timeout: 3), "第 \(iteration) 次菜单")
             dismissMenu(in: app)
+            // 系统移除预览和恢复原气泡的辅助功能节点可能分属两个刷新周期。
+            XCTAssertTrue(text.waitForExistence(timeout: 3), "第 \(iteration) 次收起后正文应重新出现")
             capture(app, "repeated-outgoing-dismiss-\(iteration)")
             XCTAssertEqual(text.frame.minX, frame.minX, accuracy: 1)
             XCTAssertEqual(text.frame.minY, frame.minY, accuracy: 1)

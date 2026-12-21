@@ -234,6 +234,6 @@ final class LiquidGlassAlbumController: LocalizedQuickLayoutHostingController {
         name.text = photo.title
         metadata.text = [photo.album.title, filter.title].joined(separator: " · ")
         palette.reload(filter: filter)
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }

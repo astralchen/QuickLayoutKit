@@ -134,7 +134,9 @@ final class LegacyZoomAnimationTests: XCTestCase {
             let movingImage = try XCTUnwrap(snapshot(in: moving))
             for (old, new) in [(moving, frozen), (movingCover, frozenCover), (movingImage, image)] {
                 let displayed = try XCTUnwrap(old.layer.presentation())
-                XCTAssertEqual(displayed.frame, new.frame)
+                // CALayer 在呈现层和模型层之间转换时会产生亚像素舍入。
+                XCTAssertTrue(displayed.frame.approximatelyEquals(new.frame, tolerance: 0.01),
+                              "呈现层 \(displayed.frame)，冻结帧 \(new.frame)")
                 XCTAssertEqual(displayed.cornerRadius, new.layer.cornerRadius, accuracy: 0.01)
             }
             XCTAssertGreaterThan(frozen.frame.width, 50)

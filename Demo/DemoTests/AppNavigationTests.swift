@@ -13,7 +13,7 @@ struct AppNavigationTests {
 
     @Test func catalogClearActionPreservesFirstResponderAndSearchPresentation() async throws {
         let tabs = AppTabBarController(viewModel: AppNavigationViewModel(chatAvailable: false))
-        let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
+        let window = try await makeAppearedTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         let split = try #require(tabs.featureControllers[.examples] as? CatalogSplitViewController)
@@ -95,7 +95,7 @@ struct AppNavigationTests {
 
     @Test func expandedPrimaryColumnUsesPhoneOrPadMinimum() async throws {
         let split = CatalogSplitViewController()
-        let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 951, height: 669))
+        let window = try await makeAppearedTestWindow(rootViewController: split, size: CGSize(width: 951, height: 669))
         defer { window.isHidden = true }
         try #require(await waitForCondition { !split.isCollapsed && split.primaryColumnWidth > 0 })
         let minimum: CGFloat = window.traitCollection.userInterfaceIdiom == .phone ? 350 : 260
@@ -111,12 +111,15 @@ struct AppNavigationTests {
     @Test func compactChatSearchHidesTabsUntilDismissed() async throws {
         guard #available(iOS 26, *) else { return }
         let tabs = AppTabBarController()
-        let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 390, height: 844))
+        let window = try await makeAppearedTestWindow(rootViewController: tabs, size: CGSize(width: 390, height: 844))
         defer { window.isHidden = true }
         tabs.select(.chat)
         let section = try #require(tabs.sections[.chat] as? ChatSection)
         let inbox = try #require(section.list.viewControllers.first as? ConversationListController)
-        try #require(await waitForCondition { section.isCollapsed && inbox.viewIfLoaded?.window === window })
+        try #require(await waitForCondition {
+            section.isCollapsed && inbox.viewIfLoaded?.window === window
+                && tabs.sections[.examples]?.list.viewIfLoaded?.window == nil && tabs.transitionCoordinator == nil
+        })
         let search = try #require(inbox.navigationItem.searchController)
         #expect(!tabs.isTabBarHidden)
         inbox.willPresentSearchController(search)
@@ -127,7 +130,7 @@ struct AppNavigationTests {
 
     @Test func compactCatalogRestoresTabsAfterBackAndReopensRetainedSelection() async throws {
         let tabs = AppTabBarController(viewModel: AppNavigationViewModel(chatAvailable: false))
-        let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 390, height: 844))
+        let window = try await makeAppearedTestWindow(rootViewController: tabs, size: CGSize(width: 390, height: 844))
         defer { window.isHidden = true }
         let split = try #require(tabs.featureControllers[.examples] as? CatalogSplitViewController)
         let catalog = split.catalog
@@ -158,45 +161,70 @@ struct AppNavigationTests {
         #expect(tabsHidden(tabs))
     }
 
+    // 导航栈先完成迁移，UIKit 随后才完成新列的外观转场。
+    private final class MediaPage: UIViewController {
+        weak var appearedIn: UINavigationController?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            appearedIn = navigationController
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            appearedIn = nil
+        }
+    }
+
     @Test func compactMediaReturnsDirectlyToItsOriginalDirectory() async throws {
         for tab in [AppTab.voiceRoom, .video] {
-            let directory = UIViewController()
+            let directory = MediaPage()
             let section = MediaSection(tab: tab, list: FeatureNavigationController { directory })
             let split = AdaptiveSplitViewController(section: section)
             split.install(primary: section.list)
-            let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 390, height: 844))
+            let window = try await makeAppearedTestWindow(rootViewController: split, size: CGSize(width: 390, height: 844))
             defer { window.isHidden = true }
             try #require(await waitForCondition { split.isCollapsed && directory.viewIfLoaded?.window === window })
-            let page = UIViewController()
+            let page = MediaPage()
             section.open(page, animated: false)
+            try #require(await waitForCondition { page.appearedIn === section.list })
             #expect(page.navigationController === section.list)
             #expect(section.list.viewControllers == [directory, page])
             #expect(section.hasDetail)
             section.list.popViewController(animated: false)
             #expect(!section.hasDetail)
             #expect(section.list.topViewController === directory)
-            #expect(directory.view.window === window)
+            #expect(await waitForCondition {
+                directory.appearedIn === section.list && directory.viewIfLoaded?.window === window
+            })
         }
     }
 
     @Test func mediaColumnChangesPreserveTheDetailPathAndItsReturnDestination() async throws {
         let host = PadSplitViewController()
-        let window = try makeVisibleTestWindow(rootViewController: host, size: CGSize(width: 390, height: 844))
+        let window = try await makeAppearedTestWindow(rootViewController: host, size: CGSize(width: 390, height: 844))
         defer { window.isHidden = true }
         host.tabs.select(.voiceRoom)
         let section = try #require(host.section as? MediaSection)
-        try #require(await waitForCondition { host.isCollapsed && section.list.topViewController?.viewIfLoaded?.window === window })
+        try #require(await waitForCondition {
+            host.isCollapsed && section.list.topViewController?.viewIfLoaded?.window === window
+                && host.tabs.sections[.examples]?.list.viewIfLoaded?.window == nil && host.tabs.transitionCoordinator == nil
+        })
         let directory = try #require(section.list.topViewController)
-        let room = UIViewController()
-        let info = UIViewController()
+        let room = MediaPage()
+        let info = MediaPage()
         section.open(room, animated: false)
+        try #require(await waitForCondition { room.appearedIn === section.list })
         section.list.pushViewController(info, animated: false)
+        try #require(await waitForCondition { info.appearedIn === section.list })
         #expect(tabsHidden(host.tabs))
         if #unavailable(iOS 18) { #expect(room.hidesBottomBarWhenPushed) }
 
         window.frame.size = CGSize(width: 951, height: 669)
         window.layoutIfNeeded()
-        try #require(await waitForCondition { !host.isCollapsed && info.viewIfLoaded?.window === window })
+        try #require(await waitForCondition {
+            !host.isCollapsed && info.appearedIn === section.detail && info.viewIfLoaded?.window === window
+        })
         #expect(section.list.viewControllers == [directory])
         #expect(section.detail.viewControllers.suffix(2).elementsEqual([room, info]))
         #expect(!room.hidesBottomBarWhenPushed)
@@ -204,15 +232,20 @@ struct AppNavigationTests {
 
         window.frame.size = CGSize(width: 390, height: 844)
         window.layoutIfNeeded()
-        try #require(await waitForCondition { host.isCollapsed && section.list.topViewController === info })
+        try #require(await waitForCondition {
+            host.isCollapsed && info.appearedIn === section.list && section.list.topViewController === info
+        })
         #expect(section.list.viewControllers == [directory, room, info])
         section.list.popViewController(animated: false)
+        try #require(await waitForCondition { room.appearedIn === section.list })
         #expect(section.list.topViewController === room)
         #expect(tabsHidden(host.tabs))
         if #unavailable(iOS 18) { #expect(room.hidesBottomBarWhenPushed) }
         section.list.popViewController(animated: false)
         #expect(section.list.topViewController === directory)
-        #expect(await waitForCondition { !tabsHidden(host.tabs) })
+        #expect(await waitForCondition {
+            !tabsHidden(host.tabs) && directory.viewIfLoaded?.window === window && room.viewIfLoaded?.window == nil
+        })
         #expect(!section.hasDetail)
     }
 
@@ -227,7 +260,7 @@ struct AppNavigationTests {
         let section = MediaSection(tab: .video, list: FeatureNavigationController { UIViewController() })
         let split = AdaptiveSplitViewController(section: section)
         split.install(primary: section.list)
-        let window = try makeVisibleTestWindow(rootViewController: split, size: CGSize(width: 951, height: 669))
+        let window = try await makeAppearedTestWindow(rootViewController: split, size: CGSize(width: 951, height: 669))
         defer { window.isHidden = true }
         try #require(await waitForCondition { !split.isCollapsed && section.detail.visibleViewController?.viewIfLoaded?.window === window })
         let placeholder = try #require(section.detail.topViewController)
@@ -240,9 +273,9 @@ struct AppNavigationTests {
         }
     }
 
-    @Test func splitPreservesDetailAndSearchAcrossTabChanges() throws {
+    @Test func splitPreservesDetailAndSearchAcrossTabChanges() async throws {
         let tabs = AppTabBarController(viewModel: AppNavigationViewModel(chatAvailable: false))
-        let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
+        let window = try await makeAppearedTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
         defer { window.isHidden = true }
         let split = try #require(tabs.featureControllers[.examples] as? CatalogSplitViewController)
         split.select(.frame)
@@ -253,7 +286,14 @@ struct AppNavigationTests {
         split.select(.frame)
         #expect(split.detailNavigationController.viewControllers.first === detail)
         tabs.select(.voiceRoom)
+        try #require(await waitForCondition {
+            tabs.sections[.voiceRoom]?.list.viewIfLoaded?.window === window
+                && detail.viewIfLoaded?.window == nil && tabs.transitionCoordinator == nil
+        })
         tabs.select(.examples)
+        try #require(await waitForCondition {
+            detail.viewIfLoaded?.window === window && tabs.transitionCoordinator == nil
+        })
         #expect(split.detailNavigationController.viewControllers.first === detail)
         #expect(search.searchBar.text == "frame")
         #expect(split.splitViewController(split, topColumnForCollapsingToProposedTopColumn: .primary) == .secondary)
@@ -269,7 +309,7 @@ struct AppNavigationTests {
         guard #available(iOS 17.0, *) else { return }
         let tabs = AppTabBarController(viewModel: AppNavigationViewModel(chatAvailable: false))
         tabs.traitOverrides.horizontalSizeClass = .regular
-        let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
+        let window = try await makeAppearedTestWindow(rootViewController: tabs, size: CGSize(width: 1024, height: 768))
         defer { window.isHidden = true }
         let split = try #require(tabs.featureControllers[.examples] as? CatalogSplitViewController)
         #expect(await waitForCondition { !split.isCollapsed })
@@ -336,7 +376,7 @@ struct AppNavigationTests {
     @Test func standaloneMenuKeepsDisclosureWithoutSidebarSelection() async throws {
         let menu = MainViewController()
         let navigation = UINavigationController(rootViewController: menu)
-        let window = try makeVisibleTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
+        let window = try await makeAppearedTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
         defer { window.isHidden = true }
         menu.selectedRoute = .safeAreaPadding
         #expect(await waitForCondition {
@@ -374,7 +414,7 @@ struct AppNavigationTests {
     @Test func rootChatSurvivesSwitchWithoutPermanentCleanup() async throws {
         guard #available(iOS 26.0, *) else { return }
         let tabs = AppTabBarController()
-        let window = try makeVisibleTestWindow(rootViewController: tabs, size: CGSize(width: 768, height: 1024))
+        let window = try await makeAppearedTestWindow(rootViewController: tabs, size: CGSize(width: 768, height: 1024))
         defer { window.isHidden = true }
         tabs.select(.chat)
         let nav = try #require(tabs.featureControllers[.chat] as? ChatSplitViewController)

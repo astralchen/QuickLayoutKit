@@ -177,6 +177,14 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(sum(name.startswith("ChatPasteTests/realWindowP") for name in groups["host"]), 2)
         self.assertNotIn("ChatPasteTests", {name.split("/")[0] for name in runner["profile_groups"]("core", {})["host"]})
 
+    def test_video_picker_is_separate_from_deterministic_draft(self):
+        current = runner["inventory"]()
+        previous = runner["inventory"]("P2-H16")
+        self.assertIn("ChatAttachmentPreviewUITests/testLandscapeVideoDraftInitialSize", previous)
+        self.assertEqual(current, previous + [runner["PICKER_VIDEO"]])
+        self.assertEqual(current, runner["inventory"]("P2-H17"))
+        self.assertEqual(runner["group"](runner["PICKER_VIDEO"]), "preview")
+
     def test_selection(self):
         methods = runner["host_inventory"]()
         self.assertIn("ChatHistoryTests/initialFailureRetriesAndEmptyPageFinishes", methods)

@@ -45,8 +45,8 @@ extension ApplicationTests {
         scrollView.insetWrites = 0
         for y in [CGFloat(120), 240, 80, 300, 120] {
             scrollView.contentOffset.y = y
-            controller.setNeedsQuickLayout()
-            controller.quickLayoutIfNeeded()
+            controller.view.setNeedsLayout()
+            controller.view.layoutIfNeeded()
             scrollView.layoutIfNeeded()
             #expect(scrollView.contentInset == expectedInsets)
             #expect(abs(scrollView.contentOffset.y - y) < 0.5)
@@ -55,8 +55,8 @@ extension ApplicationTests {
 
         // 删除修饰符仍应恢复调用方边距，不能通过保留旧声明来规避重复写入。
         includesMargins = false
-        controller.setNeedsQuickLayout()
-        controller.quickLayoutIfNeeded()
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
         scrollView.layoutIfNeeded()
         #expect(scrollView.contentInset == .zero)
         #expect(scrollView.verticalScrollIndicatorInsets == .zero)

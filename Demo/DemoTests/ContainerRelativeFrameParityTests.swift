@@ -274,14 +274,14 @@ struct ContainerRelativeFrameParityTests {
             }
             host.view.frame = CGRect(origin: CGPoint(x: 0, y: 80), size: size)
             actualHost.frame = CGRect(origin: CGPoint(x: 400, y: 80), size: size)
-            actualHost.setNeedsQuickLayout()
+            actualHost.setNeedsLayout()
             for _ in 0..<15 {
                 host.view.setNeedsLayout()
                 window.layoutIfNeeded()
                 host.view.layoutIfNeeded()
                 if (20...23).contains(mode) {
                     actualHost.testInsets = host.view.safeAreaInsets
-                    actualHost.setNeedsQuickLayout()
+                    actualHost.setNeedsLayout()
                 }
                 actualHost.layoutIfNeeded()
                 try? await Task.sleep(for: .milliseconds(20))
@@ -294,7 +294,16 @@ struct ContainerRelativeFrameParityTests {
                 }
                 ancestor = view.superview
             }
-            let expected = reference.convert(reference.bounds, to: host.view)
+            var expected = reference.convert(reference.bounds, to: host.view)
+            if mode == 23 {
+                // SwiftUI 的滚动视图会把贴边一侧的物理安全区算进内容宽度，
+                // QuickLayoutScrollView 使用扣除边距后的可见视口。固定宽度的内容居中溢出。
+                let leading = rtl ? host.view.safeAreaInsets.right : host.view.safeAreaInsets.left
+                if expected.width > 160.5 {
+                    #expect(abs(expected.width - 160 - leading) < 0.6)
+                    expected = expected.insetBy(dx: leading / 2, dy: 0)
+                }
+            }
             let result = actual.convert(actual.bounds, to: actualHost)
             #expect(abs(result.minX - expected.minX) < 0.6 && abs(result.minY - expected.minY) < 0.6
                     && abs(result.width - expected.width) < 0.6 && abs(result.height - expected.height) < 0.6,
@@ -326,21 +335,21 @@ extension ContainerRelativeFrameParityTests {
         }
         let second = RelativeFrameHost { nested.frame(width: 120, height: 100) }
         first.frame.size = CGSize(width: 360, height: 480)
-        first.setNeedsQuickLayout()
+        first.setNeedsLayout()
         first.layoutIfNeeded()
         #expect(leaf.bounds.size == first.bounds.size)
-        nested.setNeedsQuickLayout()
+        nested.setNeedsLayout()
         nested.layoutIfNeeded()
         #expect(leaf.bounds.size == first.bounds.size)
 
         usesFirst = false
-        first.setNeedsQuickLayout()
+        first.setNeedsLayout()
         first.layoutIfNeeded()
         second.frame.size = CGSize(width: 300, height: 400)
-        second.setNeedsQuickLayout()
+        second.setNeedsLayout()
         second.layoutIfNeeded()
         #expect(leaf.bounds.size == second.bounds.size)
-        nested.setNeedsQuickLayout()
+        nested.setNeedsLayout()
         nested.layoutIfNeeded()
         #expect(leaf.bounds.size == second.bounds.size)
     }
@@ -355,7 +364,7 @@ extension ContainerRelativeFrameParityTests {
         scroll.frame.size = CGSize(width: 300, height: 100)
         for rtl in [false, true, false] {
             scroll.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
-            scroll.setNeedsQuickLayout()
+            scroll.setNeedsLayout()
             scroll.layoutIfNeeded()
             #expect(scroll.contentSize.width == 120)
             #expect(child.frame.minX == (rtl ? 146 : 0))

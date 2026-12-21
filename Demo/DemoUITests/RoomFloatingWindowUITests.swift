@@ -331,6 +331,18 @@ final class RoomFloatingWindowUITests: XCTestCase {
 
     private enum FloatingKeyboardScenario { case card, handle, expandHandle }
 
+    private func dragToEdge(_ card: XCUIElement, in window: XCUIElement, onLeft: Bool) {
+        let bounds = window.frame
+        let start = card.coordinate(withNormalizedOffset: .init(dx: onLeft ? 0.8 : 0.2, dy: 0.65))
+        // Duo 的内外屏可能有不同的物理坐标方向。用同一窗口的归一化坐标指定落点。
+        let y = card.frame.minY + card.frame.height * 0.65
+        let end = window.coordinate(withNormalizedOffset: .init(
+            dx: onLeft ? 1 / bounds.width : 1 - 1 / bounds.width,
+            dy: (y - bounds.minY) / bounds.height
+        ))
+        start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
     private func verifyFloatingKeyboardAvoidance(_ scenario: FloatingKeyboardScenario, onLeft: Bool = false) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Requires the iPad floating keyboard")
         let app = enterRoom()
@@ -351,14 +363,9 @@ final class RoomFloatingWindowUITests: XCTestCase {
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
         let originalCard = card.frame
         let handle = app.buttons["floatingWindow.reveal"]
-        if scenario != .card {
-            // 主动贴边，避免视频播放结束时自动展开临时把手。
-            let start = card.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.65))
-            let edgeX = onLeft ? windowBounds.minX + 1 : windowBounds.maxX - 1
-            let end = start.withOffset(.init(dx: edgeX - start.screenPoint.x, dy: 0))
-            start.press(forDuration: 0.2, thenDragTo: end)
-            XCTAssertTrue(handle.waitForExistence(timeout: 5))
-        }
+        // 主动贴边，避免视频续播到片尾时自动展开临时把手。
+        dragToEdge(card, in: window, onLeft: onLeft)
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
         app.cells["video.card.sintel"].firstMatch.tap()
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
         if scenario == .card { handle.tap() }
@@ -512,14 +519,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let handle = app.buttons["floatingWindow.reveal"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         let before = window.frame
-        let start = card.coordinate(withNormalizedOffset: .init(dx: onLeft ? 0.8 : 0.2, dy: 0.65))
-        // Duo 的内外屏可能有不同的物理坐标方向。用同一窗口的归一化坐标指定落点。
-        let y = card.frame.minY + card.frame.height * 0.65
-        let end = window.coordinate(withNormalizedOffset: .init(
-            dx: onLeft ? 1 / before.width : 1 - 1 / before.width,
-            dy: (y - before.minY) / before.height
-        ))
-        start.press(forDuration: 0.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+        dragToEdge(card, in: window, onLeft: onLeft)
         XCTAssertTrue(handle.waitForExistence(timeout: 5))
         XCTAssertFalse(card.exists)
         XCTAssertEqual(onLeft ? handle.frame.minX : handle.frame.maxX,
@@ -600,9 +600,15 @@ final class RoomFloatingWindowUITests: XCTestCase {
         let app = enterRoom()
         collapseToFloatingWindow(app)
         app.buttons.matching(identifier: "app.tab.video").firstMatch.tap()
-        app.cells["video.card.sintel"].firstMatch.tap()
+        // 先由用户手势贴边，让把手在播放结束后的窗口缩放期间也保持可见。
+        let restore = app.buttons["floatingWindow.restore"]
+        let dock = app.windows.containing(.button, identifier: "floatingWindow.restore").firstMatch
+        dragToEdge(restore, in: dock, onLeft: true)
         let handle = app.buttons["floatingWindow.reveal"]
-        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        XCTAssertTrue(handle.waitForExistence(timeout: 5))
+        app.cells["video.card.sintel"].firstMatch.tap()
+        XCTAssertTrue(app.segmentedControls["video.sections"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(handle.isHittable)
         let window = app.windows.containing(.segmentedControl, identifier: "video.sections").firstMatch
         let original = window.frame
         XCTAssertFalse(original.isEmpty)
@@ -623,7 +629,7 @@ final class RoomFloatingWindowUITests: XCTestCase {
         XCTAssertTrue(window.frame.contains(handle.frame))
         XCTAssertTrue(handle.isHittable)
         handle.tap()
-        let restore = app.buttons["floatingWindow.restore"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
         XCTAssertTrue(window.frame.contains(restore.frame))
         resize(to: CGPoint(x: original.maxX - 8, y: original.maxY - 8))
         restore.tap()
@@ -657,20 +663,21 @@ final class RoomFloatingWindowUITests: XCTestCase {
     func testWindowRotationKeepsCardReachable() {
         let device = XCUIDevice.shared
         let original = device.orientation
-        defer { device.orientation = original }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = original }
         device.orientation = .portrait
         let app = enterRoom()
         collapseToFloatingWindow(app)
         let restore = app.buttons["floatingWindow.restore"]
         let window = app.windows.firstMatch
         let initialWidth = window.frame.width
+        let wasOnLeft = restore.frame.midX < window.frame.midX
         device.orientation = .landscapeLeft
         // Duo 的窗口与浮窗可能在相邻布局周期更新，等待两者到达旋转后的最终位置。
         let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             let bounds = window.frame
             let card = restore.frame
             return abs(bounds.width - initialWidth) > 5 && bounds.contains(card)
-                && card.midX > bounds.midX && restore.isHittable
+                && (card.midX < bounds.midX) == wasOnLeft && restore.isHittable
         }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 8), .completed,
                        "Initial width \(initialWidth), window \(window.frame), restore button \(restore.frame)")

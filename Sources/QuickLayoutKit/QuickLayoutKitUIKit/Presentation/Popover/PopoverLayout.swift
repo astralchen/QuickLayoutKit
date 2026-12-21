@@ -118,10 +118,11 @@ struct PopoverLayout {
         }
         if bestArea < 0 {
             // 所有允许方向都无空间时，从来源原点摆放无箭头主体，再把外框移入可用区域。
-            let w = min(desired.width, max(0, region.size.width))
-            let h = min(desired.height, max(0, region.size.height))
-            bestFrame = CGRect(x: max(region.minX, min(region.maxX - w, anchor.minX)),
-                               y: max(region.minY, min(region.maxY - h, anchor.minY)),
+            let limits = usesClassicPhonePlacement ? region.inset(by: layoutInsets) : region
+            let w = min(desired.width, max(0, limits.size.width))
+            let h = min(desired.height, max(0, limits.size.height))
+            bestFrame = CGRect(x: max(limits.minX, min(limits.maxX - w, anchor.minX)),
+                               y: max(limits.minY, min(limits.maxY - h, anchor.minY)),
                                width: w, height: h)
         }
         direction = hidesArrow ? [] : bestDirection
@@ -129,7 +130,9 @@ struct PopoverLayout {
         let delta = vertical ? anchor.midX - bestFrame.midX : anchor.midY - bestFrame.midY
         // 横轴对齐显示像素。左右箭头压缩后也对齐起点，保留 UIKit 给出的分数宽度。
         if vertical || (!bestDirection.isEmpty && bestFrame.width < desired.width + arrowHeight) {
-            bestFrame.origin.x = (bestFrame.minX * scale).rounded() / scale
+            // iOS 26 经典侧向布局把压缩后的起点对齐到整点。
+            let alignment = usesClassicPhonePlacement && !vertical ? 1 : scale
+            bestFrame.origin.x = (bestFrame.minX * alignment).rounded() / alignment
         }
         if !vertical && bestArea >= 0 {
             bestFrame.origin.y = (bestFrame.minY * scale).rounded() / scale

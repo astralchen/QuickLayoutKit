@@ -240,7 +240,7 @@ final class RoomPublicChatView: QuickLayoutView, UIScrollViewDelegate {
             backgroundColor: UIColor(red: 0.39, green: 0.24, blue: 0.64, alpha: 0.96),
             contentInsets: EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
         )
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     private func configureViews() {

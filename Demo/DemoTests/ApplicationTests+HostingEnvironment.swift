@@ -47,7 +47,12 @@ extension ApplicationTests {
         messageLabel.text = "A long message that should wrap inside the proposed collection cell width."
         messageLabel.numberOfLines = 0
 
-        let cell = QuickLayoutCollectionViewCell {
+        final class MessageCell: QuickLayoutCollectionViewCell {
+            override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+                axis == .horizontal ? .fixedSize : .fullyFlexible
+            }
+        }
+        let cell = MessageCell {
             VStack(alignment: .leading, spacing: 4) {
                 titleLabel
                 messageLabel
@@ -55,8 +60,8 @@ extension ApplicationTests {
             .padding(.all, 12)
         }
 
-        cell.quickLayoutHorizontalFlexibility = .fixedSize
-        cell.quickLayoutVerticalFlexibility = .fullyFlexible
+        #expect(cell.contentConfiguration != nil)
+        #expect(cell.contentView is UIContentView)
 
         let size = cell.sizeThatFits(CGSize(width: 180, height: 44))
 

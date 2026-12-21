@@ -176,7 +176,7 @@ final class RoomFloatingWindowCoordinator: FloatingWindowControllerDelegate {
 }
 
 /// 在当前页面或弹层上方用全屏导航执行房间的 Zoom，返回或收起为浮窗后撤下透明容器。
-private final class RoomOverlayNavigationController: UINavigationController, UINavigationControllerDelegate {
+private final class RoomOverlayNavigationController: AppNavigationController {
     private let backdrop = UIViewController()
     private var hasShownRoom = false
 
@@ -192,12 +192,12 @@ private final class RoomOverlayNavigationController: UINavigationController, UIN
         backdrop.navigationItem.compactAppearance = appearance
         backdrop.navigationItem.compactScrollEdgeAppearance = appearance
         setViewControllers([backdrop], animated: false)
-        delegate = self
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+    override func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        super.navigationController(navigationController, didShow: viewController, animated: animated)
         if viewController === backdrop {
             if hasShownRoom { dismiss(animated: false) }
         } else {

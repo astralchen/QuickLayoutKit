@@ -31,15 +31,30 @@ final class DynamicScrollUITests: XCTestCase {
         let scrollView = app.scrollViews["dynamic.scrollView"]
         let addButton = app.buttons["dynamic.addButton"]
         let first = app.staticTexts["dynamic.item.0.title"]
-        let last = app.staticTexts["dynamic.item.9.title"]
         XCTAssertTrue(scrollView.waitForExistence(timeout: 5))
         XCTAssertTrue(first.isHittable)
         let initialFirstFrame = first.frame
         let initialButtonFrame = addButton.frame
         var bottomButtonFrame: CGRect?
-        capture(app, "dynamic-initial")
         let lower = scrollView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
         let upper = scrollView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        // 高窗口可完整容纳初始十项。按实测行距补足内容后回到顶部，再验证真实滚动。
+        var lastID = 9
+        let initialLast = app.staticTexts["dynamic.item.9.title"]
+        if initialLast.isHittable {
+            let spacing = (initialLast.frame.midY - initialFirstFrame.midY) / CGFloat(lastID)
+            guard spacing > 0 else { return XCTFail("列表行距应为正数") }
+            let remaining = max(0, scrollView.frame.maxY - initialLast.frame.midY)
+            for _ in 0..<(Int(ceil(remaining / spacing)) + 1) {
+                addButton.tap()
+                lastID += 1
+                XCTAssertTrue(app.staticTexts["dynamic.item.\(lastID).title"].waitForExistence(timeout: 3))
+            }
+            upper.press(forDuration: 0.05, thenDragTo: lower)
+            XCTAssertEqual(first.frame.minY, initialFirstFrame.minY, accuracy: 1)
+        }
+        let last = app.staticTexts["dynamic.item.\(lastID).title"]
+        capture(app, "dynamic-initial")
 
         for round in 0..<3 {
             lower.press(forDuration: 0.05, thenDragTo: upper)
@@ -75,10 +90,10 @@ final class DynamicScrollUITests: XCTestCase {
         }
 
         addButton.tap()
-        let added = app.staticTexts["dynamic.item.10.title"]
+        let added = app.staticTexts["dynamic.item.\(lastID + 1).title"]
         XCTAssertTrue(added.waitForExistence(timeout: 3))
         XCTAssertTrue(added.isHittable)
-        app.buttons["dynamic.item.10.deleteButton"].tap()
+        app.buttons["dynamic.item.\(lastID + 1).deleteButton"].tap()
         XCTAssertFalse(added.exists)
         XCTAssertTrue(last.isHittable)
     }

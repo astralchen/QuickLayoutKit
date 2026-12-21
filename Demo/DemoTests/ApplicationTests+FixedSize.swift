@@ -112,7 +112,7 @@ extension ApplicationTests {
         stage.reloadLayoutDirection(rtl ? .rightToLeft : .leftToRight)
         for width: CGFloat in [320, 236, 320, 844, 280] {
             stage.frame = CGRect(x: 0, y: 0, width: width, height: 1_200)
-            stage.setNeedsQuickLayout()
+            stage.setNeedsLayout()
             stage.layoutIfNeeded()
             expectFixedSizeLeading(stage)
             // 重复布局以及切换内容高度不应让起点漂移。
@@ -139,7 +139,7 @@ extension ApplicationTests {
         applyTestLayoutDirection(rtl ? .rightToLeft : .leftToRight, to: stage)
         stage.reloadLayoutDirection(rtl ? .rightToLeft : .leftToRight)
         stage.frame = CGRect(x: 0, y: 0, width: 320, height: 1_200)
-        stage.setNeedsQuickLayout()
+        stage.setNeedsLayout()
         stage.layoutIfNeeded()
         let scroll = stage.carouselScrollView
         let offset: CGFloat = 100
@@ -148,7 +148,7 @@ extension ApplicationTests {
             stage.frame.size.width = width
             for scenario in [FixedSizeScenario.natural, .fill, .equal] {
                 stage.selectScenario(scenario)
-                stage.setNeedsQuickLayout()
+                stage.setNeedsLayout()
                 stage.layoutIfNeeded()
                 #expect(abs(scroll.contentOffset.x - offset) < 1)
             }
@@ -169,8 +169,7 @@ extension ApplicationTests {
         let model = MainViewModel()
         let routes = try #require(model.state.sections.first?.routes.map(\.route))
         let position = try #require(routes.firstIndex(of: .viewThatFits))
-        // Frame 实验室已插入 ViewThatFits 与 FixedSize 之间。
-        #expect(Array(routes.dropFirst(position).prefix(3)) == [.viewThatFits, .frame, .fixedSize])
+        #expect(Array(routes.dropFirst(position).prefix(4)) == [.viewThatFits, .invalidating, .frame, .fixedSize])
         model.updateSearchQuery("FixedSize")
         #expect(model.state.sections.flatMap(\.routes).map(\.route) == [.fixedSize])
         let source = UIViewController()

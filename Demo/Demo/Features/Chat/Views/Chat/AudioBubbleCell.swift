@@ -10,6 +10,10 @@ import UIKit
 /// 承载音频消息气泡的可复用时间线 Cell。
 @available(iOS 17.0, *)
 final class AudioBubbleCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     /// 随 Cell 复用重置的菜单辅助功能绑定。
     let messageMenu = MessageMenuAccessibility()
 
@@ -65,8 +69,6 @@ final class AudioBubbleCell: QuickLayoutCollectionViewCell {
     /// - Parameter frame: 在父视图坐标系中指定的初始边框。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
         backgroundColor = .clear
         contentView.backgroundColor = .clear
         deliveryLabel.font = .preferredFont(forTextStyle: .caption2)
@@ -114,7 +116,8 @@ final class AudioBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.configure(message)
         deliveryLabel.text = message.deliveryText
         deliveryLabel.accessibilityLabel = message.deliveryText
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在不改变 Cell 消息身份的情况下更新播放进度。
@@ -149,6 +152,7 @@ final class AudioBubbleCell: QuickLayoutCollectionViewCell {
         deliveryStatusView.retryRequested = nil
         deliveryLabel.text = nil
         deliveryLabel.accessibilityLabel = nil
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }

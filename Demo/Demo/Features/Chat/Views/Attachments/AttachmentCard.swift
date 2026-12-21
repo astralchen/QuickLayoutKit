@@ -101,7 +101,7 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
         guard let previous = lastMeasurement else { return }
         let size = preferredSize(maximumWidth: previous.width)
         guard size != previous.size else { return }
-        setNeedsQuickLayout()
+        setNeedsLayout()
         invalidateIntrinsicContentSize()
         preferredSizeDidChange?()
     }
@@ -114,7 +114,7 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
             removeButton.isHidden = remove == nil
             removeButton.isEnabled = remove != nil
             refreshAccessibilityActions()
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -167,8 +167,6 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
     /// - Parameter frame: 在父视图坐标系中指定的初始边框。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .partial
-        quickLayoutVerticalFlexibility = .fixedSize
         backgroundColor = .tertiarySystemFill
         layer.cornerRadius = 20
         clipsToBounds = true
@@ -279,7 +277,7 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
             accessibilityLabel = "\(link.title ?? ""), \(link.url.absoluteString)"
         }
         refreshAccessibilityActions()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 根据当前打开与删除回调重建可用的辅助功能动作。

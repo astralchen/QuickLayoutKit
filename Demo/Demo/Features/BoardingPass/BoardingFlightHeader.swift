@@ -44,7 +44,7 @@ final class BoardingFlightHeader: QuickLayoutView {
         date.text = Localization.text("boarding.date")
         origin.text = Localization.text("boarding.origin")
         destination.text = Localization.text("boarding.destination")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

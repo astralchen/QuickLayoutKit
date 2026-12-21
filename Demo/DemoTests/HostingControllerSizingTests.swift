@@ -13,8 +13,9 @@ struct HostingControllerSizingTests {
         #expect(host.sizingOptions.isEmpty)
         host.loadViewIfNeeded()
         host.view.frame.size = CGSize(width: 320, height: 400)
-        host.setNeedsQuickLayout()
-        host.quickLayoutIfNeeded()
+        host.view.invalidateIntrinsicContentSize()
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
         #expect(host.view.intrinsicContentSize == fallback)
         #expect(probe.idealMeasurements == 0)
 
@@ -25,10 +26,16 @@ struct HostingControllerSizingTests {
         #expect(host.preferredContentSize == probe.contentSize)
         #expect(probe.idealMeasurements == 1)
 
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        #expect(probe.idealMeasurements == 1)
+
         let writes = host.preferredSizeWrites
-        host.setNeedsQuickLayout()
-        host.setNeedsQuickLayout()
-        host.quickLayoutIfNeeded()
+        host.view.invalidateIntrinsicContentSize()
+        host.view.setNeedsLayout()
+        host.view.invalidateIntrinsicContentSize()
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
         #expect(host.view.intrinsicContentSize == probe.contentSize)
         #expect(probe.idealMeasurements == 2)
         #expect(host.preferredSizeWrites == writes)
@@ -36,14 +43,16 @@ struct HostingControllerSizingTests {
         host.sizingOptions.remove(.intrinsicContentSize)
         #expect(host.view.intrinsicContentSize == fallback)
         probe.contentSize = CGSize(width: 72, height: 40)
-        host.setNeedsQuickLayout()
-        host.quickLayoutIfNeeded()
+        host.view.invalidateIntrinsicContentSize()
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
         #expect(host.preferredContentSize == probe.contentSize)
         host.sizingOptions = []
         let retained = host.preferredContentSize
         probe.contentSize = CGSize(width: 125, height: 56)
-        host.setNeedsQuickLayout()
-        host.quickLayoutIfNeeded()
+        host.view.invalidateIntrinsicContentSize()
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
         #expect(host.preferredContentSize == retained)
         host.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
         #expect(host.preferredContentSize == probe.contentSize)
@@ -66,12 +75,12 @@ struct HostingControllerSizingTests {
         #expect(wrapped.height > ideal.height)
         #expect(host.preferredContentSize == ideal)
         host.view.frame.size = CGSize(width: 90, height: 200)
-        host.quickLayoutIfNeeded()
+        host.view.layoutIfNeeded()
         #expect(label.bounds.height == wrapped.height)
 
         label.text = "Short"
         host.view.semanticContentAttribute = .forceRightToLeft
-        host.quickLayoutIfNeeded()
+        host.view.layoutIfNeeded()
         #expect(host.view.intrinsicContentSize.width < ideal.width)
         #expect(host.preferredContentSize == host.view.intrinsicContentSize)
     }
@@ -81,10 +90,10 @@ struct HostingControllerSizingTests {
         let nested = QuickLayoutView { leaf.resizable().containerRelativeFrame(.horizontal) }
         let host = QuickLayoutHostingController { nested.frame(width: 80, height: 48) }
         host.view.frame.size = CGSize(width: 320, height: 180)
-        host.quickLayoutIfNeeded()
+        host.view.layoutIfNeeded()
         host.sizingOptions = [.preferredContentSize]
-        nested.setNeedsQuickLayout()
-        nested.quickLayoutIfNeeded()
+        nested.setNeedsLayout()
+        nested.layoutIfNeeded()
         #expect(leaf.bounds.width == 320)
     }
 
@@ -110,7 +119,8 @@ struct HostingControllerSizingTests {
 
         for size in [probe.contentSize, CGSize(width: 180, height: 80), CGSize(width: 54, height: 30)] {
             probe.contentSize = size
-            child.setNeedsQuickLayout()
+            child.view.invalidateIntrinsicContentSize()
+            child.view.setNeedsLayout()
             #expect(await waitForCondition {
                 parent.view.layoutIfNeeded()
                 return stack.bounds.size == size && child.view.bounds.size == size
@@ -140,7 +150,8 @@ struct HostingControllerSizingTests {
         }
         for size in [initialSize, CGSize(width: 164, height: 78)] {
             probe.contentSize = size
-            host.setNeedsQuickLayout()
+            host.view.invalidateIntrinsicContentSize()
+            host.view.setNeedsLayout()
             native.rootView = Color.clear.frame(width: size.width, height: size.height)
             #expect(await waitForCondition {
                 native.preferredContentSize == size && host.preferredContentSize == size

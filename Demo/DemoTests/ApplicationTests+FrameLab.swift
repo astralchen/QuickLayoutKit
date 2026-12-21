@@ -124,7 +124,7 @@ extension ApplicationTests {
         func measure(width: CGFloat = 300, height: CGFloat = 200) {
             preview.frame = CGRect(x: 0, y: 0, width: width, height: height)
             preview.state = state
-            preview.quickLayoutIfNeeded()
+            preview.layoutIfNeeded()
             preview.layoutIfNeeded()
         }
         func expectSize(_ view: UIView, _ width: CGFloat, _ height: CGFloat) {
@@ -192,7 +192,7 @@ extension ApplicationTests {
                 state.scenario = .alignment
                 state.alignmentIndex = index
                 preview.state = state
-                preview.quickLayoutIfNeeded()
+                preview.layoutIfNeeded()
                 preview.layoutIfNeeded()
                 let availableX = 300 - preview.sample.bounds.width
                 let availableY = 200 - preview.sample.bounds.height

@@ -230,6 +230,8 @@ extension ApplicationTests {
         composer.configure(strings: ConversationPreviewData.composerStrings)
         composer.layoutIfNeeded()
 
+        #expect(composer.quick_flexibility(for: .horizontal) == .fullyFlexible)
+        #expect(composer.quick_flexibility(for: .vertical) == .fixedSize)
         #expect(!composer.sendButton.isUserInteractionEnabled)
         #expect(!composer.placeholderLabel.isHidden)
         #expect(composer.attachmentButton.menu?.children.count == 4)
@@ -324,6 +326,8 @@ extension ApplicationTests {
         composer.applyState(
             .recording(elapsed: 2, waveform: [0.3, 0.7])
         )
+        #expect(composer.quick_flexibility(for: .horizontal) == .fullyFlexible)
+        #expect(composer.quick_flexibility(for: .vertical) == .fixedSize)
         composer.frame.size.height = composer.intrinsicContentSize.height
         composer.layoutIfNeeded()
         let recordingWaveformFrame = composer.recordingWaveformView.convert(
@@ -485,7 +489,7 @@ extension ApplicationTests {
         #expect(abs(deliveryFrame.maxX - outgoingFrame.maxX) < 1)
 
         outgoingCell.semanticContentAttribute = .forceRightToLeft
-        outgoingCell.setNeedsQuickLayout()
+        outgoingCell.setNeedsLayout()
         outgoingCell.layoutIfNeeded()
         let rtlOutgoingFrame = outgoingCell.bubbleView.convert(
             outgoingCell.bubbleView.bounds,
@@ -553,7 +557,7 @@ extension ApplicationTests {
         #expect(cell.bubbleView.playButton.accessibilityLabel == "Pause")
 
         cell.semanticContentAttribute = .forceRightToLeft
-        cell.setNeedsQuickLayout()
+        cell.setNeedsLayout()
         cell.layoutIfNeeded()
         let rtlFrame = cell.bubbleView.convert(
             cell.bubbleView.bounds,

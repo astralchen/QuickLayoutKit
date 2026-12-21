@@ -77,7 +77,8 @@ final class RechargePackageButton: QuickLayoutButton {
         accessibilityValue = isSelected
             ? Localization.text("liveRoom.recharge.package.selected")
             : nil
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在按钮状态变化时刷新对应的文字、颜色和交互外观。

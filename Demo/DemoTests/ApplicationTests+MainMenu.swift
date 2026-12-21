@@ -127,7 +127,19 @@ extension ApplicationTests {
             navigationController.view.layoutIfNeeded()
             destination.view.layoutIfNeeded()
 
-            let buttons = destination.view.allSubviews(of: UIButton.self)
+            let buttons = destination.view.allSubviews(of: UIButton.self).filter { button in
+                // UIToolbar 会为标准 UIBarButtonItem 创建内部按钮，只有 customView 由 Demo 管理。
+                var ancestor = button.superview
+                while let view = ancestor {
+                    if let toolbar = view as? UIToolbar {
+                        return toolbar.items?.contains { item in
+                            item.customView.map { button === $0 || button.isDescendant(of: $0) } ?? false
+                        } == true
+                    }
+                    ancestor = view.superview
+                }
+                return true
+            }
             inspectedButtonCount += buttons.count
             for button in buttons {
                 #expect(

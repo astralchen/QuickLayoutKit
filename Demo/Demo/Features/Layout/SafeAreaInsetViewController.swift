@@ -62,7 +62,7 @@ final class SafeAreaInsetViewController: LocalizedQuickLayoutHostingController {
     override func reloadLayoutDirection(_ direction: UIUserInterfaceLayoutDirection) {
         super.reloadLayoutDirection(direction)
 
-        stage.setNeedsQuickLayout()
+        stage.setNeedsLayout()
     }
 
     func selectScenario(_ scenario: SafeAreaInsetStageView.Scenario) {
@@ -87,8 +87,8 @@ final class SafeAreaInsetViewController: LocalizedQuickLayoutHostingController {
         })
         sizeButton.setTitle(Localization.text(stage.expanded ? "safeAreaInset.collapse" : "safeAreaInset.expand"), for: .normal)
         explanationLabel.text = Localization.text("safeAreaInset.explanation")
-        stage.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        stage.setNeedsLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 
@@ -161,7 +161,7 @@ final class SafeAreaInsetStageView: QuickLayoutView {
         secondaryBar.titleLabel.text = Localization.text("safeAreaInset.secondary")
         primaryBar.field.placeholder = Localization.text("safeAreaInset.placeholder")
         secondaryBar.field.placeholder = primaryBar.field.placeholder
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -218,7 +218,7 @@ final class SafeAreaInsetBarView: QuickLayoutView, UITextFieldDelegate {
 
     private func invalidateContentLayout() {
         invalidateIntrinsicContentSize()
-        setNeedsQuickLayout()
+        setNeedsLayout()
         superview?.setNeedsLayout()
     }
     override init(frame: CGRect) {

@@ -44,9 +44,17 @@ struct MediaAndRoomAdaptiveLayoutTests {
             split.setViewController(UIViewController(), for: .primary)
             split.setViewController(controller, for: .secondary)
         }
-        let window = try makeVisibleTestWindow(rootViewController: pad ? split : controller)
-        defer { window.isHidden = true; window.rootViewController = nil }
+        let window = pad ? try makeVisibleTestWindow(rootViewController: split)
+                         : try await makeAppearedTestWindow(rootViewController: controller)
         let detail = (controller as? UINavigationController)?.topViewController ?? controller
+        let keyboard = TestKeyboard()
+        let previous = window.windowScene?.keyWindow
+        if detail is VoiceRoomViewController { window.makeKeyAndVisible() }
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
         let canTile = pad && split.traitCollection.horizontalSizeClass == .regular
         for sidebar in (canTile ? [true, false] : [false]) {
             if canTile {
@@ -75,5 +83,7 @@ struct MediaAndRoomAdaptiveLayoutTests {
             print(measurements)
             #expect(settled, "\(measurements)")
         }
+        // 点击消息按钮会让输入框成为第一响应者。移除窗口前等系统结束键盘转场。
+        if detail is VoiceRoomViewController { await keyboard.dismiss(in: window) }
     }
 }

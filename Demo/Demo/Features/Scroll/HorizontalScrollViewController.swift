@@ -117,7 +117,7 @@ final class HorizontalScrollViewViewController:
             }
 
         updatePageLabel()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override func reloadLayoutDirection(
@@ -126,7 +126,7 @@ final class HorizontalScrollViewViewController:
         super.reloadLayoutDirection(direction)
 
         views.forEach {
-            $0.setNeedsQuickLayout()
+            $0.setNeedsLayout()
         }
         // 语义方向变化可能在父级布局过程中重建横向内容。布局完成后重新定位到逻辑
         // leading 边，避免旧的 LTR 数值偏移残留到 RTL 布局中。

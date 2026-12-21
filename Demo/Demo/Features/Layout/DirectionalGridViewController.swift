@@ -112,8 +112,8 @@ final class DirectionalGridViewController: LocalizedQuickLayoutHostingController
             \(rules)
         ], alignment: .\(alignmentTitles[preview.alignmentIndex]), spacing: 12)
         """
-        preview.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        preview.setNeedsLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     private func updateAvailableSpaceText() {
@@ -129,7 +129,7 @@ final class DirectionalGridViewController: LocalizedQuickLayoutHostingController
             ? "directionalGrid.heightHint" : "directionalGrid.widthHint")
         if widthLabel.text != text {
             widthLabel.text = text
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
         }
     }
 }

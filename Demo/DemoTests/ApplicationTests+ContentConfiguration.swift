@@ -9,6 +9,29 @@ import QuickLayoutKit
 
 extension ApplicationTests {
 
+    @Test func conversationContentRemeasuresWhenReusedAsPinnedTile() throws {
+        func configuration(pinned: Bool) -> ConversationRowContent.Configuration {
+            .init(contact: .alex, name: NSAttributedString(string: "Alex"),
+                  preview: pinned ? nil : "Hello", time: pinned ? "" : "12:00",
+                  unread: true, pinnedTile: pinned, showsChevron: !pinned)
+        }
+        let row = configuration(pinned: false)
+        let content = try #require(row.makeContentView() as? ConversationRowContent)
+        let proposal = CGSize(width: 320, height: CGFloat.infinity)
+        let initial = content.sizeThatFits(proposal)
+        #expect(initial.width == proposal.width)
+        #expect(initial.height >= 76)
+
+        let pinned = configuration(pinned: true)
+        #expect(content.supports(pinned))
+        content.configuration = pinned
+        let tile = CGSize(width: 116, height: 116)
+        #expect(content.sizeThatFits(tile) == tile)
+        #expect((content.configuration as? ConversationRowContent.Configuration)?.pinnedTile == true)
+        content.configuration = row
+        #expect(content.sizeThatFits(proposal) == initial)
+    }
+
     @Test func contentConfigurationViewUpdatesAndSelfSizes() throws {
         let firstModel = ContentConfigurationModel(
             title: "First",

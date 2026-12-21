@@ -180,7 +180,7 @@ struct ChatPasteTests {
             card.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
             card.configure(.init(attachment: .mediaGroup(.init(items: [media]))))
             card.frame = CGRect(x: 0, y: 0, width: 310, height: TextAttachment.height(for: card.traitCollection))
-            card.setNeedsQuickLayout()
+            card.setNeedsLayout()
             card.layoutIfNeeded()
             let button = try #require(descendants(card).compactMap { $0 as? DraftRemoveButton }.first { $0.accessibilityIdentifier == "imessage.attachment.remove" })
             #expect(button.bounds.width >= 44 && button.bounds.height >= 44)
@@ -229,7 +229,7 @@ struct ChatPasteTests {
         composer.frame.origin.y = 120
         root.view.addSubview(composer)
         composer.frame.size.height = composer.intrinsicContentSize.height
-        composer.setNeedsQuickLayout()
+        composer.setNeedsLayout()
         composer.layoutIfNeeded()
         defer {
             composer.textView.unmarkText()

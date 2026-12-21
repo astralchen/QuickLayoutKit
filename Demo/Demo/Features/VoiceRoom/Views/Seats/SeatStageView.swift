@@ -246,7 +246,7 @@ final class SeatStageView: QuickLayoutView {
             let currentSection = makeSection(presentation: presentation, items: currentItems)
             updateCollectionHeight(measuredHeight(for: currentSection), notify: true)
             accessibilityValue = String(currentItems.count)
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -420,7 +420,7 @@ final class SeatStageView: QuickLayoutView {
         collectionView.layoutIfNeeded()
         seatLayout.finishUpdates()
         updateCollectionHeight(measuredHeight(for: section), notify: true)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 在高度变化超过半点时更新舞台布局，并按需通知宿主。
@@ -428,7 +428,7 @@ final class SeatStageView: QuickLayoutView {
         // 忽略亚像素测量抖动，避免宿主布局和集合高度相互触发无效刷新。
         guard abs(collectionHeight - height) > 0.5 else { return }
         collectionHeight = height
-        setNeedsQuickLayout()
+        setNeedsLayout()
         if notify {
             layoutMetricsDidChange?()
         }

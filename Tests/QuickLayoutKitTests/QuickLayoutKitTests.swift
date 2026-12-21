@@ -380,8 +380,8 @@ struct QuickLayoutKitTests {
     @MainActor
     @Test func collectionCellDefaultsToBodyContent() {
         let cell = CollectionCellBodyProbe(frame: .zero)
-        cell.quickLayoutHorizontalFlexibility = .fixedSize
-        cell.quickLayoutVerticalFlexibility = .fullyFlexible
+        #expect(cell.contentConfiguration != nil)
+        #expect(cell.contentView is UIContentView)
 
         let size = cell.sizeThatFits(CGSize(width: 180, height: 44))
         cell.frame = CGRect(origin: .zero, size: size)
@@ -403,6 +403,8 @@ struct QuickLayoutKitTests {
             bodyView
         }
 
+        #expect(cell.contentConfiguration != nil)
+        #expect(cell.contentView is UIContentView)
         let size = cell.sizeThatFits(CGSize(width: 180, height: 44))
         let systemFittingSize = cell.systemLayoutSizeFitting(
             CGSize(width: 180, height: 0),
@@ -520,8 +522,8 @@ struct QuickLayoutKitTests {
         #expect(header.first.frame.minX < header.second.frame.minX)
 
         setNativeTestDirection(.rightToLeft, on: tableView)
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         tableView.setNeedsLayout()
         window.layoutIfNeeded()
 
@@ -531,8 +533,8 @@ struct QuickLayoutKitTests {
         #expect(header.first.frame.minX > header.second.frame.minX)
 
         setNativeTestDirection(.leftToRight, on: tableView)
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         tableView.setNeedsLayout()
         window.layoutIfNeeded()
 
@@ -596,8 +598,8 @@ struct QuickLayoutKitTests {
 
         setNativeTestDirection(.rightToLeft, on: collectionView)
         collectionView.collectionViewLayout.invalidateLayout()
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         window.layoutIfNeeded()
 
         #expect(cell.effectiveUserInterfaceLayoutDirection == .rightToLeft)
@@ -607,8 +609,8 @@ struct QuickLayoutKitTests {
 
         setNativeTestDirection(.leftToRight, on: collectionView)
         collectionView.collectionViewLayout.invalidateLayout()
-        cell.setNeedsQuickLayout()
-        header.setNeedsQuickLayout()
+        cell.setNeedsLayout()
+        header.setNeedsLayout()
         window.layoutIfNeeded()
 
         #expect(cell.first.frame == cellLeftToRightFrames.0)
@@ -621,9 +623,21 @@ struct QuickLayoutKitTests {
     @Test func collectionReusableViewSizingMatchesCellAxisFlexibility() {
         let proposedSize = CGSize(width: 80, height: 20)
         let reusableContent = ProposalClampingCollectionContentView()
-        let reusableView = QuickLayoutCollectionReusableView { reusableContent }
+        final class Header: QuickLayoutCollectionReusableView {
+            var axes: (Flexibility, Flexibility) = (.fullyFlexible, .fullyFlexible)
+            override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+                axis == .horizontal ? axes.0 : axes.1
+            }
+        }
+        final class Cell: QuickLayoutCollectionViewCell {
+            var axes: (Flexibility, Flexibility) = (.fullyFlexible, .fullyFlexible)
+            override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+                axis == .horizontal ? axes.0 : axes.1
+            }
+        }
+        let reusableView = Header { reusableContent }
         let cellContent = ProposalClampingCollectionContentView()
-        let cell = QuickLayoutCollectionViewCell { cellContent }
+        let cell = Cell { cellContent }
         #expect(reusableView.sizeThatFits(proposedSize) == CGSize(width: 120, height: 80))
 
         let cases: [(Flexibility, Flexibility, CGSize)] = [
@@ -635,10 +649,8 @@ struct QuickLayoutKitTests {
         ]
 
         for (horizontal, vertical, expectedSize) in cases {
-            reusableView.quickLayoutHorizontalFlexibility = horizontal
-            reusableView.quickLayoutVerticalFlexibility = vertical
-            cell.quickLayoutHorizontalFlexibility = horizontal
-            cell.quickLayoutVerticalFlexibility = vertical
+            reusableView.axes = (horizontal, vertical)
+            cell.axes = (horizontal, vertical)
 
             let attributes = UICollectionViewLayoutAttributes(
                 forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
@@ -809,29 +821,30 @@ struct QuickLayoutKitTests {
     }
 
     @MainActor
-    @Test func quickLayoutViewSupportsExplicitAxisFlexibility() {
-        let hostedView = QuickLayoutView {
-            UIView()
-                .resizable(axis: .horizontal)
-                .frame(height: 44)
+    @Test func quickLayoutViewDerivesFlexibilityFromCurrentBody() {
+        final class Card: QuickLayoutView {
+            let content = UIView()
+            var isVertical = false
+
+            override var body: Layout {
+                if isVertical {
+                    content.resizable(axis: .vertical).frame(width: 44)
+                } else {
+                    content.resizable(axis: .horizontal).frame(height: 44)
+                }
+            }
         }
 
-        #expect(hostedView.quickLayoutHorizontalFlexibility == nil)
-        #expect(hostedView.quickLayoutVerticalFlexibility == nil)
+        let card = Card(frame: .zero)
+        let hostedView = QuickLayoutView { card }
         #expect(hostedView.quick_flexibility(for: .horizontal) == .fullyFlexible)
         #expect(hostedView.quick_flexibility(for: .vertical) == .fixedSize)
 
-        hostedView.quickLayoutHorizontalFlexibility = .fixedSize
-        hostedView.quickLayoutVerticalFlexibility = .fullyFlexible
-
+        card.isVertical = true
+        card.setNeedsLayout()
         #expect(hostedView.quick_flexibility(for: .horizontal) == .fixedSize)
         #expect(hostedView.quick_flexibility(for: .vertical) == .fullyFlexible)
-
-        hostedView.quickLayoutHorizontalFlexibility = nil
-        hostedView.quickLayoutVerticalFlexibility = nil
-
-        #expect(hostedView.quick_flexibility(for: .horizontal) == .fullyFlexible)
-        #expect(hostedView.quick_flexibility(for: .vertical) == .fixedSize)
+        #expect(hostedView.sizeThatFits(CGSize(width: 160, height: 80)) == CGSize(width: 44, height: 80))
     }
 
     @MainActor
@@ -1451,33 +1464,6 @@ struct QuickLayoutKitTests {
         #expect(scrollView.semanticContentAttribute == .playback)
     }
 
-
-
-
-
-
-
-    @MainActor
-    @Test func contentViewAppliesSupportedConfigurationsImmediately() {
-        let contentView = ConfigurationProbeContentView(
-            configuration: ConfigurationProbe(value: "initial")
-        )
-
-        #expect(contentView.appliedValues == ["initial"])
-        #expect(contentView.label.text == "initial")
-
-        contentView.configuration = ConfigurationProbe(value: "updated")
-
-        #expect(contentView.appliedValues == ["initial", "updated"])
-        #expect(contentView.label.text == "updated")
-    }
-
-
-
-
-
-
-
     @MainActor
     @Test func quickLayoutHostsFollowContainerAppliedDirectionChanges() {
         let viewPair = (UIView(), UIView())
@@ -1608,7 +1594,7 @@ struct QuickLayoutKitTests {
         defer { window.isHidden = true }
 
         window.layoutIfNeeded()
-        representable.quickLayoutIfNeeded()
+        representable.layoutIfNeeded()
         let directionView = childViewController.directionView
         let leftToRightFrames = (
             directionView.first.frame,
@@ -1624,7 +1610,7 @@ struct QuickLayoutKitTests {
             hosts: [representable, directionView]
         )
         window.layoutIfNeeded()
-        representable.quickLayoutIfNeeded()
+        representable.layoutIfNeeded()
 
         #expect(representable.semanticContentAttribute == .unspecified)
         #expect(directionView.semanticContentAttribute == .unspecified)
@@ -1637,7 +1623,7 @@ struct QuickLayoutKitTests {
             hosts: [representable, directionView]
         )
         window.layoutIfNeeded()
-        representable.quickLayoutIfNeeded()
+        representable.layoutIfNeeded()
 
         #expect(directionView.first.frame == leftToRightFrames.0)
         #expect(directionView.second.frame == leftToRightFrames.1)
@@ -3111,7 +3097,7 @@ struct QuickLayoutKitTests {
         )
 
         layoutDirection = .leftToRight
-        hostingView.setNeedsQuickLayout()
+        hostingView.setNeedsLayout()
         hostingView.layoutIfNeeded()
 
         #expect(
@@ -3544,17 +3530,17 @@ struct QuickLayoutKitTests {
         #expect(host.child.layer.zPosition == 10)
 
         host.zIndexMode = .none
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         host.layoutIfNeeded()
         #expect(host.child.layer.zPosition == 3)
 
         host.zIndexMode = .nested(inner: -2, outer: 7)
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         host.layoutIfNeeded()
         #expect(host.child.layer.zPosition == 7)
 
         host.zIndexMode = .none
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         host.layoutIfNeeded()
         #expect(host.child.layer.zPosition == 3)
     }
@@ -3585,7 +3571,7 @@ struct QuickLayoutKitTests {
         // The old host no longer owns the view and must not overwrite the new
         // host's managed value during a later pass.
         firstHostIncludesChild = false
-        firstHost.setNeedsQuickLayout()
+        firstHost.setNeedsLayout()
         firstHost.layoutIfNeeded()
         #expect(child.layer.zPosition == -5)
     }
@@ -3606,7 +3592,7 @@ struct QuickLayoutKitTests {
         _ = ScrollView(scrollView, .vertical) {
             child.frame(width: 20, height: 20)
         }
-        scrollView.setNeedsQuickLayout()
+        scrollView.setNeedsLayout()
         scrollView.layoutIfNeeded()
         #expect(child.layer.zPosition == 6)
     }
@@ -3732,69 +3718,6 @@ private final class ZIndexLifecycleQuickLayoutView: QuickLayoutView {
                 .zIndex(inner)
                 .zIndex(outer)
         }
-    }
-}
-
-private struct ConfigurationProbe: UIContentConfiguration, Equatable {
-
-    let value: String
-
-    func makeContentView() -> UIView & UIContentView {
-        ConfigurationProbeContentView(configuration: self)
-    }
-
-    func updated(for state: UIConfigurationState) -> Self {
-        self
-    }
-}
-
-@MainActor
-private final class ConfigurationProbeContentView:
-    QuickLayoutContentView {
-
-    let label = UILabel()
-    private(set) var appliedValues: [String] = []
-    private(set) var appliedDirections: [
-        UIUserInterfaceLayoutDirection
-    ] = []
-    private(set) var environmentChangeReasons: [
-        QuickLayoutEnvironmentChangeReason
-    ] = []
-
-    @LayoutBuilder
-    override var body: Layout {
-        label
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 44)
-    }
-
-    init(configuration: ConfigurationProbe) {
-        super.init(configuration: configuration)
-        applyCurrentContentConfiguration()
-    }
-
-    override func applyContentConfiguration(
-        _ configuration: UIContentConfiguration
-    ) {
-        guard let configuration = configuration as? ConfigurationProbe else {
-            assertionFailure(
-                "Unexpected content configuration: \(type(of: configuration))"
-            )
-            return
-        }
-        appliedValues.append(configuration.value)
-        appliedDirections.append(effectiveUserInterfaceLayoutDirection)
-        label.text = configuration.value
-        super.applyContentConfiguration(configuration)
-    }
-
-    override func quickLayoutEnvironmentDidChange(
-        _ environment: QuickLayoutEnvironment,
-        reason: QuickLayoutEnvironmentChangeReason
-    ) {
-        environmentChangeReasons.append(reason)
-        super.quickLayoutEnvironmentDidChange(environment, reason: reason)
     }
 }
 

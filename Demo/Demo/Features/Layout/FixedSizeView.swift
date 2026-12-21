@@ -73,7 +73,7 @@ final class FixedSizeView: QuickLayoutView {
         selectedScenario = scenario
         stageView.selectScenario(scenario)
         updateScenarioPresentation()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     func reloadLocalizedContent() {
@@ -84,12 +84,12 @@ final class FixedSizeView: QuickLayoutView {
             scenarioControl.setTitle(Localization.text(scenario.key), forSegmentAt: scenario.rawValue)
         }
         updateScenarioPresentation()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     func reloadLayoutDirection(_ direction: UIUserInterfaceLayoutDirection) {
         stageView.reloadLayoutDirection(direction)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     private func updateScenarioPresentation() {
@@ -142,7 +142,7 @@ private final class FixedSizeIntroView: QuickLayoutView {
     func reloadLocalizedContent() {
         headlineLabel.text = Localization.text("fixedSize.headline")
         introLabel.text = Localization.text("fixedSize.intro")
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }
 
@@ -191,7 +191,7 @@ private final class FixedSizeExplanationView: QuickLayoutView {
         var configuration = sourceButton.configuration
         configuration?.title = Localization.text("fixedSize.source")
         sourceButton.configuration = configuration
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     @objc private func openSource() {

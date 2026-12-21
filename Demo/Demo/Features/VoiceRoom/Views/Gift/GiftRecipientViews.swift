@@ -136,7 +136,8 @@ final class GiftRecipientButton: QuickLayoutButton {
         selectionBadgeView.layer.cornerRadius = (usesCompactMetrics ? 14 : 16) / 2
         selectionBadgeView.isHidden = !isSelected
         self.isSelected = isSelected
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在按钮状态变化时刷新对应的文字、颜色和交互外观。
@@ -240,7 +241,8 @@ final class GiftSelectAllButton: QuickLayoutButton {
         layer.cornerRadius = usesCompactMetrics ? 15 : 17
         self.isSelected = isSelected
         accessibilityTraits = isSelected ? [.button, .selected] : .button
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在按钮状态变化时刷新对应的文字、颜色和交互外观。

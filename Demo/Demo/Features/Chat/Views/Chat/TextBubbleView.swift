@@ -91,7 +91,6 @@ final class TextBubbleView: QuickLayoutView {
         renderFormattedText()
         messageTextView.accessibilityLabel = message.text
         accessibilityLabel = message.text
-        setNeedsQuickLayout()
         setNeedsLayout()
     }
 
@@ -108,7 +107,7 @@ final class TextBubbleView: QuickLayoutView {
         backgroundColor = .clear
         bubbleMask.shape = nil
         bubbleMask.layoutIfNeeded()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     private func renderFormattedText() {
@@ -123,7 +122,7 @@ final class TextBubbleView: QuickLayoutView {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             renderFormattedText()
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 

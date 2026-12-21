@@ -2,7 +2,7 @@ import UIKit
 import QuickLayout
 import QuickLayoutKit
 
-struct ContentConfigurationWaterfallItem {
+struct ContentConfigurationWaterfallItem: Equatable {
     let id: Int
     var revision = 0
     var isExpanded = false
@@ -20,8 +20,9 @@ struct ContentConfigurationWaterfallItem {
     }
 }
 
-/// 只声明内容；尺寸测量及失效由 QuickLayoutContentView 提供。
-final class ContentConfigurationWaterfallCard: QuickLayoutContentView {
+/// 由瀑布流提供交叉轴约束，内容沿滚动方向自适应。
+@QuickLayout
+final class ContentConfigurationWaterfallCard: UIView, UIContentView {
     struct Configuration: UIContentConfiguration {
         var item: ContentConfigurationWaterfallItem
         let sizing: UICollectionViewWaterfallLayout.ItemSizing
@@ -41,13 +42,10 @@ final class ContentConfigurationWaterfallCard: QuickLayoutContentView {
     let coverView = UIImageView()
     let titleLabel = LocalizedLabel()
     let detailLabel = LocalizedLabel()
-    private var imageAspectRatio: CGFloat = 1
-    private var sizing = UICollectionViewWaterfallLayout.ItemSizing(
-        constraint: CGSize(width: 1, height: CGFloat.infinity),
-        horizontalFlexibility: .fixedSize, verticalFlexibility: .fullyFlexible
-    )
+    private var imageAspectRatio: CGFloat { appliedConfiguration.item.imageAspectRatio }
+    private var sizing: UICollectionViewWaterfallLayout.ItemSizing { appliedConfiguration.sizing }
 
-    override var body: Layout {
+    var body: Layout {
         // 约束来自布局；估算主轴长度不进入内容测量。
         if sizing.horizontalFlexibility == .fullyFlexible {
             HStack(alignment: .center, spacing: 12) {
@@ -64,6 +62,7 @@ final class ContentConfigurationWaterfallCard: QuickLayoutContentView {
             }
             .padding(12)
             .frame(height: sizing.constraint.height, alignment: .leading)
+            .fixedSize(axis: .horizontal)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 coverView.resizable()
@@ -75,6 +74,7 @@ final class ContentConfigurationWaterfallCard: QuickLayoutContentView {
             }
             .frame(width: sizing.constraint.width, alignment: .leading)
             .frame(height: sizing.constraint.height.isFinite ? sizing.constraint.height : nil, alignment: .topLeading)
+            .fixedSize(axis: sizing.verticalFlexibility == .fullyFlexible ? .vertical : [])
         }
     }
 
@@ -88,7 +88,8 @@ final class ContentConfigurationWaterfallCard: QuickLayoutContentView {
     }
 
     init(configuration: Configuration) {
-        super.init(configuration: configuration)
+        appliedConfiguration = configuration
+        super.init(frame: .zero)
         coverView.contentMode = .center
         coverView.clipsToBounds = true
         titleLabel.font = .preferredFont(forTextStyle: .headline)
@@ -100,20 +101,33 @@ final class ContentConfigurationWaterfallCard: QuickLayoutContentView {
         }
         layer.cornerRadius = 12
         clipsToBounds = true
-        applyCurrentContentConfiguration()
+        apply(configuration)
     }
 
-    override func applyContentConfiguration(_ configuration: UIContentConfiguration) {
-        guard let configuration = configuration as? Configuration else {
-            assertionFailure("Unexpected waterfall configuration")
-            return
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var appliedConfiguration: Configuration
+
+    var configuration: any UIContentConfiguration {
+        get { appliedConfiguration }
+        set {
+            guard let next = newValue as? Configuration else { return }
+            let previous = appliedConfiguration
+            appliedConfiguration = next
+            alpha = next.isHighlighted ? 0.75 : 1
+            guard previous.item != next.item || previous.sizing != next.sizing else { return }
+            apply(next)
         }
+    }
+
+    func supports(_ configuration: any UIContentConfiguration) -> Bool {
+        configuration is Configuration
+    }
+
+    private func apply(_ configuration: Configuration) {
         let item = configuration.item
-        sizing = configuration.sizing
-        quickLayoutHorizontalFlexibility = sizing.horizontalFlexibility
-        quickLayoutVerticalFlexibility = sizing.verticalFlexibility
         coverView.layer.cornerRadius = sizing.horizontalFlexibility == .fullyFlexible ? 8 : 0
-        imageAspectRatio = item.imageAspectRatio
         titleLabel.text = item.model.title
         // 每组增加正文段落，展开后继续增加真实内容，不指定卡片高度。
         let repetitions = 1 + (item.id / 4) % 3 + (item.isExpanded ? 3 : 0)
@@ -127,7 +141,8 @@ final class ContentConfigurationWaterfallCard: QuickLayoutContentView {
         backgroundColor = .secondarySystemGroupedBackground
         alpha = configuration.isHighlighted ? 0.75 : 1
         accessibilityIdentifier = "waterfall.card.\(item.id)"
-        super.applyContentConfiguration(configuration)
+        setNeedsLayout()
+        invalidateIntrinsicContentSize()
     }
 }
 
@@ -146,14 +161,16 @@ final class ContentConfigurationWaterfallBackground: UICollectionReusableView {
 
 /// 固定主轴长度的分组标题，内容布局继续使用 QuickLayoutKit。
 final class ContentConfigurationWaterfallHeader: QuickLayoutCollectionReusableView {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        .fixedSize
+    }
+
     private let titleLabel = LocalizedLabel()
     override var body: Layout {
         titleLabel.resizable().padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fixedSize
         titleLabel.font = .preferredFont(forTextStyle: .headline)
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
@@ -166,6 +183,6 @@ final class ContentConfigurationWaterfallHeader: QuickLayoutCollectionReusableVi
         titleLabel.text = title
         titleLabel.textAlignment = .natural
         accessibilityLabel = title
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }

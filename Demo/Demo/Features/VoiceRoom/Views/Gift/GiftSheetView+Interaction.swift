@@ -65,7 +65,7 @@ extension GiftSheetView {
         )
         updateButtons(reloadsGifts: true)
         categoryPendingCentering = category
-        setNeedsQuickLayout()
+        setNeedsLayout()
         UISelectionFeedbackGenerator().selectionChanged()
     }
 

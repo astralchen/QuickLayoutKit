@@ -110,7 +110,6 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         navigationController?.setNavigationBarHidden(true, animated: animated)
-        navigationController?.setToolbarHidden(false, animated: animated)
     }
 
     override func viewWillLayoutSubviews() {
@@ -263,7 +262,7 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
 
     private func showCommentEditor() {
         let editor = VideoCommentEditorViewController(title: viewModel.video.title) { [weak self] in self?.viewModel.post($0) }
-        let navigation = UINavigationController(rootViewController: editor)
+        let navigation = AppNavigationController(rootViewController: editor)
         presentSheet(navigation) { [weak playerHost] sheet in
             sheet.prefersPageSizing = true
             sheet.prefersEdgeAttachedInCompactHeight = true
@@ -376,6 +375,6 @@ extension VideoDetailViewController: VideoPlayerPictureInPictureDelegate {
 #if DEBUG
 @available(iOS 17.0, *)
 #Preview("影片播放详情") {
-    UINavigationController(rootViewController: VideoDetailViewController(video: VideoPreviewData.film, library: VideoPreviewData.makeLibrary()))
+    AppNavigationController(rootViewController: VideoDetailViewController(video: VideoPreviewData.film, library: VideoPreviewData.makeLibrary()))
 }
 #endif

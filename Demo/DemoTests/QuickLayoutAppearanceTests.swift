@@ -35,7 +35,7 @@ struct QuickLayoutAppearanceTests {
         let button = host.button
         button.alpha = 0.4
         host.showsButton = true
-        host.setNeedsQuickLayout()
+        host.setNeedsLayout()
         UIView.animate(withDuration: 0.2) { host.layoutIfNeeded() }
         try #require(button.layer.animationKeys()?.isEmpty == false)
         button.alpha = 1

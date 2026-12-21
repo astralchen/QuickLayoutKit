@@ -112,6 +112,7 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
     private var rectObservation: NSKeyValueObservation?
     private var hasShownFrame = false
     let slider = QuickLayoutSlider()
+    private static let unknownTime = "--:-- / --:--"
     private let time = UILabel()
     private let preview = UIView()
     private let thumbnail = UIImageView()
@@ -137,8 +138,6 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
     var tapped: (() -> Void)?
     var fullscreen = false { didSet { setNeedsLayout() } }
     private(set) var controlsVisible = true
-    private var elapsedText = timecode(0)
-    private var durationText = timecode(.nan)
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -197,6 +196,8 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
             button.layer.shadowRadius = 2
             button.layer.shadowOffset = .zero
         }
+        time.accessibilityIdentifier = "playback.time"
+        time.isAccessibilityElement = false // 由进度条统一朗读，避免重复读出占位符。
         time.textColor = .white
         time.adjustsFontForContentSizeCategory = true
         time.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedDigitSystemFont(ofSize: 13, weight: .medium))
@@ -236,8 +237,15 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         preview.addSubview(chapters)
         preview.addSubview(previewTime)
         preview.addSubview(scrubHint)
+        previewTime.accessibilityIdentifier = "playback.previewTime"
         previewTime.font = time.font
         previewTime.textColor = .white
+        for label in [time, previewTime] {
+            label.textAlignment = .center
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.5
+        }
+        updateTime(elapsed: 0, duration: .nan)
         scrubHint.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .systemFont(ofSize: 11))
         scrubHint.textColor = UIColor(white: 0.82, alpha: 1)
         for label in [previewTime, scrubHint] {
@@ -317,6 +325,7 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         more.accessibilityLabel = localization.text("More")
         pip.accessibilityLabel = localization.text("Picture in Picture")
         slider.accessibilityLabel = localization.text("Playback position")
+        if time.text == Self.unknownTime { slider.accessibilityValue = localization.text("Duration unknown") }
         updateScrubHint(slider.isPrecisionScrubbing)
     }
 
@@ -356,12 +365,11 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     func updateTime(elapsed: Double, duration: Double) {
-        slider.accessibilityStep = duration.isFinite && duration > 0 ? Float(10 / duration) : 0
-        let current = Self.timecode(elapsed)
-        let total = Self.timecode(duration)
+        let hasDuration = duration.isFinite && duration > 0 && duration < Double(Int.max)
+        slider.accessibilityStep = hasDuration ? Float(10 / duration) : 0
         if !preview.isHidden {
             let ticks = slider.trackConfiguration?.ticks ?? []
-            let position = Float(elapsed / duration)
+            let position = hasDuration ? Float(elapsed / duration) : 0
             let chapter = ticks.lastIndex { $0.position <= position && $0.title != nil }
             for (offset, label) in chapterTitles.enumerated() {
                 let title = chapter.flatMap { index in
@@ -374,18 +382,25 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
                 }
             }
         }
-        guard current != elapsedText || total != durationText || time.text == nil else { return }
-        previewTime.text = current + "  /  " + total
-        elapsedText = current
-        durationText = total
-        slider.accessibilityValue = "\(current) / \(total)"
+        let text: String
+        if hasDuration, elapsed.isFinite, elapsed >= 0 {
+            let current = Self.timecode(min(elapsed, duration), showsHours: duration >= 3600)
+            let total = Self.timecode(duration)
+            text = "\(current) / \(total)"
+        } else {
+            text = Self.unknownTime
+        }
+        guard time.text != text else { return }
+        time.text = text
+        previewTime.text = text
+        slider.accessibilityValue = text == Self.unknownTime ? localization.text("Duration unknown") : text
         setNeedsLayout()
     }
 
-    static func timecode(_ seconds: Double) -> String {
-        guard seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return "––:––" }
+    static func timecode(_ seconds: Double, showsHours: Bool = false) -> String {
+        guard seconds.isFinite, seconds >= 0, seconds < Double(Int.max) else { return "--:--" }
         let value = Int(seconds)
-        if value >= 3600 { return String(format: "%ld:%02ld:%02ld", value / 3600, value / 60 % 60, value % 60) }
+        if showsHours || value >= 3600 { return String(format: "%ld:%02ld:%02ld", value / 3600, value / 60 % 60, value % 60) }
         return String(format: "%02ld:%02ld", value / 60, value % 60)
     }
 
@@ -588,12 +603,10 @@ final class VideoPlaybackSurface: UIView, UIGestureRecognizerDelegate {
         let separateTimeline = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || width < 245
         let showsSpeed = fullscreen && !separateTimeline
         let lastWidth = showsSpeed ? min(width / 3, max(54, speed.intrinsicContentSize.width + 12)) : 44
-        // 始终使用单行。空间不足时优先保留可拖动轨道，并缩短可视时间；旁白仍读出完整时间。
-        let fullTime = elapsedText + " / " + durationText
-        let availableTimeWidth = max(0, width - 52 - lastWidth - 64)
-        let fullTimeWidth = ceil(((durationText + " / " + durationText) as NSString).size(withAttributes: [.font: font]).width)
-        time.text = fullTimeWidth <= availableTimeWidth ? fullTime : elapsedText
-        let timeWidth = min(fullTimeWidth <= availableTimeWidth ? fullTimeWidth : ceil((durationText as NSString).size(withAttributes: [.font: font]).width), availableTimeWidth)
+        // 短横线比数字窄。加载时预留完整分秒宽度，获取时长后轨道不会跳动。
+        let reservedWidth = ("00:00 / 00:00" as NSString).size(withAttributes: [.font: font]).width
+        let timeWidth = min(ceil(max(reservedWidth, time.intrinsicContentSize.width)),
+                            max(0, width - 52 - lastWidth - (separateTimeline ? 0 : 64)))
         func rect(_ x: CGFloat, _ top: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
             CGRect(x: left + (rtl ? width - x - w : x), y: top, width: w, height: h)
         }

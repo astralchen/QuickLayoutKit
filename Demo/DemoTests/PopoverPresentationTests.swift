@@ -123,6 +123,19 @@ private final class PopoverFixture {
                    "\(reference.frame)", "\(actual.frame)", "\(reference.intersection)", "\(actual.intersection)",
                    "\(reference.arrow.rawValue)", "\(actual.arrow.rawValue)"].joined(separator: "\t")
         #expect(actual.arrow == reference.arrow, "\(row)")
+        if window.traitCollection.userInterfaceIdiom == .phone,
+           reference.arrow.isEmpty, ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
+            // iOS 26 无候选方向时，系统可能把无箭头面板摆出窗口。
+            // 保留系统尺寸和锚点，在可见区域内比对完整外框和交集。
+            let limits = host.view.safeAreaLayoutGuide.layoutFrame.insetBy(dx: 10, dy: 10)
+            var visible = reference.frame
+            visible.origin.x = min(max(limits.minX, visible.minX), limits.maxX - visible.width)
+            visible.origin.y = min(max(limits.minY, visible.minY), limits.maxY - visible.height)
+            let intersection = visible.intersection(source.convert(sourceRect, to: window))
+            #expect(matches(actual.frame, visible), "可见外框：\(row)")
+            #expect(matches(actual.intersection, intersection.isEmpty ? .null : intersection), "可见交集：\(row)")
+            return row
+        }
         #expect(matches(actual.frame, reference.frame), "外框：\(row)")
         #expect(matches(actual.intersection, reference.intersection), "交集：\(row)")
         return row
@@ -841,7 +854,6 @@ extension PopoverPresentationTests {
         let f = try PopoverFixture()
         defer { f.close() }
         f.host.view.backgroundColor = .red
-        let underlying = try f.pixel(at: f.source.center)
         func visibleMaterial(in v: UIView) -> UIVisualEffectView? {
             guard !v.isHidden, v.alpha > 0 else { return nil }
             if let material = v as? UIVisualEffectView, material.effect != nil { return material }
@@ -859,7 +871,12 @@ extension PopoverPresentationTests {
                 #expect(material.bounds.size == pc.frameOfPresentedViewInContainerView.size)
                 if effect is UIColorEffect {
                     let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-                    let sample = try f.pixel(at: view.convert(center, to: f.window))
+                    // UIKit 会为 Popover 添加遮暗层。在同一次呈现中只移除材质，保留遮暗和阴影。
+                    let point = view.convert(center, to: f.window)
+                    let sample = try f.pixel(at: point)
+                    material.isHidden = true
+                    let underlying = try f.pixel(at: point)
+                    material.isHidden = false
                     #expect(f.difference(sample, underlying) <= 5, "透明效果，系统 \(native)，取样 \(sample)，底图 \(underlying)")
                 }
                 if !native {
@@ -1382,6 +1399,8 @@ extension PopoverPresentationTests {
             #expect(background.bounds.width - rect.maxX == insets.right + (direction == .right ? height : 0))
             #expect(background.bounds.height - rect.maxY == insets.bottom + (direction == .down ? height : 0))
         }
+        // 使用垂直箭头，避免横向可用宽度同时裁切两种背景而掩盖边距变化。
+        pc.permittedArrowDirections = .up
         pc.shouldHideArrow = true
         container.layoutIfNeeded()
         #expect(background.arrowDirection.isEmpty)

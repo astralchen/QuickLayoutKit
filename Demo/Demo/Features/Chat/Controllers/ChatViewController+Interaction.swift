@@ -132,7 +132,7 @@ extension ChatViewController {
         composerView.heightDidChange = { [weak self] change in
             guard let self else { return }
             conversationView.prepareForViewportChange()
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
             let updates = { [self] in
                 layoutChatContent()
             }

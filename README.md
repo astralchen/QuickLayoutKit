@@ -94,8 +94,6 @@ QuickLayoutKit 使用部分与 SwiftUI 相同的 API 名称和重载形式，目
 | `QuickLayoutVisualEffectView` 的 `body` | 自动安装到 `UIVisualEffectView.contentView`，不直接添加到视觉效果视图本身 |
 | `QuickLayoutButton.role == nil` | 不发布 destructive/cancel 语义角色，也不会产生隐式样式 |
 | 状态或事件 handler 为 `nil` | 不发送相应应用回调；框架自身生命周期继续运行 |
-| `performLayoutUpdate(..., animations: nil)` | 只执行 QuickLayout 失效与布局，不追加应用动画闭包 |
-| `performLayoutUpdate(..., completion: nil)` | 动画完成后不发送应用完成回调 |
 | `QuickLayoutViewControllerRepresentable.setViewController(nil)` | 移除当前子控制器及其视图 |
 | representable 的 `DetailedEvent` 可选上下文为 `nil` | 当前事件不涉及该控制器或没有附加诊断原因 |
 | `QuickLayoutKeyboardContext(notification:)` 返回 `nil` | 通知缺少 UIKit 的键盘结束 frame，无法建立有效上下文 |
@@ -157,13 +155,15 @@ final class CounterViewController: QuickLayoutHostingController {
 
     private func updateContent() {
         countLabel.text = "\(count)"
-        setNeedsQuickLayout()
+        view.setNeedsLayout()
     }
 }
 ```
 
-影响 `body` 测量或元素组成的状态发生变化后，调用 `setNeedsQuickLayout()`。需要在当前调用栈
-立即完成布局时，再调用 `quickLayoutIfNeeded()`。
+影响 `body` 的状态变化后，在视图上调用 `setNeedsLayout()`，控制器可用
+`viewIfLoaded?.setNeedsLayout()` 避免提前加载根视图。需要立即读取更新后的布局时，
+再调用 `layoutIfNeeded()`。需要动画时，在 `UIView.animate` 闭包中调用
+`layoutIfNeeded()`，让参与动画的视图在共同的父视图下完成布局。
 
 对于不需要子类和生命周期处理的简单内容，可以使用闭包初始化方法：
 
@@ -178,6 +178,37 @@ let viewController = QuickLayoutHostingController {
     .safeAreaPadding(.all, 20)
 }
 ```
+
+### 用属性变化触发布局
+
+所有 `UIViewController` 子类都可以用 `@Invalidating(.layout)`。属性值须遵循
+`Equatable`。只有值发生变化且根视图已经加载时，才会请求重新布局。
+
+```swift
+final class DetailController: UIViewController {
+    @Invalidating(.layout) var spacing: CGFloat = 12
+}
+
+final class CardController: QuickLayoutHostingController {
+    @Invalidating var isTrailing = false
+    @Invalidating(.contentSize) var isExpanded = false
+
+    override var body: Layout {
+        VStack(alignment: isTrailing ? .trailing : .leading, spacing: 12) {
+            titleLabel
+            if isExpanded { detailLabel }
+        }
+    }
+
+    private let titleLabel = UILabel()
+    private let detailLabel = UILabel()
+}
+```
+
+在 `QuickLayoutHostingController` 子类中，无参数的 `@Invalidating` 等同于
+`@Invalidating(.layout)`，保留已缓存的理想尺寸。仅宿主控制器支持 `.contentSize`，
+它还会使根视图的理想尺寸失效。启用尺寸跟踪后，增减内容或改变影响理想尺寸的间距时，
+应使用 `.contentSize`。
 
 ### 跟踪宿主内容尺寸
 
@@ -205,8 +236,10 @@ stackView.addArrangedSubview(child.view)
 child.didMove(toParent: self)
 ```
 
-两个选项可以组合，跟踪的都是宽高均未指定时的理想尺寸。更新标签等业务内容后，调用
-`setNeedsQuickLayout()`。若要计算多行文本在指定宽度下的高度，使用
+两个选项可以组合，跟踪的都是宽高均未指定时的理想尺寸。手动更新影响尺寸的内容后，
+依次调用 `child.viewIfLoaded?.invalidateIntrinsicContentSize()` 和
+`child.viewIfLoaded?.setNeedsLayout()`。只启用 `.preferredContentSize` 时也使用这两个调用。
+若要计算多行文本在指定宽度下的高度，使用
 `sizeThatFits(in: CGSize(width: width, height: .infinity))`。移除 `.preferredContentSize`
 会保留最后一次写入的值，移除 `.intrinsicContentSize` 会恢复根视图原有的固有尺寸行为。
 
@@ -748,9 +781,9 @@ let measuredSize = hostedView.sizeThatFits(
 )
 ```
 
-也可以创建子类并重写 `body`。`quickLayoutHorizontalFlexibility` 和
-`quickLayoutVerticalFlexibility` 默认为 `nil`，表示从 `body` 推导尺寸弹性；仅在宿主本身
-需要覆盖内容尺寸契约时设置它们。
+也可以创建子类并重写 `body`。`QuickLayoutView` 与 `@QuickLayout` 一样，从当前
+`body` 推导各轴的尺寸弹性。用 `.resizable(axis:)` 声明可伸缩的轴，用 `.frame(width:)`
+或 `.frame(height:)` 固定尺寸。仅在特定容器中需要拉伸时，可在父布局中给视图添加修饰符。
 
 ### `QuickLayoutVisualEffectView`
 
@@ -767,7 +800,7 @@ let materialView = QuickLayoutVisualEffectView(
 ```
 
 该类型接受任意 `UIVisualEffect`，不提供默认效果或样式。也可以创建子类并重写 `body`；
-本地化、状态或效果变化影响布局时，调用 `setNeedsQuickLayout()`。
+本地化、状态或效果变化影响布局时，调用 `setNeedsLayout()`。
 
 ### `QuickLayoutGlassEffectContainer`
 
@@ -810,8 +843,15 @@ button.stateUpdateHandler = { [weak backgroundView] state in
 }
 ```
 
-`role` 只提供语义状态，不会自动改变颜色。状态或本地化文字变化影响尺寸时，应调用
-`setNeedsQuickLayout()`。
+`role` 只提供语义状态，不会自动改变颜色。内部布局变化时，调用 `button.setNeedsLayout()`。
+状态或本地化文字变化影响按钮尺寸时，还需调用 `button.invalidateIntrinsicContentSize()`，
+按钮会通知父视图重新布局。
+
+### `QuickLayoutTextField`
+
+输入框的宽度或可见高度变化时，会更新自身的固有尺寸，并沿视图层级通知外层
+`HasBody` 宿主重新测量和布局。使用 `lineLimit(5)` 时，超过五行后在框内滚动，
+可见高度保持不变。若由外层布局统一控制动画，将 `animateHeightChange` 设为 `false`。
 
 ## 滚动视图
 
@@ -1275,19 +1315,21 @@ QuickLayout `body`、自适应尺寸、环境更新和 UIKit 原生方向继承�
 `.required` 且目标长度有界的轴上保留目标值。传入 `.infinity` 或
 `.greatestFiniteMagnitude` 的轴使用内容测量值。
 
-`QuickLayoutCollectionViewCell` 和 `QuickLayoutCollectionReusableView` 使用相同的
-`quickLayoutHorizontalFlexibility`、`quickLayoutVerticalFlexibility` 测量配置，默认均为
-`.fullyFlexible`。对于宽度由列表决定、高度随内容变化的单元格或分组标题，将水平弹性设为
-`.fixedSize`，垂直弹性保留 `.fullyFlexible`，即可由基类完成自适应测量，无需重写
-`preferredLayoutAttributesFitting(_:)`。
+`QuickLayoutCollectionViewCell` 和 `QuickLayoutTableViewCell` 通过 UIKit 的
+`contentConfiguration` 将 `body` 交给可复用的内容视图。需要自定义配置时，可在原生 cell
+上设置自己的 `UIContentConfiguration`。集合视图的分组标题继续使用 `QuickLayoutCollectionReusableView`。
 
-集合单元格通过 UIKit 默认的拟合流程调用 `sizeThatFits(_:)`；补充视图在布局属性副本上
-使用同一个测量入口更新尺寸。需要调整测量结果时，可重写 `sizeThatFits(_:)` 并调用
-`super`，框架不会再用一次额外的 `body` 测量覆盖该结果。
+集合 cell 和补充视图通过 `quickLayoutFlexibility(for:)` 声明各轴的测量约束，默认两轴
+均为 `.fullyFlexible`。原先分别设置两轴属性的子类改为重写这个方法。以下示例保留列表给定的
+宽度，高度随内容变化。自定义测量时可以重写 `sizeThatFits(_:)`，布局属性拟合只使用一次测量结果。
 
 ```swift
 final class MessageCell: QuickLayoutCollectionViewCell {
     private let titleLabel = UILabel()
+
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
 
     override var body: Layout {
         titleLabel
@@ -1297,24 +1339,29 @@ final class MessageCell: QuickLayoutCollectionViewCell {
 
     func configure(title: String) {
         titleLabel.text = title
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }
 ```
 
-自定义 `UIContentConfiguration` 使用 `QuickLayoutContentView`。子类在初始化末尾调用一次
-`applyCurrentContentConfiguration()`，并重写 `applyContentConfiguration(_:)` 验证具体配置
-类型、更新内容，最后调用 `super`。
+只调整单元格内部位置时，调用 `setNeedsLayout()` 即可。iOS 16 起，列表启用
+`selfSizingInvalidation` 时，可以调用自适应单元格或其 `contentView` 的
+`invalidateIntrinsicContentSize()` 请求更新尺寸。iOS 15 上由列表主动更新行高或布局。
 
-`QuickLayoutContentView` 默认由容器提供宽度、内容决定高度。基类将 UIKit 的
-`intrinsicContentSize` 测量转发到公开的 `sizeThatFits(_:)`，并在宽度变化或调用
-`setNeedsQuickLayout()` 时使固有尺寸失效，因此子类无需重复实现这些适配。尚未获得
-有效宽度时先按不受限宽度测量。其他策略可通过继承的双轴弹性属性配置：纵向自适应使用
-水平 `.fixedSize`、垂直 `.fullyFlexible`，横向则相反。固定轴不提供固有尺寸，弹性轴通过
-公开测量提供结果；双轴固定时不进行固有尺寸测量。只有约束轴变化才触发尺寸失效，
-不向上查找 cell，也不从 `body` 的布局弹性推断 UIKit 的尺寸策略。
+自定义 `UIContentConfiguration` 可以直接返回带 `@QuickLayout` 的 `UIView & UIContentView`。
+让内容视图在 `body` 中声明布局，宏生成的 `sizeThatFits(_:)` 负责测量。表格行使用
+`automaticDimension`，集合布局指定交叉轴尺寸并为滚动轴设置估算值。普通 cell 可以直接复用。
 
-Demo 主菜单的「内容配置瀑布流」使用原生 `UICollectionViewListCell` 承载图文卡片。
+从原内容视图基类迁移时，在初始化方法中保存并应用具体配置，随后通过 `configuration`
+接收更新。用 `supports(_:)` 声明可复用的配置类型。内容改变后调用 `setNeedsLayout()`，
+尺寸可能变化时再调用 `invalidateIntrinsicContentSize()` 通知 UIKit 重新测量。
+如果独立的 Auto Layout 宿主依赖固有尺寸，需要另行实现 `intrinsicContentSize`。
+
+示例见 [卡片内容视图](Demo/Demo/Features/ContentConfiguration/MacroCardContentConfiguration.swift)
+和[表格与集合控制器](Demo/Demo/Features/ContentConfiguration/MacroContentConfigurationListViewControllers.swift)。
+
+Demo 主菜单的「内容配置瀑布流」使用原生 `UICollectionViewCell` 承载图文卡片。
 切换纵向／横向滚动、点击展开正文、切换语言或系统字号，可以验证自适应尺寸及复用。
 页面根据容器自动计算行列数并显示当前数量：纵向最小列宽约 160pt、横向最小行高约 200pt，
 最小尺寸随 Dynamic Type 缩放。方向控件保留在顶部，背景及内容 inset 避免滚动内容遮挡控件。
@@ -1409,6 +1456,7 @@ final class ParentViewController: QuickLayoutHostingController {
 ```
 
 未明确传入父控制器时，representable 视图会进入层级后从 UIKit 响应者链解析父控制器。
+调用 `childView.setNeedsLayout()` 会把布局请求转发给已加载的子视图，保留未加载视图的延迟加载行为。
 需要延迟创建子控制器时，使用 QuickLayout 的 `LazyView`。子控制器的
 `preferredContentSize` 变化后，调用 `invalidateChildLayout()` 触发重新测量。
 
@@ -1650,8 +1698,13 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
-模拟器名称请按本机已安装的设备调整。编译、
-单元测试、界面测试、模拟器运行和真机验证属于不同验证层级，应分别记录结果。
+可用 `xcrun simctl list devices booted` 查看已启动的模拟器，将目标改为
+`-destination 'platform=iOS Simulator,id=<UDID>' -parallel-testing-enabled NO`，在同一台设备上串行运行。
+聊天输入和表单用例需要屏幕键盘。运行前在 Simulator 的 I/O → Keyboard 菜单中取消勾选
+Connect Hardware Keyboard，测试后恢复原设置。横向视频草稿的尺寸测试使用内置素材。
+另一个系统照片选择器用例需要首个可见视频为横向素材，未显示视频时会跳过。
+
+编译、单元测试、界面测试、模拟器运行和真机验证属于不同验证层级，应分别记录结果。
 
 ## 二维几何查询与 iPhone Duo
 

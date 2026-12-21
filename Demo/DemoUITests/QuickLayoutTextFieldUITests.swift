@@ -24,6 +24,23 @@ final class QuickLayoutTextFieldUITests: XCTestCase {
         let quickSize = app.staticTexts["QuickLayoutTextField.size"]
         let nativeSize = app.staticTexts["SwiftUI.TextField.size"]
 
+        // 标签只显示一位小数。保留宽度比较，按显示屏像素检查高度。
+        let scale = XCUIScreen.main.screenshot().image.scale
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        func assertSizeMatches(_ measured: String, line: UInt = #line) {
+            let native = nativeSize.label
+            let sizes = [measured, native].map { $0.components(separatedBy: " × ") }
+            guard sizes.allSatisfy({ $0.count == 2 && $0[1].hasSuffix(" pt") }),
+                  let actual = formatter.number(from: String(sizes[0][1].dropLast(3))),
+                  let expected = formatter.number(from: String(sizes[1][1].dropLast(3))) else {
+                return XCTFail("无法读取尺寸 \(measured), \(native)", line: line)
+            }
+            XCTAssertEqual(sizes[0][0], sizes[1][0], line: line)
+            XCTAssertEqual((CGFloat(truncating: actual) * scale).rounded(),
+                           (CGFloat(truncating: expected) * scale).rounded(), "\(measured), \(native)", line: line)
+        }
+
         func select(_ signature: String) {
             menu.tap()
             app.buttons[signature].tap()
@@ -34,13 +51,13 @@ final class QuickLayoutTextFieldUITests: XCTestCase {
         select("lineLimit(2...)")
         let two = quickSize.label
         XCTAssertNotEqual(two, single)
-        XCTAssertEqual(two, nativeSize.label)
+        assertSizeMatches(two)
         select("lineLimit(2...5)")
         XCTAssertEqual(quickSize.label, two)
         select("lineLimit(3, reservesSpace: true)")
         let three = quickSize.label
         XCTAssertNotEqual(three, two)
-        XCTAssertEqual(three, nativeSize.label)
+        assertSizeMatches(three)
 
         let draft = "1\n2\n3\n4\n5\n6"
         editor.tap()
@@ -48,15 +65,15 @@ final class QuickLayoutTextFieldUITests: XCTestCase {
         for signature in ["lineLimit(3)", "lineLimit(...3)"] {
             select(signature)
             XCTAssertEqual(quickSize.label, three)
-            XCTAssertEqual(quickSize.label, nativeSize.label)
+            assertSizeMatches(quickSize.label)
         }
         select("lineLimit(2...5)")
         let five = quickSize.label
         XCTAssertNotEqual(five, three)
-        XCTAssertEqual(five, nativeSize.label)
+        assertSizeMatches(five)
         select("lineLimit(nil)")
         XCTAssertNotEqual(quickSize.label, five)
-        XCTAssertEqual(quickSize.label, nativeSize.label)
+        assertSizeMatches(quickSize.label)
         XCTAssertEqual(editor.value as? String, draft)
     }
 

@@ -7,7 +7,7 @@
 
 import UIKit
 
-struct ContentConfigurationModel {
+struct ContentConfigurationModel: Equatable {
     let title: String
     let detail: String
     let imageName: String

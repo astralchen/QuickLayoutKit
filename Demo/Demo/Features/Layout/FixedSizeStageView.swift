@@ -87,7 +87,7 @@ final class FixedSizeStageView: QuickLayoutView {
     func selectScenario(_ scenario: FixedSizeScenario) {
         guard selectedScenario != scenario else { return }
         selectedScenario = scenario
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     func reloadLocalizedContent() {
@@ -98,16 +98,16 @@ final class FixedSizeStageView: QuickLayoutView {
                 detail: Localization.text("fixedSize.card.\(index).detail")
             )
         }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     func reloadLayoutDirection(_ direction: UIUserInterfaceLayoutDirection) {
 
         cards.forEach {
-            $0.setNeedsQuickLayout()
+            $0.setNeedsLayout()
         }
         needsLeadingPosition = true
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     private var row: StackElement {
@@ -155,7 +155,7 @@ final class FixedSizeStageView: QuickLayoutView {
         stageValueLabel.text = summary
         metricsLabel.text = values
         // 仅在读数改变时刷新文本；读数不会用于设置卡片或容器高度。
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
 }
@@ -213,7 +213,7 @@ final class FixedSizeLabCardView: QuickLayoutView {
     func configure(title: String, detail: String) {
         titleLabel.text = title
         detailLabel.text = detail
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }
 

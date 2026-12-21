@@ -30,16 +30,16 @@ extension ApplicationTests {
         containerView.frame = CGRect(x: 0, y: 0, width: 240, height: 200)
         parent.view.addSubview(containerView)
 
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(!lazyRepresentable.isLoaded)
         #expect(lazyRepresentable.ifLoaded == nil)
         #expect(loadCount == 0)
 
         showsChild = true
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(lazyRepresentable.isLoaded)
         #expect(lazyRepresentable.ifLoaded != nil)
@@ -69,8 +69,8 @@ extension ApplicationTests {
         containerView.frame = CGRect(x: 0, y: 0, width: 240, height: 200)
         parent.view.addSubview(containerView)
 
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(child.parent === parent)
         #expect(parent.children.contains { $0 === child })
@@ -78,8 +78,8 @@ extension ApplicationTests {
         #expect(events.contains("didAttach"))
 
         showsChild = false
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(child.parent == nil)
         #expect(!parent.children.contains { $0 === child })
@@ -110,16 +110,16 @@ extension ApplicationTests {
         }
         containerView.frame = CGRect(x: 0, y: 0, width: 240, height: 200)
         parent.view.addSubview(containerView)
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         showsChild = false
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         showsChild = true
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(loadCount == 1)
         #expect(firstChild.parent === parent)
@@ -194,8 +194,8 @@ extension ApplicationTests {
         }
         containerView.frame = CGRect(x: 0, y: 0, width: 240, height: 200)
         parent.view.addSubview(containerView)
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(hostCreationCount == 1)
         #expect(lazyRepresentable.isLoaded)
@@ -204,14 +204,14 @@ extension ApplicationTests {
         firstHost.dismantleViewController()
         showsChild = false
         lazyRepresentable = makeLazyRepresentable()
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(!lazyRepresentable.isLoaded)
 
         showsChild = true
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(hostCreationCount == 2)
         #expect(lazyRepresentable.ifLoaded != nil)
@@ -229,8 +229,8 @@ extension ApplicationTests {
         }
         containerView.frame = CGRect(x: 0, y: 0, width: 240, height: 200)
 
-        containerView.setNeedsQuickLayout()
-        containerView.quickLayoutIfNeeded()
+        containerView.setNeedsLayout()
+        containerView.layoutIfNeeded()
 
         #expect(child.parent == nil)
         #expect(events.contains("missingParent"))

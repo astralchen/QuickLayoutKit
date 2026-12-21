@@ -100,7 +100,7 @@ final class AlertExampleImages: QuickLayoutHostingController {
     }
 
     private func applyAuthorization(_ authorization: PHAuthorizationStatus) {
-        defer { setNeedsQuickLayout() }
+        defer { viewIfLoaded?.setNeedsLayout() }
         guard authorization == .authorized || authorization == .limited else {
             status.text = Localization.text("demo.alertExamples.images.denied")
             return

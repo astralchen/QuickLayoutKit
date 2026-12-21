@@ -234,12 +234,12 @@ final class ContentConfigurationTableHeaderFooterView:
             detail: detail,
             role: role
         )
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override func prepareForReuse() {
         super.prepareForReuse()
         sectionContentView.reset()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }

@@ -54,8 +54,7 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
         }
         systemPreview = preview
         guide.toolbar.moveItems(to: preview)
-        let navigation = UINavigationController(rootViewController: preview)
-        navigation.setToolbarHidden(false, animated: false)
+        let navigation = AppNavigationController(rootViewController: preview)
         navigation.modalPresentationStyle = .fullScreen
         refresh()
         present(navigation, animated: true)
@@ -174,12 +173,12 @@ final class NavigationLabViewController: LocalizedQuickLayoutHostingController, 
         guide.configure(photo: photo, position: selectedIndex + 1, total: photos.count, saved: saved, query: query)
         systemPreview?.cover.configure(photo, position: selectedIndex + 1, total: photos.count)
         if #available(iOS 26.0, *) { navigationItem.subtitle = photo.album.title }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 }
 
 /// 独立的导航栈让系统底部工具栏在折叠分栏及标签页容器中都拥有自己的显示区域。
-private final class NavigationLabPhotoController: QuickLayoutHostingController {
+private final class NavigationLabPhotoController: AppQuickLayoutHostingController {
     let cover: RouteCover
 
     init(photos: [JournalPhoto], title: String, onPageChange: @escaping (JournalPhoto) -> Void) {

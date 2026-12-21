@@ -484,7 +484,7 @@ struct ChatMediaTests {
         entry.content = .ready(item)
         composer.applyMediaDraft(.init(groupID: fixture.group.id, items: [entry.presentation]))
         composer.frame.size.height = composer.intrinsicContentSize.height
-        composer.setNeedsQuickLayout()
+        composer.setNeedsLayout()
         composer.layoutIfNeeded()
         try await settleDraft(composer.mediaDraftStripView, ids: [item.id])
         #expect(composer.hasVisibleMediaDraft)
@@ -893,7 +893,7 @@ struct ChatMediaTests {
         )
         composer.applyMediaDraft(draft)
         composer.frame.size.height = composer.intrinsicContentSize.height
-        composer.setNeedsQuickLayout()
+        composer.setNeedsLayout()
         composer.layoutIfNeeded()
 
         let itemFrames = composer.mediaDraftStripView.renderedItemFrames
@@ -1642,7 +1642,7 @@ struct ChatMediaTests {
                         attributes.size = proposed
                         #expect(abs(cell.preferredLayoutAttributesFitting(attributes).size.height - measured.height) < 1)
                         cell.frame.size = measured
-                        cell.setNeedsQuickLayout()
+                        cell.setNeedsLayout()
                         cell.layoutIfNeeded()
                         let media = cell.mediaView.convert(cell.mediaView.bounds, to: cell)
                         #expect(media.minX >= 11 && media.maxX <= width - 11)

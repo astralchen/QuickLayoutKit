@@ -48,7 +48,7 @@ struct SafeAreaInsetTests {
             #expect(outer.frame.maxY == 470)
             #expect(inner.frame.maxY == outer.frame.minY - 6)
             #expect(scroll.adjustedContentInset.bottom == 10 + 20 + 6 + value + 4)
-            scroll.setNeedsQuickLayout()
+            scroll.setNeedsLayout()
             scroll.layoutIfNeeded()
             #expect(scroll.adjustedContentInset.bottom == 40 + value)
         }
@@ -232,7 +232,7 @@ struct SafeAreaInsetTests {
             for _ in 0..<8 {
                 hosting.view.setNeedsLayout()
                 hosting.view.layoutIfNeeded()
-                actual.setNeedsQuickLayout()
+                actual.setNeedsLayout()
                 actual.layoutIfNeeded()
                 try? await Task.sleep(for: .milliseconds(20))
             }
@@ -315,7 +315,7 @@ struct SafeAreaInsetTests {
                 stage.scenario = scenario
                 for expanded in [false, true] {
                     stage.expanded = expanded
-                    for _ in 0..<3 { window.layoutIfNeeded(); stage.setNeedsQuickLayout(); stage.layoutIfNeeded() }
+                    for _ in 0..<3 { window.layoutIfNeeded(); stage.setNeedsLayout(); stage.layoutIfNeeded() }
                     let outer: SafeAreaInsetBarView?
                     switch scenario {
                     case .bottom, .mixed, .keyboard: outer = stage.primaryBar
@@ -372,7 +372,7 @@ struct SafeAreaInsetTests {
                 center.post(name: keyboardHeight == 0 ? UIResponder.keyboardWillHideNotification : UIResponder.keyboardWillShowNotification,
                             object: nil, userInfo: [UIResponder.keyboardFrameEndUserInfoKey: keyboardFrame,
                                                    UIResponder.keyboardAnimationDurationUserInfoKey: 0])
-                for _ in 0..<3 { stage.setNeedsQuickLayout(); stage.layoutIfNeeded() }
+                for _ in 0..<3 { stage.setNeedsLayout(); stage.layoutIfNeeded() }
                 let bar = stage.primaryBar
                 let field = bar.field.convert(bar.field.bounds, to: stage)
                 let title = bar.titleLabel.convert(bar.titleLabel.bounds, to: stage)
@@ -397,7 +397,7 @@ struct SafeAreaInsetTests {
         for (scenario, expanded) in [(SafeAreaInsetStageView.Scenario.keyboard, false), (.keyboard, true), (.none, false)] {
             stage.scenario = scenario
             stage.expanded = expanded
-            for _ in 0..<3 { stage.setNeedsQuickLayout(); stage.layoutIfNeeded() }
+            for _ in 0..<3 { stage.setNeedsLayout(); stage.layoutIfNeeded() }
             if #available(iOS 17.0, *) {
                 let expected = scenario == .keyboard ? stage.primaryBar.bounds.height + stage.spacing : 0
                 #expect(abs(stage.quickLayoutKeyboardDismissPadding - expected) < 0.5)

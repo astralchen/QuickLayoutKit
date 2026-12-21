@@ -19,6 +19,9 @@ extension UIViewController {
             self.update = update
         }
 
+        /// 请求已加载的根视图重新布局，首次加载时直接使用最新的属性值。
+        public static var layout: Self { Self { $0.viewIfLoaded?.setNeedsLayout() } }
+
         public static var statusBarAppearance: Self { Self { $0.setNeedsStatusBarAppearanceUpdate() } }
         public static var homeIndicatorAutoHidden: Self { Self { $0.setNeedsUpdateOfHomeIndicatorAutoHidden() } }
         public static var screenEdgesDeferringSystemGestures: Self {
@@ -72,21 +75,19 @@ extension UIViewController {
 }
 
 extension UIViewController.Invalidation where Controller: QuickLayoutHostingController {
-    /// 请求已加载的宿主根视图重新布局。首次加载会直接使用最新的属性值。
-    public static var quickLayout: Self { Self { $0.viewIfLoaded?.setNeedsLayout() } }
-
     /// 属性改变内容的理想尺寸时，通知已加载的宿主重新测量，并按 `sizingOptions` 发布尺寸。
     public static var contentSize: Self {
         Self { controller in
-            guard controller.isViewLoaded else { return }
-            controller.setNeedsQuickLayout()
+            guard let view = controller.viewIfLoaded else { return }
+            view.invalidateIntrinsicContentSize()
+            view.setNeedsLayout()
         }
     }
 }
 
 extension UIViewController.InvalidatingProperty where Controller: QuickLayoutHostingController {
-    /// 宿主控制器中，无参数的 `@Invalidating` 等同于 `@Invalidating(.quickLayout)`。
+    /// 宿主控制器中，无参数的 `@Invalidating` 等同于 `@Invalidating(.layout)`。
     public init(wrappedValue: Value) {
-        self.init(wrappedValue: wrappedValue, .quickLayout)
+        self.init(wrappedValue: wrappedValue, .layout)
     }
 }

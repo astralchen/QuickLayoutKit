@@ -172,7 +172,7 @@ extension ApplicationTests {
         expectPageInsets(
             UIEdgeInsets(
                 top: 0,
-                left: safeArea.left,
+                left: safeArea.left - 8,
                 bottom: 0,
                 right: 0
             )

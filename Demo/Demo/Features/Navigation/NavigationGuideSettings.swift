@@ -50,7 +50,7 @@ final class NavigationGuideSettings: QuickLayoutView {
     func reloadLabels() {
         heading.text = Localization.text("navLab.settings")
         [titleChoice, searchChoice, toolbarChoice].forEach { $0.reloadLabels() }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {
@@ -96,7 +96,7 @@ private final class NavigationLabChoice: QuickLayoutView {
         for index in 0..<control.numberOfSegments {
             control.setTitle(Localization.text(options[index]), forSegmentAt: index)
         }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override var body: Layout {

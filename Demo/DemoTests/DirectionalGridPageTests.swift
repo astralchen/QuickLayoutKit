@@ -20,7 +20,7 @@ struct DirectionalGridPageTests {
                     preview.isHorizontal = horizontal
                     preview.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
                     preview.alignmentIndex = alignment
-                    preview.setNeedsQuickLayout()
+                    preview.setNeedsLayout()
                     preview.layoutIfNeeded()
                     let scroll = try #require(preview.allSubviews(of: QuickLayoutScrollView.self).first)
                     #expect(await waitForCondition {
@@ -107,7 +107,7 @@ struct DirectionalGridPageTests {
                     preview.availableFraction = fraction
                     preview.semanticContentAttribute = rtl ? .forceRightToLeft : .forceLeftToRight
                     preview.frame = CGRect(x: 0, y: 0, width: 360, height: 420)
-                    preview.setNeedsQuickLayout()
+                    preview.setNeedsLayout()
                     for _ in 0..<6 {
                         window.layoutIfNeeded()
                         preview.layoutIfNeeded()
@@ -135,7 +135,7 @@ struct DirectionalGridPageTests {
         autoreleasepool {
             let view = DirectionalGridPreviewView(frame: CGRect(x: 0, y: 0, width: 320, height: 420))
             released = view
-            view.setNeedsQuickLayout()
+            view.setNeedsLayout()
             view.layoutIfNeeded()
         }
         await Task.yield()

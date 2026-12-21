@@ -20,7 +20,7 @@ public struct QuickLayoutHostingControllerSizingOptions: OptionSet, Sendable {
 ///
 /// 可以创建子类并重写 ``body``，为控制器根视图提供 QuickLayout 层级；也可以使用
 /// ``init(content:)`` 创建实例并以内联方式提供内容。
-open class QuickLayoutHostingController: UIViewController, QuickLayoutUpdating {
+open class QuickLayoutHostingController: UIViewController {
 
     // MARK: - 属性
 
@@ -51,10 +51,12 @@ open class QuickLayoutHostingController: UIViewController, QuickLayoutUpdating {
             return publishedIntrinsicSize ?? super.intrinsicContentSize
         }
 
-        override func setNeedsQuickLayout() {
-            super.setNeedsQuickLayout()
-            guard idealSize != nil else { return }
+        // 内容尺寸变化才需要重新测量。仅重新放置子视图时保留理想尺寸。
+        override func invalidateIntrinsicContentSize() {
+            let hadMeasurement = idealSize != nil
             idealSize = nil
+            super.invalidateIntrinsicContentSize()
+            guard hadMeasurement else { return }
             // 零尺寸或尚未显示的宿主也需要把内容更新通知父容器。
             DispatchQueue.main.async { [weak self] in self?.updateSizingIfNeeded() }
         }
@@ -86,7 +88,8 @@ open class QuickLayoutHostingController: UIViewController, QuickLayoutUpdating {
                 : nil
             if intrinsic != publishedIntrinsicSize {
                 publishedIntrinsicSize = intrinsic
-                invalidateIntrinsicContentSize()
+                // 发布刚测得的尺寸时保留缓存，避免再次请求测量。
+                super.invalidateIntrinsicContentSize()
             }
             if options.contains(.preferredContentSize), let idealSize, let hostingController {
                 let preferred = idealSize.replacingUndefinedLengths(with: 0)
@@ -200,18 +203,6 @@ open class QuickLayoutHostingController: UIViewController, QuickLayoutUpdating {
     }
 
     // MARK: - 布局更新
-
-    /// 将宿主布局标记为需要更新。
-    ///
-    /// 更改影响 ``body`` 的状态后调用此方法。
-    open func setNeedsQuickLayout() {
-        containerView.setNeedsQuickLayout()
-    }
-
-    /// 根据需要立即布局宿主内容。
-    open func quickLayoutIfNeeded() {
-        containerView.layoutIfNeeded()
-    }
 
     /// 返回最适合指定约束的尺寸。
     ///

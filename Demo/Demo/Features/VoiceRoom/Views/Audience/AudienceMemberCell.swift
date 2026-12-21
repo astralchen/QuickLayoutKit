@@ -12,6 +12,10 @@ import UIKit
 
 /// 显示观众头像、参与状态和贡献值的列表单元格。
 final class AudienceMemberCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        .fixedSize
+    }
+
 
     /// 集合视图注册和复用此单元格时使用的标识。
     static let reuseIdentifier = "VoiceRoomAudienceMemberCell"
@@ -105,13 +109,12 @@ final class AudienceMemberCell: QuickLayoutCollectionViewCell {
             "liveRoom.audience.profile.openHint"
         )
         accessibilityTraits.insert(.button)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。
     private func configureViews() {
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fixedSize
         backgroundColor = UIColor.white.withAlphaComponent(0.055)
         layer.cornerRadius = 16
         layer.cornerCurve = .continuous

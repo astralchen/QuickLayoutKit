@@ -115,6 +115,6 @@ final class FilmProgramCard: QuickLayoutView {
         indicator.tintColor = style == .feature ? .white : (selected ? FilmProgram.accent : .secondaryLabel)
         button.accessibilityLabel = [film.title, metadata.text].compactMap { $0 }.joined(separator: ", ")
         button.accessibilityTraits = selected ? [.button, .selected] : .button
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }

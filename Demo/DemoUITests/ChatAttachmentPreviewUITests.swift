@@ -416,19 +416,20 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
                 playbackSeconds(progress) >= 3
             }, object: progress)
             XCTAssertEqual(XCTWaiter.wait(for: [started], timeout: 10), .completed)
-            let firstFrame = app.screenshot()
+            // 采集屏幕合成结果，避免应用窗口快照只包含 AVPlayerLayer 下方的封面。
+            let firstFrame = XCUIScreen.main.screenshot()
             capture(app, "发送视频-\(index + 1)-播放三秒", screenshot: firstFrame)
             let initialTime = playbackSeconds(progress)
             let advanced = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
                 playbackSeconds(progress) >= initialTime + 3
             }, object: progress)
             XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 10), .completed)
-            let laterFrame = app.screenshot()
+            let laterFrame = XCUIScreen.main.screenshot()
             capture(app, "发送视频-\(index + 1)-后续三秒", screenshot: laterFrame)
             let before = mediaSample(firstFrame), after = mediaSample(laterFrame)
             let difference = zip(before, after).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) }
             XCTAssertGreaterThan(difference / Double(max(1, before.count)), 2,
-                "播放时间已前进三秒，但主视频区域仍是同一张画面")
+                "视频 \(index + 1) 播放时间已前进三秒，但主视频区域仍是同一张画面")
         }
         app.buttons["imessage.media.preview.close"].tap()
     }
@@ -999,7 +1000,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "imessage.media.message").firstMatch.exists)
         capture(app, "连续选图-发送后保持面板")
         // 模拟器照片库包含系统样例；连续两次选择同一首格，验证发送会同步取消系统勾选。
-        guard let firstPhoto = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
+        guard let firstPhoto = app.firstPhotoCoordinate(grabber: grabber) else { return }
         for batch in 1...2 {
             firstPhoto.tap()
             XCTAssertTrue(thumbnail.waitForExistence(timeout: 10))
@@ -1258,17 +1259,6 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
     }
 
     // iPad 的照片面板还包含相册侧栏，首张照片的位置取自系统网格。
-    @MainActor private func firstPhotoCoordinate(in app: XCUIApplication, grabber: XCUIElement) -> XCUICoordinate? {
-        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return nil }
-        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "照片")).firstMatch
-        guard photo.waitForExistence(timeout: 10) else {
-            XCTFail("系统照片面板未显示首张照片")
-            return nil
-        }
-        return pickerCoordinate(for: photo, in: sheet, app: app)
-    }
-
     @MainActor func testDeselectingLastPhotoInPickerCollapsesDraft() {
         let app = chat(fixture: "empty")
         app.buttons["imessage.composer.attachment"].tap()
@@ -1276,7 +1266,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let grabber = app.buttons["表单控制柄"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 10))
         let panelY = grabber.frame.midY
-        guard let coordinate = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
+        guard let coordinate = app.firstPhotoCoordinate(grabber: grabber) else { return }
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.remove.")).firstMatch
         // 同一网格项目再次点击取消勾选，不使用输入栏的删除按钮。
@@ -1299,16 +1289,27 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
     }
 
     @MainActor func testLandscapeVideoDraftInitialSize() {
+        // 固定使用 320 × 240 的真实视频，避免初始草稿尺寸依赖模拟器照片库。
+        let app = chat(fixture: "preview-video", extra: ["-imessage-preview-draft"])
+        let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(preview.frame.width, preview.frame.height)
+    }
+
+    @MainActor func testLandscapeVideoDraftFromSystemPicker() throws {
         let app = chat(fixture: "empty")
         app.buttons["imessage.composer.attachment"].tap()
         app.buttons["照片"].tap()
         let grabber = app.buttons["表单控制柄"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 10))
-        let videos = app.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "视频"))
-        XCTAssertTrue(videos.firstMatch.waitForExistence(timeout: 10))
+        let grid = app.images.matching(identifier: "PXGGridLayout-Info")
+        XCTAssertTrue(grid.firstMatch.waitForExistence(timeout: 10))
+        let video = grid.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "视频", "Video")).firstMatch
+        guard video.waitForExistence(timeout: 5) else {
+            throw XCTSkip("系统照片选择器当前未显示视频。此用例需要首个视频为横向素材。")
+        }
         guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return }
-        pickerCoordinate(for: videos.firstMatch, in: sheet, app: app).tap()
+        pickerCoordinate(for: video, in: sheet, app: app).tap()
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         XCTAssertTrue(preview.waitForExistence(timeout: 20))
         XCTAssertGreaterThan(preview.frame.width, preview.frame.height)

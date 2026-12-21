@@ -202,7 +202,7 @@ final class GiftSheetView:
         if usesCompactMetrics != shouldUseCompactMetrics {
             usesCompactMetrics = shouldUseCompactMetrics
             updateButtons()
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 
@@ -315,7 +315,7 @@ final class GiftSheetView:
         )
         updateButtons(reloadsGifts: true)
         categoryPendingCentering = selectedCategory
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 配置子视图的样式、交互和辅助功能属性。
@@ -444,7 +444,7 @@ final class GiftSheetView:
         }
         configureRecipientButtons()
         updateButtons()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 为收礼人按钮绑定点击行为，并设置列表所需的视图属性。

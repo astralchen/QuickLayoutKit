@@ -39,7 +39,7 @@ extension ComposerView {
                 heightDidChange?(.immediate)
             }
             // 单行文字变化也会切换麦克风/发送按钮，不能仅依赖高度回调。
-            quickLayoutIfNeeded()
+            layoutIfNeeded()
             superview?.layoutIfNeeded()
         }
         let finish = { [weak self] in
@@ -177,12 +177,8 @@ extension ComposerView {
     var textActionLayout: Layout {
         textActionContainer
             .resizable()
-            .frame(width: Metrics.textActionWidth, height: textActionHeight)
-    }
-
-    private var textActionHeight: CGFloat {
-        if isShowingRecordingUnavailableHint { return Metrics.textInputHeight }
-        return documentActionHeight > 0 ? documentActionHeight : max(Metrics.textInputHeight, singleLineInputHeight)
+            .frame(width: Metrics.textActionWidth, height: documentActionHeight > 0
+                ? documentActionHeight : singleLineInputHeight)
     }
 
     /// 根据草稿是否存在与听写状态选择按钮；导入中保留发送入口，仅禁用发送。
@@ -241,6 +237,8 @@ extension ComposerView {
     }
 
     private var singleLineInputHeight: CGFloat {
+        // 录音提示使用单行胶囊，操作区不能被隐藏草稿的大字号撑高。
+        if isShowingRecordingUnavailableHint { return Metrics.textInputHeight }
         let font = textView.font ?? .preferredFont(forTextStyle: .body)
         return max(
             Metrics.textInputHeight,
@@ -353,15 +351,15 @@ extension ComposerView {
         // 文本视口外保留固定留白，避免滚动中的字形贴到玻璃边缘。
         if abs(viewportPadding - scrollViewportPadding) > 0.01 {
             scrollViewportPadding = viewportPadding
-            editorContainer.setNeedsQuickLayout()
+            editorContainer.setNeedsLayout()
         }
         textView.isScrollEnabled = shouldScroll
 
         guard abs(resolvedHeight - currentInputHeight) > 0.5 else { return }
         currentInputHeight = resolvedHeight
-        textActionContainer.setNeedsQuickLayout()
-        inputGlassView.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        textActionContainer.setNeedsLayout()
+        inputGlassView.setNeedsLayout()
+        setNeedsLayout()
         invalidateIntrinsicContentSize()
         superview?.setNeedsLayout()
         let shouldAnimate = animated && window != nil && !UIAccessibility.isReduceMotionEnabled

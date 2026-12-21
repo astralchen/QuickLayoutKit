@@ -17,7 +17,7 @@ extension ChatViewController: AppTabActivity {
         photoController.dismissPicker(animated: false)
         bottomObstructionCoordinator.stop()
         bottomObstruction = 0
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
         flushDraftBeforeLeaving()
     }
 }

@@ -24,11 +24,11 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         environment = accountSession.current
         directory = ConversationDirectory(photoDirectory: environment?.wallpapers)
         inbox = ConversationListController(directory: directory)
-        super.init(list: UINavigationController(rootViewController: inbox), placeholder: ConversationPlaceholder())
+        super.init(list: AppNavigationController(rootViewController: inbox), placeholder: DetailPlaceholderViewController(tab: .chat))
         accountSession.attach(self)
         if environment == nil {
             directory.resetForLogout()
-            list.setViewControllers([ConversationPlaceholder()], animated: false)
+            list.setViewControllers([DetailPlaceholderViewController(tab: .chat)], animated: false)
         } else {
             bindInbox()
         }
@@ -121,8 +121,8 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         }
         // 换号期间避免旧详情的收起动画与新账号首次打开交叠。
         UIView.performWithoutAnimation {
-            detail.setViewControllers([ConversationPlaceholder()], animated: false)
-            list.setViewControllers([ConversationPlaceholder()], animated: false)
+            detail.setViewControllers([DetailPlaceholderViewController(tab: .chat)], animated: false)
+            list.setViewControllers([DetailPlaceholderViewController(tab: .chat)], animated: false)
             if isCollapsed || host?.displayMode == .secondaryOnly { host?.show(.primary) }
         }
         return writes
@@ -195,7 +195,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
                 if self?.directory === directory { self?.select(contact) }
             }
         }
-        host?.present(UINavigationController(rootViewController: picker), animated: true)
+        host?.present(AppNavigationController(rootViewController: picker), animated: true)
     }
 
     private func confirmDelete(_ contact: ChatContact) {
@@ -227,7 +227,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             compactDetail = false
             focusDetail = false
             host?.show(.primary)
-            detail.setViewControllers([ConversationPlaceholder()], animated: false)
+            detail.setViewControllers([DetailPlaceholderViewController(tab: .chat)], animated: false)
         }
         updatePresentation()
     }
@@ -285,18 +285,4 @@ final class ChatSplitViewController: AdaptiveSplitViewController {
         install(primary: chat.list)
     }
     required init?(coder: NSCoder) { fatalError() }
-}
-
-@available(iOS 26.0, *)
-/// 宽栏首次打开、或删除当前会话后的详情占位页。
-private final class ConversationPlaceholder: LocalizedViewController {
-    override func reloadLocalizedContent() {
-        super.reloadLocalizedContent()
-        var state = UIContentUnavailableConfiguration.empty()
-        state.image = UIImage(systemName: "bubble.left.and.bubble.right")
-        state.text = Localization.text("chats.select")
-        state.secondaryText = Localization.text("chats.selectHint")
-        contentUnavailableConfiguration = state
-        view.accessibilityIdentifier = "chats.placeholder"
-    }
 }

@@ -106,7 +106,7 @@ final class RoomHeaderView: TranslucentCardView {
         followButton.configure(followTitle: followTitle, followedTitle: followedTitle,
                                accessibilityTitle: accessibilityTitle,
                                isFollowing: isFollowing, isRequesting: isRequesting)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 页头房间头像入口的布局。
@@ -144,7 +144,7 @@ final class RoomHeaderView: TranslucentCardView {
     func configureExitMenu(_ menu: UIMenu, label: String) {
         exitButton.menu = menu
         exitButton.accessibilityLabel = label
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     private var moreLayout: Layout {
@@ -170,14 +170,14 @@ final class RoomHeaderView: TranslucentCardView {
         audienceButton.accessibilityHint = audienceAccessibilityHint
         roomAvatarButton.accessibilityLabel = avatarAccessibilityLabel
         roomAvatarButton.accessibilityHint = avatarAccessibilityHint
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
             configureAudience(title: audienceButton.accessibilityLabel ?? "")
-            setNeedsQuickLayout()
+            setNeedsLayout()
         }
     }
 

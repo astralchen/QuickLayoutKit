@@ -73,8 +73,8 @@ final class FrameLabViewController: LocalizedQuickLayoutHostingController {
         presentation = next
         presentationControl.selectedSegmentIndex = next.rawValue
         contentView.prepareScrollRestoration()
-        setNeedsQuickLayout()
-        quickLayoutIfNeeded()
+        viewIfLoaded?.setNeedsLayout()
+        viewIfLoaded?.layoutIfNeeded()
     }
 
     @objc private func presentationChanged() {

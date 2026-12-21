@@ -403,7 +403,12 @@ open class QuickLayoutTextField: UITextView {
         var ancestor = superview
         var layoutRoot = superview
         while let host = ancestor, !(host is UIWindow) {
-            (host as? QuickLayoutUpdating)?.setNeedsQuickLayout()
+            if host is any HasBody {
+                host.invalidateIntrinsicContentSize()
+                host.setNeedsLayout()
+            } else if host is QuickLayoutViewControllerRepresentable {
+                host.setNeedsLayout()
+            }
             layoutRoot = host
             ancestor = host.superview
         }

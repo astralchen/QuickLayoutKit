@@ -56,7 +56,7 @@ final class VideoDetailPageView: QuickLayoutView {
             let license = video.id == "dream" ? "CC BY 2.5" : "CC BY 3.0"
             footnote.text = video.year.map { "© " + $0 + " " + video.credit + "   ·   " + license }
         }
-        intro.setNeedsQuickLayout()
+        intro.setNeedsLayout()
         collection.display(videos: section == .overview ? viewModel.recommendations : [],
                            comments: comments, header: intro, headerVersion: version)
     }

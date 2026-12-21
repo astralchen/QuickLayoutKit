@@ -70,8 +70,8 @@ extension ComposerView {
                                       animated: shouldAnimate && !isFirstVisibleDraft)
         updateAttachmentMenu()
         updateComposerState()
-        inputGlassView.setNeedsQuickLayout()
-        setNeedsQuickLayout()
+        inputGlassView.setNeedsLayout()
+        setNeedsLayout()
         let layoutChanged = previousLayoutMode != layoutMode
             || abs(previousContentHeight - resolvedContentHeight) > 0.5
         if layoutChanged {
@@ -168,8 +168,8 @@ extension ComposerView {
             updateComposerState()
         }
         if layoutModeChanged {
-            inputGlassView.setNeedsQuickLayout()
-            setNeedsQuickLayout()
+            inputGlassView.setNeedsLayout()
+            setNeedsLayout()
             superview?.setNeedsLayout()
         }
         if contentHeightChanged {
@@ -183,7 +183,7 @@ extension ComposerView {
     func applyLayoutDirection(_ direction: UIUserInterfaceLayoutDirection) {
         placeholderLabel.textAlignment = textView.textAlignment
         refreshTextAttachments()
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 根据当前输入与媒体状态同步控件显示、交互、辅助功能标签及波形。
@@ -255,7 +255,7 @@ extension ComposerView {
         if isShowingRecordingUnavailableHint {
             dictationButton.isEnabled = false
         }
-        textActionContainer.setNeedsQuickLayout()
-        inputGlassView.setNeedsQuickLayout()
+        textActionContainer.setNeedsLayout()
+        inputGlassView.setNeedsLayout()
     }
 }

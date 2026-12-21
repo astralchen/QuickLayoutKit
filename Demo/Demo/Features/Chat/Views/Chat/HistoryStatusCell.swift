@@ -4,6 +4,10 @@ import UIKit
 
 /// 状态始终占据相同的最小高度；重试按钮提供独立的 VoiceOver 操作。
 final class HistoryStatusCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     /// 承载状态文字；仅在失败状态下接受点击并呈现按钮语义。
     private let button = LocalizedButton(type: .system)
     /// 当前页加载期间旋转的系统指示器，停止后自动隐藏。
@@ -26,8 +30,6 @@ final class HistoryStatusCell: QuickLayoutCollectionViewCell {
     /// - Parameter frame: 单元格的初始边框，最终尺寸由列表布局确定。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fullyFlexible
         button.titleLabel?.font = .preferredFont(forTextStyle: .caption1)
         button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.numberOfLines = 0
@@ -51,7 +53,8 @@ final class HistoryStatusCell: QuickLayoutCollectionViewCell {
         button.accessibilityIdentifier = failed ? "imessage.history.retry" : "imessage.history.status"
         button.accessibilityValue = String(describing: presentation.state)
         if presentation.state == .loading { indicator.startAnimating() } else { indicator.stopAnimating() }
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 清除旧会话的重试回调并停止动画，防止复用后执行过期操作。

@@ -23,7 +23,7 @@ struct GeometryAdaptiveGridTests {
         var original: [UILabel] = []
         for (width, columns) in [(180.0, 1), (280, 2), (400, 3), (600, 4)] {
             grid.frame.size = CGSize(width: width, height: 360)
-            grid.setNeedsQuickLayout()
+            grid.setNeedsLayout()
             await settle(grid)
             let cards = cardViews(grid)
             #expect(cards.count == 6)
@@ -51,7 +51,7 @@ struct GeometryAdaptiveGridTests {
         #expect(grid.metrics?.columns == 3)
         grid.contentInset = 48
         grid.semanticContentAttribute = .forceRightToLeft
-        grid.setNeedsQuickLayout()
+        grid.setNeedsLayout()
         await settle(grid)
         let metrics = try #require(grid.metrics)
         #expect(metrics.columns == 2)

@@ -23,8 +23,12 @@ final class GeometryUITests: XCTestCase {
         let width = app.sliders["geometry.width"]
         width.adjust(toNormalizedSliderPosition: 1)
         assertAdaptiveGrid(app, rtl: false, multipleColumns: true)
-        width.adjust(toNormalizedSliderPosition: 0)
-        assertAdaptiveGrid(app, rtl: false, multipleColumns: false)
+        let grid = app.descendants(matching: .any).matching(identifier: "geometry.grid").firstMatch
+        let expandedWidth = grid.frame.width
+        width.dragSliderToMinimum()
+        // 大窗口的 35% 宽度仍可容纳多列。用实际分配的宽度验证列数和每张卡片的位置。
+        XCTAssertLessThan(grid.frame.width, expandedWidth * 0.5)
+        assertAdaptiveGrid(app, rtl: false, multipleColumns: grid.frame.width - 32 >= 104 * 2 + 12)
         width.adjust(toNormalizedSliderPosition: 1)
         app.buttons["geometry.direction"].tap()
         assertAdaptiveGrid(app, rtl: true, multipleColumns: true)

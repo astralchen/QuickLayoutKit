@@ -13,6 +13,10 @@ import UIKit
 ///
 /// 单个真实 SeatView 展示最新内容；几何与增删动画由 CollectionView Layout 负责。
 final class SeatCollectionCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        .fixedSize
+    }
+
 
     /// 当前显示的真实麦位视图。
     private let currentSeatView = SeatView(frame: .zero)
@@ -24,8 +28,6 @@ final class SeatCollectionCell: QuickLayoutCollectionViewCell {
     /// - Parameter frame: 视图在父视图坐标系中的初始矩形，单位为点。
     override init(frame: CGRect) {
         super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fixedSize
         isAccessibilityElement = false
         configureSelection(for: currentSeatView)
     }
@@ -62,13 +64,15 @@ final class SeatCollectionCell: QuickLayoutCollectionViewCell {
             metrics: metrics
         )
         accessibilityElements = [currentSeatView]
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 纯内容更新不启动快照或打断正在运行的 Cell 几何动画。
     func refresh(item: SeatCollectionItem, metrics: SeatLayoutMetrics) {
         configure(currentSeatView, item: item, metrics: metrics)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 返回当前可见头像在指定视图坐标系中的实时送礼锚点。

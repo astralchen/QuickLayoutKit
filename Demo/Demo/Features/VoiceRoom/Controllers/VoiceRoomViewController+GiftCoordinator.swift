@@ -47,8 +47,8 @@ extension VoiceRoomViewController {
         )
         giftSheetViewController = giftSheet
         self.giftSheetHost = giftSheetHost
-        setNeedsQuickLayout()
-        quickLayoutIfNeeded()
+        viewIfLoaded?.setNeedsLayout()
+        viewIfLoaded?.layoutIfNeeded()
         giftSheet.animateIn()
     }
 
@@ -80,8 +80,8 @@ extension VoiceRoomViewController {
             self.giftSheetHost?.dismantleViewController()
             self.giftSheetHost = nil
             self.giftSheetViewController = nil
-            self.setNeedsQuickLayout()
-            self.quickLayoutIfNeeded()
+            self.viewIfLoaded?.setNeedsLayout()
+            self.viewIfLoaded?.layoutIfNeeded()
             UIAccessibility.post(
                 notification: .screenChanged,
                 argument: self.actionBarView
@@ -171,7 +171,7 @@ extension VoiceRoomViewController {
                 animated: true
             )
         } else {
-            let navigationController = UINavigationController(
+            let navigationController = AppNavigationController(
                 rootViewController: rechargeViewController
             )
             navigationController.modalPresentationStyle = .fullScreen

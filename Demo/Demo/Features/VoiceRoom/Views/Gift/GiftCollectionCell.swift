@@ -93,7 +93,8 @@ private final class GiftItemButton: QuickLayoutButton {
         accessibilityValue = isSelected
             ? Localization.text("liveRoom.gift.selected")
             : Localization.text("liveRoom.gift.price", gift.price)
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 在按钮状态变化时刷新对应的文字、颜色和交互外观。
@@ -110,6 +111,10 @@ private final class GiftItemButton: QuickLayoutButton {
 
 /// 将礼物选择按钮接入集合视图复用机制的单元格。
 final class GiftCollectionCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        .fixedSize
+    }
+
 
     /// 集合视图注册和复用此单元格时使用的标识。
     static let reuseIdentifier = "VoiceRoomGiftCollectionCell"
@@ -131,8 +136,6 @@ final class GiftCollectionCell: QuickLayoutCollectionViewCell {
         super.init(frame: frame)
         // 礼物网格的列数和 itemSize 由父级 FlowLayout 根据容器宽度统一计算；
         // 固定两个轴，避免 preferredLayoutAttributesFitting 反向改变网格尺寸。
-        quickLayoutHorizontalFlexibility = .fixedSize
-        quickLayoutVerticalFlexibility = .fixedSize
         button.action = { [weak self] in self?.giftDidTap?() }
     }
 
@@ -158,7 +161,8 @@ final class GiftCollectionCell: QuickLayoutCollectionViewCell {
         self.giftDidTap = giftDidTap
         button.configure(gift: gift, isSelected: isSelected)
         button.accessibilityIdentifier = "liveRoom.gift.item.\(gift.id)"
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 }
 

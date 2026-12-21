@@ -38,7 +38,7 @@ final class RouteCover: QuickLayoutView {
         photoPager.select(photo)
         category.text = "\(photo.album.title)  ·  \(position.formatted()) / \(total.formatted())"
         name.text = photo.title
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     private var toolbarSpace: CGFloat {

@@ -3,8 +3,8 @@ import UIKit
 
 final class BoardingPassViewController: LocalizedQuickLayoutHostingController {
     override var localizedTitleKey: String? { "boarding.title" }
-    @Invalidating(.quickLayout) private var spacing: CGFloat = 12
-    @Invalidating(.quickLayout) private var showsSettings = false
+    @Invalidating(.layout) private var spacing: CGFloat = 12
+    @Invalidating(.layout) private var showsSettings = false
 
     private let model = BoardingPassViewModel()
     // 每个滚动宿主记录自己已挂载的子视图。栏数改变时更换宿主，

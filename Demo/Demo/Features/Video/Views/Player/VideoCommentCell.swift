@@ -4,6 +4,10 @@ import UIKit
 
 /// 短评按列表给定的宽度自适应高度，仅在进入可见区域时格式化日期。
 final class VideoCommentCell: QuickLayoutCollectionViewCell {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     private let author = JournalLabel(.caption1, color: .secondaryLabel)
     private let message = JournalLabel(.body)
 
@@ -11,14 +15,9 @@ final class VideoCommentCell: QuickLayoutCollectionViewCell {
         let date = note.date.formatted(.dateTime.year().month().day().locale(Localization.localizationController.locale))
         author.text = Localization.text("video.me") + "   ·   " + date
         message.text = note.text
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        quickLayoutHorizontalFlexibility = .fixedSize
-    }
-    required init?(coder: NSCoder) { fatalError() }
 
     override var body: Layout {
         VStack(alignment: .leading, spacing: 4) { author; message }

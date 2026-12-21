@@ -26,10 +26,14 @@ SUMMARY_SECTIONS = {
     "P2-H11": "h11--合并前稳定性复核",
     "P2-H15": "h15--合并前最终验收",
     "P2-H16": "h16--demo-依赖更新与回归",
+    "P2-H17": "h17--同步主分支",
 }
 
+# H17 将固定视频草稿与系统相册选取拆成独立用例。旧报告保留当时的 101 项。
+PICKER_VIDEO = "ChatAttachmentPreviewUITests/testLandscapeVideoDraftFromSystemPicker"
 
-def inventory():
+
+def inventory(stage=None):
     # 对照 scheme、Swift 扩展和原清单，避免重命名或新增方法后静默漏测。
     scheme = ROOT / "Demo/Demo.xcodeproj/xcshareddata/xcschemes/ChatRegression.xcscheme"
     selected = {test.attrib["Identifier"].removesuffix("()")
@@ -49,6 +53,10 @@ def inventory():
                 if owner in selected or name in selected:
                     found.add(name)
     names = [f"{suite}/{method}" for suite, method in expected]
+    if stage is None or stage == "P2-H17":
+        names.append(PICKER_VIDEO)
+    else:
+        found.discard(PICKER_VIDEO)
     if not names or len(names) != len(set(names)) or set(names) != found:
         sys.exit(f"请核对 P0、源码与 scheme 的方法差异 {sorted(set(names) ^ found)}")
     return names
@@ -470,7 +478,8 @@ def main():
             parser.error("--summary 只读取已有报告，请单独调用")
         if len(set(path.resolve() for path in args.summary)) != len(args.summary):
             parser.error("同一份报告不能重复汇总")
-        return summary(available, args.summary, args.summary_stage or "P2-G")
+        stage = args.summary_stage or "P2-G"
+        return summary(inventory(stage), args.summary, stage)
     if args.profile and (args.group or args.test):
         parser.error("--profile 不能与 --group 或 --test 混用")
     if len(set(args.group or [])) != len(args.group or []):

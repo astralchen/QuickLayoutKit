@@ -89,7 +89,7 @@ final class ProfileViewController: LocalizedQuickLayoutHostingController {
             portfolioTitle: Localization.text("profile.action.portfolio")
         )
 
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override func reloadLayoutDirection(_ direction: UIUserInterfaceLayoutDirection) {
@@ -98,7 +98,7 @@ final class ProfileViewController: LocalizedQuickLayoutHostingController {
         // 滚动视图是该控制器唯一负责的应用方向边界。各分区组件在挂载、测量和布局时，
         // 从外层容器恢复当前方向。
         scrollView.setNeedsLayout()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {

@@ -60,7 +60,6 @@ public struct QuickLayoutButtonState: Equatable, Sendable {
 open class QuickLayoutButton:
     UIControl,
     HasBody,
-    QuickLayoutUpdating,
     QuickLayoutEnvironmentUpdating {
 
     /// 主控件事件触发时执行的操作。
@@ -130,7 +129,8 @@ open class QuickLayoutButton:
         didSet {
             guard semanticContentAttribute != oldValue else { return }
             quickLayoutEnvironmentState.update(self)
-            setNeedsQuickLayout()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
         }
     }
 
@@ -376,16 +376,10 @@ open class QuickLayoutButton:
             ?? super.quick_flexibility(for: axis)
     }
 
-    /// 将 `body` 的测量和放置标记为需要更新。
-    open func setNeedsQuickLayout() {
-        setNeedsLayout()
-        invalidateIntrinsicContentSize()
+    /// 按钮的自然尺寸变化时，通知按内容测量按钮的父布局。
+    open override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
         superview?.setNeedsLayout()
-    }
-
-    /// 根据需要立即布局控件。
-    open func quickLayoutIfNeeded() {
-        layoutIfNeeded()
     }
 
     /// 响应不同的启用、选中、按压或角色状态。
@@ -408,7 +402,8 @@ open class QuickLayoutButton:
         _ environment: QuickLayoutEnvironment,
         reason: QuickLayoutEnvironmentChangeReason
     ) {
-        setNeedsQuickLayout()
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     /// 设置按钮辅助功能特征，并将主要操作事件连接到业务闭包。

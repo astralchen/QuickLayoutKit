@@ -4,60 +4,6 @@ import Testing
 import UIKit
 @testable import Demo
 
-private final class CardAppearanceProbe: UIViewController {
-    enum Event: Equatable {
-        case willAppear(Bool), didAppear(Bool), willDisappear(Bool), didDisappear(Bool)
-    }
-
-    private var events: [Event] = []
-    private(set) var hasAppeared = false
-
-    func takeEvents() -> [Event] {
-        defer { events.removeAll() }
-        return events
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        events.append(.willAppear(animated))
-    }
-
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        hasAppeared = true
-        events.append(.didAppear(animated))
-    }
-
-    override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        events.append(.willDisappear(animated))
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        events.append(.didDisappear(animated))
-    }
-}
-
-/// 同步收起、恢复、关闭的用例从已经显示的页面开始，避免测试窗口先于首次外观转场释放。
-@MainActor
-private func makeAppearedTestWindow(rootViewController: UIViewController, size: CGSize? = nil) async throws -> UIWindow {
-    let page = (rootViewController as? UINavigationController)?.topViewController ?? rootViewController
-    let probe = CardAppearanceProbe()
-    page.addChild(probe)
-    probe.view.frame = .zero
-    page.view.addSubview(probe.view)
-    probe.didMove(toParent: page)
-    defer {
-        probe.willMove(toParent: nil)
-        probe.view.removeFromSuperview()
-        probe.removeFromParent()
-    }
-    let window = try makeVisibleTestWindow(rootViewController: rootViewController, size: size)
-    try #require(await waitForCondition { probe.hasAppeared })
-    return window
-}
-
 @MainActor
 @Suite(.serialized)
 struct FloatingWindowControllerTests {
@@ -86,7 +32,7 @@ struct FloatingWindowControllerTests {
         let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let floating = FloatingWindowController(window: window, usesSeparateWindow: separateWindow)
-        let mini = CardAppearanceProbe()
+        let mini = TestAppearanceProbe()
         let button = UIButton(frame: CGRect(x: 4, y: 50, width: 40, height: 40))
         mini.view.addSubview(button)
         var allowRestore = false
@@ -125,7 +71,7 @@ struct FloatingWindowControllerTests {
         let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let floating = FloatingWindowController(window: window)
-        let mini = CardAppearanceProbe()
+        let mini = TestAppearanceProbe()
         UIView.performWithoutAnimation {
             #expect(floating.collapse(page, contentViewController: mini, animated: true,
                                       onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
@@ -144,7 +90,7 @@ struct FloatingWindowControllerTests {
         let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
         let floating = FloatingWindowController(window: window, usesSeparateWindow: true)
-        let mini = CardAppearanceProbe()
+        let mini = TestAppearanceProbe()
         weak var dock: UIWindow?
         UIView.performWithoutAnimation {
             #expect(floating.collapse(page, contentViewController: mini, animated: false,
@@ -156,6 +102,32 @@ struct FloatingWindowControllerTests {
             #expect(mini.parent == nil && mini.view.window == nil)
         }
         #expect(mini.takeEvents() == [.willAppear(false), .didAppear(false), .willDisappear(false), .didDisappear(false)])
+        #expect(await waitForCondition { dock == nil })
+    }
+
+    @Test func closingVisibleDockReleasesWindow() async throws {
+        let page = UIViewController()
+        let window = try await makeAppearedTestWindow(rootViewController: page)
+        defer { window.isHidden = true }
+        let floating = FloatingWindowController(window: window, usesSeparateWindow: true)
+        let content = UIView()
+        weak var dock: FloatingCardWindow?
+        let probe = TestAppearanceProbe()
+        try autoreleasepool {
+            try #require(floating.collapse(page, contentView: content, animated: false,
+                                           onCollapse: {}, onRestore: { _ in true }, onClose: { _ in }))
+            dock = content.window as? FloatingCardWindow
+            let host = try #require(dock?.rootViewController)
+            host.addChild(probe)
+            host.view.addSubview(probe.view)
+            probe.didMove(toParent: host)
+        }
+        try #require(await waitForCondition { probe.hasAppeared })
+        probe.willMove(toParent: nil)
+        probe.view.removeFromSuperview()
+        probe.removeFromParent()
+        floating.close(animated: false)
+        #expect(content.window == nil)
         #expect(await waitForCondition { dock == nil })
     }
 
@@ -247,7 +219,7 @@ struct FloatingWindowControllerTests {
         let delegate = CompletionDelegate()
         controller.delegate = delegate
         var canRestore = false
-        let mini = CardAppearanceProbe()
+        let mini = TestAppearanceProbe()
         var config = FloatingWindowController.Configuration()
         config.cornerRadius = 24
         try #require(controller.collapse(page, in: nav, contentViewController: mini, configuration: config,
@@ -300,7 +272,7 @@ struct FloatingWindowControllerTests {
         controller.delegate = delegate
         let pop = InteractivePop()
         nav.delegate = pop
-        let mini = CardAppearanceProbe()
+        let mini = TestAppearanceProbe()
         try #require(controller.collapse(page, in: nav, contentViewController: mini) { _ in
             Issue.record("Cancelling a collapse must keep the page open")
         })
@@ -856,6 +828,7 @@ struct FloatingWindowControllerTests {
         let page = UIViewController()
         let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
+        page.view.semanticContentAttribute = .forceLeftToRight
         let floating = FloatingWindowController(window: window, usesSeparateWindow: true)
         let content = UIView()
         var config = FloatingWindowController.Configuration()
@@ -978,11 +951,11 @@ struct FloatingWindowControllerTests {
         }
 
         let firstTabs = AppTabBarController()
-        let firstWindow = try makeVisibleTestWindow(rootViewController: firstTabs)
+        let firstWindow = try await makeAppearedTestWindow(rootViewController: firstTabs)
         defer { firstWindow.isHidden = true }
         let (page, first) = try await presentRoom(in: firstTabs)
         let secondTabs = AppTabBarController()
-        let secondWindow = try makeVisibleTestWindow(rootViewController: secondTabs)
+        let secondWindow = try await makeAppearedTestWindow(rootViewController: secondTabs)
         defer { secondWindow.isHidden = true }
         let (_, second) = try await presentRoom(in: secondTabs)
         defer { second.close(animated: false) }
@@ -1074,6 +1047,7 @@ struct FloatingWindowControllerTests {
         page.view.backgroundColor = .systemBackground
         let window = try await makeAppearedTestWindow(rootViewController: page)
         defer { window.isHidden = true }
+        page.view.semanticContentAttribute = .forceLeftToRight
         let controller = FloatingWindowController(window: window)
         var config = FloatingWindowController.Configuration()
         config.initialDockingPosition = .init(edge: onLeft ? .leading : .trailing)
@@ -1294,6 +1268,7 @@ struct FloatingWindowControllerTests {
         let page = UIViewController()
         let window = try await makeAppearedTestWindow(rootViewController: page, size: CGSize(width: 700, height: 600))
         defer { window.isHidden = true }
+        page.view.semanticContentAttribute = .forceLeftToRight
         let controller = FloatingWindowController(window: window)
         var config = FloatingWindowController.Configuration()
         config.preferredContentSize = CGSize(width: 110, height: 120)

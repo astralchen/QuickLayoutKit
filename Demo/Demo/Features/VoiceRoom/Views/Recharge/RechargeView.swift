@@ -141,7 +141,7 @@ final class RechargeView: QuickLayoutView {
                 color: UIColor.white.withAlphaComponent(0.68)
             )
         }
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     /// 清除充值结果提示并恢复内容布局。

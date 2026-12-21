@@ -64,7 +64,7 @@ final class PositionAndZIndexViewController: LocalizedQuickLayoutHostingControll
         [scrollView, positionCanvas, zIndexCanvas].forEach {
             $0.setNeedsLayout()
         }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     override var body: Layout {

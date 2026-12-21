@@ -164,7 +164,7 @@ final class HorizontalDestinationCardView: QuickLayoutView {
             content.price
         ].joined(separator: ", ")
         accessibilityHint = content.accessibilityHint
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 
     func updateCornerRadius(_ cornerRadius: CGFloat) {
@@ -266,9 +266,6 @@ final class HorizontalDestinationCardView: QuickLayoutView {
     }
 
     private func setupViews() {
-        quickLayoutHorizontalFlexibility = .fullyFlexible
-        quickLayoutVerticalFlexibility = .fixedSize
-
         backgroundColor = .secondarySystemGroupedBackground
         layer.cornerRadius = 22
         layer.shadowColor = UIColor.black.cgColor

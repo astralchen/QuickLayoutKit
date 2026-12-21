@@ -53,7 +53,7 @@ final class AttachmentPreviewTitleView: QuickLayoutVisualEffectView {
     /// 文档翻页只更新位置文案，保持主标题不变。
     func updatePosition(_ position: String) {
         positionLabel.text = position
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
     /// 减少透明度时使用实体背景，其他情形保持系统玻璃。
     func applyAccessibilitySettings() {

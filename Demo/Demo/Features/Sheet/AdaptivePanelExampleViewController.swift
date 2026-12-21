@@ -205,7 +205,7 @@ final class AdaptivePanelExampleViewController: LocalizedQuickLayoutHostingContr
 
     private func updateBackgroundButton() {
         backgroundButton.configuration?.title = "\(Localization.text("panel.background")) · \(taps)"
-        scroll.setNeedsQuickLayout()
+        scroll.setNeedsLayout()
     }
 
     @objc private func detentChanged() {

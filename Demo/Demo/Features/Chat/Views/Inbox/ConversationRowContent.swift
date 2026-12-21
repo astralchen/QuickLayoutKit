@@ -29,7 +29,8 @@ enum ConversationAvatar {
 }
 
 /// 普通行按「信息」的层级排列姓名、时间与预览；置顶时以头像和姓名组成独立入口。
-final class ConversationRowContent: QuickLayoutContentView {
+@QuickLayout
+final class ConversationRowContent: UIView, UIContentView {
     struct Configuration: UIContentConfiguration {
         let contact: ChatContact
         let name: NSAttributedString
@@ -52,11 +53,11 @@ final class ConversationRowContent: QuickLayoutContentView {
     private let bell = UIImageView(image: UIImage(systemName: "bell.slash.fill"))
     private let chevron = UIImageView(image: UIImage(systemName: "chevron.forward",
         withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
-    private var tile = false
+    private var tile: Bool { appliedConfiguration.pinnedTile }
     private var avatarSize: CGFloat { tile ? 64 : 48 }
 
     /// 未读圆点预留固定宽度，已读后不移动头像。置顶状态把圆点叠放在头像前缘。
-    override var body: Layout {
+    var body: Layout {
         if tile {
             VStack(spacing: 5) {
                 ZStack(alignment: .topLeading) {
@@ -87,7 +88,8 @@ final class ConversationRowContent: QuickLayoutContentView {
     }
 
     init(configuration: Configuration) {
-        super.init(configuration: configuration)
+        appliedConfiguration = configuration
+        super.init(frame: .zero)
         dot.backgroundColor = .systemBlue
         dot.layer.cornerRadius = 4.5
         preview.font = .preferredFont(forTextStyle: .subheadline)
@@ -99,12 +101,29 @@ final class ConversationRowContent: QuickLayoutContentView {
         chevron.tintColor = .tertiaryLabel
         chevron.contentMode = .scaleAspectFit
         for label in [name, preview, time] { label.adjustsFontForContentSizeCategory = true }
-        applyCurrentContentConfiguration()
+        apply(configuration)
     }
 
-    override func applyContentConfiguration(_ configuration: UIContentConfiguration) {
-        guard let item = configuration as? Configuration else { return }
-        tile = item.pinnedTile
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var appliedConfiguration: Configuration
+
+    var configuration: any UIContentConfiguration {
+        get { appliedConfiguration }
+        set {
+            guard let next = newValue as? Configuration else { return }
+            appliedConfiguration = next
+            apply(next)
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    func supports(_ configuration: any UIContentConfiguration) -> Bool {
+        configuration is Configuration
+    }
+
+    private func apply(_ item: Configuration) {
         name.font = .preferredFont(forTextStyle: tile ? .subheadline : .headline)
         name.textAlignment = tile ? .center : .natural
         name.attributedText = item.name
@@ -118,6 +137,6 @@ final class ConversationRowContent: QuickLayoutContentView {
         dot.alpha = item.unread ? 1 : 0
         chevron.isHidden = !item.showsChevron
         avatar.image = ConversationAvatar.image(name: item.name.string, tint: item.contact.tint, diameter: avatarSize)
-        setNeedsQuickLayout()
+        setNeedsLayout()
     }
 }

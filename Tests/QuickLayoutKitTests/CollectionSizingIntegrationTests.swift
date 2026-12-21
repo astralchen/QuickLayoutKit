@@ -42,6 +42,28 @@ extension QuickLayoutKitTests {
         })
     }
 
+    @available(iOS 16.0, *)
+    @Test func visibleCellResizesAfterNativeSizeInvalidation() async throws {
+        let fixture = SizingCollectionFixture()
+        defer { fixture.window.isHidden = true }
+        fixture.collection.selfSizingInvalidation = .enabled
+        fixture.layout()
+        let path = IndexPath(item: 0, section: 0)
+        let cell = try #require(fixture.collection.cellForItem(at: path) as? SizingTextCell)
+        let initial = cell.bounds.height
+        cell.label.text = String(repeating: "Longer text that wraps. ", count: 6)
+        cell.invalidateIntrinsicContentSize()
+        cell.setNeedsLayout()
+
+        for _ in 0..<50 {
+            fixture.layout()
+            if cell.bounds.height > initial { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(cell.bounds.height > initial)
+        #expect(fixture.collection.cellForItem(at: path) === cell)
+    }
+
     @Test func reusedCellRemeasuresChangedContent() async throws {
         let fixture = SizingCollectionFixture(itemCount: 40)
         defer { fixture.window.isHidden = true }
@@ -190,10 +212,9 @@ private final class SizingCollectionDataSource: NSObject, UICollectionViewDataSo
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "cell", for: indexPath) as! SizingTextCell
-        cell.quickLayoutHorizontalFlexibility = .fixedSize
-        cell.quickLayoutVerticalFlexibility = fixedHeight == nil ? .fullyFlexible : .fixedSize
+        cell.isFixedHeight = fixedHeight != nil
         cell.label.text = text
-        cell.setNeedsQuickLayout()
+        cell.setNeedsLayout()
         return cell
     }
 
@@ -201,9 +222,8 @@ private final class SizingCollectionDataSource: NSObject, UICollectionViewDataSo
         let view = collectionView.dequeueReusableSupplementaryView(
             ofKind: kind, withReuseIdentifier: "supplementary", for: indexPath
         ) as! SizingTextSupplementaryView
-        view.quickLayoutHorizontalFlexibility = .fixedSize
         view.label.text = text
-        view.setNeedsQuickLayout()
+        view.setNeedsLayout()
         return view
     }
 }
@@ -212,6 +232,11 @@ private final class SizingCollectionDataSource: NSObject, UICollectionViewDataSo
 private final class SizingTextCell: QuickLayoutCollectionViewCell {
     let label = makeSizingLabel()
     var wasReused = false
+    var isFixedHeight = false
+
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal || isFixedHeight ? .fixedSize : .fullyFlexible
+    }
 
     @LayoutBuilder
     override var body: Layout {
@@ -231,6 +256,10 @@ private final class SizingTextCell: QuickLayoutCollectionViewCell {
 
 @MainActor
 private final class SizingTextSupplementaryView: QuickLayoutCollectionReusableView {
+    override func quickLayoutFlexibility(for axis: Axis) -> Flexibility {
+        axis == .horizontal ? .fixedSize : .fullyFlexible
+    }
+
     let label = makeSizingLabel()
 
     @LayoutBuilder

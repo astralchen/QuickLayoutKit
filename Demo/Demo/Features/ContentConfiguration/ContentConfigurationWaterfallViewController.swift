@@ -45,7 +45,7 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
     private var hasStartedScrollDiagnostics = false
     #endif
 
-    private lazy var cellRegistration = UICollectionView.CellRegistration<UICollectionViewListCell, Int> {
+    private lazy var cellRegistration = UICollectionView.CellRegistration<UICollectionViewCell, Int> {
         [weak self] cell, indexPath, id in
         guard let self, let item = self.itemsByID[id] else { return }
         self.configure(cell, item: item, at: indexPath)
@@ -293,8 +293,7 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
     }
 
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
-        guard let cell = cell as? UICollectionViewListCell,
-              let id = dataSource.itemIdentifier(for: indexPath), let item = itemsByID[id] else { return }
+        guard let id = dataSource.itemIdentifier(for: indexPath), let item = itemsByID[id] else { return }
         // 预取 cell 可能在几何失效期间以空配置创建，且错过只刷新可见项的尺寸通知。
         // 真正进入屏幕时重新读取已提交的尺寸策略，避免把空内容带回复用展示周期。
         configure(cell, item: item, at: indexPath)
@@ -336,7 +335,7 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
     }
     #endif
 
-    private func configure(_ cell: UICollectionViewListCell, item: ContentConfigurationWaterfallItem, at path: IndexPath) {
+    private func configure(_ cell: UICollectionViewCell, item: ContentConfigurationWaterfallItem, at path: IndexPath) {
         let latestSizing = waterfallLayout.sizingForItem(at: path)
         let current = cell.contentConfiguration as? ContentConfigurationWaterfallCard.Configuration
         // 导航栏动画中几何可能暂未提交。继续用已展示的约束渲染当前模型，
@@ -351,6 +350,11 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
            current.sizing == sizing, current.isHighlighted == cell.isHighlighted { return }
         cell.contentConfiguration = ContentConfigurationWaterfallCard.Configuration(
             item: item, sizing: sizing, isHighlighted: cell.isHighlighted)
+        // 跨分区滚动时，UIKit 可能在列宽就绪前已用空 cell 完成首次拟合。
+        // 对已经显示、刚补上内容的 cell 重新请求拟合，避免保留估算高度。
+        if current == nil, cell.window != nil {
+            cell.invalidateIntrinsicContentSize()
+        }
     }
 
     private func reconfigureSizingIfNeeded(reason: String) {
@@ -359,7 +363,7 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
         // A lane change only affects visible configurations, not the diffable data snapshot.
         for path in collectionView.indexPathsForVisibleItems {
             guard let id = dataSource.itemIdentifier(for: path), let item = itemsByID[id],
-                  let cell = collectionView.cellForItem(at: path) as? UICollectionViewListCell else { continue }
+                  let cell = collectionView.cellForItem(at: path) else { continue }
             let sizing = waterfallLayout.sizingForItem(at: path)
             guard sizing.constraint.width > 0, sizing.constraint.height > 0 else { continue }
             if configuredSizing[id] != sizing || cell.contentConfiguration == nil {

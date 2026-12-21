@@ -403,14 +403,13 @@ final class AdaptiveNavigationUITests: XCTestCase {
         let clearance = editor.frame.height * 3
         let covered = full.maxY - editor.frame.maxY
         print("聊天输入后窗口 \(full)，输入框 \(editor.frame)，底部占用 \(covered)")
-        if covered > clearance {
-            if keyboard.exists && keyboard.frame.height > clearance {
-                keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.965, dy: 0.88)).tap()
-            } else {
-                // 键盘由系统进程托管时，通过输入栏下方被覆盖区域定位右下方的收起键。
-                system.coordinate(withNormalizedOffset: .zero)
-                    .withOffset(CGVector(dx: full.maxX - full.width * 0.03, dy: full.maxY - covered * 0.1)).tap()
-            }
+        // 有键盘节点时只处理覆盖拖柄的停靠键盘。系统未暴露节点时按输入栏的实际占用判断。
+        let handlePoint = CGPoint(x: full.maxX - 8, y: full.maxY - 8)
+        if keyboard.exists ? keyboard.frame.contains(handlePoint) : covered > clearance {
+            let timeline = app.collectionViews["imessage.timeline"]
+            let start = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.99))
+            start.press(forDuration: 0.05, thenDragTo: end)
         }
         waitFor(app) {
             app.state == .runningForeground && row.exists && row.isHittable && row.isSelected &&

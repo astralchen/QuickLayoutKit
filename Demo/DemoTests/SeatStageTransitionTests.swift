@@ -745,7 +745,7 @@ struct SeatStageTransitionTests {
         try await waitForSeatUpdates(controller.seatStageView)
         var originalFrames: [CGRect] = []
         for direction: UIUserInterfaceLayoutDirection in [.leftToRight, .rightToLeft, .leftToRight] {
-            window.semanticContentAttribute = direction == .rightToLeft ? .forceRightToLeft : .forceLeftToRight
+            applyTestLayoutDirection(direction, to: controller)
             controller.reloadLayoutDirection(direction)
             controller.view.setNeedsLayout()
             controller.view.layoutIfNeeded()
@@ -779,7 +779,7 @@ struct SeatStageTransitionTests {
             roomMode: .individual, audienceSeatState: .disabled)), animated: true)
         stage.apply(presentation: source, animated: true)
         stage.frame.size.width = 700
-        controller.view.semanticContentAttribute = .forceRightToLeft
+        applyTestLayoutDirection(.rightToLeft, to: controller)
         stage.setCompactPresentation(true)
         stage.setNeedsLayout()
         stage.layoutIfNeeded()

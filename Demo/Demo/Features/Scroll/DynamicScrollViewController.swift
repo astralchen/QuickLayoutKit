@@ -165,7 +165,7 @@ class DynamicScrollViewController: LocalizedQuickLayoutHostingController {
         }
 
         scrollView.setNeedsLayout()
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     // MARK: - 项目操作
@@ -180,8 +180,8 @@ class DynamicScrollViewController: LocalizedQuickLayoutHostingController {
 
         // 先完成布局，使底部偏移基于插入后的内容尺寸计算。
         UIView.performWithoutAnimation {
-            setNeedsQuickLayout()
-            quickLayoutIfNeeded()
+            viewIfLoaded?.setNeedsLayout()
+            viewIfLoaded?.layoutIfNeeded()
             scrollView.layoutIfNeeded()
             newItem.alpha = 0
         }
@@ -255,8 +255,8 @@ class DynamicScrollViewController: LocalizedQuickLayoutHostingController {
         itemViewCache.removeValue(forKey: itemView.itemID)
 
         let layoutChanges = {
-            self.setNeedsQuickLayout()
-            self.quickLayoutIfNeeded()
+            self.viewIfLoaded?.setNeedsLayout()
+            self.viewIfLoaded?.layoutIfNeeded()
             self.scrollView.layoutIfNeeded()
             self.scrollView.contentOffset = self.clampedContentOffset(
                 visibleOffset
@@ -309,7 +309,7 @@ class DynamicScrollViewController: LocalizedQuickLayoutHostingController {
             itemView.refreshButtonLayout()
             return itemView
         }
-        setNeedsQuickLayout()
+        viewIfLoaded?.setNeedsLayout()
     }
 
     // MARK: - 内容边距与滚动范围

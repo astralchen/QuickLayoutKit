@@ -57,7 +57,7 @@ extension ChatViewController {
             conversationView.debugLogScroll("obstruction.changed", detail: "old=\(bottomObstruction) new=\(height) animationDuration=\(context?.animationDuration ?? 0)")
             conversationView.prepareForViewportChange()
             bottomObstruction = height
-            setNeedsQuickLayout()
+            viewIfLoaded?.setNeedsLayout()
             let updates: () -> Void = { [weak self] in
                 self?.layoutChatContent()
             }
