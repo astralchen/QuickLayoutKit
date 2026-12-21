@@ -38,7 +38,13 @@ final class ChatAccountSession {
     @discardableResult
     func login(account: String, transport: (any IMProvider)? = nil, credential: Data? = nil) async throws -> ChatEnvironment {
         guard !account.isEmpty else { throw ChatDatabase.Failure.wrongAccount }
-        if let current, !current.isLocalDemo, current.account == account {
+        let binding = transport as? any IMAccountBinding
+        if let binding {
+            guard binding.boundAccount == account, !binding.storageScope.isEmpty else { throw IMFailure.rejected }
+        }
+        // 未指定新后台时继续复用当前登录。显式切换后台必须先退出，禁止复用旧库和检查点。
+        if let current, !current.isLocalDemo, current.account == account,
+           transport == nil || current.storageScope == binding?.storageScope {
             _ = try await current.service.value
             guard self.current === current else { throw CancellationError() }
             return current

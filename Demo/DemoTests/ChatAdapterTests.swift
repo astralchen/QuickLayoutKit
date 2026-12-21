@@ -91,6 +91,140 @@ struct ChatAdapterTests {
         await adapter.logout()
     }
 
+    /// 同一个业务账号与客户端消息 ID 可以出现在两个后台，不能复用窗口、媒体目录或同步进度。
+    @MainActor @Test func switchesBackendsWithoutSharingState() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root.appendingPathComponent("client"))
+        let vendor = try MockVendorIM(root: root, directory: directory(), credential: ticket)
+        let first = try await session.login(account: "me", transport: vendor, credential: ticket)
+        let a = try await first.service.value
+        _ = try await a.repository.enqueue([.text("第三方消息")], to: "alex", lastClientID: "same")
+        try await a.drain()
+        try await a.synchronize()
+        #expect(try await a.repository.messageCursor() != nil)
+        let server = try MockServerIM(root: root, directory: directory(), credential: ticket)
+        let second = try await session.login(account: "me", transport: server, credential: ticket)
+        let b = try await second.service.value
+        #expect(first !== second)
+        #expect(first.wallpapers != second.wallpapers)
+        #expect(a.repository.database.directory != b.repository.database.directory)
+        #expect(try await b.repository.messageCursor() == nil)
+        #expect(try await b.repository.page("alex").messages.isEmpty)
+        await #expect(throws: CancellationError.self) { try await a.reconnect() }
+        await server.failNextSend(.responseTimeout)
+        let ids = try await b.repository.enqueue([.text("自建消息")], to: "alex", lastClientID: "same")
+        try await b.drain()
+        let id = try #require(ids.first)
+        #expect(try await b.repository.sendIssue(id) == nil)
+        #expect(try await server.lookup(clientID: "same")?.request.body == .text("自建消息"))
+        let other = try MockServerIM(root: root, directory: directory("other"), credential: ticket)
+        let third = try await session.login(account: "other", transport: other, credential: ticket)
+        let c = try await third.service.value
+        #expect(try await other.lookup(clientID: "same") == nil)
+        #expect(try await c.repository.page("alex").messages.isEmpty)
+        let restored = try MockVendorIM(root: root, directory: directory(), credential: ticket)
+        let last = try await session.login(account: "me", transport: restored, credential: ticket)
+        let d = try await last.service.value
+        #expect(last.wallpapers == first.wallpapers)
+        let page = try await d.repository.page("alex")
+        #expect(page.messages.map(\.content) == [.userText("第三方消息")])
+        try await d.repository.database.verifyRecoveryIntegrity()
+        await session.logout()
+    }
+
+    @MainActor @Test func rotatedCredentialAndRevocationAreSessionBound() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let adapter = try MockServerIM(root: root, directory: directory(), credential: ticket) { old in
+            if old == ticket { return Data([4]) }
+            if old == Data([4]) { return Data([5]) }
+            throw IMFailure.rejected
+        }
+        let current = try await session.login(account: "me", transport: adapter, credential: ticket)
+        try await session.refreshCredential()
+        try await session.refreshCredential()
+        #expect(session.current === current)
+        let bad = try MockServerIM(root: root, directory: directory("other"), credential: ticket)
+        do {
+            try await session.login(account: "me", transport: bad, credential: ticket)
+            Issue.record("不能把其他账号的适配器绑定到当前登录")
+        } catch IMFailure.rejected {}
+        #expect(session.current === current)
+        await adapter.failNextSend(.unauthorized)
+        await #expect(throws: IMFailure.rejected) { try await adapter.send(request()) }
+        for _ in 0..<500 where session.current != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.current == nil)
+        await session.logout()
+        await #expect(throws: IMFailure.rejected) { try await adapter.connect() }
+    }
+
+    /// 对两个适配器执行相同的离线、重连、媒体接收与增量去重检查。
+    @Test(arguments: [false, true]) func mediaSurvivesOfflineAndReplaysOnce(selfHosted: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func makeAdapter() throws -> any IMProvider & IMAuthentication {
+            if selfHosted { return try MockServerIM(root: root, directory: directory(), credential: ticket) }
+            return try MockVendorIM(root: root, directory: directory(), credential: ticket)
+        }
+        let db = try ChatDatabase(account: "me", root: root.appendingPathComponent("sender"))
+        defer { try? db.pool.close() }
+        let adapter = try makeAdapter()
+        try await adapter.login(account: "me", credential: ticket)
+        let service = ChatService(database: db, provider: adapter)
+        try await service.start()
+        await service.disconnect()
+        let source = root.appendingPathComponent("sample.pdf")
+        let original = Data([0, 1, 2, 3])
+        try original.write(to: source)
+        let file = FileAttachment(id: UUID(), fileURL: source, displayName: "附件.pdf",
+                                  typeIdentifier: "com.adobe.pdf", byteCount: 4)
+        try await ChatMediaStorage(database: db).prepare([.attachment(.file(file))]) { bodies in
+            try await service.repository.enqueue(bodies, to: "alex", lastClientID: "file")
+        }
+        try await service.drain()
+        let pending = try await db.pool.read { try String.fetchOne($0, sql: "SELECT ref_id FROM pending_job WHERE job_type=1") }
+        let id = try #require(pending)
+        #expect(try await service.repository.sendIssue(id) == .offline)
+        try await service.reconnect()
+        #expect(try await service.repository.sendIssue(id) == nil)
+        #expect(try await adapter.changes(after: nil, limit: 10).messages.count == 1)
+        await service.stop()
+        let receiver = try makeAdapter()
+        try await receiver.login(account: "me", credential: ticket)
+        let other = try ChatDatabase(account: "me", root: root.appendingPathComponent("receiver"))
+        defer { try? other.pool.close() }
+        let client = ChatService(database: other, provider: receiver)
+        try await client.start()
+        try await client.synchronize()
+        let page = try await client.repository.page("alex")
+        #expect(page.messages.count == 1)
+        guard case .attachment(.file(let received)) = page.messages.first?.content else { throw IMFailure.invalidContent }
+        #expect(received.fileURL != source)
+        #expect(try Data(contentsOf: received.fileURL) == original)
+        await client.stop()
+        try await db.verifyRecoveryIntegrity()
+        try await other.verifyRecoveryIntegrity()
+    }
+
+    @Test func serverFailuresBeforeCommitLeaveNoMessage() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let adapter = try MockServerIM(root: root, directory: directory(), credential: ticket)
+        try await adapter.login(account: "me", credential: ticket)
+        try await adapter.connect()
+        let failures: [(MockServerAPI.Fault, IMFailure)] = [
+            (.offline, .offline), (.forbidden, .rejected), (.conflict, .identityConflict), (.malformed, .invalidContent)
+        ]
+        for (fault, expected) in failures {
+            await adapter.failNextSend(fault)
+            await #expect(throws: expected) { try await adapter.send(request()) }
+            #expect(try await adapter.lookup(clientID: "first") == nil)
+        }
+        await adapter.logout()
+    }
+
     @Test func vendorMapsContactsAndRejectsUnknownIdentities() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -11,6 +11,7 @@ final class ChatEnvironment {
     let expiration = Expiration()
     let account: String
     let isLocalDemo: Bool
+    let storageScope: String?
     private let prepared: Task<ChatService, Error>
     let service: Task<ChatService, Error>
     let wallpapers: URL
@@ -60,12 +61,18 @@ final class ChatEnvironment {
          transport: (any IMProvider)? = nil, credential: Data? = nil) {
         self.account = account
         self.isLocalDemo = isLocalDemo
-        wallpapers = ChatDatabase.directory(for: account, root: root).appendingPathComponent("Wallpapers")
+        let scope = (transport as? any IMAccountBinding)?.storageScope
+        storageScope = scope
+        // 先隔离后台再按账号开库，媒体、索引和壁纸必须使用同一根目录。
+        let accountRoot = scope.map {
+            ChatDatabase.directory(for: $0, root: root.appendingPathComponent("Providers"))
+        } ?? root
+        wallpapers = ChatDatabase.directory(for: account, root: accountRoot).appendingPathComponent("Wallpapers")
         let contacts = ChatContact.allCases.map(\.rawValue)
         let visible = [ChatContact.alex.rawValue, ChatContact.lin.rawValue, ChatContact.chen.rawValue]
         let expiration = self.expiration
         let preparation = Task.detached(priority: .userInitiated) { [weak expiration] in
-            let database = try ChatDatabase(account: account, root: root)
+            let database = try ChatDatabase(account: account, root: accountRoot)
             try await database.pool.write { db in
                 guard try Int.fetchOne(db, sql: "SELECT 1 FROM migration_meta WHERE key='contacts.v1'") == nil else { return }
                 for id in contacts {

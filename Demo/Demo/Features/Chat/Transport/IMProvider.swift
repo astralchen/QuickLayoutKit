@@ -99,6 +99,13 @@ extension IMProvider {
     }
 }
 
+/// 同一业务账号接入多个后台时，使用稳定的后台、租户和远端账号身份隔离主库及资源。
+/// 不能使用会轮换的访问令牌或临时连接 ID。未声明该协议的存量适配器保持原目录。
+protocol IMAccountBinding: Sendable {
+    var boundAccount: String { get }
+    var storageScope: String { get }
+}
+
 /// 凭证交给适配器，业务库不持有厂商密钥。
 protocol IMAuthentication: Sendable {
     func login(account: String, credential: Data) async throws

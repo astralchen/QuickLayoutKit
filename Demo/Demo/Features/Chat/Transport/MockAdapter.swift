@@ -63,7 +63,9 @@ protocol MockIMEndpoint: Sendable {
 }
 
 /// 一次登录对应一个实例，底层媒体和事件按后台及远端账号分开。凭证只在内存中使用。
-actor MockIMAdapter<Endpoint: MockIMEndpoint>: IMProvider, IMAuthentication, IMVerifiedMediaTransport {
+actor MockIMAdapter<Endpoint: MockIMEndpoint>: IMProvider, IMAuthentication, IMVerifiedMediaTransport, IMAccountBinding {
+    nonisolated var boundAccount: String { directory.account }
+    nonisolated var storageScope: String { Endpoint.namespace + "/" + directory.user }
     nonisolated var capabilities: IMCapabilities { Endpoint.capabilities }
     nonisolated let events: AsyncStream<IMEvent>
     private let output: AsyncStream<IMEvent>.Continuation
