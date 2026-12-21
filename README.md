@@ -200,6 +200,11 @@ private lazy var header = QuickLayoutView { [weak self] in
 }
 ```
 
+`ScrollView` 和 `ArrangementView` 会保留构建出的子布局。嵌套的 `GeometryReader`
+内容闭包、`onGeometryChange` 的转换和操作闭包都可能随布局一起保留。
+如果 `render` 是控制器的实例方法，写 `[render]` 仍会强引用控制器。
+需要回调控制器时，在对应的内层闭包里使用 `[weak self]`。
+
 ### 用属性变化触发布局
 
 所有 `UIViewController` 子类都可以用 `@Invalidating(.layout)`。属性值须遵循

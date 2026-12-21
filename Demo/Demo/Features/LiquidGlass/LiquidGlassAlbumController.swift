@@ -91,19 +91,27 @@ final class LiquidGlassAlbumController: LocalizedQuickLayoutHostingController {
                     .frame(width: galleryWidth)
             }
         case .divided:
-            // overlay 样式按活动分隔带放置两个区域，内部只测量分配给自己的空间。
-            ArrangementView {
-                GeometryReader { [photograph] pane in
-                    photograph(max(0, pane.size.width - 24), max(0, pane.size.height - 24))
+            dividedPage
+        }
+    }
+
+    var dividedPage: some Layout {
+        // 分栏宿主会保存两个 Reader。直接捕获实例方法会让宿主反向持有控制器。
+        ArrangementView {
+            GeometryReader { [weak self] pane in
+                if let self {
+                    photograph(width: max(0, pane.size.width - 24), height: max(0, pane.size.height - 24))
                         .padding(12)
                 }
-                .overlayArrangementEdge(HorizontalEdge.leading)
-                .overlayArrangementEdge(VerticalEdge.top)
-            } secondary: {
-                GeometryReader { [contactSheet] pane in contactSheet(pane.size) }
             }
-            .arrangementViewStyle(.overlay)
+            .overlayArrangementEdge(HorizontalEdge.leading)
+            .overlayArrangementEdge(VerticalEdge.top)
+        } secondary: {
+            GeometryReader { [weak self] pane in
+                if let self { contactSheet(in: pane.size) }
+            }
         }
+        .arrangementViewStyle(.overlay)
     }
 
     private func layout(in viewport: GeometryProxy) -> AlbumPageLayout {
