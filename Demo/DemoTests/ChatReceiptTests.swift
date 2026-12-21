@@ -1,0 +1,60 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Demo
+
+/// 本人的阅读位置、手动未读提醒和对方回执分别验证，避免把三种状态混用。
+struct ChatReceiptTests {
+    private func withDatabase(_ body: (ChatDatabase) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try ChatDatabase(account: "me", root: root)
+        defer { try? database.pool.close() }
+        try await body(database)
+        try await database.verifyRecoveryIntegrity()
+    }
+
+    private func item(_ n: Int64, outgoing: Bool = false, conversation: String = "a") -> IMEnvelope {
+        let request = IMSendRequest(conversation: conversation, sender: outgoing ? "me" : conversation,
+                                    clientID: "\(conversation)-\(n)", body: .text("消息\(n)"), time: n)
+        return IMEnvelope(request: request, serverID: "s\(n)", sequence: n, time: n)
+    }
+
+    private func unread(_ db: ChatDatabase, _ conversation: String = "a") async throws -> Int? {
+        try await db.pool.read {
+            try Int.fetchOne($0, sql: "SELECT unread_count FROM conversation WHERE conversation_id=?", arguments: [conversation])
+        }
+    }
+
+    @Test func localReadAndPeerReceiptAreIndependent() async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.merge([item(1), item(2, outgoing: true), item(3)])
+            let page = try await repo.page("a")
+            try #require(page.messages.count == 3)
+            try await repo.markRead("a", through: page.messages[0].id)
+            #expect(try await unread(db) == 2)
+            try await repo.receipt(conversation: "a", clientID: "a-2", read: true)
+            #expect(try await unread(db) == 2)
+            try await repo.markRead("a", through: page.messages[2].id)
+            #expect(try await unread(db) == 0)
+            let result = try await repo.page("a")
+            #expect(result.messages[1].deliveryState == .read)
+        }
+    }
+
+    @Test func manualReminderDoesNotRestoreUnreadMessages() async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.merge([item(1), item(2)])
+            try await repo.update("a", preferences: nil, manualUnread: false)
+            try await repo.update("a", preferences: nil, manualUnread: true)
+            #expect(try await unread(db) == 0)
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT manual_unread FROM conversation_local_state") == 1)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message WHERE read_status=1") == 2)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt") == 0)
+            }
+        }
+    }
+}
