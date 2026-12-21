@@ -80,3 +80,25 @@ xcrun swiftc -typecheck -parse-as-library -swift-version 6 \
 | 跨目录扩展 | [ChatOutbox](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift) 扩展服务目录声明的 ChatUploadProgress，[ChatMediaDownload](../Demo/Demo/Features/Chat/Services/ChatMediaDownload.swift) 同时扩展 ChatMediaStorage 和 ChatService，仓库还使用其中的 validRemoteID | 上传状态和写事务应同属持久化边界。校验可下沉为纯函数，组装与下载留给服务，避免让仓库及服务相互依赖 |
 
 **复用排序**　第一候选为收发身份、请求与确认、增量页和错误语义，以及能独立工作的消息值类型。第二候选为重新定义持久化输入后的 SQLite 层。当前只观察到一条完整业务调用链，账号装配、自动回复、预置历史及演示故障开关保留在宿主。实现真实 IM 时优先复用[接入契约](ChatIMIntegrationGuide.md#p3-f-适配器接入与续期)，分别验证受限 SDK 的未知结果核对和自建服务幂等查询。
+
+## G4 UI、平台与宿主资源
+
+### 入口与交互
+
+- [Tab 入口](../Demo/Demo/App/AppTabBarController.swift)和[示例路由](../Demo/Demo/Features/Main/MainRouter.swift)对聊天分栏使用 iOS 26 可用性判断。Demo 最低 iOS 15，不能据此承诺聊天界面支持 iOS 15，也无需把根库的系统要求提高到 26。
+- [ChatSection](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift) 依赖宿主的 NavigationSection、AppNavigationController 和占位页。窗口各自管理选中会话、折叠状态和编辑器，账号环境在窗口间共享。未来若移动 UI，宿主应继续负责场景生命周期、导航和弹窗归属，验证收起侧栏、返回、未读标记和切换账号。
+- QuickLayoutKit 与 QuickLayout 负责布局。ListKit 用于 ConversationListController、ConversationView 和 AttachmentPreviewController。SwiftUI 出现在 ChatArtworkGallery、QuickLookPreviewController 和 ChatBackgroundController。按 Demo 锁定检出的清单，GRDB 最低 iOS 13，QuickLayout、ListKit 和 AppLocalization 最低 iOS 15。将 UI 与协议一起交付，会让仅处理消息的调用方也承担界面依赖。
+- 录音、消息播放通过 [MediaActivity](../Demo/Demo/Features/VoiceRoom/Controllers/RoomFloatingWindowCoordinator.swift) 协调语音房。即使视图可编译，移除协调也可能导致并发播放。需要保留宿主的音频队列、权限注入、打断、退后台和释放顺序。
+
+### 资源归属与核验
+
+以 Git 跟踪的文件逐个对照 F6 模拟器 Demo.app 同一相对路径，比较文件内容。大小为未压缩文件字节之和，不能作为拆分后的下载体积估算。
+
+| 宿主资源 | 文件一致 | 字节 | 使用位置和边界 |
+|---|---:|---:|---|
+| ChatWallpapers.bundle | 18/18 | 4,691,390 | [ChatPreferences](../Demo/Demo/Features/Chat/Models/ChatPreferences.swift) 从 Bundle.main 取原图和 Thumbnails。用户自选原图仍归账号文件目录 |
+| AttachmentPreviewResources.bundle | 40/40 | 113,903,960 | [SampleChatHistory](../Demo/Demo/Features/Chat/Support/SampleChatHistory.swift) 支持资源目录注入，AttachmentSavePreviewFixtures 和 MediaConcurrencyBenchmark 也从 Bundle.main 取样例。演示和测试素材留在 Demo |
+
+[本地化目录](../Demo/Demo/Localizable.xcstrings) 中有 137 个 `imessage.` 前缀键，含共享键，不能按前缀整体搬迁。编译产物 Info.plist 含麦克风、语音识别、相册读取与添加用途说明。权限说明与授权时机归宿主，检查声明不代表测试了真实授权。
+
+若未来有第二个 UI 消费者，先通过资源目录、文案与媒体协调接口接入宿主。只有归包独占的资源才由对应目标声明并通过 Bundle.module 读取。复验默认壁纸与缩略图、缺失资源降级、草稿恢复预览、媒体发送顺序、阿拉伯语大字号菜单以及导航和搜索。不要把样例复制进通用库或替换账号内的持久文件路径。
