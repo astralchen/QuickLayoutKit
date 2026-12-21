@@ -49,6 +49,13 @@
 
 **验证**　宿主测试包 SHA-256 前 12 位 `7924ea73ae27`。首次 `--profile core` **42/42**，含接口相关 24 项。定向 UI **2/2**，`testCreateSendSearchAndReopen` 和 `testDraftSurvivesBackAndRelaunchThenSendingClearsIt` 均通过。0 失败、跳过、遗漏或运行时警告，两项均有数据库入口标记。回归脚本自测 19/19。保留原有 `SidebarPresentationTests.swift:213` 捕获变量编译警告。
 
+### P3-A2 · 能力覆盖
+
+- 基于 `bec4086` 逐项核对[八项能力](ChatIMIntegrationGuide.md#能力协商)。默认模拟端声明幂等、连续序号、回执、查询和本机媒体，另由协议推导历史分页。鉴权和远端媒体依靠注入，模拟端没有这两项。当前不会调用凭证刷新或向远端上报已读。收件回执不按能力位过滤，外部适配器也须自行禁用本机媒体位。
+- 新增 `optionalCapabilitiesRequireTransport()`。只声明历史、媒体和鉴权位而未实现协议时，三位均被移除。使用临时文件和无封面的链接，验证文件在本机失败，适配器只收到链接。替身对链接返回未知结果，本项只核对提交边界。另在模拟端、上传替身和账号登录测试中核对推导后的能力。
+
+**验证**　宿主测试包 SHA-256 前 12 位 `be76eab8d034`。首次 `--profile core` **43/43**，含接口相关 25 项。定向 UI **3/3**，覆盖 `testInterleavedTextAndAttachmentsSendInEditorOrder`、`testLinkCardAndTextSendAsSeparateMessages`、`testMixedMediaDraftRestoresAfterRelaunchAndCanPreviewAndSend`。0 失败、跳过、遗漏或运行时警告，三项均有数据库入口标记。
+
 ## P3-G 待审查事项
 
 到 P3-G 再评估聊天模块是否值得拆成独立 Swift Package。届时梳理数据库、传输、业务模型和 UI 对 Demo、QuickLayoutKit、GRDB、资源及平台版本的依赖，列出实际可复用的调用方、对外接口及迁移和维护成本。结合复用收益记录拆分、局部拆分或维持现状的依据，再决定是否实施。当前阶段保留 Demo 内的模块结构与依赖边界。

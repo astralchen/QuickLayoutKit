@@ -91,6 +91,8 @@ struct ChatAccountTests {
         #expect(await provider.connections == 1)
         #expect(await provider.logins == ["a"])
         let service = try await a.service.value
+        // 鉴权由实际协议推导，适配器只显式声明了幂等发送。
+        #expect(service.capabilities == [.idempotentSend, .authentication])
         var typing = await service.typingUpdates().makeAsyncIterator()
         #expect(await typing.next() == [])
         provider.output.yield(.typing(conversation: "alex", active: true))

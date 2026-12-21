@@ -133,9 +133,44 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 只有声明位、没有可调用协议时，不允许发送本地文件。无本地资源的链接仍可继续提交。
+    @Test func optionalCapabilitiesRequireTransport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let provider = LimitedProvider(capabilities: [.mediaTransfer, .history, .authentication, .receipts])
+        let service = ChatService(database: db, provider: provider)
+        #expect(service.capabilities == [.receipts])
+        try await service.start()
+        let file = root.appendingPathComponent("sample.pdf")
+        try Data([1]).write(to: file)
+        let attachment = FileAttachment(id: UUID(), fileURL: file, displayName: "示例.pdf",
+                                        typeIdentifier: "com.adobe.pdf", byteCount: 1, thumbnailURL: nil)
+        let link = LinkAttachment(url: try #require(URL(string: "https://example.invalid")), title: "示例")
+        let contents: [MessageContent] = [.attachment(.file(attachment)), .attachment(.link(link))]
+        try await ChatMediaStorage(database: db).prepare(contents) { bodies in
+            try await service.repository.enqueue(bodies, to: "a", lastClientID: "link")
+        }
+        try await service.drain()
+        let requests = await provider.requests
+        #expect(requests.map(\.clientID) == ["link"])
+        let sent = try #require(requests.first)
+        let expected = try ChatMediaStorage.encode(.link(link))
+        #expect(sent.body == expected)
+        #expect(sent.remoteResources == nil)
+        let failure = await service.lastError as? IMFailure
+        #expect(failure == .unsupported)
+        let page = try await service.repository.page("a")
+        #expect(page.messages.first?.deliveryState == .failed)
+        await service.stop()
+    }
+
     /// 两个会话交错发送。重连后仍能用原游标续拉，重复提交和冲突请求都不应新增日志。
     @Test func mockResumesAcrossConversations() async throws {
         let provider = try MockIMProvider(autoReply: false, delay: { _ in })
+        #expect(provider.availableCapabilities == [.idempotentSend, .continuousSequence, .receipts,
+                                                    .lookup, .localMedia, .history])
         await provider.connect()
         let first = IMSendRequest(conversation: "a", sender: "me", clientID: "one", body: .text("甲"), time: 1)
         let accepted = try await provider.send(first)
@@ -179,6 +214,7 @@ struct ChatProviderContractTests {
         let mock = try MockIMProvider(autoReply: false, delay: { _ in })
         let provider = UploadProvider(mock: mock, pause: action != "reconnect")
         let service = ChatService(database: db, provider: provider)
+        #expect(service.capabilities == [.mediaTransfer])
         try await service.start()
         let file = root.appendingPathComponent("file.pdf")
         let thumb = root.appendingPathComponent("thumb.jpg")
