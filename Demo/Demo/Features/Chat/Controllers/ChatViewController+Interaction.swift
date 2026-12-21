@@ -28,7 +28,30 @@ extension ChatViewController {
     /// 失败标记和长按菜单必须重试同一条消息，数据库路径复用原有发件任务。
     func retrySend(_ messageID: Int) {
         if let databaseTimeline {
-            performDatabaseAction { try await databaseTimeline.retry(messageID) }
+            Task { [weak self] in
+                do {
+                    try await databaseTimeline.retry(messageID)
+                } catch is CancellationError {
+                    // 注销或切换账号时不向新页面展示旧请求的提示。
+                } catch {
+                    // 失败结果以服务写入的任务为准。此时观察者可能还停留在重试中的快照。
+                    guard let self, self.databaseTimeline === databaseTimeline, !hasCleanedUpChat,
+                          isActiveChatTab, isChatWindowActive, presentedViewController == nil,
+                          viewModel.messages.contains(where: { $0.id == messageID })
+                    else { return }
+                    let key: String
+                    switch error as? IMFailure {
+                    case .unknownResult: key = "imessage.status.retry.unknown"
+                    case .identityConflict: key = "imessage.status.retry.conflict"
+                    case .offline: key = "imessage.status.retry.offline"
+                    default: key = "imessage.status.retry.failed"
+                    }
+                    // 消息重试与草稿保存分别反馈，不消费其他窗口的草稿冲突。
+                    let alert = UIAlertController(title: nil, message: Localization.text(key), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
+                    present(alert, animated: true)
+                }
+            }
         } else {
             viewModel.immediateActions?.retryMessage(id: messageID)
         }

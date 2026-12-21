@@ -400,6 +400,14 @@ actor ChatService {
         try requireSession()
         let id = try await repository.retryIdentity(localID, in: conversation)
         try await retry(id)
+        try requireSession()
+        // 队列排空只表示这一轮处理完毕，详情页仍需区分该消息是已确认、离线排队还是失败。
+        if let waiting = try await repository.uncertainSend(id) {
+            throw waiting.conflict ? IMFailure.identityConflict : IMFailure.unknownResult
+        }
+        if let issue = try await repository.sendIssue(id), issue != .offline {
+            throw IMFailure.rejected
+        }
     }
 
     /// 等待查询期间允许 actor 重入，同一条消息只接受一次重试意图。

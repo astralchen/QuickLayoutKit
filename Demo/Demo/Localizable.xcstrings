@@ -21109,6 +21109,98 @@
         }
       }
     },
+    "imessage.status.retry.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未确认发送结果，请稍后再试。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending hasn’t been confirmed. Try again later."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يتأكد إرسال الرسالة بعد. حاول مرة أخرى لاحقًا."
+          }
+        }
+      }
+    },
+    "imessage.status.retry.conflict" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息信息不一致，已暂停重发。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message details don’t match. Resending is paused."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تفاصيل الرسالة غير متطابقة. تم إيقاف إعادة الإرسال مؤقتًا."
+          }
+        }
+      }
+    },
+    "imessage.status.retry.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息未能发送，请稍后重试。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t send the message. Try again later."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر إرسال الرسالة. حاول مرة أخرى لاحقًا."
+          }
+        }
+      }
+    },
+    "imessage.status.retry.offline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务，请检查网络后重试。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t connect. Check your network and try again."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر الاتصال بالخدمة. تحقق من الشبكة وحاول مرة أخرى."
+          }
+        }
+      }
+    },
     "imessage.status.retry.hint" : {
       "extractionState" : "manual",
       "localizations" : {

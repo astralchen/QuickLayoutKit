@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import Testing
+import UIKit
 @testable import Demo
 
 /// 仅有发送和补拉能力的替代实现，用于检查业务层是否隐式依赖模拟服务的专有能力。
@@ -160,6 +161,50 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 在真实窗口重试失败消息，提示文案必须对应消息状态，不能清空正在输入的下一条草稿。
+    @MainActor @Test(arguments: [IMFailure.unknownResult, .identityConflict, .rejected])
+    func retryNoticePreservesDraft(failure: IMFailure) async throws {
+        guard #available(iOS 26, *) else { return }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let provider = LimitedProvider(sendError: failure)
+        let environment = ChatEnvironment(account: "me", root: root, transport: provider)
+        defer {
+            // 与实际账号退出顺序一致，先停止订阅，等待最后一份草稿落库后再关库。
+            let chat = window.rootViewController as? ChatViewController
+            chat?.endConversation()
+            let saves = [chat?.draftCoordinator?.operation].compactMap { $0 }
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+            await environment.close(after: saves)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let service = try await environment.service.value
+        try await service.repository.enqueue([.text("重试消息")], to: ChatContact.alex.rawValue)
+        try await service.drain()
+        let page = ChatViewController(contact: .alex, environment: environment)
+        window.rootViewController = page
+        window.makeKeyAndVisible()
+        for _ in 0..<300 where page.isRestoringDraft || page.viewModel.messages.isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let message = try #require(page.viewModel.messages.first)
+        page.composerView.insertContents([.text("保留输入")])
+        page.retrySend(message.id)
+        for _ in 0..<300 where page.presentedViewController == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let alert = try #require(page.presentedViewController as? UIAlertController)
+        let key = failure == .unknownResult ? "unknown" : (failure == .identityConflict ? "conflict" : "failed")
+        #expect(alert.message == Localization.text("imessage.status.retry." + key))
+        #expect(alert.message != Localization.text("imessage.draft.saveFailed"))
+        #expect(page.composerView.textView.text == "保留输入")
+        #expect(page.viewModel.messages.map(\.id) == [message.id])
+        #expect(await provider.requests.count == (failure == .rejected ? 2 : 1))
+        page.dismiss(animated: false)
+    }
+
     /// 同时支持查询和幂等也不能在查询失败时重发。随后冷启动依次查空、查到原确认。
     @Test func restartAfterLookupFailureReconcilesWithoutReplay() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
