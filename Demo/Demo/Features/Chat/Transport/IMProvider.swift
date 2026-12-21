@@ -115,7 +115,8 @@ protocol IMReceiptTransport: Sendable {
 
 /// 按账号补拉回执，与消息增量使用独立的游标。回执必须同时匹配会话和消息身份。
 struct IMReceipt: Sendable {
-    enum Kind: Int, Sendable { case delivered = 1, read = 2 }
+    /// 前两种描述对方对发件的处理。本人在其他端的阅读位置只能指向有序入站消息。
+    enum Kind: Int, Sendable { case delivered = 1, read = 2, ownRead = 3 }
     let conversation: String
     let clientID: String
     let serverID: String

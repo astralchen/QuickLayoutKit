@@ -30,7 +30,7 @@
 
 1. 输入栏通过 `DatabaseDraftStore.submit` 排在先前草稿任务之后。`ChatService.submit` 准备附件，由 `ChatMessageRepository.enqueue` 在同一事务内写消息、正文、发件任务、摘要并消费预期草稿版本。事务失败不能清空输入。
 2. [发件仓储](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift)按本地顺序领取任务。每次尝试用独立的 `attempt_id`，上传进度只允许当前令牌更新。网络调用在事务外执行。
-3. 接受确认前核对原请求。确认成功后删除对应发件任务。送达、已读由独立回执推进。只有活动窗口显示最新收到的消息才推进本地已读。
+3. 接受确认前核对原请求。确认成功后删除对应发件任务。送达、已读由独立回执推进。详情页仅在活动窗口显示最新入站消息时推进本人已读，列表也可主动标为已读。
 4. 收件时先完成必要的媒体准备，再同事务写入消息、会话摘要、未读和增量游标。删除保留去重身份，迟到推送不能复活已删消息。清空历史保留编辑中的草稿，删除会话同时清除其草稿和设置。
 
 | `message.send_status` | 发件任务 `job_type=1` | 处理 |
@@ -39,6 +39,13 @@
 | 1 | 已领取 | 重启先核对结果，未提交的上传可续传 |
 | 2 | 已确认的发件任务已移除 | 送达与阅读状态单独维护 |
 | 3 | 失败 | 明确拒绝可手动重试。结果未知保留令牌，无幂等保障时先补拉核对，不能盲目重发 |
+
+## 阅读位置与回执
+
+- `message.read_status` 和 `conversation.unread_count` 分别保存入站消息阅读状态和可见未读数。`conversation_local_state.manual_unread` 是本机提醒，远端阅读不会清掉该提醒。
+- `message_receipt` 保存对方送达与已读证据，按消息、接收人和回执类型去重。回执页及 `sync_checkpoint` 中的 `receipt` 游标一起提交，独立于消息进度。
+- `pending_job` 的类型 7 使用 `read.<会话 ID>` 保存每个会话最新的待补报位置，`ref_id` 指向本机消息 ID。实际传输使用消息对应的服务端 ID。成功按任务与消息身份一起清理，删除目标同时清理该任务。
+- 有序消息的本人水位保存在 `conversation.extra_json.readThroughSeq`。迟到历史按此水位计算未读，不能拿它替代 `last_contiguous_seq`。模拟端的 `read_position` 和 `receipt_log` 在 `mock.db` 中按需创建。主库仍为 v5。
 
 ## 媒体与退出
 

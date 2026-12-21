@@ -15,6 +15,26 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMRece
     private let delay: Delay
     private let sequenceFloor: [String: Int64]
     private let autoReply: Bool
+    /// 同进程的模拟客户端只传递同步提示，具体水位仍从各自的回执游标补拉。
+    private final class ReadNotifications {
+        private let name: Notification.Name
+        private let source = UUID()
+        private let observer: any NSObjectProtocol
+
+        init(url: URL, output: AsyncStream<IMEvent>.Continuation) {
+            name = Notification.Name("MockIM.read." + url.standardizedFileURL.path)
+            let sender = source
+            observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                if note.object as? UUID != sender { output.yield(.syncRequired) }
+            }
+        }
+
+        func publish() { NotificationCenter.default.post(name: name, object: source) }
+        deinit { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    private let logURL: URL?
+    private var readNotifications: ReadNotifications?
     private var connected = false
     private var nextFault: Fault?
     private var replies: [String: Task<Void, Never>] = [:]
@@ -24,6 +44,7 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMRece
          sequenceFloor: [String: Int64] = [:], audioReply: AudioReply? = nil,
          delay: @escaping Delay = { try await Task.sleep(nanoseconds: UInt64($0) * 1_000_000) }) throws {
         (events, output) = AsyncStream.makeStream(of: IMEvent.self)
+        self.logURL = logURL
         self.sequenceFloor = sequenceFloor
         self.audioReply = audioReply
         self.delay = delay
@@ -53,12 +74,16 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMRece
     }
 
     func connect() {
+        if readNotifications == nil, let logURL {
+            readNotifications = ReadNotifications(url: logURL, output: output)
+        }
         connected = true
         output.yield(.connection(true))
     }
 
     func disconnect() {
         connected = false
+        readNotifications = nil
         epoch = UUID()
         for task in replies.values { task.cancel() }
         replies.removeAll()
@@ -69,18 +94,25 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMRece
     func markRead(conversation: String, through serverID: String) async throws {
         guard connected else { throw IMFailure.offline }
         if sequenceFloor[conversation] != nil, serverID.hasPrefix("sample.v1." + conversation + ".") { return }
-        try await server.write { db in
-            guard let seq = try Int64.fetchOne(db, sql: """
-                SELECT seq FROM event WHERE conversation=?
+        let advanced = try await server.write { db in
+            guard let anchor = try Row.fetchOne(db, sql: """
+                SELECT seq,client FROM event WHERE conversation=?
                 AND json_extract(CAST(envelope AS TEXT),'$.serverID')=?
                 AND json_extract(CAST(envelope AS TEXT),'$.request.sender')=conversation
+                ORDER BY seq DESC LIMIT 1
                 """, arguments: [conversation, serverID]) else { throw IMFailure.identityConflict }
             try db.execute(sql: """
                 INSERT INTO read_position(conversation,seq,server_id) VALUES(?,?,?)
                 ON CONFLICT(conversation) DO UPDATE SET seq=excluded.seq,server_id=excluded.server_id
                 WHERE excluded.seq>read_position.seq
-                """, arguments: [conversation, seq, serverID])
+                """, arguments: [conversation, anchor["seq"] as Int64, serverID])
+            if db.changesCount > 0 {
+                try Self.record(db, clientID: anchor["client"], kind: .ownRead)
+                return true
+            }
+            return false
         }
+        if advanced { readNotifications?.publish() }
     }
 
     /// 模拟端把回执写入独立日志。即使当前没有订阅者，其他客户端也可以按自己的进度补拉。

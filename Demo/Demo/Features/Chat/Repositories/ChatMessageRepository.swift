@@ -183,6 +183,7 @@ struct ChatMessageRepository: Sendable {
             OR (conversation_id=? AND server_msg_id=?) OR (conversation_id=? AND seq=?)
             """, arguments: [request.clientID, c, item.serverID, c, item.sequence])
         let id: String
+        var alreadyRead = false
         if let row = rows.first {
             let remote: String? = row["server_msg_id"]
             let client: String? = row["client_msg_id"]
@@ -222,26 +223,34 @@ struct ChatMessageRepository: Sendable {
             }
             // 补拉可能填补清空之前的空洞。优先使用会话序号，无序号的服务按服务端时间过滤。
             if let state = try Row.fetchOne(db, sql: """
-                SELECT cleared_through_seq,cleared_at FROM conversation_local_state WHERE conversation_id=?
+                SELECT s.cleared_through_seq,s.cleared_at,json_extract(c.extra_json,'$.readThroughSeq') AS read_through
+                FROM conversation_local_state s JOIN conversation c USING(conversation_id) WHERE s.conversation_id=?
                 """, arguments: [c]) {
                 if let sequence = item.sequence, let boundary: Int64 = state["cleared_through_seq"] {
                     if sequence <= boundary { return }
                 } else if let cleared: Int64 = state["cleared_at"], item.time <= cleared { return }
+                if incoming, let sequence = item.sequence, let through: Int64 = state["read_through"] {
+                    alreadyRead = sequence <= through
+                }
             }
             try Self.ensureConversation(db, account: database.account, id: c, time: item.time)
             try db.execute(sql: "UPDATE conversation SET is_hidden=0 WHERE conversation_id=?", arguments: [c])
             id = try Self.insert(db, request, incoming: incoming)
         }
+        // 同一序号同时决定排序和身份。具名参数防止与已读标记、服务端时间错位。
         try db.execute(sql: """
-            UPDATE message SET server_msg_id=?, client_msg_id=?, seq=coalesce(?,seq),
-                extra_json=CASE WHEN ? IS NULL THEN extra_json ELSE json_set(coalesce(extra_json,'{}'),'$.requestV1',?) END,
-                sort_bucket=CASE WHEN coalesce(?,seq) IS NULL THEN 1 ELSE 0 END,
-                sort_seq=coalesce(?,seq,0),server_time=coalesce(server_time,?),send_status=2,delivery_status=max(delivery_status,?)
-            WHERE message_id=?
-            """, arguments: [item.serverID, request.clientID, item.sequence, digest, digest, item.sequence, item.sequence,
-                             item.time, incoming ? 0 : 1, id])
+            UPDATE message SET server_msg_id=:server,client_msg_id=:client,seq=coalesce(:sequence,seq),
+                extra_json=CASE WHEN :digest IS NULL THEN extra_json
+                                ELSE json_set(coalesce(extra_json,'{}'),'$.requestV1',:digest) END,
+                sort_bucket=CASE WHEN coalesce(:sequence,seq) IS NULL THEN 1 ELSE 0 END,
+                sort_seq=coalesce(:sequence,seq,0),read_status=max(read_status,:alreadyRead),
+                server_time=coalesce(server_time,:time),send_status=2,delivery_status=max(delivery_status,:delivery)
+            WHERE message_id=:id
+            """, arguments: ["server": item.serverID, "client": request.clientID, "sequence": item.sequence,
+                             "digest": digest, "alreadyRead": alreadyRead, "time": item.time,
+                             "delivery": incoming ? 0 : 1, "id": id])
         try db.execute(sql: "DELETE FROM pending_job WHERE job_type=1 AND ref_id=?", arguments: [id])
-        try Self.refresh(db, conversation: c, unreadDelta: incoming && rows.isEmpty ? 1 : 0)
+        try Self.refresh(db, conversation: c, unreadDelta: incoming && rows.isEmpty && !alreadyRead ? 1 : 0)
     }
 
     func receipt(conversation: String, clientID: String, read: Bool) async throws {

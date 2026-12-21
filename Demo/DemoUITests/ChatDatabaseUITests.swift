@@ -102,6 +102,13 @@ final class ChatDatabaseUITests: XCTestCase {
             let tab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
             XCTAssertTrue(tab.waitForExistence(timeout: 12))
             tab.tap()
+            let row = app.cells["chats.row.demo.chat"]
+            if attempt > 0 {
+                // 补回的消息在打开前应有一条未读。阅读后重启，不能因回执重放再出现红点。
+                XCTAssertTrue(row.waitForExistence(timeout: 10))
+                let expected = attempt == 1 ? "label CONTAINS '1 unread'" : "NOT (label CONTAINS 'unread')"
+                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: expected), object: row)], timeout: 10)
+            }
             app.openAlexFromInbox()
             let editor = app.textViews["imessage.composer.text"]
             XCTAssertTrue(editor.waitForExistence(timeout: 10))
@@ -118,6 +125,12 @@ final class ChatDatabaseUITests: XCTestCase {
             } else {
                 XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
                 XCTAssertEqual(matches.count, 1)
+                if attempt == 1 {
+                    app.returnToInboxIfCollapsed()
+                    XCTAssertTrue(row.waitForExistence(timeout: 10))
+                    let cleared = NSPredicate(format: "NOT (label CONTAINS 'unread')")
+                    wait(for: [XCTNSPredicateExpectation(predicate: cleared, object: row)], timeout: 10)
+                }
             }
             app.terminate()
         }

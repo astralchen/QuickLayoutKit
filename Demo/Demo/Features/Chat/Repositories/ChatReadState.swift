@@ -17,15 +17,48 @@ extension ChatMessageRepository {
         }
     }
 
+    /// 保存当前账号的单聊阅读水位，供晚到的历史页判断未读。不能用本机行号比较不同设备。
+    static func rememberRead(_ db: Database, conversation: String, sequence: Int64) throws {
+        try db.execute(sql: """
+            UPDATE conversation SET extra_json=json_set(coalesce(extra_json,'{}'),'$.readThroughSeq',?)
+            WHERE conversation_id=? AND coalesce(json_extract(extra_json,'$.readThroughSeq'),0)<?
+            """, arguments: [sequence, conversation, sequence])
+    }
+
+    /// 只消费水位以内的可见未读。保留本机手动提醒，也不向远端回发同一水位。
+    private static func applyOwnRead(_ db: Database, conversation: String, sequence: Int64) throws {
+        try rememberRead(db, conversation: conversation, sequence: sequence)
+        try db.execute(sql: """
+            UPDATE message SET read_status=1 WHERE conversation_id=? AND direction=2
+            AND is_deleted=0 AND read_status=0 AND seq<=?
+            """, arguments: [conversation, sequence])
+        let changed = db.changesCount
+        if changed > 0 {
+            try db.execute(sql: "UPDATE conversation SET unread_count=max(0,unread_count-?) WHERE conversation_id=?",
+                           arguments: [changed, conversation])
+        }
+        try db.execute(sql: """
+            DELETE FROM pending_job WHERE job_type=7 AND job_id=? AND ref_id IN (
+                SELECT message_id FROM message WHERE conversation_id=? AND direction=2 AND seq<=?)
+            """, arguments: ["read." + conversation, conversation, sequence])
+    }
+
     /// 消息可能晚于回执入库。无法匹配的页不提交检查点，保留给下一次消息同步后重试。
     func applyReceipts(_ receipts: [IMReceipt], cursor: String) async throws {
         try await database.pool.write { db in
             for receipt in receipts {
                 guard let row = try Row.fetchOne(db, sql: """
-                    SELECT message_id,direction,is_deleted FROM message
+                    SELECT message_id,direction,is_deleted,seq FROM message
                     WHERE conversation_id=? AND client_msg_id=? AND server_msg_id=?
                     """, arguments: [receipt.conversation, receipt.clientID, receipt.serverID]) else {
                     throw IMFailure.identityConflict
+                }
+                if receipt.kind == .ownRead {
+                    guard row["direction"] as Int == 2, let sequence: Int64 = row["seq"] else {
+                        throw IMFailure.identityConflict
+                    }
+                    try Self.applyOwnRead(db, conversation: receipt.conversation, sequence: sequence)
+                    continue
                 }
                 if row["is_deleted"] as Bool { continue }
                 guard row["direction"] as Int == 1 else { throw IMFailure.identityConflict }
@@ -49,7 +82,7 @@ extension ChatMessageRepository {
     /// 本机已读与待补报记录同事务保存。手动未读只是提醒，不能反向推进服务端状态。
     static func applyLocalRead(_ db: Database, conversation: String, latest: Int?, report: Bool) throws {
         let anchor = try Row.fetchOne(db, sql: """
-            SELECT local_id,message_id,server_msg_id FROM message
+            SELECT local_id,message_id,server_msg_id,seq FROM message
             WHERE conversation_id=? AND direction=2 AND is_deleted=0
             ORDER BY sort_bucket DESC,timeline_order DESC,local_id DESC LIMIT 1
             """, arguments: [conversation])
@@ -64,6 +97,9 @@ extension ChatMessageRepository {
                        arguments: [conversation])
         guard changed, report, let anchor, let serverID: String = anchor["server_msg_id"],
               !serverID.isEmpty else { return }
+        if let sequence: Int64 = anchor["seq"] {
+            try rememberRead(db, conversation: conversation, sequence: sequence)
+        }
         // 类型 7 用于补偿同步。每个会话最多保留最新的一条，正文和凭证不进入任务。
         try db.execute(sql: """
             INSERT INTO pending_job(job_id,job_type,ref_id,created_at,updated_at) VALUES(?,7,?,?,?)

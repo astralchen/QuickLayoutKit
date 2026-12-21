@@ -238,6 +238,84 @@ struct ChatReceiptTests {
         }
     }
 
+    @Test func independentClientsConvergeWithoutClearingNewerUnread() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let a = try ChatDatabase(account: "me", root: root.appendingPathComponent("A"))
+        let b = try ChatDatabase(account: "me", root: root.appendingPathComponent("B"))
+        defer { try? a.pool.close(); try? b.pool.close() }
+        // 客户端只共用同账号的模拟后台。主库、事件流与消息同步进度全部独立。
+        let log = root.appendingPathComponent("remote.db")
+        let left = try MockIMProvider(logURL: log, autoReply: false, delay: { _ in })
+        let right = try MockIMProvider(logURL: log, autoReply: false, delay: { _ in })
+        let first = ChatService(database: a, provider: left)
+        let second = ChatService(database: b, provider: right)
+        try await first.start()
+        try await second.start()
+        _ = try await left.send(item(1).request)
+        _ = try await left.send(item(1, conversation: "b").request)
+        try await first.synchronize()
+        try await second.synchronize()
+        await second.disconnect()
+        try await first.update("a", preferences: nil, manualUnread: false)
+        await first.waitForReadReports()
+        #expect(try await unread(a) == 0)
+        #expect(try await unread(b) == 1)
+        _ = try await left.send(item(2).request)
+        try await second.reconnect()
+        #expect(try await unread(b) == 1)
+        #expect(try await unread(b, "b") == 1)
+        let flags = try await b.pool.read {
+            try Int.fetchAll($0, sql: "SELECT read_status FROM message WHERE conversation_id='a' ORDER BY seq")
+        }
+        #expect(flags == [1, 0])
+        try await first.synchronize()
+        #expect(try await unread(a) == 1)
+        try await first.update("a", preferences: nil, manualUnread: true)
+        let page = try await second.repository.page("a")
+        let last = try #require(page.messages.last?.id)
+        try await second.markRead("a", through: last)
+        await second.waitForReadReports()
+        // 在线端先等待模拟通知自行收敛，再显式同步验证重放幂等。
+        try await waitUntil { try await unread(a) == 0 }
+        try await first.synchronize()
+        try await second.synchronize()
+        #expect(try await unread(a) == 0)
+        #expect(try await unread(b) == 0)
+        #expect(try await unread(a, "b") == 1)
+        let reminder = try await a.pool.read {
+            try Int.fetchOne($0, sql: "SELECT manual_unread FROM conversation_local_state WHERE conversation_id='a'")
+        }
+        #expect(reminder == 1)
+        #expect(await first.lastReceiptError == nil)
+        #expect(await second.lastReceiptError == nil)
+        let cursor = try await second.repository.receiptCursor()
+        #expect(cursor != nil)
+        #expect(try await first.repository.receiptCursor() == cursor)
+        #expect(try await first.repository.pendingReads().isEmpty)
+        #expect(try await second.repository.pendingReads().isEmpty)
+        await first.stop()
+        await second.stop()
+        try await a.verifyRecoveryIntegrity()
+        try await b.verifyRecoveryIntegrity()
+    }
+
+    @Test func earlierReadReplayAndLateHistoryKeepHighestWatermark() async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.merge([item(3), item(1), item(4)])
+            let later = IMReceipt(conversation: "a", clientID: "a-3", serverID: "s3", kind: .ownRead)
+            let early = IMReceipt(conversation: "a", clientID: "a-1", serverID: "s1", kind: .ownRead)
+            try await repo.applyReceipts([later, early, later], cursor: "r")
+            try await repo.merge([item(2), item(4)])
+            #expect(try await unread(db) == 1)
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchAll(db, sql: "SELECT read_status FROM message ORDER BY seq") == [1, 1, 1, 0])
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt") == 0)
+            }
+        }
+    }
+
     @Test func localReadAndPeerReceiptAreIndependent() async throws {
         try await withDatabase { db async throws in
             let repo = ChatMessageRepository(database: db)
