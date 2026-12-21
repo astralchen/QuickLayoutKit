@@ -151,6 +151,8 @@ struct ChatProviderContractTests {
         let ids = try await service.repository.enqueue([.text("核对发送结果")], to: "a", lastClientID: "one")
         let id = try #require(ids.first)
         try await service.drain()
+        let issue = try await service.repository.sendIssue(id)
+        #expect(issue?.rawValue == (failure.map { String(describing: $0) } ?? "transport"))
         let uncertain = failure != .offline && failure != .rejected
         #expect(await provider.lookups == (uncertain ? 1 : 0))
         let page = try await service.repository.page("a")
