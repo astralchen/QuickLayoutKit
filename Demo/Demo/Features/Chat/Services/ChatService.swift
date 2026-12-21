@@ -342,31 +342,38 @@ actor ChatService {
 
     /// 先补拉，再逐条核对进程中断时的发送。只有可查询且幂等的服务允许自动重放。
     private func recover() async throws {
-        let interrupted = try await repository.interruptedSends()
+        let interrupted = try await repository.interruptedSends(includeUnknown: capabilities.contains(.lookup))
         for attempt in interrupted {
             try requireSession()
-            // 只完成了部分上传，消息尚未提交。受限服务也可以从已完成资源继续。
-            if attempt.upload?.submitted == false {
+            // 上传尚未进入提交阶段，即使没有幂等能力也能从已保存的进度继续。
+            if !attempt.awaitingConfirmation, attempt.upload?.submitted == false {
                 try await repository.finishSend(attempt, as: .requeue)
                 continue
             }
-            var replay = false
-            if provider.capabilities.contains(.lookup) {
+            let state: ChatMessageRepository.LookupState?
+            switch try await lookup(attempt) {
+            case .confirmed(let item):
                 do {
-                    let confirmation = try await provider.lookup(clientID: attempt.request.clientID)
-                    try requireSession()
-                    if let confirmation {
-                        guard confirmation.request == attempt.request else { throw IMFailure.identityConflict }
-                        try await accept(confirmation)
-                        continue
-                    }
-                    replay = provider.capabilities.contains(.idempotentSend)
-                } catch {
+                    try await accept(item)
+                    continue
+                } catch let error as IMFailure {
                     try requireSession()
                     lastError = error
+                    state = .conflict
                 }
+            case .unresolved(let result):
+                state = result
             }
-            try await repository.finishSend(attempt, as: replay ? .requeue : .unknown, issue: replay ? nil : .interrupted)
+            // 已向用户展示的未知结果只核对，不因重启反复自动重发。
+            if attempt.awaitingConfirmation {
+                if let state, !attempt.conflict {
+                    try await repository.recordLookup(state, for: attempt)
+                }
+            } else if state == .missing, capabilities.contains(.idempotentSend), !attempt.conflict {
+                try await repository.finishSend(attempt, as: .requeue)
+            } else {
+                try await repository.finishSend(attempt, as: .unknown, issue: .interrupted, lookup: state)
+            }
         }
     }
 

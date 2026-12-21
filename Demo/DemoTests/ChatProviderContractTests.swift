@@ -160,6 +160,35 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 同时支持查询和幂等也不能在查询失败时重发。随后冷启动依次查空、查到原确认。
+    @Test func restartAfterLookupFailureReconcilesWithoutReplay() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let initial = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: initial)
+        try await repo.enqueue([.text("进程中断")], to: "a")
+        let attempt = try #require(try await repo.claimNextSend(requiresUpload: false))
+        try initial.pool.close()
+        for step in 0...2 {
+            let db = try ChatDatabase(account: "me", root: root)
+            let provider = LimitedProvider(capabilities: [.lookup, .idempotentSend])
+            let ack = IMEnvelope(request: attempt.request, serverID: "accepted", sequence: nil, time: 1)
+            await provider.configureLookup(fails: step == 0, value: step == 2 ? ack : nil)
+            let service = ChatService(database: db, provider: provider)
+            try await service.start()
+            #expect(await provider.lookups == 1)
+            #expect(await provider.requests.isEmpty)
+            let waiting = try await service.repository.uncertainSend(attempt.id)
+            #expect(waiting?.token == (step < 2 ? attempt.token : nil))
+            let page = try await service.repository.page("a")
+            #expect(page.messages.count == 1)
+            #expect(page.messages.first?.deliveryState == (step < 2 ? .failed : nil))
+            try await db.verifyRecoveryIntegrity()
+            await service.stop()
+            try db.pool.close()
+        }
+    }
+
     /// 第一轮重试仍在等待后台时，另一个窗口重复触发不应再次排队。
     @Test func overlappingRetriesShareOneAttempt() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

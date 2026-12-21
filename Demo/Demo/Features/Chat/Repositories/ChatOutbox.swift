@@ -74,7 +74,7 @@ extension ChatMessageRepository {
     }
 
     /// 恢复中断的发送时沿用原尝试标识，防止迟到的回调改写下一次重试。
-    func interruptedSends() async throws -> [SendAttempt] {
+    func interruptedSends(includeUnknown: Bool = false) async throws -> [SendAttempt] {
         try await database.pool.write { db in
             try db.execute(sql: """
                 UPDATE pending_job SET attempt_id=coalesce(attempt_id,job_id)
@@ -82,8 +82,9 @@ extension ChatMessageRepository {
                 """)
             return try Row.fetchAll(db, sql: """
                 \(Self.pendingSendSQL)
-                AND j.status=1 ORDER BY m.local_id
-                """).map { row in
+                AND (j.status=1 OR (? AND j.status=3 AND j.attempt_id IS NOT NULL))
+                ORDER BY m.local_id
+                """, arguments: [includeUnknown]).map { row in
                     try SendAttempt(row: row, token: row["attempt_id"])
                 }
         }
@@ -114,12 +115,14 @@ extension ChatMessageRepository {
 
     struct SendAttempt: Sendable {
         let conflict: Bool
+        let awaitingConfirmation: Bool
         let token: String
         let id: String
         var request: IMSendRequest
         let upload: ChatUploadProgress?
 
         fileprivate init(row: Row, token: String, requiresUpload: Bool = false) throws {
+            awaitingConfirmation = row["send_status"] as Int == 3
             conflict = row["send_issue"] as String? == ChatSendIssue.identityConflict.rawValue
                 || row["lookup_state"] as String? == LookupState.conflict.rawValue
             self.token = token

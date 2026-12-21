@@ -66,6 +66,13 @@
 
 **验证**　`--profile core` 首轮 **48/48**，0 失败、跳过、遗漏或运行时警告。查询异常未产生第二次提交，幂等重试保留完整原请求，命中确认后任务移除。
 
+### P3-B4 · 进程中断与重启恢复
+
+- 基于 `3ada5d2`。先补拉，再核对在途任务。未进入消息提交阶段的上传保留已有进度并回队。可能已提交的请求只有在幂等、查询明确为空且无冲突时才自动重放。查询异常保留原尝试。
+- 启动时对已显示失败但保留令牌的任务只查证，不自动重发。明确拒绝的任务不参加恢复。`restartAfterLookupFailureReconcilesWithoutReplay` 实际关闭连接池，连续开库核对查询失败、未找到及最终取得确认，检查同一令牌和同一条消息。
+
+**验证**　`--profile core` **49/49**，`--profile recovery` **38/38**，两组部分重叠。另用 `-only-testing:DemoUITests/ChatDatabaseUITests/testInterruptedSendRecoversOnceAcrossRelaunches` **1/1**。专用随机账号三次启动，发送中强制终止，随后两次均显示已读、气泡仅一个且编辑器清空。全部首轮通过，0 失败、跳过或遗漏。
+
 ## P3-A · IM 接入前审查
 
 2026-12-21，以 `8ea9332` 为起点。按接口、能力、错误三个阶段推进。只修改隔离测试和中文文档。默认账号继续使用本机数据库与 `MockIMProvider`，保留第三方和自建后台的注入入口。接入约束与实测范围分别记录在[接入指南](ChatIMIntegrationGuide.md)和本节。
