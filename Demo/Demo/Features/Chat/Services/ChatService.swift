@@ -50,6 +50,7 @@ actor ChatService {
 
     private func removeConnection(_ token: UUID) { connections[token] = nil }
     private var continuous: Bool { provider.capabilities.contains(.continuousSequence) }
+    private(set) var lastReceiptError: (any Error)?
     private(set) var lastError: (any Error)?
     private var subscribers: [UUID: AsyncStream<Set<String>>.Continuation] = [:]
     private(set) var typing: Set<String> = [] {
@@ -294,6 +295,14 @@ actor ChatService {
                     syncAgain = false
                     try await pullChanges()
                     try requireSession()
+                    do {
+                        try await pullReceipts()
+                        lastReceiptError = nil
+                    } catch {
+                        try requireSession()
+                        lastReceiptError = error
+                    }
+                    try requireSession()
                 } while syncAgain
                 syncState = .idle
             } catch {
@@ -306,6 +315,28 @@ actor ChatService {
         }
         syncing = task
         try await task.value
+    }
+
+    /// 回执同步失败不应阻止离线消息入库或发件恢复。保留错误和原游标，下次同步重试。
+    private func pullReceipts() async throws {
+        guard let transport = provider as? any IMReceiptHistoryTransport else { return }
+        var cursor = try await repository.receiptCursor()
+        var seen = Set<String>()
+        if let cursor { seen.insert(cursor) }
+        let limit = 100
+        while true {
+            try requireSession()
+            let page = try await transport.receipts(after: cursor, limit: limit)
+            try requireSession()
+            if page.receipts.isEmpty {
+                guard page.cursor == nil || page.cursor == cursor else { throw IMFailure.invalidContent }
+                return
+            }
+            guard page.receipts.count <= limit, let next = page.cursor, !next.isEmpty,
+                  seen.insert(next).inserted else { throw IMFailure.invalidContent }
+            try await repository.applyReceipts(page.receipts, cursor: next)
+            cursor = next
+        }
     }
 
     private func pullChanges() async throws {

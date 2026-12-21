@@ -2,6 +2,43 @@ import Foundation
 import GRDB
 
 extension ChatMessageRepository {
+    /// 实时事件和回执重放共用幂等写入，晚到的送达不能覆盖对方已读。
+    static func applyPeerReceipt(_ db: Database, id: String, conversation: String, read: Bool) throws {
+        try db.execute(sql: """
+            INSERT OR IGNORE INTO message_receipt(message_id,recipient_id,receipt_type,receipt_time)
+            VALUES (?,?,?,?)
+            """, arguments: [id, conversation, read ? 2 : 1, Self.now])
+        try db.execute(sql: "UPDATE message SET delivery_status=2 WHERE message_id=? AND delivery_status<2", arguments: [id])
+    }
+
+    func receiptCursor() async throws -> String? {
+        try await database.pool.read {
+            try String.fetchOne($0, sql: "SELECT cursor FROM sync_checkpoint WHERE biz_key='receipt'")
+        }
+    }
+
+    /// 消息可能晚于回执入库。无法匹配的页不提交检查点，保留给下一次消息同步后重试。
+    func applyReceipts(_ receipts: [IMReceipt], cursor: String) async throws {
+        try await database.pool.write { db in
+            for receipt in receipts {
+                guard let row = try Row.fetchOne(db, sql: """
+                    SELECT message_id,direction,is_deleted FROM message
+                    WHERE conversation_id=? AND client_msg_id=? AND server_msg_id=?
+                    """, arguments: [receipt.conversation, receipt.clientID, receipt.serverID]) else {
+                    throw IMFailure.identityConflict
+                }
+                if row["is_deleted"] as Bool { continue }
+                guard row["direction"] as Int == 1 else { throw IMFailure.identityConflict }
+                try Self.applyPeerReceipt(db, id: row["message_id"], conversation: receipt.conversation,
+                                          read: receipt.kind == .read)
+            }
+            try db.execute(sql: """
+                INSERT INTO sync_checkpoint(biz_key,cursor,updated_at) VALUES('receipt',?,?)
+                ON CONFLICT(biz_key) DO UPDATE SET cursor=excluded.cursor,updated_at=excluded.updated_at
+                """, arguments: [cursor, Self.now])
+        }
+    }
+
     struct ReadReport: Sendable {
         let conversation: String
         let messageID: String

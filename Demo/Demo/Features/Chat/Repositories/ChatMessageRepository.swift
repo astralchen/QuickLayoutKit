@@ -253,11 +253,7 @@ struct ChatMessageRepository: Sendable {
                     SELECT 1 FROM pending_job WHERE job_type=1 AND ref_id=message.message_id
                     AND status=3 AND attempt_id IS NOT NULL))
                 """, arguments: [clientID, conversation]) else { return }
-            try db.execute(sql: """
-                INSERT OR IGNORE INTO message_receipt(message_id,recipient_id,receipt_type,receipt_time)
-                VALUES (?,?,?,?)
-                """, arguments: [id, conversation, read ? 2 : 1, Self.now])
-            try db.execute(sql: "UPDATE message SET delivery_status=2 WHERE message_id=? AND delivery_status<2", arguments: [id])
+            try Self.applyPeerReceipt(db, id: id, conversation: conversation, read: read)
         }
     }
 

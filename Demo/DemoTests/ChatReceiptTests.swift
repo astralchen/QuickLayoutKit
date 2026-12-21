@@ -66,6 +66,61 @@ struct ChatReceiptTests {
         }
     }
 
+    @Test func peerReceiptsReplayFromIndependentLog() async throws {
+        try await withDatabase { db async throws in
+            let log = db.directory.appendingPathComponent("mock.db")
+            let sender = try MockIMProvider(logURL: log, delay: { _ in })
+            await sender.connect()
+            _ = try await sender.send(item(1, outgoing: true).request)
+            try await waitUntil { try await sender.changes(after: nil, limit: 10).messages.count == 2 }
+            await sender.disconnect()
+            // 使用全新事件流，确保首个进程的推送不参与恢复。
+            let service = ChatService(database: db, provider: try MockIMProvider(logURL: log))
+            try await service.start()
+            let repo = service.repository
+            try await service.synchronize()
+            let page = try await repo.page("a")
+            #expect(page.messages.first?.deliveryState == .read)
+            #expect(try await unread(db) == 1)
+            #expect(await service.lastReceiptError == nil)
+            #expect(try await repo.receiptCursor() == "2")
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt") == 2)
+            }
+            await service.stop()
+        }
+    }
+
+    @Test func duplicateLateAndInvalidReceipts() async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            let message = item(1, outgoing: true)
+            try await repo.merge([message, item(2)], cursor: "messages")
+            let read = IMReceipt(conversation: "a", clientID: "a-1", serverID: "s1", kind: .read)
+            let bad = IMReceipt(conversation: "a", clientID: "a-1", serverID: "other", kind: .delivered)
+            await #expect(throws: IMFailure.identityConflict) { try await repo.applyReceipts([read, bad], cursor: "bad") }
+            #expect(try await repo.receiptCursor() == nil)
+            #expect(try await repo.page("a").messages.first?.deliveryState == nil)
+            try await repo.applyReceipts([read, read], cursor: "read")
+            try await repo.receipt(conversation: "a", clientID: "a-1", read: false)
+            try await repo.receipt(conversation: "a", clientID: "a-1", read: false)
+            try await repo.receipt(conversation: "b", clientID: "a-1", read: true)
+            try await repo.receipt(conversation: "a", clientID: "a-2", read: true)
+            let page = try await repo.page("a")
+            #expect(page.messages.first?.deliveryState == .read)
+            #expect(try await repo.messageCursor() == "messages")
+            #expect(try await unread(db) == 1)
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt") == 2)
+            }
+            let id = try #require(page.messages.first?.id)
+            try await repo.delete(in: "a", localID: id)
+            try await repo.applyReceipts([read], cursor: "late")
+            #expect(try await repo.page("a").messages.count == 1)
+            #expect(try await repo.receiptCursor() == "late")
+        }
+    }
+
     @Test func localReadAndPeerReceiptAreIndependent() async throws {
         try await withDatabase { db async throws in
             let repo = ChatMessageRepository(database: db)

@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// 模拟服务拥有独立日志。确认丢失时只能查询该日志，不能通过客户端主库猜测是否发送成功。
-actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport {
+actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMReceiptHistoryTransport {
     enum Fault { case reject, loseConfirmation }
     /// 合成器由本地演示环境提供。只接收已持久化的资源编号，不持有页面音频控制器。
     typealias AudioReply = @Sendable () async throws -> IMBody
@@ -40,6 +40,10 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport {
                     id INTEGER PRIMARY KEY AUTOINCREMENT, conversation TEXT NOT NULL,
                     client TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL, envelope BLOB NOT NULL,
                     UNIQUE(conversation, seq)
+                );
+                CREATE TABLE IF NOT EXISTS receipt_log (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL REFERENCES event(client),
+                    kind INTEGER NOT NULL, UNIQUE(client,kind)
                 );
                 CREATE TABLE IF NOT EXISTS read_position (
                     conversation TEXT PRIMARY KEY NOT NULL, seq INTEGER NOT NULL, server_id TEXT NOT NULL
@@ -79,6 +83,36 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport {
         }
     }
 
+    /// 模拟端把回执写入独立日志。即使当前没有订阅者，其他客户端也可以按自己的进度补拉。
+    private static func record(_ db: Database, clientID: String, kind: IMReceipt.Kind) throws {
+        try db.execute(sql: """
+            INSERT OR IGNORE INTO receipt_log(client,kind) VALUES(?,?)
+            """, arguments: [clientID, kind.rawValue])
+    }
+
+    private func notifyRead(_ request: IMSendRequest, epoch current: UUID) async throws {
+        try await server.write { db in try Self.record(db, clientID: request.clientID, kind: .read) }
+        if current == epoch { output.yield(.read(conversation: request.conversation, clientID: request.clientID)) }
+    }
+
+    func receipts(after cursor: String?, limit: Int) async throws -> IMReceiptPage {
+        guard connected else { throw IMFailure.offline }
+        guard let after = Int64(cursor ?? "0"), after >= 0, limit > 0 else { throw IMFailure.invalidContent }
+        return try await server.read { db in
+            let rows = try Row.fetchAll(db, sql: """
+                SELECT r.id,r.kind,e.envelope FROM receipt_log r JOIN event e ON e.client=r.client
+                WHERE r.id>? ORDER BY r.id LIMIT ?
+                """, arguments: [after, limit])
+            let values = try rows.map { row -> IMReceipt in
+                let message = try JSONDecoder().decode(IMEnvelope.self, from: row["envelope"])
+                guard let kind = IMReceipt.Kind(rawValue: row["kind"]) else { throw IMFailure.invalidContent }
+                return IMReceipt(conversation: message.request.conversation, clientID: message.request.clientID,
+                                 serverID: message.serverID, kind: kind)
+            }
+            return IMReceiptPage(receipts: values, cursor: rows.last.map { String($0["id"] as Int64) } ?? cursor)
+        }
+    }
+
     func lookup(clientID: String) async throws -> IMEnvelope? {
         guard connected else { throw IMFailure.offline }
         return try await server.read { db in
@@ -104,6 +138,9 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport {
                                    time: Int64(Date().timeIntervalSince1970 * 1000))
             try db.execute(sql: "INSERT INTO event(conversation,client,seq,envelope) VALUES(?,?,?,?)",
                            arguments: [request.conversation, request.clientID, seq + 1, try JSONEncoder().encode(value)])
+            if request.sender != request.conversation {
+                try Self.record(db, clientID: request.clientID, kind: .delivered)
+            }
             return (value, true)
         }
     }
@@ -152,11 +189,12 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport {
                                           body: .text("Recovered-" + text), time: Int64(Date().timeIntervalSince1970 * 1000),
                                           automaticReplyTo: request.clientID)
                 _ = try await append(reply)
-                if current == epoch { output.yield(.read(conversation: id, clientID: request.clientID)) }
+                try await notifyRead(request, epoch: current)
                 return
             }
             #endif
-            output.yield(.read(conversation: id, clientID: request.clientID))
+            try await notifyRead(request, epoch: current)
+            guard current == epoch else { return }
             let attachment: Attachment?
             if case .custom = request.body { attachment = try ChatMediaStorage.decode(request.body) }
             else { attachment = nil }

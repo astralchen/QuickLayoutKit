@@ -113,6 +113,24 @@ protocol IMReceiptTransport: Sendable {
     func markRead(conversation: String, through serverID: String) async throws
 }
 
+/// 按账号补拉回执，与消息增量使用独立的游标。回执必须同时匹配会话和消息身份。
+struct IMReceipt: Sendable {
+    enum Kind: Int, Sendable { case delivered = 1, read = 2 }
+    let conversation: String
+    let clientID: String
+    let serverID: String
+    let kind: Kind
+}
+
+struct IMReceiptPage: Sendable {
+    let receipts: [IMReceipt]
+    let cursor: String?
+}
+
+protocol IMReceiptHistoryTransport: Sendable {
+    func receipts(after cursor: String?, limit: Int) async throws -> IMReceiptPage
+}
+
 protocol IMMediaTransport: Sendable {
     /// 同一账号下相同 resourceID 可重复提交。实现应返回稳定的远端标识。
     func upload(file: URL, resourceID: String) async throws -> String
