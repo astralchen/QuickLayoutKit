@@ -50,6 +50,16 @@
 
 **此前记录**　[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。H3 [同版本主清单](ChatRegressionP2H3Results.md) 首轮 95/101，复测后各项末次 101/101，原生金额对照单列。H5 三轮百万行性能达标。H6 已完成启动复核、转场修复、仓储整理和专项文档，最终宿主 423/423，定向 UI 9/9，跨进程及金额菜单 5/5。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
 
+## P3-H · 合并前稳定性与完整验收
+
+从 `codex/chat-database-im` 的 `4928087` 开始，沿用本机数据库、模拟后台和三份依赖锁。只用专用模拟器，本轮结果根目录 `/private/tmp/qlk-p3h.FYQGAmd7`。重复执行与完整回归分别统计，保留首轮失败和系统诊断。
+
+### P3-H1 · 失败提示与重试
+
+2026-12-21，在 [ChatDocumentTests](../Demo/DemoTests/ChatDocumentTests.swift) 使用已有的 makeAppearedChatWindow 等待页面显示。删除临时文件触发失败，核对草稿和文件引用保留、提示框挂窗、转场结束及媒体无效文案，关闭并等到页面回到原窗口再恢复文件和重试。未改发送或弹窗业务实现。
+
+锁定依赖重建 Debug，iPhone 14（iOS 26.5，23F77）`h1.xcresult` 的 `failedControllerSendRetainsFileAndBodyThenRetrySendsBoth` 五次重复逐项 **5/5**，无窗口层级或转场冲突。保留系统缩略图和启动采集日志。
+
 ## P3-G · 依赖关系与复用价值审查
 
 2026-12-21，从 `4d4af0d` 开始。[评估与决策](ChatPackageReview.md)记录实际调用方及拆分成本，[完整清单](ChatPackageInventory.md)列出逐文件直接依赖。仅提交文档，保留默认 `MockIMProvider`、现有目标及 v5 主库。使用 F6 最终 Debug 构建，逐阶段校验 xctestrun、应用、宿主及 UI 测试摘要和三份依赖锁，执行新的 iPhone 14（iOS 26.5，23F77）模拟器测试。本机证据目录 `/private/tmp/qlk-p3g.3wZRa73k`。组间有重复方法，不累加为独立用例总数。

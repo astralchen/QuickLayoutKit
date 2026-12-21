@@ -681,12 +681,30 @@ struct ChatDocumentTests {
         #expect(controller.drafts.isEmpty)
     }
 
-    @Test func failedControllerSendRetainsFileAndBodyThenRetrySendsBoth() throws {
+    /// 等待系统弹层完成展示，避免仅凭 presentedViewController 已赋值就继续操作。
+    private func presented<T: UIViewController>(_ type: T.Type, on page: UIViewController) async throws -> T {
+        try #require(await waitForCondition(attempts: 800) {
+            guard let modal = page.presentedViewController as? T else { return false }
+            return modal.viewIfLoaded?.window != nil && !modal.isBeingPresented && modal.transitionCoordinator == nil
+        })
+        return try #require(page.presentedViewController as? T)
+    }
+
+    /// 等待页面重新挂到原窗口，确保重试或下一次选择不会与关闭转场冲突。
+    private func dismissModal(on page: UIViewController, in window: UIWindow) async throws {
+        page.dismiss(animated: false)
+        try #require(await waitForCondition {
+            page.presentedViewController == nil && page.transitionCoordinator == nil && page.viewIfLoaded?.window === window
+        })
+    }
+
+    @Test func failedControllerSendRetainsFileAndBodyThenRetrySendsBoth() async throws {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
         let audio = AudioController(attachmentStore: store)
         let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: audio)
-        page.loadViewIfNeeded()
+        let window = try await makeAppearedChatWindow(rootViewController: page)
+        defer { window.isHidden = true }
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll() }
         let file = try makeFile(in: store)
         page.documentController.adoptRecording(.init(id: file.id, fileURL: file.fileURL, duration: 2, waveform: [0.3]))
@@ -699,6 +717,9 @@ struct ChatDocumentTests {
         #expect(composer.orderedDocumentIDs == [file.id])
         #expect(composer.plainDraftText == "caption")
         #expect(page.documentController.drafts[file.id] != nil)
+        let alert = try await presented(UIAlertController.self, on: page)
+        #expect(alert.message == Localization.text("imessage.error.mediaInvalid"))
+        try await dismissModal(on: page, in: window)
         try data.write(to: file.fileURL)
         composer.sendButton.sendActions(for: .touchUpInside)
         #expect(composer.textAttachments.isEmpty)
