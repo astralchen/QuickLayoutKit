@@ -145,6 +145,8 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 
 ## 已验证的接入范围
 
+2026-12-21，[P3-D 最终验收](ChatDatabaseAndIMImplementation.md#p3-d6--完整聊天回归与验收)在 iPhone 14 模拟器通过聊天宿主 458/458，含 IM 相关 52/52。定向 UI 10/10、跨进程 UI 4/4。[已读专项](../Demo/DemoTests/ChatReceiptTests.swift)另各重复 5 次通过。模拟客户端使用不同主库和事件流，共享同一账号的模拟服务日志。真实网络的权限控制与推送时序仍须单独联调。
+
 2026-12-21，[P3-C 最终验收](ChatDatabaseAndIMImplementation.md#p3-c6--完整聊天回归与验收)在两台 iPhone 14 模拟器上通过完整聊天宿主 448/448，含 IM 相关 42/42。定向 UI 10/10，跨进程 UI 4/4。新增的 [9 项同步测试](../Demo/DemoTests/ChatSynchronizationTests.swift)另各重复 5 次通过。覆盖模拟后台和故障替身，接入真实服务时仍须验证实际回调、游标有效期及历史保留范围。
 
 2026-12-21，[P3-B 最终验收](ChatDatabaseAndIMImplementation.md#p3-b6--完整宿主与发送相关交互验收)在 iPhone 14 模拟器上通过聊天宿主 439/439，含账号、服务、适配器和传输四个套件共 33/33。定向 UI 10/10，跨进程 UI 3/3。仅涵盖模拟后台和测试替身。
