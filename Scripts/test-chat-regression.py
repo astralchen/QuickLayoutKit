@@ -150,6 +150,11 @@ def results(bundle, log, host=False):
     transitions = output.count("Unbalanced calls to begin/end appearance transitions")
     if transitions:
         issues.append(f"UIKit 外观转场未配对，共 {transitions} 条")
+    # 弹层可能在测试断言结束后才报告展示失败，按整份日志统计，避免误归到下一项。
+    detached = sum("Attempt to present" in line and "whose view is not in the window hierarchy" in line
+                   for line in output.splitlines())
+    if detached:
+        issues.append(f"UIKit 在页面尚未挂到窗口时尝试展示弹层，共 {detached} 条")
     for root in tree["testNodes"]:
         for name, status in cases(root):
             # Xcode 会把宿主安装或启动错误也写成 Test Case，不能计作已运行的方法。

@@ -16,6 +16,25 @@ class ReportTests(unittest.TestCase):
         runner["evaluate"](report, names, "A", host)
         return report["ok"]
 
+    def test_presentation_after_test_completion_is_an_issue(self):
+        import json
+        from unittest.mock import Mock
+
+        # 结果包可以全绿，未挂窗的系统选择器仍会延迟输出警告。
+        tree = {"devices": [device], "testNodes": [
+            {"nodeType": "Test Case", "nodeIdentifier": "A/one()", "result": "Passed"}]}
+        log = Mock()
+        with patch("subprocess.check_output", return_value=json.dumps(tree)):
+            log.read_text.return_value = "✔ Test one() passed.\n"
+            self.assertFalse(runner["results"](None, log, host=True)["issues"])
+            for modal in ("UIAlertController", "UIDocumentPickerViewController"):
+                log.read_text.return_value += (
+                    f"[Presentation] Attempt to present <{modal}> on <ChatViewController> "
+                    "whose view is not in the window hierarchy.\n")
+            report = runner["results"](None, log, host=True)
+        self.assertEqual(report["issues"], ["UIKit 在页面尚未挂到窗口时尝试展示弹层，共 2 条"])
+        self.assertFalse(self.check(report["tests"], ["A/one"], issues=report["issues"]))
+
     def test_bad_results(self):
         names = ["A/one"]
         rows = {"A/one": {"result": "Passed"}}
