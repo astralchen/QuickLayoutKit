@@ -309,12 +309,30 @@ actor ChatService {
         var cursor = try await repository.messageCursor()
         var seen = Set<String>()
         if let cursor { seen.insert(cursor) }
+        var expired: String?
+        let limit = 100
         while true {
             try requireSession()
-            let batch = try await provider.changes(after: cursor, limit: 100)
+            let batch: IMBatch
+            do {
+                batch = try await provider.changes(after: cursor, limit: limit)
+            } catch IMSyncFailure.cursorExpired {
+                // 仅明确失效时从头重读一次。替代页提交前保留旧检查点，便于中断后重试。
+                try requireSession()
+                guard expired == nil, let invalid = cursor else { throw IMSyncFailure.cursorExpired }
+                expired = invalid
+                cursor = nil
+                seen = [invalid]
+                continue
+            }
             try requireSession()
-            guard !batch.messages.isEmpty else { break }
-            guard let next = batch.cursor, seen.insert(next).inserted else { throw IMFailure.invalidContent }
+            if batch.messages.isEmpty {
+                guard batch.cursor == nil || batch.cursor == cursor else { throw IMFailure.invalidContent }
+                if cursor == nil, let expired { try await repository.clearExpiredCursor(expired) }
+                break
+            }
+            guard batch.messages.count <= limit, let next = batch.cursor, !next.isEmpty,
+                  seen.insert(next).inserted else { throw IMFailure.invalidContent }
             _ = try await commitReceived(batch.messages, cursor: next)
             cursor = next
         }

@@ -79,7 +79,7 @@ struct ChatSynchronizationTests {
     }
 
     @Test func streamFinishesAfterPendingEvents() async throws {
-        try await withService { service, provider in
+        try await withService { service, provider async throws in
             provider.output.yield(.typing(conversation: "a", active: true))
             try await waitUntil { await service.typing == ["a"] }
             provider.output.yield(.syncRequired)
@@ -97,7 +97,7 @@ struct ChatSynchronizationTests {
     }
 
     @Test func reconnectReplacesOnlyFinishedSubscription() async throws {
-        try await withService { service, provider in
+        try await withService { service, provider async throws in
             let old = provider.output
             old.finish()
             try await waitUntil { await service.connection == .offline }
@@ -128,7 +128,7 @@ struct ChatSynchronizationTests {
     }
 
     @Test func stopDuringReconnectIsTerminal() async throws {
-        try await withService { service, provider in
+        try await withService { service, provider async throws in
             await provider.pauseConnect()
             let task = Task { try await service.reconnect() }
             try await waitUntil { await provider.connectPaused }
@@ -141,8 +141,61 @@ struct ChatSynchronizationTests {
         }
     }
 
+    private func item(_ number: Int64, in conversation: String = "a", body: IMBody? = nil) -> IMEnvelope {
+        let request = IMSendRequest(conversation: conversation, sender: conversation,
+                                    clientID: "\(conversation)-\(number)", body: body ?? .text("消息\(number)"), time: number)
+        return IMEnvelope(request: request, serverID: "s\(number)", sequence: number, time: number)
+    }
+
+    @Test func expiredCursorReplaysWithoutDuplicateUnread() async throws {
+        try await withService { service, provider async throws in
+            let first = item(1)
+            await provider.enqueue(.success(.init(messages: [first], cursor: "old")))
+            try await service.synchronize()
+            await provider.enqueue(.failure(IMSyncFailure.cursorExpired),
+                                   .success(.init(messages: [first, item(2)], cursor: "fresh")))
+            try await service.synchronize()
+            #expect(await provider.cursors == [nil, nil, "old", "old", nil, "fresh"])
+            #expect(try await service.repository.messageCursor() == "fresh")
+            let unread = try await service.repository.database.pool.read {
+                try Int.fetchOne($0, sql: "SELECT unread_count FROM conversation WHERE conversation_id='a'")
+            }
+            #expect(unread == 2)
+            await provider.enqueue(.failure(IMSyncFailure.cursorExpired))
+            try await service.synchronize()
+            #expect(try await service.repository.messageCursor() == nil)
+            #expect(try await service.repository.page("a").messages.count == 2)
+        }
+    }
+
+    @Test func invalidPagesKeepLastCommittedCursor() async throws {
+        try await withService { service, provider async throws in
+            await provider.enqueue(.success(.init(messages: [item(1)], cursor: "valid")),
+                                   .failure(IMSyncFailure.cursorExpired), .failure(IMSyncFailure.cursorExpired))
+            await #expect(throws: IMSyncFailure.cursorExpired) { try await service.synchronize() }
+            #expect(await provider.cursors == [nil, nil, "valid", nil])
+            let badPages: [IMBatch] = [
+                .init(messages: [item(2)], cursor: nil),
+                .init(messages: [item(2)], cursor: ""),
+                .init(messages: [item(2)], cursor: "valid"),
+                .init(messages: Array(repeating: item(2), count: 101), cursor: "large"),
+                .init(messages: [], cursor: "skip")
+            ]
+            for page in badPages {
+                await provider.enqueue(.success(page))
+                await #expect(throws: IMFailure.invalidContent) { try await service.synchronize() }
+                #expect(try await service.repository.messageCursor() == "valid")
+            }
+            await provider.enqueue(.failure(IMSyncFailure.cursorExpired),
+                                   .success(.init(messages: [item(2), item(1, body: .text("冲突"))], cursor: "bad")))
+            await #expect(throws: IMFailure.identityConflict) { try await service.synchronize() }
+            #expect(try await service.repository.messageCursor() == "valid")
+            #expect(try await service.repository.page("a").messages.count == 1)
+        }
+    }
+
     @Test func failedPullDoesNotDisconnect() async throws {
-        try await withService { service, provider in
+        try await withService { service, provider async throws in
             await provider.enqueue(.failure(IMFailure.invalidContent))
             await #expect(throws: IMFailure.invalidContent) { try await service.synchronize() }
             #expect(await service.syncState == .failed)

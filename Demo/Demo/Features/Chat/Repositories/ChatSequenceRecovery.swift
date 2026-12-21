@@ -48,6 +48,13 @@ extension ChatMessageRepository {
         }
     }
 
+    /// 失效后从头查询为空才清除对应旧值，不动其他业务检查点、会话水位和本机消息。
+    func clearExpiredCursor(_ cursor: String) async throws {
+        try await database.pool.write { db in
+            try db.execute(sql: "DELETE FROM sync_checkpoint WHERE biz_key='message' AND cursor=?", arguments: [cursor])
+        }
+    }
+
     /// 包含已删除的消息，防止重放旧事件时再次下载已回收的媒体。
     func containsMessage(clientID: String) async throws -> Bool {
         try await database.pool.read { db in

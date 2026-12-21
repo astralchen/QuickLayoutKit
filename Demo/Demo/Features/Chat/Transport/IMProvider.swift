@@ -47,6 +47,11 @@ enum IMEvent: Sendable, Equatable {
     case authorizationExpired
 }
 
+/// 仅增量接口可以报告检查点失效。网络、内容或身份错误不得触发从头补拉。
+enum IMSyncFailure: Error, Equatable {
+    case cursorExpired
+}
+
 enum IMFailure: Error, Equatable {
     case offline, rejected, unknownResult, identityConflict, unsupported, invalidContent
 }
