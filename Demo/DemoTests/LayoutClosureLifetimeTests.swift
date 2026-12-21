@@ -42,18 +42,21 @@ struct LayoutClosureLifetimeTests {
     }
 
     @Test func geometryReaderPagesReleaseAfterLayout() throws {
-        func checkRelease(_ makePage: () -> UIViewController) {
+        func checkRelease(_ makePage: () -> QuickLayoutHostingController) {
             weak var owner: UIViewController?
-            let name = autoreleasepool {
+            let (name, cachedLayout) = autoreleasepool {
                 let page = makePage()
                 owner = page
                 page.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
                 page.view.setNeedsLayout()
                 page.view.layoutIfNeeded()
                 #expect(!page.view.subviews.isEmpty)
-                return String(describing: type(of: page))
+                return (String(describing: type(of: page)), page.body)
             }
-            #expect(owner == nil, "\(name) should release after layout")
+            // 模拟容器缓存整个布局，确保 Reader 的内容闭包不会反向持有页面。
+            withExtendedLifetime(cachedLayout) {
+                #expect(owner == nil, "\(name) should release even while its layout is cached")
+            }
         }
 
         checkRelease { GeometryViewController() }

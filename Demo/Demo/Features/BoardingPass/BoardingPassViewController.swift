@@ -50,8 +50,11 @@ final class BoardingPassViewController: LocalizedQuickLayoutHostingController {
     }
 
     override var body: Layout {
-        GeometryReader(content: pageLayout)
-            .safeAreaPadding(0)
+        GeometryReader { [weak self] proxy in
+            guard let self else { return [] }
+            return pageLayout(in: proxy)
+        }
+        .safeAreaPadding(0)
     }
 
     @FastArrayBuilder<Element>

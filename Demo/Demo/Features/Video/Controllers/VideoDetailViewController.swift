@@ -229,8 +229,11 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     }
 
     override var body: Layout {
-        GeometryReader(content: pageLayout)
-            .safeAreaPadding(.top)
+        GeometryReader { [weak self] proxy in
+            guard let self else { return [] }
+            return pageLayout(in: proxy)
+        }
+        .safeAreaPadding(.top)
     }
 
     @FastArrayBuilder<Element>
