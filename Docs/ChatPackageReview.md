@@ -29,3 +29,40 @@
 [独立根包锁](../Package.resolved)只有 QuickLayout `150570f` 与 SwiftSyntax 602.0.0。两个解析上下文的 QuickLayout 提交不同。若将来独立交付，需分别验证独立解析和宿主解析，声明实际导入的产品，并核对重复模块与版本约束。此次不对齐锁文件，不将 Demo 依赖加入根包。
 
 **复核方法**　以 `git ls-files Demo/Demo/Features/Chat` 为基线，与目录递归查找的 Swift 文件及本次 Debug 编译清单中该路径前缀的行做集合比较。按文件提取导入模块并去重。再从聊天和宿主两侧检索类型名、扩展和资源路径。文本检索无法证明运行时调用频率或所有隐式依赖，只有实际编译及集成能证明新目标可用。
+
+## G2 数据库、模型和存储
+
+[ChatDatabase](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift) 按账号计算目录、启用外键并持有 GRDB DatabasePool。空库在事务内建表、写入账号并设为 v5。重开核对版本、关键表、字段及账号。未知版本或错误归属不能静默删库。[ChatSchema](../Demo/Demo/Features/Chat/Database/ChatSchema.swift) 的 main 定义 42 张业务表，search 定义 FTS5 虚表，files 定义文件索引表，后两者属于派生库。表数量不代表已有同等数量的业务功能。
+
+### 实测文件边界
+
+使用当前 F6 的 GRDB 模块、iOS 模拟器 SDK、Swift 6 和 arm64 iOS 15 目标，对原始源文件执行 `swiftc -typecheck -parse-as-library`。未复制或改写 Swift 代码，未创建目标。以下负例故意省略其他目录，用于定位必需依赖。表中列出最先核对的阻塞点，不代表全部错误。
+
+| 单独输入 | 结果 | 对拆分的意义 |
+|---|---|---|
+| Database 两文件 | 通过 | 首轮漏掉 GRDBSQLite 模块搜索路径，按现有依赖补齐后通过。候选层能开库，但仍绑定当前业务表和 GRDB |
+| Models 下 Attachment、AudioAttachment、MediaAttachment、Message、MessageText 五文件 | 通过 | 消息及附件值类型有较好的独立性。仍要区分本地化键、文件 URL 与远端资源标识 |
+| 上述五文件加 ChatDraftSnapshot | 缺 DraftSegment | 再加入 ComposerModel 后缺 DocumentDraft，定义在 [DocumentController](../Demo/Demo/Features/Chat/Controllers/DocumentController.swift)。草稿不能直接随消息模型移动 |
+| Models 全部 16 文件 | 缺 Localization 等 | [ChatPreferences](../Demo/Demo/Features/Chat/Models/ChatPreferences.swift) 混合可存储枚举、UIKit 颜色、宿主本地化和 Bundle.main 壁纸 |
+| Database 两文件加 ChatMessageRepository | 缺 IMBody、IMSendRequest、IMEnvelope 等 | 仓库承担收发身份与落库，未定义独立于 IM 的持久化输入 |
+| Database、Repositories、Storage、Models 四目录共 31 文件 | 缺 IMBody、IMFailure 等 | 仅移动数据目录无法闭合依赖，媒体编码及会话写入依赖传输模型 |
+
+复核命令模板如下。DD 指向已构建 Demo 的 DerivedData，最后两个参数是数据库正例，用表中对应源文件集合可以复核其他边界。
+
+```sh
+chat=Demo/Demo/Features/Chat
+xcrun swiftc -typecheck -parse-as-library -swift-version 6 \
+  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios15.0-simulator -module-name ChatAudit \
+  -I "$DD/Build/Products/Debug-iphonesimulator" \
+  -I "$DD/Build/Intermediates.noindex/GeneratedModuleMaps-iphonesimulator" \
+  -I "$DD/SourcePackages/checkouts/GRDB.swift/Sources/GRDBSQLite" \
+  "$chat"/Database/*.swift
+```
+
+### 持久化约束
+
+- [ChatDraftRepository](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift) 同文件还有 iOS 26 的 DatabaseDraftStore，并依赖 Support 中的 ChatDraftFiles、ChatDraftStoring 等。若抽出快照，应先让快照只依赖可编码的文字、标识、附件元数据，编辑器和预览状态由宿主转换。
+- [ChatSampleImport](../Demo/Demo/Features/Chat/Repositories/ChatSampleImport.swift) 读取 ViewModels 中的 ChatContact 并调用页面附件仓库和样例历史。示例填充应由宿主装配，避免数据库层回调页面。
+- 消息、附件关系、任务与检查点需要同一事务。文件系统不能参加 SQLite 事务，需保留暂存、失败撤销、共享引用与草稿保护、启动回收和重新打开的顺序。主库和文件路径不能随模块名改变。迁移应验证旧账号、错误账号、未完成任务、已删除消息和索引重建，见[维护指南](ChatDatabaseGuide.md)。
+- 可复用的候选是值类型与受控的存储接口。独立暴露连接池、GRDB Row、SQL 表或整套 v5 迁移会把实现细节变成调用方必须跟随的兼容承诺。
