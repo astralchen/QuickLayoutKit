@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// 可注入的隔离模拟后台。只共享模拟端消息和媒体库，不依赖客户端的 Media 目录。
-actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMReceiptHistoryTransport, IMMediaTransport {
+actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMReceiptHistoryTransport, IMVerifiedMediaTransport {
     private let backend: MockIMProvider
     private let account: String
     private let media: DatabaseQueue
@@ -106,6 +106,15 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
             }
             try Task.checkCancellation()
             return remote
+        }
+    }
+
+    func fingerprint(remoteID: String) async throws -> IMMediaFingerprint {
+        guard connected else { throw IMFailure.offline }
+        return try await media.read { db in
+            guard let row = try Row.fetchOne(db, sql: "SELECT size,digest FROM asset WHERE remote=?",
+                                             arguments: [remoteID]) else { throw IMFailure.invalidContent }
+            return IMMediaFingerprint(size: row["size"], digest: row["digest"])
         }
     }
 

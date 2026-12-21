@@ -30,24 +30,33 @@ extension ChatMediaStorage {
             }
             let name = try downloadName(request: request, token: token, remote: remote)
             let target = try resolve(name)
-            func validateFile(_ url: URL) throws {
+            let expected = try await (transport as? any IMVerifiedMediaTransport)?.fingerprint(remoteID: remote)
+            func matches(_ url: URL) throws -> Bool {
                 let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
                 guard values.isRegularFile == true, values.isSymbolicLink == false, let size = values.fileSize else {
                     throw IMFailure.invalidContent
                 }
                 if case .file(let file) = attachment, file.fileURL == token {
-                    guard file.byteCount == Int64(size) else { throw IMFailure.invalidContent }
-                } else if size == 0 { throw IMFailure.invalidContent }
+                    guard file.byteCount == Int64(size) else { return false }
+                } else if size == 0 { return false }
+                guard let expected else { return true }
+                guard expected.size == Int64(size) else { return false }
+                return try IMMediaFingerprint.read(url) == expected
             }
-            if manager.fileExists(atPath: target.path) {
-                try validateFile(target)
-            } else {
+            let cached = manager.fileExists(atPath: target.path)
+            if try !cached || !matches(target) {
                 let temporary = root.appendingPathComponent(UUID().uuidString + ".part")
                 defer { try? manager.removeItem(at: temporary) }
                 try await transport.download(remoteID: remote, to: temporary)
                 try Task.checkCancellation()
-                try validateFile(temporary)
-                try manager.moveItem(at: temporary, to: target)
+                guard try matches(temporary) else { throw IMFailure.invalidContent }
+                try Task.checkCancellation()
+                // 损坏缓存保留到新副本校验成功，替换失败时不能先删原件。
+                if cached {
+                    _ = try manager.replaceItemAt(target, withItemAt: temporary)
+                } else {
+                    try manager.moveItem(at: temporary, to: target)
+                }
             }
             mapping[key] = name.lastPathComponent
             await report(mapping.count)

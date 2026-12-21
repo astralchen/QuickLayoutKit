@@ -635,7 +635,13 @@ actor ChatService {
                 guard state.resources[name] == nil else { continue }
                 try Task.checkCancellation()
                 let file = try storage.resolve(token)
-                guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                let properties = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard properties.isRegularFile == true, properties.isSymbolicLink == false, let size = properties.fileSize else {
+                    throw IMFailure.invalidContent
+                }
+                if case .file(let document) = attachment, document.fileURL == token {
+                    guard document.byteCount == Int64(size) else { throw IMFailure.invalidContent }
+                } else if size == 0 {
                     throw IMFailure.invalidContent
                 }
                 let remote = try await transport.upload(file: file, resourceID: name)

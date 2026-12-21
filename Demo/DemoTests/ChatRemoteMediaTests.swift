@@ -39,6 +39,65 @@ struct ChatRemoteMediaTests {
         }
     }
 
+    private func document(_ root: URL) throws -> Demo.Attachment {
+        let pdf = root.appendingPathComponent("doc.pdf")
+        let cover = root.appendingPathComponent("cover.jpg")
+        try Data([1, 2, 3]).write(to: pdf)
+        try Data([4]).write(to: cover)
+        return .file(FileAttachment(id: UUID(), fileURL: pdf, displayName: "示例.pdf",
+                                    typeIdentifier: "com.adobe.pdf", byteCount: 3, thumbnailURL: cover))
+    }
+
+    private func receiver(_ root: URL, provider: MockRemoteIMProvider) throws -> ChatService {
+        let db = try ChatDatabase(account: "me", root: root.appendingPathComponent("receiver"))
+        return ChatService(database: db, provider: provider)
+    }
+
+    /// 等长损坏不能靠长度检查发现。远端损坏时保留游标，重试还应修复已落盘的坏缓存。
+    @Test func repairsCacheOnlyAfterVerifiedDownload() async throws {
+        try await withClient { root, _, _, service async throws in
+            try await enqueue(document(root), service: service)
+            try await service.drain()
+            let server = root.appendingPathComponent("server")
+            let provider = try MockRemoteIMProvider(account: "me", root: server)
+            let client = try receiver(root, provider: provider)
+            let db = client.repository.database
+            defer { try? db.pool.close() }
+            await provider.connect()
+            let store = try DatabaseQueue(path: ChatDatabase.directory(for: "me", root: server)
+                .appendingPathComponent("Remote/media.db").path)
+            defer { try? store.close() }
+            func changeCover(_ byte: UInt8) async throws {
+                try await store.write { db in
+                    try db.execute(sql: "UPDATE chunk SET bytes=? WHERE remote IN (SELECT remote FROM asset WHERE size=1)",
+                                   arguments: [Data([byte])])
+                    #expect(db.changesCount == 1)
+                }
+            }
+            try await changeCover(9)
+            await #expect(throws: IMFailure.invalidContent) { try await client.synchronize() }
+            let cursor = try await db.pool.read { try String.fetchOne($0, sql: "SELECT cursor FROM sync_checkpoint WHERE biz_key='message'") }
+            #expect(cursor == nil)
+            #expect(try await client.repository.page("peer").messages.isEmpty)
+            let directory = ChatMediaStorage(database: db).root
+            let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            #expect(files.count == 1)
+            let cached = try #require(files.first)
+            #expect(cached.pathExtension == "pdf")
+            try Data([3, 2, 1]).write(to: cached)
+            try await changeCover(4)
+            try await client.synchronize()
+            let page = try await client.repository.page("peer")
+            #expect(page.messages.count == 1)
+            guard case .attachment(.file(let file)) = page.messages.first?.content else { throw IMFailure.invalidContent }
+            #expect(try Data(contentsOf: file.fileURL) == Data([1, 2, 3]))
+            let cover = try #require(file.thumbnailURL)
+            #expect(try Data(contentsOf: cover) == Data([4]))
+            await client.stop()
+            try await db.verifyRecoveryIntegrity()
+        }
+    }
+
     @Test func uploadsPairedMediaAndReplaysOnce() async throws {
         try await withClient { root, db, remote, service async throws in
             #expect(service.capabilities.contains(.mediaTransfer))

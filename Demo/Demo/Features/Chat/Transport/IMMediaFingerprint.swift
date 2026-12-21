@@ -1,6 +1,11 @@
 import CryptoKit
 import Foundation
 
+/// 适配器可提供远端固定内容的长度与 SHA-256。指纹必须来自上传时保存的元数据。
+protocol IMVerifiedMediaTransport: IMMediaTransport {
+    func fingerprint(remoteID: String) async throws -> IMMediaFingerprint
+}
+
 /// 使用流式摘要校验不可变媒体，不将整段视频载入内存。
 struct IMMediaFingerprint: Equatable, Sendable {
     let size: Int64
