@@ -102,6 +102,7 @@ extension IMProvider {
 /// 凭证交给适配器，业务库不持有厂商密钥。
 protocol IMAuthentication: Sendable {
     func login(account: String, credential: Data) async throws
+    /// 主动续期。仅在原登录已无法继续时返回 rejected，临时网络故障返回 offline。
     func refreshCredential() async throws
     func logout() async
 }

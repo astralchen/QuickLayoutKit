@@ -28,7 +28,21 @@ private actor AccountProvider: IMProvider, IMAuthentication {
         guard !credential.isEmpty else { throw IMFailure.rejected }
         logins.append(account)
     }
-    func refreshCredential() {}
+    private(set) var refreshes = 0
+    private var holdRefresh = false
+    private var failure: IMFailure?
+    func configureRefresh(wait: Bool = false, error: IMFailure? = nil) {
+        holdRefresh = wait
+        failure = error
+    }
+    func refreshCredential() async throws {
+        refreshes += 1
+        if holdRefresh {
+            holdRefresh = false
+            await withCheckedContinuation { pending = $0 }
+        }
+        if let failure { throw failure }
+    }
     func logout() { logouts += 1 }
     func connect() async {
         connections += 1
@@ -58,6 +72,60 @@ private actor AccountProvider: IMProvider, IMAuthentication {
 }
 
 struct ChatAccountTests {
+    /// 同一账号并发续期只调用一次适配器。临时断网后仍可续期，明确拒绝才关闭账号。
+    @MainActor @Test func refreshCoalescesAndDistinguishesRejection() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let adapter = AccountProvider()
+        let environment = try await session.login(account: "a", transport: adapter, credential: Data([1]))
+        let service = try await environment.service.value
+        await adapter.configureRefresh(wait: true)
+        let first = Task { try await session.refreshCredential() }
+        for _ in 0..<500 where await adapter.refreshes == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(await adapter.refreshes == 1)
+        let second = Task { try await service.refreshCredential() }
+        try await Task.sleep(for: .milliseconds(50))
+        await adapter.release()
+        try await first.value
+        try await second.value
+        #expect(await adapter.refreshes == 1)
+        await adapter.configureRefresh(error: .offline)
+        await #expect(throws: IMFailure.offline) { try await service.refreshCredential() }
+        #expect(session.current === environment)
+        await adapter.configureRefresh()
+        try await session.refreshCredential()
+        #expect(await adapter.connections == 1)
+        await adapter.configureRefresh(error: .rejected)
+        await #expect(throws: IMFailure.rejected) { try await service.refreshCredential() }
+        for _ in 0..<500 where session.current != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(session.current == nil)
+        await session.logout()
+        #expect(await adapter.logouts == 1)
+        #expect(await service.connection == .expired)
+    }
+
+    /// 模拟不响应取消的 SDK，切换账号后旧刷新成功或失败都不能影响新窗口。
+    @MainActor @Test(arguments: [false, true]) func staleRefreshCannotAffectNewLogin(rejected: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let adapter = AccountProvider()
+        await adapter.configureRefresh(wait: true, error: rejected ? .rejected : nil)
+        try await session.login(account: "a", transport: adapter, credential: Data([1]))
+        let refresh = Task { try await session.refreshCredential() }
+        for _ in 0..<500 where await adapter.refreshes == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(await adapter.refreshes == 1)
+        let next = try await session.login(account: "b")
+        await adapter.release()
+        await #expect(throws: CancellationError.self) { try await refresh.value }
+        #expect(session.current === next)
+        #expect(await adapter.logouts == 1)
+        let service = try await next.service.value
+        await #expect(throws: IMFailure.unsupported) { try await service.refreshCredential() }
+        await session.logout()
+    }
+
     /// 在第一次登录仍等待网络时切到另一账号。旧连接迟到后不能接管当前窗口。
     @MainActor @Test func delayedConnectCannotRestorePreviousAccount() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

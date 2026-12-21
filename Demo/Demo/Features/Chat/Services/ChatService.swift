@@ -180,6 +180,7 @@ actor ChatService {
         syncing?.cancel()
         // 注销时通知适配器取消在途发送。忽略取消的旧回调仍由会话标识拦截，待确认任务留给下次登录核对。
         draining?.cancel()
+        credentialRefresh?.cancel()
         typing.removeAll()
         for subscriber in subscribers.values { subscriber.finish() }
         subscribers.removeAll()
@@ -246,6 +247,40 @@ actor ChatService {
 
     private func resumeQueue() async {
         do { try await drain() } catch { lastError = error }
+    }
+
+    private var credentialRefresh: Task<Void, Error>?
+
+    /// 宿主在凭证到期前主动续期。并发请求共享一次刷新，单个窗口取消不影响其他窗口。
+    func refreshCredential() async throws {
+        try requireSession()
+        try Task.checkCancellation()
+        guard let auth = provider as? any IMAuthentication else { throw IMFailure.unsupported }
+        let refresh: Task<Void, Error>
+        if let credentialRefresh {
+            refresh = credentialRefresh
+        } else {
+            let current = epoch
+            refresh = Task {
+                defer { credentialRefresh = nil }
+                try requireSession()
+                do {
+                    try await auth.refreshCredential()
+                } catch {
+                    try requireSession()
+                    // 明确拒绝代表不能继续使用原登录。临时断网交由宿主稍后重试。
+                    if error as? IMFailure == .rejected {
+                        await handle(.authorizationExpired, epoch: current)
+                    }
+                    throw error
+                }
+                try requireSession()
+            }
+            credentialRefresh = refresh
+        }
+        try await refresh.value
+        try requireSession()
+        try Task.checkCancellation()
     }
 
     /// 临时断开保留订阅、凭证和待发队列。退出账号时由 stop 关闭本次服务。

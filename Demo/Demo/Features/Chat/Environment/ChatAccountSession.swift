@@ -65,6 +65,15 @@ final class ChatAccountSession {
         return next
     }
 
+    /// 仅刷新当前登录，不能通过重复登录替换已绑定的适配器或凭证。
+    func refreshCredential() async throws {
+        guard let current else { throw CancellationError() }
+        let service = try await current.service.value
+        guard self.current === current else { throw CancellationError() }
+        try await service.refreshCredential()
+        guard self.current === current else { throw CancellationError() }
+    }
+
     func logout() async {
         request = UUID()
         await leave()
