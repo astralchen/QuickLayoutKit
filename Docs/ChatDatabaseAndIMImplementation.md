@@ -60,6 +60,12 @@
 
 锁定依赖重建 Debug，iPhone 14（iOS 26.5，23F77）`h1.xcresult` 的 `failedControllerSendRetainsFileAndBodyThenRetrySendsBoth` 五次重复逐项 **5/5**，无窗口层级或转场冲突。保留系统缩略图和启动采集日志。
 
+### P3-H2 · 文档选择器与取消
+
+[文档选择测试](../Demo/DemoTests/ChatDocumentTests.swift) 挂载真实页面并等待系统选择器显示。核对代理身份，关闭后通过该代理模拟取消，确认正文、附件、待恢复选区不残留异常。重新选择时确认多选能力，关闭后改变光标，通过真实代理回传两个隔离临时文件引用，核对原选区替换、顺序、异步就绪和最终光标。未浏览或选择用户文档，未自动点击系统文件列表。
+
+同一 iPhone 14 模拟器重建 Debug，`h2.xcresult` 中 H1 和 H2 两个方法各重复 **5/5**，合计 **10/10**。原始日志没有两类未挂窗展示警告和未配对转场。
+
 ## P3-G · 依赖关系与复用价值审查
 
 2026-12-21，从 `4d4af0d` 开始。[评估与决策](ChatPackageReview.md)记录实际调用方及拆分成本，[完整清单](ChatPackageInventory.md)列出逐文件直接依赖。仅提交文档，保留默认 `MockIMProvider`、现有目标及 v5 主库。使用 F6 最终 Debug 构建，逐阶段校验 xctestrun、应用、宿主及 UI 测试摘要和三份依赖锁，执行新的 iPhone 14（iOS 26.5，23F77）模拟器测试。本机证据目录 `/private/tmp/qlk-p3g.3wZRa73k`。组间有重复方法，不累加为独立用例总数。

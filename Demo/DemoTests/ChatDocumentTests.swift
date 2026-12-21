@@ -885,16 +885,35 @@ struct ChatDocumentTests {
         let sourceStore = PageAttachmentStore()
         let store = PageAttachmentStore()
         let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
-        page.loadViewIfNeeded()
+        let window = try await makeAppearedChatWindow(rootViewController: page)
+        defer { window.isHidden = true }
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll(); sourceStore.removeAll() }
         let file = try makeFile(in: sourceStore)
         let editor = page.composerView
         editor.textView.text = "ABCD"
+        // 先取消一次，确认旧选区不会留到下一次选择，也不会产生占位附件。
+        editor.textView.selectedRange = NSRange(location: 0, length: 1)
+        try #require(editor.actionRequested?(.requestAttachment(kind: .file)) == true)
+        let cancelled = try await presented(UIDocumentPickerViewController.self, on: page)
+        try #require(cancelled.delegate === page.documentController)
+        #expect(page.documentMenuSelection == NSRange(location: 0, length: 1))
+        try await dismissModal(on: page, in: window)
+        cancelled.delegate?.documentPickerWasCancelled?(cancelled)
+        #expect(page.documentMenuSelection == nil)
+        #expect(editor.plainDraftText == "ABCD")
+        #expect(editor.orderedDocumentIDs.isEmpty)
+        #expect(page.documentController.drafts.isEmpty)
+
         editor.textView.selectedRange = NSRange(location: 1, length: 2)
-        #expect(editor.actionRequested?(.requestAttachment(kind: .file)) == true)
-        // 模态界面接管焦点后，不能使用后来变化的光标。
+        try #require(editor.actionRequested?(.requestAttachment(kind: .file)) == true)
+        let picker = try await presented(UIDocumentPickerViewController.self, on: page)
+        try #require(picker.delegate === page.documentController)
+        #expect(picker.allowsMultipleSelection)
+        // 保留真实选择器和代理，仅用隔离临时文件模拟系统返回结果，不读取用户文档。
+        try await dismissModal(on: page, in: window)
         editor.textView.selectedRange = NSRange(location: 4, length: 0)
-        page.documentController.documentPicker(UIDocumentPickerViewController(forOpeningContentTypes: [.item]), didPickDocumentsAt: [file.fileURL, file.fileURL])
+        picker.delegate?.documentPicker?(picker, didPickDocumentsAt: [file.fileURL, file.fileURL])
+        #expect(page.documentMenuSelection == nil)
         let ids = editor.orderedDocumentIDs
         try #require(ids.count == 2)
         #expect(editor.draftSegments == [.text("A"), .attachment(ids[0]), .attachment(ids[1]), .text("D")])
