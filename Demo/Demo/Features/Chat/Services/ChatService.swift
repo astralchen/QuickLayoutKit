@@ -19,6 +19,10 @@ actor ChatService {
     private var needsDrain = false
     private var syncing: Task<Void, Error>?
     private var syncAgain = false
+    /// 连接可用时补拉仍可能失败，不能用在线状态推断本机已经追平。
+    enum SyncState: Sendable { case idle, syncing, failed, stopped }
+    private(set) var syncState: SyncState = .idle
+    private var started = false
     nonisolated let transfers = ChatMediaTransfers()
     nonisolated var capabilities: IMCapabilities { provider.availableCapabilities }
     enum Connection: Sendable { case offline, connecting, online, expired, stopped }
@@ -94,12 +98,13 @@ actor ChatService {
             await provider.disconnect()
             throw CancellationError()
         }
-        connection = .online
+        if listener != nil { connection = .online }
     }
 
     func start(reclaimMedia: Bool = false) async throws {
         try requireSession()
-        guard listener == nil else { return }
+        guard !started else { return }
+        started = true
         let current = epoch
         let stream = provider.events
         // 普通事件保持到达顺序。授权过期不能排在慢下载或历史补拉之后，否则旧账号仍可能提交。
@@ -109,6 +114,7 @@ actor ChatService {
                 guard !Task.isCancelled, let self else { break }
                 await self.handle(event, epoch: current)
             }
+            if !Task.isCancelled { await self?.streamEnded(epoch: current) }
         }
         listener = Task { [weak self] in
             defer { input.finish() }
@@ -140,6 +146,15 @@ actor ChatService {
         }
     }
 
+    /// 自然结束时先处理完已入队事件，再释放订阅。断流不代表凭证过期。
+    private func streamEnded(epoch current: UUID) {
+        guard current == epoch else { return }
+        listener = nil
+        eventWorker = nil
+        connection = .offline
+        typing.removeAll()
+    }
+
     func stop() async {
         if let shutdown { await shutdown.value; return }
         epoch = UUID()
@@ -147,6 +162,7 @@ actor ChatService {
         listener = nil
         eventWorker?.cancel()
         eventWorker = nil
+        syncState = .stopped
         syncing?.cancel()
         // 注销时通知适配器取消在途发送。忽略取消的旧回调仍由会话标识拦截，待确认任务留给下次登录核对。
         draining?.cancel()
@@ -241,12 +257,23 @@ actor ChatService {
             syncAgain = true
             return try await syncing.value
         }
+        syncState = .syncing
         let task = Task {
             defer { syncing = nil }
-            repeat {
-                syncAgain = false
-                try await pullChanges()
-            } while syncAgain
+            do {
+                repeat {
+                    syncAgain = false
+                    try await pullChanges()
+                    try requireSession()
+                } while syncAgain
+                syncState = .idle
+            } catch {
+                if shutdown == nil {
+                    syncState = .failed
+                    lastError = error
+                }
+                throw error
+            }
         }
         syncing = task
         try await task.value
