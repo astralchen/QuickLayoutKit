@@ -47,7 +47,7 @@ extension ChatMessageRepository {
                           "message_voice", "message_file"] {
                 try db.execute(sql: "DELETE FROM \(table) WHERE message_id IN (\(targets))", arguments: args)
             }
-            try db.execute(sql: "UPDATE message SET is_deleted=1 WHERE conversation_id=? AND is_deleted=0" + filter, arguments: args)
+            try db.execute(sql: "UPDATE message SET is_deleted=1,extra_json=json_remove(extra_json,'$.requestV1') WHERE conversation_id=? AND is_deleted=0" + filter, arguments: args)
             try Self.refresh(db, conversation: conversation, unreadDelta: -unread)
             if localID == nil {
                 try db.execute(sql: """

@@ -7,6 +7,9 @@ import Testing
 private actor LimitedProvider: IMProvider {
     nonisolated let capabilities: IMCapabilities
     private let sendError: any Error
+    private var confirmation: IMEnvelope?
+
+    func respond(with value: IMEnvelope) { confirmation = value }
     private(set) var lookups = 0
     nonisolated let events: AsyncStream<IMEvent>
     nonisolated let output: AsyncStream<IMEvent>.Continuation
@@ -23,6 +26,7 @@ private actor LimitedProvider: IMProvider {
     func disconnect() { output.finish() }
     func send(_ request: IMSendRequest) throws -> IMEnvelope {
         requests.append(request)
+        if let confirmation { return confirmation }
         throw sendError
     }
 
@@ -135,6 +139,32 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 错误确认只影响对应任务，不能凭相同的客户端编号覆盖正文或提前结束任务。
+    @Test(arguments: [true, false])
+    func rejectsInvalidConfirmation(changedBody: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let provider = LimitedProvider()
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        let repo = service.repository
+        let ids = try await repo.enqueue([.text("原文")], to: "a", lastClientID: "one")
+        let first = try #require(try await repo.claimNextSend(requiresUpload: false))
+        try await repo.finishSend(first, as: .requeue)
+        let request = IMSendRequest(conversation: "a", sender: "me", clientID: "one",
+                                    body: changedBody ? .text("其他正文") : first.request.body, time: first.request.time)
+        await provider.respond(with: .init(request: request, serverID: changedBody ? "s" : "", sequence: nil, time: 1))
+        try await service.drain()
+        #expect(try await repo.sendIssue(ids[0]) == (changedBody ? .identityConflict : .invalidContent))
+        let page = try await repo.page("a")
+        #expect(page.messages.map(\.content) == [.userText("原文")])
+        #expect(page.messages.first?.deliveryState == .failed)
+        #expect(try await repo.interruptedSends().isEmpty)
+        await service.stop()
+    }
+
     /// 仅考察消息提交阶段。查询返回空时，无法判断是否已提交的错误必须保留尝试令牌。
     /// 空参数代表适配器未归类的超时，不能据此假定后台未收到请求。
     @Test(arguments: [.offline, .rejected, .unknownResult, .identityConflict,

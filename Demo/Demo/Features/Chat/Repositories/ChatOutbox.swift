@@ -41,6 +41,16 @@ extension ChatMessageRepository {
         }
     }
 
+    /// 直接确认、推送与补拉都必须匹配原发件请求，包括已提交的远端资源映射。
+    static func validatePending(_ db: Database, messageID: String, request: IMSendRequest) throws {
+        guard let row = try Row.fetchOne(db, sql: pendingSendSQL + " AND m.message_id=?", arguments: [messageID])
+        else { throw IMFailure.identityConflict }
+        let attempt = try SendAttempt(row: row, token: row["attempt_id"] ?? "")
+        guard attempt.request == request, attempt.upload?.submitted != false else {
+            throw IMFailure.identityConflict
+        }
+    }
+
     /// 恢复中断的发送时沿用原尝试标识，防止迟到的回调改写下一次重试。
     func interruptedSends() async throws -> [SendAttempt] {
         try await database.pool.write { db in

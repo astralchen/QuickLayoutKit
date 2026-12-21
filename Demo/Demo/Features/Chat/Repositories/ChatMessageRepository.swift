@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GRDB
 
@@ -122,14 +123,32 @@ struct ChatMessageRepository: Sendable {
 
     /// 连续序号只对声明该能力的服务生效。会话水位与增量游标必须和消息同事务提交。
     func commit(_ messages: [IMEnvelope], cursor: String? = nil, continuous: Bool) async throws -> Bool {
+        try await commitPrepared(messages.map { try Received($0) }, cursor: cursor, continuous: continuous)
+    }
+
+    /// 在写事务外计算原请求摘要，下载改写后的附件路径只用于本地展示。
+    struct Received: Sendable {
+        let item: IMEnvelope
+        let digest: String
+
+        init(_ original: IMEnvelope, local: IMEnvelope? = nil) throws {
+            item = local ?? original
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+            digest = Data(SHA256.hash(data: try encoder.encode(original.request))).base64EncodedString()
+        }
+    }
+
+    func commitPrepared(_ messages: [Received], cursor: String?, continuous: Bool) async throws -> Bool {
         try await database.pool.write { db in
             var conversations = Set<String>()
-            for item in messages {
+            for message in messages {
+                let item = message.item
                 if continuous {
                     guard item.sequence != nil else { throw IMFailure.invalidContent }
                     conversations.insert(item.request.conversation)
                 }
-                try merge(db, item)
+                try merge(db, item, digest: message.digest)
             }
             if let cursor {
                 try db.execute(sql: """
@@ -145,7 +164,8 @@ struct ChatMessageRepository: Sendable {
         }
     }
 
-    func merge(_ db: Database, _ item: IMEnvelope) throws {
+    /// 对比下载改写前的原请求。已确认消息只保留摘要，删除时一并移除。示例导入不经过网络。
+    func merge(_ db: Database, _ item: IMEnvelope, digest: String? = nil) throws {
         let request = item.request
         let c = request.conversation
         let incoming = request.sender != database.account
@@ -159,7 +179,7 @@ struct ChatMessageRepository: Sendable {
                 """, arguments: [c, original]) == 1
         } else { ignoreReply = false }
         let rows = try Row.fetchAll(db, sql: """
-            SELECT * FROM message WHERE client_msg_id=?
+            SELECT *,json_extract(extra_json,'$.requestV1') AS request_digest FROM message WHERE client_msg_id=?
             OR (conversation_id=? AND server_msg_id=?) OR (conversation_id=? AND seq=?)
             """, arguments: [request.clientID, c, item.serverID, c, item.sequence])
         let id: String
@@ -180,6 +200,11 @@ struct ChatMessageRepository: Sendable {
                         """, arguments: [item.serverID, sequence, sequence, id])
                 }
                 return
+            }
+            if !incoming, row["send_status"] as Int != 2 {
+                try Self.validatePending(db, messageID: id, request: request)
+            } else if let previous: String = row["request_digest"], let digest, previous != digest {
+                throw IMFailure.identityConflict
             }
             if ignoreReply { return }
         } else {
@@ -209,10 +234,11 @@ struct ChatMessageRepository: Sendable {
         }
         try db.execute(sql: """
             UPDATE message SET server_msg_id=?, client_msg_id=?, seq=coalesce(?,seq),
+                extra_json=CASE WHEN ? IS NULL THEN extra_json ELSE json_set(coalesce(extra_json,'{}'),'$.requestV1',?) END,
                 sort_bucket=CASE WHEN coalesce(?,seq) IS NULL THEN 1 ELSE 0 END,
                 sort_seq=coalesce(?,seq,0),server_time=coalesce(server_time,?),send_status=2,delivery_status=max(delivery_status,?)
             WHERE message_id=?
-            """, arguments: [item.serverID, request.clientID, item.sequence, item.sequence, item.sequence,
+            """, arguments: [item.serverID, request.clientID, item.sequence, digest, digest, item.sequence, item.sequence,
                              item.time, incoming ? 0 : 1, id])
         try db.execute(sql: "DELETE FROM pending_job WHERE job_type=1 AND ref_id=?", arguments: [id])
         try Self.refresh(db, conversation: c, unreadDelta: incoming && rows.isEmpty ? 1 : 0)

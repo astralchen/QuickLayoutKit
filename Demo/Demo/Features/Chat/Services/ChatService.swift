@@ -290,21 +290,21 @@ actor ChatService {
     }
 
     private func commitReceived(_ messages: [IMEnvelope], cursor: String? = nil) async throws -> Bool {
-        var local: [IMEnvelope] = []
+        var local: [ChatMessageRepository.Received] = []
         var resolved: [String: (IMEnvelope, IMEnvelope)] = [:]
         for item in messages {
             try requireSession()
-            guard case .custom = item.request.body else { local.append(item); continue }
+            guard case .custom = item.request.body else { local.append(try .init(item)); continue }
             if let (original, value) = resolved[item.request.clientID], original == item {
-                local.append(value)
+                local.append(try .init(item, local: value))
             } else {
                 let value = try await localEnvelope(item)
                 resolved[item.request.clientID] = (item, value)
-                local.append(value)
+                local.append(try .init(item, local: value))
             }
         }
         try requireSession()
-        return try await repository.commit(local, cursor: cursor, continuous: continuous)
+        return try await repository.commitPrepared(local, cursor: cursor, continuous: continuous)
     }
 
     private func accept(_ item: IMEnvelope) async throws {
@@ -478,11 +478,15 @@ actor ChatService {
                     }
                 }
                 guard current == epoch else { return }
-                guard confirmation.request == attempt.request else {
-                    try await repository.finishSend(attempt, as: .unknown, issue: .identityConflict)
-                    throw IMFailure.identityConflict
+                do {
+                    guard confirmation.request == attempt.request else { throw IMFailure.identityConflict }
+                    try await accept(confirmation)
+                } catch let error as IMFailure {
+                    // 无效确认不能把任务留在发送中，也不能阻塞同批后续消息。
+                    guard current == epoch else { return }
+                    lastError = error
+                    try await repository.finishSend(attempt, as: .unknown, issue: ChatSendIssue(error))
                 }
-                try await accept(confirmation)
             }
         } while needsDrain && current == epoch
     }

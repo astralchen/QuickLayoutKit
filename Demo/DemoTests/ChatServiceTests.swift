@@ -5,6 +5,33 @@ import Testing
 
 /// 所有测试独占账号目录，模拟服务的日志与客户端数据库分别创建。
 struct ChatServiceTests {
+    /// 补拉携带相同身份和不同正文时，整页回滚。真实确认和重复确认仍只能完成同一个任务。
+    @Test func confirmationMustMatchStoredRequest() async throws {
+        try await run { db in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.enqueue([.text("原文")], to: "a", lastClientID: "client")
+            let attempt = try #require(try await repo.claimNextSend(requiresUpload: false))
+            let request = attempt.request
+            let valid = IMEnvelope(request: request, serverID: "s", sequence: 1, time: 42)
+            let other = IMEnvelope(request: .init(conversation: "b", sender: "b", clientID: "other",
+                                                  body: .text("另一条"), time: 1), serverID: "b", sequence: 1, time: 1)
+            let changed = IMSendRequest(conversation: "a", sender: "me", clientID: "client",
+                                        body: .text("篡改"), time: request.time)
+            let invalid = IMEnvelope(request: changed, serverID: "s", sequence: 1, time: 42)
+            await #expect(throws: IMFailure.identityConflict) { try await repo.merge([other, invalid], cursor: "bad") }
+            #expect(try await repo.messageCursor() == nil)
+            #expect(try await repo.page("b").messages.isEmpty)
+            #expect(try await repo.interruptedSends().first?.token == attempt.token)
+            try await repo.merge([valid, valid], cursor: "ok")
+            await #expect(throws: IMFailure.identityConflict) { try await repo.merge([invalid], cursor: "bad") }
+            #expect(try await repo.messageCursor() == "ok")
+            let page = try await repo.page("a")
+            #expect(page.messages.map(\.content) == [.userText("原文")])
+            #expect(page.messages.first?.deliveryState == nil)
+            try await db.verifyRecoveryIntegrity()
+        }
+    }
+
     /// 删除发送后，迟到的确认与模拟回复仍占用服务端序号。不能复活会话，也不能永久阻塞水位。
     @Test func deletedRequestAndReplyRemainInvisibleAcrossReplay() async throws {
         try await run { db in
