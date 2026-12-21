@@ -613,10 +613,13 @@ private final class ReaderLifetimeHost: QuickLayoutView {
     let scroll = QuickLayoutScrollView()
     override var isCachingEnabled: Bool { true }
     override var body: QuickLayout.Layout {
-        QuickLayoutKit.GeometryReader { outer in
-            QuickLayoutKit.GeometryReader { inner in
-                child.resizable().frame(width: outer.size.width / 2, height: inner.size.height)
-            }
+        QuickLayoutKit.GeometryReader(content: nestedContent)
+    }
+
+    @FastArrayBuilder<QuickLayout.Element>
+    private func nestedContent(in outer: QuickLayoutKitCore.GeometryProxy) -> [QuickLayout.Element] {
+        QuickLayoutKit.GeometryReader { [child] inner in
+            child.resizable().frame(width: outer.size.width / 2, height: inner.size.height)
         }
     }
 }

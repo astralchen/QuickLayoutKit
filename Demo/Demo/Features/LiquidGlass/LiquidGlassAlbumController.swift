@@ -71,36 +71,39 @@ final class LiquidGlassAlbumController: LocalizedQuickLayoutHostingController {
     }
 
     override var body: Layout {
-        GeometryReader { viewport in
-            switch layout(in: viewport) {
-            case let .stacked(area):
-                stackedPage(in: area.size)
-                    .frame(width: area.width, height: area.height)
-                    .position(x: area.midX, y: area.midY)
-            case let .columns(galleryWidth):
-                let photoWidth = viewport.size.width - galleryWidth
-                HStack(spacing: 0) {
-                    photograph(width: max(0, photoWidth - 24), height: max(0, viewport.size.height - 24))
-                        .padding(12)
-                    contactSheet(in: CGSize(width: galleryWidth, height: viewport.size.height))
-                        .frame(width: galleryWidth)
-                }
-            case .divided:
-                // overlay 样式按活动分隔带放置两个区域，内部只测量分配给自己的空间。
-                ArrangementView {
-                    GeometryReader { pane in
-                        photograph(width: max(0, pane.size.width - 24), height: max(0, pane.size.height - 24))
-                            .padding(12)
-                    }
-                    .overlayArrangementEdge(HorizontalEdge.leading)
-                    .overlayArrangementEdge(VerticalEdge.top)
-                } secondary: {
-                    GeometryReader { pane in contactSheet(in: pane.size) }
-                }
-                .arrangementViewStyle(.overlay)
+        GeometryReader(content: pageLayout)
+            .safeAreaPadding(0)
+    }
+
+    @FastArrayBuilder<Element>
+    private func pageLayout(in viewport: GeometryProxy) -> [Element] {
+        switch layout(in: viewport) {
+        case let .stacked(area):
+            stackedPage(in: area.size)
+                .frame(width: area.width, height: area.height)
+                .position(x: area.midX, y: area.midY)
+        case let .columns(galleryWidth):
+            let photoWidth = viewport.size.width - galleryWidth
+            HStack(spacing: 0) {
+                photograph(width: max(0, photoWidth - 24), height: max(0, viewport.size.height - 24))
+                    .padding(12)
+                contactSheet(in: CGSize(width: galleryWidth, height: viewport.size.height))
+                    .frame(width: galleryWidth)
             }
+        case .divided:
+            // overlay 样式按活动分隔带放置两个区域，内部只测量分配给自己的空间。
+            ArrangementView {
+                GeometryReader { [photograph] pane in
+                    photograph(max(0, pane.size.width - 24), max(0, pane.size.height - 24))
+                        .padding(12)
+                }
+                .overlayArrangementEdge(HorizontalEdge.leading)
+                .overlayArrangementEdge(VerticalEdge.top)
+            } secondary: {
+                GeometryReader { [contactSheet] pane in contactSheet(pane.size) }
+            }
+            .arrangementViewStyle(.overlay)
         }
-        .safeAreaPadding(0)
     }
 
     private func layout(in viewport: GeometryProxy) -> AlbumPageLayout {

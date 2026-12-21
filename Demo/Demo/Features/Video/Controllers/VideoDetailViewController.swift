@@ -229,18 +229,21 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     }
 
     override var body: Layout {
-        GeometryReader { proxy in
-            let layout = VideoPlayerLayoutMode.resolve(in: proxy)
-            VStack(spacing: layout.spacing) {
-                playerHost.resizable().frame(height: layout.playerHeight)
-                    .safeAreaPadding(.horizontal)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { [weak self] _ in
-                        self?.presentedViewController?.customSheetPresentationController?.invalidateDetents()
-                    }
-                details.resizable()
-            }
+        GeometryReader(content: pageLayout)
+            .safeAreaPadding(.top)
+    }
+
+    @FastArrayBuilder<Element>
+    private func pageLayout(in proxy: GeometryProxy) -> [Element] {
+        let layout = VideoPlayerLayoutMode.resolve(in: proxy)
+        VStack(spacing: layout.spacing) {
+            playerHost.resizable().frame(height: layout.playerHeight)
+                .safeAreaPadding(.horizontal)
+                .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { [weak self] _ in
+                    self?.presentedViewController?.customSheetPresentationController?.invalidateDetents()
+                }
+            details.resizable()
         }
-        .safeAreaPadding(.top)
     }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
