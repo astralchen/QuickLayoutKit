@@ -3,6 +3,37 @@ import GRDB
 import Testing
 @testable import Demo
 
+/// 已读接口可以离线失败，也可在退出后才返回。使用独立事件流，避免依赖自动回复的时序。
+private actor ReadTransport: IMProvider, IMReceiptTransport {
+    nonisolated let capabilities: IMCapabilities = []
+    nonisolated let events: AsyncStream<IMEvent>
+    private let output: AsyncStream<IMEvent>.Continuation
+    private var failNext = false
+    private var pause = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    private(set) var reports: [String] = []
+    var blocked: Bool { waiting != nil }
+
+    init() { (events, output) = AsyncStream.makeStream(of: IMEvent.self) }
+    func connect() {}
+    func disconnect() {}
+    func send(_ request: IMSendRequest) throws -> IMEnvelope { throw IMFailure.unsupported }
+    func lookup(clientID: String) throws -> IMEnvelope? { throw IMFailure.unsupported }
+    func changes(after cursor: String?, limit: Int) -> IMBatch { .init(messages: [], cursor: cursor) }
+
+    func pauseNext() { pause = true }
+    func rejectNext() { failNext = true }
+    func resume() { waiting?.resume(); waiting = nil }
+    func markRead(conversation: String, through serverID: String) async throws {
+        reports.append(conversation + "/" + serverID)
+        if failNext { failNext = false; throw IMFailure.offline }
+        if pause {
+            pause = false
+            await withCheckedContinuation { waiting = $0 }
+        }
+    }
+}
+
 /// 本人的阅读位置、手动未读提醒和对方回执分别验证，避免把三种状态混用。
 struct ChatReceiptTests {
     private func withDatabase(_ body: (ChatDatabase) async throws -> Void) async throws {
@@ -118,6 +149,92 @@ struct ChatReceiptTests {
             try await repo.applyReceipts([read], cursor: "late")
             #expect(try await repo.page("a").messages.count == 1)
             #expect(try await repo.receiptCursor() == "late")
+        }
+    }
+
+    @Test func offlineReadCoalescesAndSurvivesRelaunch() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try ChatDatabase(account: "me", root: root)
+        let transport = ReadTransport()
+        let service = ChatService(database: first, provider: transport)
+        try await service.start()
+        await service.disconnect()
+        for number in Int64(1)...3 {
+            try await service.repository.merge([item(number)])
+            try await service.update("a", preferences: nil, manualUnread: false)
+        }
+        #expect(try await unread(first) == 0)
+        #expect(try await service.repository.pendingReads().map(\.serverID) == ["s3"])
+        #expect(await transport.reports.isEmpty)
+        await service.stop()
+        try first.pool.close()
+
+        let second = try ChatDatabase(account: "me", root: root)
+        defer { try? second.pool.close() }
+        let replacement = ReadTransport()
+        await replacement.rejectNext()
+        let resumed = ChatService(database: second, provider: replacement)
+        try await resumed.start()
+        try await waitUntil { await resumed.lastReadReportError as? IMFailure == .offline }
+        #expect(try await resumed.repository.pendingReads().count == 1)
+        #expect(try await unread(second) == 0)
+        await resumed.disconnect()
+        try await resumed.reconnect()
+        try await waitUntil { try await resumed.repository.pendingReads().isEmpty }
+        #expect(await replacement.reports == ["a/s3", "a/s3"])
+        try await resumed.synchronize()
+        await resumed.stop()
+        try await second.verifyRecoveryIntegrity()
+    }
+
+    @Test func lateAcknowledgementCannotEraseNewerRead() async throws {
+        try await withDatabase { db async throws in
+            let transport = ReadTransport()
+            let service = ChatService(database: db, provider: transport)
+            try await service.start()
+            let repo = service.repository
+            try await repo.merge([item(1)])
+            await transport.pauseNext()
+            try await service.update("a", preferences: nil, manualUnread: false)
+            try await waitUntil { await transport.blocked }
+            try await repo.merge([item(2)])
+            try await service.update("a", preferences: nil, manualUnread: false)
+            await transport.resume()
+            try await waitUntil { try await repo.pendingReads().isEmpty }
+            #expect(await transport.reports == ["a/s1", "a/s2"])
+            await service.disconnect()
+            try await repo.merge([item(3)])
+            try await service.update("a", preferences: nil, manualUnread: false)
+            try await repo.delete(in: "a", removeConversation: true)
+            try await service.reconnect()
+            let jobs = try await db.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM pending_job WHERE job_type=7") }
+            #expect(jobs == 0)
+            #expect(await transport.reports == ["a/s1", "a/s2"])
+            await service.stop()
+        }
+    }
+
+    @Test func stopKeepsUnconfirmedReadForNextLogin() async throws {
+        try await withDatabase { db async throws in
+            let transport = ReadTransport()
+            let service = ChatService(database: db, provider: transport)
+            try await service.start()
+            try await service.repository.merge([item(1)])
+            await transport.pauseNext()
+            try await service.update("a", preferences: nil, manualUnread: false)
+            try await waitUntil { await transport.blocked }
+            await service.stop()
+            await transport.resume()
+            await service.waitForReadReports()
+            #expect(try await service.repository.pendingReads().count == 1)
+            let next = ReadTransport()
+            let restored = ChatService(database: db, provider: next)
+            try await restored.start()
+            await restored.waitForReadReports()
+            #expect(await next.reports == ["a/s1"])
+            #expect(try await restored.repository.pendingReads().isEmpty)
+            await restored.stop()
         }
     }
 

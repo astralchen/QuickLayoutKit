@@ -45,6 +45,9 @@ extension ChatMessageRepository {
                 SELECT count(*) FROM message WHERE conversation_id=? AND is_deleted=0 AND direction=2 AND read_status=0
                 """ + filter, arguments: args) ?? 0
             try db.execute(sql: "DELETE FROM pending_job WHERE job_type=1 AND ref_id IN (\(targets))", arguments: args)
+            try db.execute(sql: """
+                DELETE FROM pending_job WHERE job_type=7 AND job_id=? AND ref_id IN (\(targets))
+                """, arguments: StatementArguments(["read." + conversation]) + args)
             for table in ["message_text", "message_payload", "message_media_item", "message_image", "message_video",
                           "message_voice", "message_file"] {
                 try db.execute(sql: "DELETE FROM \(table) WHERE message_id IN (\(targets))", arguments: args)

@@ -25,6 +25,7 @@ actor ChatService {
     private var started = false
     private var reportingReads: Task<Void, Never>?
     private var reportAgain = false
+    private(set) var lastReadReportError: (any Error)?
     private var reconnecting: Task<Void, Error>?
     nonisolated let transfers = ChatMediaTransfers()
     nonisolated var capabilities: IMCapabilities { provider.availableCapabilities }
@@ -305,6 +306,7 @@ actor ChatService {
                     try requireSession()
                 } while syncAgain
                 syncState = .idle
+                scheduleReads()
             } catch {
                 if shutdown == nil {
                     syncState = .failed
@@ -523,6 +525,10 @@ actor ChatService {
         if manualUnread == false { scheduleReads() }
     }
 
+    /// 隔离验证和需要确认补报完成的调用方可以等待当前批次，页面无需等待网络。
+    func waitForReadReports() async { await reportingReads?.value }
+
+    /// 每次登录、重连或显式同步成功后重试。失败保留任务，不在离线期间循环请求。
     private func scheduleReads() {
         guard shutdown == nil, connection == .online, let transport = provider as? any IMReceiptTransport else { return }
         if reportingReads != nil { reportAgain = true; return }
@@ -530,6 +536,7 @@ actor ChatService {
             defer { reportingReads = nil }
             repeat {
                 reportAgain = false
+                var failure: (any Error)?
                 do {
                     try requireSession()
                     for report in try await repository.pendingReads() {
@@ -539,12 +546,13 @@ actor ChatService {
                             try requireSession()
                             try await repository.finishRead(report)
                         } catch {
-                            if shutdown == nil { lastError = error }
+                            if failure == nil { failure = error }
                         }
                     }
                 } catch {
-                    if shutdown == nil { lastError = error }
+                    failure = error
                 }
+                if shutdown == nil { lastReadReportError = failure }
             } while reportAgain && shutdown == nil && connection == .online
         }
     }
