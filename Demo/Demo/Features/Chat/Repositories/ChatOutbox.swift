@@ -24,7 +24,8 @@ extension ChatMessageRepository {
     /// 领取新任务和恢复中断任务必须使用同一组正文、资源进度及令牌字段。
     private static let pendingSendSQL = """
         SELECT m.*,t.text,t.rich_text_json,t.localization_key,p.payload_json,
-               j.job_id,j.attempt_id,
+               j.job_id,j.attempt_id,json_extract(j.payload_json,'$.issue') AS send_issue,
+               json_extract(j.payload_json,'$.lookup') AS lookup_state,
                CASE WHEN json_type(j.payload_json,'$.resources') IS NOT NULL THEN j.payload_json END AS upload_json
         FROM pending_job j JOIN message m ON m.message_id=j.ref_id
         LEFT JOIN message_text t ON t.message_id=m.message_id
@@ -48,6 +49,27 @@ extension ChatMessageRepository {
         let attempt = try SendAttempt(row: row, token: row["attempt_id"] ?? "")
         guard attempt.request == request, attempt.upload?.submitted != false else {
             throw IMFailure.identityConflict
+        }
+    }
+
+    /// 查询只处理仍保留原尝试的未知结果。明确失败无需等待远端查重。
+    func uncertainSend(_ messageID: String) async throws -> SendAttempt? {
+        try await database.pool.read { db in
+            guard let row = try Row.fetchOne(db, sql: """
+                \(Self.pendingSendSQL)
+                AND j.ref_id=? AND j.status=3 AND m.send_status=3 AND j.attempt_id IS NOT NULL
+                """, arguments: [messageID]) else { return nil }
+            return try SendAttempt(row: row, token: row["attempt_id"])
+        }
+    }
+
+    /// 手动核对的结果必须属于当前轮次，不能覆盖已完成或已被替换的任务。
+    func recordLookup(_ state: LookupState, for attempt: SendAttempt) async throws {
+        try await database.pool.write { db in
+            try db.execute(sql: """
+                UPDATE pending_job SET payload_json=json_set(coalesce(payload_json,'{}'),'$.lookup',?)
+                WHERE job_type=1 AND ref_id=? AND status=3 AND attempt_id=?
+                """, arguments: [state.rawValue, attempt.id, attempt.token])
         }
     }
 
@@ -80,20 +102,26 @@ extension ChatMessageRepository {
             guard db.changesCount == 1 else { return }
             try db.execute(sql: """
                 UPDATE pending_job SET status=0,retry_count=retry_count+1,attempt_id=NULL,
-                    payload_json=json_remove(payload_json,'$.issue')
+                    payload_json=json_remove(payload_json,'$.issue','$.lookup')
                 WHERE job_type=1 AND ref_id=? AND status=3
                 """, arguments: [messageID])
             guard db.changesCount == 1 else { throw IMFailure.invalidContent }
         }
     }
 
+    /// 区分查询失败和确实查不到，身份冲突必须等待有效确认。
+    enum LookupState: String, Sendable { case missing, failed, conflict }
+
     struct SendAttempt: Sendable {
+        let conflict: Bool
         let token: String
         let id: String
         var request: IMSendRequest
         let upload: ChatUploadProgress?
 
         fileprivate init(row: Row, token: String, requiresUpload: Bool = false) throws {
+            conflict = row["send_issue"] as String? == ChatSendIssue.identityConflict.rawValue
+                || row["lookup_state"] as String? == LookupState.conflict.rawValue
             self.token = token
             id = row["message_id"]
             request = try ChatMessageRepository.request(row)
@@ -133,14 +161,16 @@ extension ChatMessageRepository {
     }
 
     /// 删除或重试已经替换令牌时，旧结果不再改变消息状态。
-    func finishSend(_ attempt: SendAttempt, as disposition: SendDisposition, issue: ChatSendIssue? = nil) async throws {
+    func finishSend(_ attempt: SendAttempt, as disposition: SendDisposition, issue: ChatSendIssue? = nil,
+                    lookup: LookupState? = nil) async throws {
         try await database.pool.write { db in
             let state = disposition == .requeue ? 0 : 3
             try db.execute(sql: """
                 UPDATE pending_job SET status=?,attempt_id=?,
-                    payload_json=json_set(coalesce(payload_json,'{}'),'$.issue',?)
+                    payload_json=json_set(coalesce(payload_json,'{}'),'$.issue',?,'$.lookup',?)
                 WHERE job_type=1 AND ref_id=? AND attempt_id=? AND status=1
-                """, arguments: [state, disposition == .unknown ? attempt.token : nil, issue?.rawValue, attempt.id, attempt.token])
+                """, arguments: [state, disposition == .unknown ? attempt.token : nil, issue?.rawValue,
+                                  lookup?.rawValue, attempt.id, attempt.token])
             guard db.changesCount == 1 else { return }
             try db.execute(sql: "UPDATE message SET send_status=? WHERE message_id=? AND send_status=1",
                            arguments: [state, attempt.id])

@@ -313,6 +313,33 @@ actor ChatService {
         }
     }
 
+    private enum Resolution {
+        case confirmed(IMEnvelope)
+        case unresolved(ChatMessageRepository.LookupState?)
+    }
+
+    /// 查询抛错不能作为服务端无记录的证明。无能力时不调用适配器。
+    private func lookup(_ attempt: ChatMessageRepository.SendAttempt) async throws -> Resolution {
+        try requireSession()
+        guard capabilities.contains(.lookup) else { return .unresolved(nil) }
+        let result: IMEnvelope?
+        do {
+            result = try await provider.lookup(clientID: attempt.request.clientID)
+        } catch {
+            try requireSession()
+            lastError = error
+            return .unresolved(.failed)
+        }
+        try requireSession()
+        guard let result else { return .unresolved(.missing) }
+        guard result.request == attempt.request, !result.serverID.isEmpty,
+              (result.sequence ?? 1) > 0, !continuous || result.sequence != nil else {
+            lastError = IMFailure.identityConflict
+            return .unresolved(.conflict)
+        }
+        return .confirmed(result)
+    }
+
     /// 先补拉，再逐条核对进程中断时的发送。只有可查询且幂等的服务允许自动重放。
     private func recover() async throws {
         let interrupted = try await repository.interruptedSends()
@@ -368,9 +395,33 @@ actor ChatService {
         try await retry(id)
     }
 
+    /// 等待查询期间允许 actor 重入，同一条消息只接受一次重试意图。
+    private var retrying = Set<String>()
+
     func retry(_ messageID: String) async throws {
-        let safe = provider.capabilities.contains(.idempotentSend)
-        if !safe { try await synchronize() }
+        try requireSession()
+        guard retrying.insert(messageID).inserted else { return }
+        defer { retrying.remove(messageID) }
+        let safe = capabilities.contains(.idempotentSend)
+        if let attempt = try await repository.uncertainSend(messageID) {
+            try await synchronize()
+            guard let current = try await repository.uncertainSend(messageID),
+                  current.token == attempt.token else { return }
+            try requireSession()
+            switch try await lookup(current) {
+            case .confirmed(let item):
+                try await accept(item)
+                return
+            case .unresolved(let state):
+                if let state, !current.conflict || state == .conflict {
+                    try await repository.recordLookup(state, for: current)
+                }
+                guard !current.conflict, state != .conflict else { throw IMFailure.identityConflict }
+                guard safe, state != .failed else { throw IMFailure.unknownResult }
+            }
+        } else if !safe {
+            try await synchronize()
+        }
         try requireSession()
         try await repository.requeue(messageID, idempotent: safe)
         try await drain()
@@ -466,14 +517,15 @@ actor ChatService {
                         try await repository.finishSend(attempt, as: .requeue, issue: .offline)
                         return
                     }
-                    if error as? IMFailure != .rejected, provider.capabilities.contains(.lookup),
-                       let known = try? await provider.lookup(clientID: attempt.request.clientID) {
-                        confirmation = known
-                    } else {
-                        guard current == epoch else { return }
-                        let rejected = error as? IMFailure == .rejected
-                        try await repository.finishSend(attempt, as: rejected ? .failed : .unknown,
-                                                        issue: ChatSendIssue(error))
+                    if error as? IMFailure == .rejected {
+                        try await repository.finishSend(attempt, as: .failed, issue: .rejected)
+                        continue
+                    }
+                    switch try await lookup(attempt) {
+                    case .confirmed(let item):
+                        confirmation = item
+                    case .unresolved(let state):
+                        try await repository.finishSend(attempt, as: .unknown, issue: ChatSendIssue(error), lookup: state)
                         continue
                     }
                 }

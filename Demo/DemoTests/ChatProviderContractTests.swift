@@ -8,6 +8,20 @@ private actor LimitedProvider: IMProvider {
     nonisolated let capabilities: IMCapabilities
     private let sendError: any Error
     private var confirmation: IMEnvelope?
+    private var pauseSend = false
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    func pauseNextSend() { pauseSend = true }
+    var hasPaused: Bool { waiting != nil }
+    func releaseSend() { waiting?.resume(); waiting = nil }
+
+    private var lookupFails = false
+    private var lookupValue: IMEnvelope?
+
+    func configureLookup(fails: Bool = false, value: IMEnvelope? = nil) {
+        lookupFails = fails
+        lookupValue = value
+    }
 
     func respond(with value: IMEnvelope) { confirmation = value }
     private(set) var lookups = 0
@@ -24,15 +38,22 @@ private actor LimitedProvider: IMProvider {
 
     func connect() {}
     func disconnect() { output.finish() }
-    func send(_ request: IMSendRequest) throws -> IMEnvelope {
+    func send(_ request: IMSendRequest) async throws -> IMEnvelope {
         requests.append(request)
+        if pauseSend {
+            pauseSend = false
+            await withCheckedContinuation { waiting = $0 }
+        }
         if let confirmation { return confirmation }
         throw sendError
     }
 
     func lookup(clientID: String) throws -> IMEnvelope? {
         lookups += 1
-        if capabilities.contains(.lookup) { return nil }
+        if capabilities.contains(.lookup) {
+            if lookupFails { throw URLError(.timedOut) }
+            return lookupValue
+        }
         Issue.record("未声明查询能力时不应发起单条查询")
         throw IMFailure.unsupported
     }
@@ -139,6 +160,76 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 第一轮重试仍在等待后台时，另一个窗口重复触发不应再次排队。
+    @Test func overlappingRetriesShareOneAttempt() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let provider = LimitedProvider(capabilities: [.idempotentSend])
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        let ids = try await service.repository.enqueue([.text("双窗口")], to: "a")
+        let id = try #require(ids.first)
+        try await service.drain()
+        await provider.pauseNextSend()
+        let retry = Task { try await service.retry(id) }
+        for _ in 0..<200 where await !provider.hasPaused { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await provider.hasPaused)
+        try await service.retry(id)
+        await provider.releaseSend()
+        try await retry.value
+        let sent = await provider.requests
+        #expect(sent.count == 2)
+        #expect(sent.first == sent.last)
+        await service.stop()
+    }
+
+    /// 查询失败不允许重放。只有查询明确为空且服务保证幂等，才按原请求继续手动重试。
+    @Test(arguments: [true, false])
+    func retryReconcilesBeforeReplay(idempotent: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let provider = LimitedProvider(capabilities: idempotent ? [.lookup, .idempotentSend] : [.lookup])
+        await provider.configureLookup(fails: true)
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        let ids = try await service.repository.enqueue([.text("只投递一次")], to: "a")
+        let id = try #require(ids.first)
+        try await service.drain()
+        let original = try #require(await provider.requests.first)
+        await #expect(throws: IMFailure.unknownResult) { try await service.retry(id) }
+        #expect(await provider.requests.count == 1)
+        let failed = try await db.pool.read { try String.fetchOne($0, sql: """
+            SELECT json_extract(payload_json,'$.lookup') FROM pending_job WHERE job_type=1
+            """) }
+        #expect(failed == "failed")
+        await provider.configureLookup()
+        if idempotent {
+            try await service.retry(id)
+        } else {
+            await #expect(throws: IMFailure.unknownResult) { try await service.retry(id) }
+        }
+        let requests = await provider.requests
+        #expect(requests == (idempotent ? [original, original] : [original]))
+        let missing = try await db.pool.read { try String.fetchOne($0, sql: """
+            SELECT json_extract(payload_json,'$.lookup') FROM pending_job WHERE job_type=1
+            """) }
+        #expect(missing == "missing")
+        let ack = IMEnvelope(request: original, serverID: "s", sequence: nil, time: 1)
+        await provider.configureLookup(value: ack)
+        try await service.retry(id)
+        #expect(await provider.requests == requests)
+        #expect(try await service.repository.sendIssue(id) == nil)
+        let page = try await service.repository.page("a")
+        #expect(page.messages.count == 1)
+        #expect(page.messages.first?.deliveryState == nil)
+        try await db.verifyRecoveryIntegrity()
+        await service.stop()
+    }
+
     /// 错误确认只影响对应任务，不能凭相同的客户端编号覆盖正文或提前结束任务。
     @Test(arguments: [true, false])
     func rejectsInvalidConfirmation(changedBody: Bool) async throws {
@@ -202,7 +293,8 @@ struct ChatProviderContractTests {
         }
         if uncertain {
             // 只有查询能力、没有幂等保证，补拉也未找到确认，手动重试不能生成第二份请求。
-            await #expect(throws: IMFailure.unknownResult) { try await service.retry(id) }
+            let blocked: IMFailure = failure == .identityConflict ? .identityConflict : .unknownResult
+            await #expect(throws: blocked) { try await service.retry(id) }
         }
         let requests = await provider.requests
         #expect(requests.map(\.clientID) == ["one"])
