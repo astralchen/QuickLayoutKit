@@ -14,6 +14,83 @@ struct ChatAdapterTests {
         .init(conversation: "alex", sender: account, clientID: id, body: .text(text), time: 100)
     }
 
+    @Test func serverValidatesWireFormatAndIdempotency() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let remote = try MockRemoteIMProvider(account: "me", root: root)
+        await remote.connect()
+        await #expect(throws: IMFailure.invalidContent) {
+            try await MockServerAPI.receive(Data([0]), remote: remote)
+        }
+        let wrong = MockServerAPI.Submission(idempotencyKey: "other", message: request())
+        let encoded = try JSONEncoder().encode(wrong)
+        await #expect(throws: IMFailure.identityConflict) {
+            try await MockServerAPI.receive(encoded, remote: remote)
+        }
+        let forged = MockServerAPI.Submission(idempotencyKey: "first", message: request(account: "other"))
+        let data = try JSONEncoder().encode(forged)
+        await #expect(throws: IMFailure.rejected) { try await MockServerAPI.receive(data, remote: remote) }
+        #expect(try await remote.lookup(clientID: "first") == nil)
+        await remote.disconnect()
+    }
+
+    @Test func serverRecoversLostAckAndPagesHistory() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let adapter = try MockServerIM(root: root, directory: directory(), credential: ticket)
+        #expect(adapter.availableCapabilities == [.authentication, .lookup, .idempotentSend, .history,
+                                                   .continuousSequence, .receipts, .mediaTransfer])
+        try await adapter.login(account: "me", credential: ticket)
+        try await adapter.connect()
+        await adapter.failNextSend(.responseTimeout)
+        await #expect(throws: IMFailure.unknownResult) { try await adapter.send(request()) }
+        let first = try #require(try await adapter.lookup(clientID: "first"))
+        #expect(first.request == request())
+        #expect(try await adapter.send(request()) == first)
+        await #expect(throws: IMFailure.identityConflict) { try await adapter.send(request(text: "冲突")) }
+        let second = try await adapter.send(request("second"))
+        #expect(first.sequence == 1)
+        #expect(second.sequence == 2)
+        let page = try await adapter.history(conversation: "alex", before: nil, limit: 1)
+        #expect(page.messages == [second])
+        let cursor = try #require(page.cursor)
+        let previous = try await adapter.history(conversation: "alex", before: cursor, limit: 2)
+        #expect(previous.messages == [first])
+        #expect(previous.cursor == nil)
+        #expect(try await adapter.changes(after: nil, limit: 10).messages == [first, second])
+        await adapter.logout()
+    }
+
+    /// 使用模拟端的入站回复作为已读锚点，只有所属会话能上报，重复上报不会重复产生回执。
+    @Test func serverMapsIncomingMessageAndOwnRead() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let adapter = try MockServerIM(root: root, directory: directory(), credential: ticket, autoReply: true)
+        try await adapter.login(account: "me", credential: ticket)
+        try await adapter.connect()
+        _ = try await adapter.send(request())
+        var reply: IMEnvelope?
+        for _ in 0..<500 {
+            let page = try await adapter.changes(after: nil, limit: 5)
+            if page.messages.count == 2 { reply = page.messages.last; break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let incoming = try #require(reply)
+        #expect(incoming.request.sender == "alex")
+        #expect(incoming.request.conversation == "alex")
+        await #expect(throws: IMFailure.identityConflict) {
+            try await adapter.markRead(conversation: "lin", through: incoming.serverID)
+        }
+        for _ in 0..<2 { try await adapter.markRead(conversation: "alex", through: incoming.serverID) }
+        let receipts = try await adapter.receipts(after: nil, limit: 10)
+        let own = receipts.receipts.filter { $0.kind == .ownRead }
+        #expect(own.count == 1)
+        #expect(own.first?.serverID == incoming.serverID)
+        #expect(receipts.receipts.allSatisfy { $0.conversation == "alex" })
+        #expect(try await adapter.receipts(after: receipts.cursor, limit: 10).receipts.isEmpty)
+        await adapter.logout()
+    }
+
     @Test func vendorMapsContactsAndRejectsUnknownIdentities() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
