@@ -189,7 +189,7 @@ final class ConversationDirectory {
                 settingsTask = Task { [weak self] in
                     await previousTask?.value
                     do {
-                        try await environment.service.value.repository.update(contact.rawValue, preferences: preferences, manualUnread: unread)
+                        try await environment.service.value.update(contact.rawValue, preferences: preferences, manualUnread: unread)
                     } catch { self?.observationFailed?() }
                 }
             }

@@ -108,6 +108,7 @@ protocol IMHistoryTransport: Sendable {
     func history(conversation: String, before cursor: String?, limit: Int) async throws -> IMBatch
 }
 
+/// 上报当前账号本人已读。服务端必须按会话幂等取较新的位置，不能按服务端 ID 的字典序比较。
 protocol IMReceiptTransport: Sendable {
     func markRead(conversation: String, through serverID: String) async throws
 }

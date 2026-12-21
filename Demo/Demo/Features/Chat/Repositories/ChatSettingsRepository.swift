@@ -25,18 +25,17 @@ extension ChatMessageRepository {
         }
     }
 
-    func update(_ id: String, preferences: ChatPreferences?, manualUnread: Bool?) async throws {
+    func update(_ id: String, preferences: ChatPreferences?, manualUnread: Bool?, report: Bool = false) async throws {
         try await writeReclaimingWallpaper(for: preferences == nil ? nil : id) { db in
             if let preferences {
                 try Self.writePreferences(preferences, conversation: id, account: database.account, db: db)
             }
             if let manualUnread {
-                try db.execute(sql: "UPDATE conversation_local_state SET manual_unread=? WHERE conversation_id=?",
-                               arguments: [manualUnread, id])
-                if !manualUnread {
-                    try db.execute(sql: "UPDATE message SET read_status=1 WHERE conversation_id=? AND direction=2 AND read_status=0",
+                if manualUnread {
+                    try db.execute(sql: "UPDATE conversation_local_state SET manual_unread=1 WHERE conversation_id=?",
                                    arguments: [id])
-                    try db.execute(sql: "UPDATE conversation SET unread_count=0 WHERE conversation_id=?", arguments: [id])
+                } else {
+                    try Self.applyLocalRead(db, conversation: id, latest: nil, report: report)
                 }
             }
         }

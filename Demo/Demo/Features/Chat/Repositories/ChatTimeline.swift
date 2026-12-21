@@ -214,19 +214,9 @@ extension ChatMessageRepository {
         }
     }
 
-    func markRead(_ conversation: String, through latest: Int) async throws {
+    func markRead(_ conversation: String, through latest: Int, report: Bool = false) async throws {
         try await database.pool.write { db in
-            // 仅本次可见的最新入站气泡可以推进阅读位置，避免清空刚到达的未读。
-            guard try Int.fetchOne(db, sql: """
-                SELECT local_id FROM message WHERE conversation_id=? AND direction=2 AND is_deleted=0
-                ORDER BY sort_bucket DESC,timeline_order DESC,local_id DESC LIMIT 1
-                """, arguments: [conversation]) == latest else { return }
-            try db.execute(sql: "UPDATE conversation_local_state SET manual_unread=0 WHERE conversation_id=? AND manual_unread=1",
-                           arguments: [conversation])
-            try db.execute(sql: "UPDATE message SET read_status=1 WHERE conversation_id=? AND direction=2 AND read_status=0",
-                           arguments: [conversation])
-            try db.execute(sql: "UPDATE conversation SET unread_count=0 WHERE conversation_id=? AND unread_count>0",
-                           arguments: [conversation])
+            try Self.applyLocalRead(db, conversation: conversation, latest: latest, report: report)
         }
     }
 }

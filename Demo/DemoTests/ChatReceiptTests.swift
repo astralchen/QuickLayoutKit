@@ -26,6 +26,46 @@ struct ChatReceiptTests {
         }
     }
 
+    private func waitUntil(_ condition: () async throws -> Bool) async throws {
+        for _ in 0..<500 {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw URLError(.timedOut)
+    }
+
+    @Test func bothReadEntrancesReportOnlyIncomingServerIdentity() async throws {
+        try await withDatabase { db async throws in
+            let log = db.directory.appendingPathComponent("mock.db")
+            let mock = try MockIMProvider(logURL: log, autoReply: false, delay: { _ in })
+            let service = ChatService(database: db, provider: mock)
+            try await service.start()
+            let one = try await mock.send(item(1).request)
+            let own = try await mock.send(item(2, outgoing: true).request)
+            try await service.synchronize()
+            let page = try await service.repository.page("a")
+            try #require(page.messages.count == 2)
+            try await service.markRead("a", through: page.messages[1].id)
+            #expect(try await unread(db) == 1)
+            try await service.markRead("a", through: page.messages[0].id)
+            try await waitUntil { try await service.repository.pendingReads().isEmpty }
+            let server = try DatabaseQueue(path: log.path)
+            let first = try await server.read { try String.fetchOne($0, sql: "SELECT server_id FROM read_position") }
+            #expect(first == one.serverID)
+            let three = try await mock.send(item(3).request)
+            try await service.synchronize()
+            try await service.update("a", preferences: nil, manualUnread: false)
+            try await waitUntil { try await service.repository.pendingReads().isEmpty }
+            try await mock.markRead(conversation: "a", through: one.serverID)
+            await #expect(throws: IMFailure.identityConflict) { try await mock.markRead(conversation: "b", through: three.serverID) }
+            await #expect(throws: IMFailure.identityConflict) { try await mock.markRead(conversation: "a", through: own.serverID) }
+            let last = try await server.read { try String.fetchOne($0, sql: "SELECT server_id FROM read_position") }
+            #expect(last == three.serverID)
+            #expect(try await unread(db) == 0)
+            await service.stop()
+        }
+    }
+
     @Test func localReadAndPeerReceiptAreIndependent() async throws {
         try await withDatabase { db async throws in
             let repo = ChatMessageRepository(database: db)

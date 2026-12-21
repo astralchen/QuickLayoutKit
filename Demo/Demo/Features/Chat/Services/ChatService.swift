@@ -23,6 +23,8 @@ actor ChatService {
     enum SyncState: Sendable { case idle, syncing, failed, stopped }
     private(set) var syncState: SyncState = .idle
     private var started = false
+    private var reportingReads: Task<Void, Never>?
+    private var reportAgain = false
     private var reconnecting: Task<Void, Error>?
     nonisolated let transfers = ChatMediaTransfers()
     nonisolated var capabilities: IMCapabilities { provider.availableCapabilities }
@@ -171,6 +173,7 @@ actor ChatService {
         eventWorker?.cancel()
         eventWorker = nil
         syncState = .stopped
+        reportingReads?.cancel()
         reconnecting?.cancel()
         syncing?.cancel()
         // 注销时通知适配器取消在途发送。忽略取消的旧回调仍由会话标识拦截，待确认任务留给下次登录核对。
@@ -477,7 +480,42 @@ actor ChatService {
 
     func markRead(_ conversation: String, through latest: Int) async throws {
         try requireSession()
-        try await repository.markRead(conversation, through: latest)
+        try await repository.markRead(conversation, through: latest, report: provider is any IMReceiptTransport)
+        scheduleReads()
+    }
+
+    /// 列表和详情页共用同一上报队列，远端故障不回滚已经完成的本机阅读。
+    func update(_ id: String, preferences: ChatPreferences?, manualUnread: Bool?) async throws {
+        try requireSession()
+        try await repository.update(id, preferences: preferences, manualUnread: manualUnread,
+                                    report: provider is any IMReceiptTransport)
+        if manualUnread == false { scheduleReads() }
+    }
+
+    private func scheduleReads() {
+        guard shutdown == nil, connection == .online, let transport = provider as? any IMReceiptTransport else { return }
+        if reportingReads != nil { reportAgain = true; return }
+        reportingReads = Task {
+            defer { reportingReads = nil }
+            repeat {
+                reportAgain = false
+                do {
+                    try requireSession()
+                    for report in try await repository.pendingReads() {
+                        guard shutdown == nil, connection == .online else { return }
+                        do {
+                            try await transport.markRead(conversation: report.conversation, through: report.serverID)
+                            try requireSession()
+                            try await repository.finishRead(report)
+                        } catch {
+                            if shutdown == nil { lastError = error }
+                        }
+                    }
+                } catch {
+                    if shutdown == nil { lastError = error }
+                }
+            } while reportAgain && shutdown == nil && connection == .online
+        }
     }
 
     /// 先在原会话内核对消息归属，查询期间若发生注销，下面的重试流程仍会检查会话。

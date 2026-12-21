@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// 模拟服务拥有独立日志。确认丢失时只能查询该日志，不能通过客户端主库猜测是否发送成功。
-actor MockIMProvider: IMProvider, IMHistoryTransport {
+actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport {
     enum Fault { case reject, loseConfirmation }
     /// 合成器由本地演示环境提供。只接收已持久化的资源编号，不持有页面音频控制器。
     typealias AudioReply = @Sendable () async throws -> IMBody
@@ -40,6 +40,9 @@ actor MockIMProvider: IMProvider, IMHistoryTransport {
                     id INTEGER PRIMARY KEY AUTOINCREMENT, conversation TEXT NOT NULL,
                     client TEXT NOT NULL UNIQUE, seq INTEGER NOT NULL, envelope BLOB NOT NULL,
                     UNIQUE(conversation, seq)
+                );
+                CREATE TABLE IF NOT EXISTS read_position (
+                    conversation TEXT PRIMARY KEY NOT NULL, seq INTEGER NOT NULL, server_id TEXT NOT NULL
                 )
                 """)
         }
@@ -56,6 +59,24 @@ actor MockIMProvider: IMProvider, IMHistoryTransport {
         for task in replies.values { task.cancel() }
         replies.removeAll()
         output.yield(.connection(false))
+    }
+
+    /// 只信任模拟日志中当前会话的入站消息。包内示例没有远端记录，保留本机已读即可。
+    func markRead(conversation: String, through serverID: String) async throws {
+        guard connected else { throw IMFailure.offline }
+        if sequenceFloor[conversation] != nil, serverID.hasPrefix("sample.v1." + conversation + ".") { return }
+        try await server.write { db in
+            guard let seq = try Int64.fetchOne(db, sql: """
+                SELECT seq FROM event WHERE conversation=?
+                AND json_extract(CAST(envelope AS TEXT),'$.serverID')=?
+                AND json_extract(CAST(envelope AS TEXT),'$.request.sender')=conversation
+                """, arguments: [conversation, serverID]) else { throw IMFailure.identityConflict }
+            try db.execute(sql: """
+                INSERT INTO read_position(conversation,seq,server_id) VALUES(?,?,?)
+                ON CONFLICT(conversation) DO UPDATE SET seq=excluded.seq,server_id=excluded.server_id
+                WHERE excluded.seq>read_position.seq
+                """, arguments: [conversation, seq, serverID])
+        }
     }
 
     func lookup(clientID: String) async throws -> IMEnvelope? {
