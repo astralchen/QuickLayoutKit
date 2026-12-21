@@ -124,7 +124,8 @@ struct LegacyZoomAnimation: CustomTransitionAnimation {
         weak var source: UIView?
         let landing: CGRect
         let snapshot: ZoomSnapshot
-        var displayLink: CADisplayLink?
+        // 主运行循环持有已注册的显示链接，转场完成回调负责持有监视器。
+        private weak var displayLink: CADisplayLink?
         var deadline: CFTimeInterval = 0
         var fading: ZoomSnapshot?
 
@@ -134,14 +135,30 @@ struct LegacyZoomAnimation: CustomTransitionAnimation {
             self.snapshot = snapshot
         }
 
+        isolated deinit { finish() }
+
         func start(duration: TimeInterval) {
+            guard displayLink == nil else { return }
             deadline = CACurrentMediaTime() + duration
-            let link = CADisplayLink(target: self, selector: #selector(checkSource))
-            displayLink = link
+            let link = CADisplayLink(target: DisplayLinkTarget(self), selector: #selector(DisplayLinkTarget.tick))
             link.add(to: .main, forMode: .common)
+            displayLink = link
         }
 
-        @objc private func checkSource() {
+        // CADisplayLink 会强引用 target。弱转发避免显示链接反向持有监视器和转场快照。
+        @MainActor
+        private final class DisplayLinkTarget: NSObject {
+            private weak var monitor: ReturnMonitor?
+
+            init(_ monitor: ReturnMonitor) { self.monitor = monitor }
+
+            @objc func tick(_ link: CADisplayLink) {
+                guard let monitor else { link.invalidate(); return }
+                monitor.checkSource()
+            }
+        }
+
+        private func checkSource() {
             guard let container = snapshot.superview else {
                 finish()
                 return
