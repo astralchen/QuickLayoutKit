@@ -90,6 +90,8 @@ protocol IMProvider: Sendable {
 extension IMProvider {
     var availableCapabilities: IMCapabilities {
         var result = capabilities.subtracting([.mediaTransfer, .history, .authentication])
+        // 仅内置本机模拟端可以直接解释账号内文件名，其他适配器必须显式传输。
+        if !(self is MockIMProvider) { result.remove(.localMedia) }
         if self is any IMMediaTransport { result.insert(.mediaTransfer) }
         if self is any IMHistoryTransport { result.insert(.history) }
         if self is any IMAuthentication { result.insert(.authentication) }

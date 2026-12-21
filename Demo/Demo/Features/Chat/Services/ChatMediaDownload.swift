@@ -65,7 +65,7 @@ extension ChatService {
     func localEnvelope(_ item: IMEnvelope) async throws -> IMEnvelope {
         let request = item.request
         guard case .custom = request.body else { return item }
-        if provider.capabilities.contains(.localMedia), request.remoteResources == nil { return item }
+        if capabilities.contains(.localMedia), request.remoteResources == nil { return item }
         let database = repository.database
         // 已发送、已删除和重复推送都由仓库检查身份。已存在的消息不替换正文，也不重新下载。
         let known = try await repository.containsMessage(clientID: request.clientID)

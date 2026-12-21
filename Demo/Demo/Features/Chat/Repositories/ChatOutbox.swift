@@ -193,9 +193,13 @@ extension ChatUploadProgress {
             guard db.changesCount == 1 else { throw CancellationError() }
             if let resource, let remote = resources[resource] {
                 try db.execute(sql: """
-                    UPDATE media_resource SET remote_media_id=?,upload_status=2
-                    WHERE media_id=? AND local_path=?
-                    """, arguments: [remote, resource, resource])
+                    INSERT INTO media_resource(media_id,kind,local_path,remote_media_id,upload_status)
+                    VALUES(?,1,?,?,2)
+                    ON CONFLICT(media_id) DO UPDATE SET remote_media_id=excluded.remote_media_id,upload_status=2
+                    WHERE local_path=excluded.local_path
+                    """, arguments: [resource, resource, remote])
+                // 缩略图可能只有原件记录中的附属路径，补建独立映射时不可覆盖其他文件。
+                guard db.changesCount == 1 else { throw IMFailure.identityConflict }
             }
         }
     }

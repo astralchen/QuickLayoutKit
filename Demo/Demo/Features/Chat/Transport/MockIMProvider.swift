@@ -249,7 +249,7 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMRece
             guard current == epoch, !Task.isCancelled else { return }
             let reply = IMSendRequest(conversation: id, sender: id, clientID: "reply-" + request.clientID,
                                       body: body, time: Int64(Date().timeIntervalSince1970 * 1000),
-                                      automaticReplyTo: request.clientID)
+                                      automaticReplyTo: request.clientID, remoteResources: request.remoteResources)
             let (message, _) = try await append(reply)
             if current == epoch { output.yield(.message(message)) }
         } catch {
