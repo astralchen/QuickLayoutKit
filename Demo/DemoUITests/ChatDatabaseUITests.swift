@@ -87,6 +87,45 @@ final class ChatDatabaseUITests: XCTestCase {
         }
     }
 
+    /// 第一次进程只收到已读。第二次启动补回漏推，第三次启动验证不重复。
+    @MainActor func testMissedReplyReplaysOnceAcrossRelaunches() throws {
+        #if targetEnvironment(simulator)
+        guard #available(iOS 26, *) else { throw XCTSkip("聊天页面需要 iOS 26") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let id = UUID().uuidString
+        let text = "Gap" + id.prefix(8)
+        app.launchArguments = ["-chat-database-session", id, "-quicklayoutkit.demo.locale.identifier", "en"]
+        for attempt in 0...2 {
+            app.launchEnvironment["QLK_CHAT_MISSED_REPLY"] = attempt == 0 ? "1" : nil
+            app.launch()
+            let tab = app.buttons.matching(identifier: "app.tab.chat").firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 12))
+            tab.tap()
+            app.openAlexFromInbox()
+            let editor = app.textViews["imessage.composer.text"]
+            XCTAssertTrue(editor.waitForExistence(timeout: 10))
+            let matches = app.textViews.matching(identifier: "imessage.message.text").matching(
+                NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", "Recovered-" + text, "Recovered-" + text))
+            if attempt == 0 {
+                editor.tap()
+                editor.typeText(text)
+                app.buttons["imessage.composer.send"].tap()
+                let status = app.descendants(matching: .any).matching(identifier: "imessage.message.status").firstMatch
+                let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Read"), object: status)
+                wait(for: [ready], timeout: 12)
+                XCTAssertEqual(matches.count, 0)
+            } else {
+                XCTAssertTrue(matches.firstMatch.waitForExistence(timeout: 10))
+                XCTAssertEqual(matches.count, 1)
+            }
+            app.terminate()
+        }
+        #else
+        throw XCTSkip("仅模拟器开启漏推故障")
+        #endif
+    }
+
     /// 等待发送中气泡可见再终止应用，第二次启动必须恢复待发任务，第三次不能重复展示。
     @MainActor func testInterruptedSendRecoversOnceAcrossRelaunches() throws {
         #if targetEnvironment(simulator)

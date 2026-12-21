@@ -66,8 +66,18 @@ private actor SyncProvider: IMProvider, IMHistoryTransport {
     func disconnect() { output.finish() }
     func send(_ request: IMSendRequest) throws -> IMEnvelope { throw IMFailure.unsupported }
     func lookup(clientID: String) throws -> IMEnvelope? { throw IMFailure.unsupported }
-    func changes(after cursor: String?, limit: Int) throws -> IMBatch {
+    private var holdReplay = false
+    private var replay: CheckedContinuation<Void, Never>?
+    var replayPaused: Bool { replay != nil }
+    func pauseReplay() { holdReplay = true }
+    func releaseReplay() { replay?.resume(); replay = nil }
+
+    func changes(after cursor: String?, limit: Int) async throws -> IMBatch {
         cursors.append(cursor)
+        if holdReplay, cursor == nil {
+            holdReplay = false
+            await withCheckedContinuation { replay = $0 }
+        }
         guard !pages.isEmpty else { return IMBatch(messages: [], cursor: cursor) }
         return try pages.removeFirst().get()
     }
@@ -244,6 +254,64 @@ struct ChatSynchronizationTests {
                 #expect(try Int.fetchAll(db, sql: "SELECT last_contiguous_seq FROM conversation_sync_state ORDER BY conversation_id") == [3, 2])
             }
         }
+    }
+
+    @Test func unsupportedPayloadBlocksOnlyUncommittedPage() async throws {
+        try await withService { service, provider async throws in
+            let repo = service.repository
+            await provider.enqueue(.success(.init(messages: [item(1)], cursor: "one")))
+            try await service.synchronize()
+            for body in [IMBody.custom(type: "future", version: 1, payload: Data()),
+                         .custom(type: "demo.attachment", version: 2, payload: Data())] {
+                await provider.enqueue(.success(.init(messages: [item(2), item(3, body: body)], cursor: "three")))
+                await #expect(throws: IMFailure.unsupported) { try await service.synchronize() }
+                #expect(await service.syncState == .failed)
+                #expect(try await repo.messageCursor() == "one")
+                #expect(try await repo.page("a").messages.count == 1)
+            }
+            await provider.enqueue(.success(.init(messages: [item(2), item(3)], cursor: "three")))
+            provider.output.yield(.syncRequired)
+            provider.output.yield(.typing(conversation: "done", active: true))
+            try await waitUntil { await service.typing == ["done"] }
+            #expect(try await repo.page("a").messages.count == 3)
+            #expect(try await repo.messageCursor() == "three")
+            #expect(await service.syncState == .idle)
+        }
+    }
+
+    /// 旧账号的网络层忽略取消，直到新账号登录后才返回失效游标的替代页。
+    @MainActor @Test func accountSwitchDuringCursorReplay() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let old = SyncProvider()
+        await old.enqueue(.success(.init(messages: [item(1)], cursor: "saved")))
+        let first = try await session.login(account: "first", transport: old)
+        let service = try await first.service.value
+        await old.enqueue(.failure(IMSyncFailure.cursorExpired), .success(.init(messages: [item(2)], cursor: "late")))
+        await old.pauseReplay()
+        let pull = Task { try await service.synchronize() }
+        for _ in 0..<500 where !(await old.replayPaused) { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(await old.replayPaused)
+        #expect(await service.syncState == .syncing)
+        let next = try await session.login(account: "next", transport: SyncProvider())
+        let other = try await next.service.value
+        await old.releaseReplay()
+        do {
+            try await pull.value
+            Issue.record("旧账号迟到的替代页不能提交")
+        } catch is CancellationError { }
+        #expect(await service.syncState == .stopped)
+        #expect(try await other.repository.messageCursor() == nil)
+        #expect(try await other.repository.page("a").messages.isEmpty)
+        let resumed = SyncProvider()
+        await resumed.enqueue(.success(.init(messages: [item(2)], cursor: "new")))
+        let again = try await session.login(account: "first", transport: resumed)
+        let restored = try await again.service.value
+        #expect(await resumed.cursors == ["saved", "new"])
+        #expect(try await restored.repository.page("a").messages.count == 2)
+        try await restored.repository.database.verifyRecoveryIntegrity()
+        await session.logout()
     }
 
     @Test func failedPullDoesNotDisconnect() async throws {

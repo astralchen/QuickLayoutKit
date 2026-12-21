@@ -122,6 +122,19 @@ actor MockIMProvider: IMProvider, IMHistoryTransport {
         do {
             try await delay(300)
             guard current == epoch else { return }
+            #if DEBUG && targetEnvironment(simulator)
+            // 隔离进程专用。先写模拟日志再发已读，故意漏掉推送，让下一次启动只能靠增量补回。
+            if ProcessInfo.processInfo.arguments.contains("-chat-database-session"),
+               ProcessInfo.processInfo.environment["QLK_CHAT_MISSED_REPLY"] == "1" {
+                let text = request.body.summary
+                let reply = IMSendRequest(conversation: id, sender: id, clientID: "reply-" + request.clientID,
+                                          body: .text("Recovered-" + text), time: Int64(Date().timeIntervalSince1970 * 1000),
+                                          automaticReplyTo: request.clientID)
+                _ = try await append(reply)
+                if current == epoch { output.yield(.read(conversation: id, clientID: request.clientID)) }
+                return
+            }
+            #endif
             output.yield(.read(conversation: id, clientID: request.clientID))
             let attachment: Attachment?
             if case .custom = request.body { attachment = try ChatMediaStorage.decode(request.body) }

@@ -79,6 +79,7 @@ struct ChatTransferTests {
         catch IMFailure.offline { #expect(!cancel) }
         let cursor = try await db.pool.read { try String.fetchOne($0, sql: "SELECT cursor FROM sync_checkpoint WHERE biz_key='message'") }
         #expect(cursor == nil)
+        #expect(await service.syncState == .failed)
         let files = try FileManager.default.contentsOfDirectory(atPath: storage.root.path)
         #expect(!files.contains { $0.hasSuffix(".part") })
         let before = try await service.repository.page("a")
@@ -99,6 +100,7 @@ struct ChatTransferTests {
         #expect(rows.first?.unread == 1 && rows.first?.last == page.messages.first)
         let next = try await db.pool.read { try String.fetchOne($0, sql: "SELECT cursor FROM sync_checkpoint WHERE biz_key='message'") }
         #expect(next == "next")
+        #expect(await service.syncState == .idle)
         let identities = try await db.pool.read { db in
             try String.fetchAll(db, sql: "SELECT remote_media_id FROM media_resource WHERE download_status=2 ORDER BY remote_media_id")
         }
