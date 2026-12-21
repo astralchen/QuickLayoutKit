@@ -103,9 +103,19 @@ struct ConversationDirectoryTests {
         nav.pushViewController(page, animated: false)
         let png = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
             .appending(path: "preview-image-03.jpg")
+        // 控制器入栈后可能尚未挂到窗口，提示框出现和消失也各有独立转场。
+        try #require(await waitForCondition {
+            page.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
+        })
         page.importPhoto(from: NSItemProvider())
-        try #require(await waitForCondition { page.presentedViewController is UIAlertController })
+        try #require(await waitForCondition {
+            guard let alert = page.presentedViewController as? UIAlertController else { return false }
+            return alert.viewIfLoaded?.window != nil && !alert.isBeingPresented && alert.transitionCoordinator == nil
+        })
         page.dismiss(animated: false)
+        try #require(await waitForCondition {
+            page.presentedViewController == nil && page.transitionCoordinator == nil && nav.transitionCoordinator == nil
+        })
         let provider = NSItemProvider()
         provider.registerFileRepresentation(forTypeIdentifier: UTType.jpeg.identifier, fileOptions: [], visibility: .all) { finish in
             finish(png, false, nil)
@@ -117,6 +127,10 @@ struct ConversationDirectoryTests {
         #expect(directory.entries[.chen]?.preferences.wallpaper == .system)
         let action = try #require(item.action)
         UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
+        // 同时验证应用成功后确实返回上一页，避免只验证写入而漏掉导航失败。
+        try #require(await waitForCondition {
+            nav.topViewController === root && root.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
+        })
         let applied = try #require(directory.entries[.chen]?.preferences.wallpaper)
         let photo = try #require(directory.preferencesStore.photoURL(applied))
         #expect(UIImage(contentsOfFile: photo.path) != nil)

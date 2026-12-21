@@ -4,7 +4,7 @@
 
 ## 在账号入口注入
 
-每次登录创建一个适配器实例。使用 [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) 串行切换，等待旧账号关闭。传入同一已登录账号会复用原环境，切换供应商时先显式注销。不同服务下同名用户如果身份不同，宿主应给账号 ID 加入服务和租户范围，避免复用旧游标。
+每次登录创建一个适配器实例。使用 [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) 串行切换，等待旧账号关闭。相同账号和相同后台范围复用当前环境。显式切换已声明 `IMAccountBinding` 的后台范围时关闭旧环境。未声明范围的适配器切换供应商前须先注销，并在账号 ID 中区分服务和租户，避免复用旧游标。
 
 ```swift
 @MainActor
@@ -40,7 +40,7 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 
 | 边界 | 现有行为 | 适配器必须保证 |
 |---|---|---|
-| [登录和切换](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) | 非本机演示环境重复登录同一账号时复用服务，传入的新凭证和适配器不会替换旧实例。切换先撤下窗口、关闭旧服务与库 | 租户和账号联合确定本地身份。更换后台时退出旧服务，使用独立账号目录，不能复用旧同步进度 |
+| [登录和切换](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) | 非本机演示环境重复登录同一账号及后台范围时复用服务。初始登录校验账号绑定，续期走显式入口。切换先撤下窗口、关闭旧服务与库 | 租户和账号联合确定本地身份。更换后台时退出旧服务，使用独立账号目录，不能复用旧同步进度 |
 | [订阅和重连](../Demo/Demo/Features/Chat/Services/ChatService.swift) | `start` 只订阅一次。普通事件串行处理，授权过期可越过耗时事件。临时断线清空输入状态，重连先拉后发 | 原流存活时复用。若结束，适配器须在下次读取 `events` 时提供可在连接前订阅的新流。宿主在离线后调用 `reconnect()`。停止登录后丢弃旧回调，不向其他账号转投 |
 | [请求和确认](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) | 同一账号跨会话共用客户端 ID 空间。直接确认按完整请求比较，包含客户端时间、正文、可选回复关联与资源映射。服务端时间单列 | 保留原请求，正文规范化、服务器时间和厂商 ID 不得改写原请求。二进制载荷按字节比较。确认丢失时按原 ID 查询 |
 | [推送和重放](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift) | 合并按客户端 ID、会话内服务器 ID 和序号查重，校验发送者及方向。已存在的消息不覆盖正文。消息、未读和增量进度在同一事务提交 | 同一身份必须始终对应同一内容。未完成的发件按原请求核对，后续重放比较原始请求摘要，接入层须防止不同内容共用身份 |
@@ -67,7 +67,7 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 | `receipts` | 声明 | 有 | 描述送达和已读事件。服务收到事件就处理，不按该位过滤。回执可早于确认，页面在确认后才显示。本人已读上报与回执补拉分别按 `IMReceiptTransport`、`IMReceiptHistoryTransport` 是否实现判断 |
 | `localMedia` | 内置模拟端 | 有 | 仅 `MockIMProvider` 可直接读取本机资源。其他适配器即便声明此能力也会被移除 |
 | `mediaTransfer` | `IMMediaTransport` | 无 | 可注入独立的模拟媒体库验证上传、下载、过期、取消和恢复。进度按已完成资源数计。没有传输和共享目录时，本地文件发送失败，无本地资源的链接仍可提交 |
-| `authentication` | `IMAuthentication` | 无 | 替身验证登录、注销和过期退出。实现后登录必须提供凭证。`refreshCredential` 仍预留，不会自动续期，凭证不进入聊天主库或日志 |
+| `authentication` | `IMAuthentication` | 无 | 登录时提供凭证，宿主主动调用 `ChatAccountSession.refreshCredential()`。明确失效时退出，凭证不进入聊天主库或日志 |
 
 资源上传使用同账号稳定资源 ID，原件、缩略图和配对视频都要覆盖。远端 ID 不得使用本地路径。完整上传后才提交消息。下载写入指定临时文件并响应取消，失败不得推进增量游标。退出账号后取消网络操作，丢弃旧回调。
 
@@ -157,7 +157,47 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 
 模拟端按账号目录隔离，真实后台仍须校验会话权限、下载授权、身份绑定与内容保留策略。测试示例见 [ChatRemoteMediaTests](../Demo/DemoTests/ChatRemoteMediaTests.swift)。
 
+## P3-F 适配器接入与续期
+
+以下两种模拟适配器复用 [独立媒体库](../Demo/Demo/Features/Chat/Transport/MockRemoteMedia.swift)，只用于本地验证，默认 Demo 仍由 `MockIMProvider` 提供消息。真实接入需要另行确认 SDK 回调、服务鉴权、权限范围和数据保留。
+
+| 契约 | [MockVendorIM](../Demo/Demo/Features/Chat/Transport/MockVendorIM.swift) | [MockServerIM](../Demo/Demo/Features/Chat/Transport/MockServerIM.swift) |
+|---|---|---|
+| 身份及消息 | SDK 文本、二进制扩展，映射联系人与客户端 ID | 内存 JSON 报文，幂等键必须与客户端 ID 一致 |
+| 提交后超时 | 不承诺查询和幂等，按原 ID 从增量页核对 | 按账号和客户端 ID 查询，同内容重试返回原确认，内容冲突拒绝 |
+| 增量和历史 | 保留增量游标，隐藏服务端序号，无历史和回执协议 | 连续序号、历史分页、已读上报及独立回执游标 |
+| 账号与媒体 | 主动续期、撤权事件、媒体传输和指纹校验 | 同左 |
+
+### 在隔离目录验证
+
+以下示例在主线程运行。每次登录创建新的适配器，两个客户端可使用不同的 `clientRoot` 和同一个 `serverRoot`。模拟目录中的账号与联系人映射必须稳定，不能把未知发送者当作当前联系人。
+
+```swift
+let session = ChatAccountSession(root: clientRoot)
+let directory = try MockIMDirectory(
+    account: "demo", user: "user-01", peers: ["alex": "peer-07"]
+)
+let ticket = Data(UUID().uuidString.utf8)
+let adapter = try MockServerIM(root: serverRoot, directory: directory, credential: ticket)
+let environment = try await session.login(account: "demo", transport: adapter, credential: ticket)
+let service = try await environment.service.value
+try await session.refreshCredential()
+await session.logout()
+```
+
+替换为 `MockVendorIM` 可验证受限 SDK 路径。两种模拟端都按账号保存事件日志，不负责向另一真实用户的账号投递。用 `autoReply: true` 验证入站映射，用 `failNextSend` 注入一次故障。模拟票据仅演练凭证轮换，没有真实签发、服务端校时或定时刷新。
+
+### 续期及账号切换
+
+- 宿主根据到期时间或 SDK 提醒主动调用 `session.refreshCredential()`。同一次登录的并发续期只调用一次适配器，成功不重连、不清空任务。临时离线返回 `offline`，由宿主择机重试。
+- 只有本次登录明确不能继续时，续期才返回 `rejected`。撤权推送直接发出 `authorizationExpired`。两者均停止原服务并退出。普通发件被拒绝不等同于登录失效。
+- [IMAccountBinding](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) 的 `boundAccount` 须与登录账号相同，`storageScope` 须在服务、租户和远端账号之间保持唯一，禁止包含票据。两个模拟端使用各自固定的后台名和远端用户标识。接入同类服务的不同部署时须加入稳定部署标识。
+- 同账号未指定新适配器时复用当前登录。显式传入另一范围时先关闭旧窗口及账号库。相同范围的新凭证不会通过重复登录生效，须调用续期或退出后重新登录。
+- 核对 [ChatAdapterTests](../Demo/DemoTests/ChatAdapterTests.swift) 和 [ChatAccountTests](../Demo/DemoTests/ChatAccountTests.swift)。模拟端成功只证明本地契约成立，生产接入仍需测试真实凭证失效、跨用户投递、重复回调及提交后断网。
+
 ## 已验证的接入范围
+
+2026-12-21，[P3-F 最终验收](ChatDatabaseAndIMImplementation.md#p3-f6--完整宿主与接入验收)两轮聊天宿主各 477/477，含 IM 相关 71/71。两个新增账号方法及十个适配器方法按参数展开三轮 42/42。默认后台定向 UI 10/10、跨进程 UI 4/4。壁纸测试补充转场检查后独立 5/5 并通过全组复跑。
 
 2026-12-21，[P3-E 最终验收](ChatDatabaseAndIMImplementation.md#p3-e6--媒体回归与阶段验收)在 iPhone 14 模拟器首轮宿主 464/465，录音启动超时项独立复测 3/3，同一构建全组重跑 465/465，含 IM 相关 59/59。独立模拟媒体专项按参数展开三轮 33/33。默认模拟后台定向 UI 16/16，跨进程 UI 4/4。关闭实况预览时的线程优先级警告在单独复测时也出现。
 
