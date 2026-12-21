@@ -23,6 +23,7 @@ actor ChatService {
     enum SyncState: Sendable { case idle, syncing, failed, stopped }
     private(set) var syncState: SyncState = .idle
     private var started = false
+    private var reconnecting: Task<Void, Error>?
     nonisolated let transfers = ChatMediaTransfers()
     nonisolated var capabilities: IMCapabilities { provider.availableCapabilities }
     enum Connection: Sendable { case offline, connecting, online, expired, stopped }
@@ -101,10 +102,9 @@ actor ChatService {
         if listener != nil { connection = .online }
     }
 
-    func start(reclaimMedia: Bool = false) async throws {
-        try requireSession()
-        guard !started else { return }
-        started = true
+    /// 只在旧流已经结束时重新取流，保留模拟端跨断线存活的订阅。
+    private func subscribeIfNeeded() {
+        guard listener == nil else { return }
         let current = epoch
         let stream = provider.events
         // 普通事件保持到达顺序。授权过期不能排在慢下载或历史补拉之后，否则旧账号仍可能提交。
@@ -127,7 +127,15 @@ actor ChatService {
                 input.yield(event)
             }
         }
+    }
+
+    func start(reclaimMedia: Bool = false) async throws {
+        try requireSession()
+        guard !started else { return }
+        started = true
+        let current = epoch
         do {
+            subscribeIfNeeded()
             try await connect()
             try await synchronize()
             try requireSession()
@@ -163,6 +171,7 @@ actor ChatService {
         eventWorker?.cancel()
         eventWorker = nil
         syncState = .stopped
+        reconnecting?.cancel()
         syncing?.cancel()
         // 注销时通知适配器取消在途发送。忽略取消的旧回调仍由会话标识拦截，待确认任务留给下次登录核对。
         draining?.cancel()
@@ -199,8 +208,7 @@ actor ChatService {
                 let needsRecovery = connection == .offline
                 connection = .online
                 guard needsRecovery else { return }
-                try await synchronize()
-                try await drain()
+                try await restoreConnection(connectProvider: false)
             case .syncRequired: try await synchronize()
             case .authorizationExpired:
                 connection = .expired
@@ -245,9 +253,27 @@ actor ChatService {
 
     /// 显式处理从断线到重连的状态，先同步已确认的消息，再重放仍在等待的任务。
     func reconnect() async throws {
-        try await connect()
-        try await synchronize()
-        try await drain()
+        try await restoreConnection(connectProvider: true)
+    }
+
+    /// 网络恢复事件与手动重连可能同时到达，两者共用一次补拉和发件队列恢复。
+    private func restoreConnection(connectProvider: Bool) async throws {
+        try requireSession()
+        if let reconnecting { return try await reconnecting.value }
+        let task = Task {
+            defer { reconnecting = nil }
+            try requireSession()
+            if connectProvider {
+                subscribeIfNeeded()
+                try await connect()
+            }
+            try await synchronize()
+            try requireSession()
+            try await drain()
+            try requireSession()
+        }
+        reconnecting = task
+        try await task.value
     }
 
     /// 同一账号只运行一条增量拉取链。并发触发时再查一次尾页，重连方等待补拉结束才恢复发送。

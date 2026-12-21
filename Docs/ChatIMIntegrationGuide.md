@@ -41,7 +41,7 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 | 边界 | 现有行为 | 适配器必须保证 |
 |---|---|---|
 | [登录和切换](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) | 非本机演示环境重复登录同一账号时复用服务，传入的新凭证和适配器不会替换旧实例。切换先撤下窗口、关闭旧服务与库 | 租户和账号联合确定本地身份。更换后台时退出旧服务，使用独立账号目录，不能复用旧同步进度 |
-| [订阅和重连](../Demo/Demo/Features/Chat/Services/ChatService.swift) | `start` 只订阅一次。普通事件串行处理，授权过期可越过耗时事件。临时断线清空输入状态，重连先拉后发 | 临时 `disconnect` 后原事件流仍须可用。重连不会重新获取 `events`。停止登录后丢弃旧回调，不向其他账号转投 |
+| [订阅和重连](../Demo/Demo/Features/Chat/Services/ChatService.swift) | `start` 只订阅一次。普通事件串行处理，授权过期可越过耗时事件。临时断线清空输入状态，重连先拉后发 | 原流存活时复用。若结束，适配器须在下次读取 `events` 时提供可在连接前订阅的新流。宿主在离线后调用 `reconnect()`。停止登录后丢弃旧回调，不向其他账号转投 |
 | [请求和确认](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) | 同一账号跨会话共用客户端 ID 空间。直接确认按完整请求比较，包含客户端时间、正文、可选回复关联与资源映射。服务端时间单列 | 保留原请求，正文规范化、服务器时间和厂商 ID 不得改写原请求。二进制载荷按字节比较。确认丢失时按原 ID 查询 |
 | [推送和重放](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift) | 合并按客户端 ID、会话内服务器 ID 和序号查重，校验发送者及方向。已存在的消息不覆盖正文。消息、未读和增量进度在同一事务提交 | 同一身份必须始终对应同一内容。未完成的发件按原请求核对，后续重放比较原始请求摘要，接入层须防止不同内容共用身份 |
 | [正文和资源](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift) | 当前自定义正文只解码 `demo.attachment` 版本 1，支持媒体组、链接、文件和音频。资源引用为账号内标识 | 不透传未定义的自定义类型、沙盒路径或仅对服务端有效的本地化键。未知版本可能阻塞整页，先定义兼容或拒绝策略 |

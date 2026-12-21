@@ -72,6 +72,7 @@ struct IMBatch: Sendable {
 /// 一个账号只有一个事件消费者。适配器负责将厂商回调或 WebSocket 数据包转为业务事件。
 protocol IMProvider: Sendable {
     var capabilities: IMCapabilities { get }
+    /// 连接中断可保留原流。流已结束时，下次读取必须提供可在建连前订阅的新流。
     var events: AsyncStream<IMEvent> { get }
     func connect() async throws
     func disconnect() async
