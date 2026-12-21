@@ -76,7 +76,7 @@ final class TrailPlaceController: LocalizedQuickLayoutHostingController, QLPrevi
     }
 
     override var body: Layout {
-        GeometryReader { [self] viewport in
+        GeometryReader { viewport in
             pageLayout(in: viewport)
         }
         .safeAreaPadding(0)

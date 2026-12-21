@@ -24,11 +24,12 @@ public struct GeometryReader: @MainActor Layout {
     private let layout: GeometryReaderLayout
 
     /// 内容闭包在每次测量中执行一次；应返回布局声明，不执行视图挂载或业务副作用。
+    /// 可直接访问实例成员，省略 `self.` 时仍会强引用实例。
     public init(
         _fileID: StaticString = #fileID,
         _line: UInt = #line,
         _column: UInt = #column,
-        @FastArrayBuilder<Element> content: @escaping (GeometryProxy) -> [Element]
+        @_implicitSelfCapture @FastArrayBuilder<Element> content: @escaping (GeometryProxy) -> [Element]
     ) {
         layout = GeometryReaderLayout(file: String(describing: _fileID), line: _line,
                                       column: _column, content: content)

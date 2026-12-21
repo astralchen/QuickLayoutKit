@@ -7,6 +7,30 @@ import QuickLayoutKit
 @MainActor
 @Suite(.serialized)
 struct LayoutClosureLifetimeTests {
+    @Test func geometryReaderPagesReleaseAfterLayout() throws {
+        func checkRelease(_ makePage: () -> UIViewController) {
+            weak var owner: UIViewController?
+            let name = autoreleasepool {
+                let page = makePage()
+                owner = page
+                page.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+                page.view.setNeedsLayout()
+                page.view.layoutIfNeeded()
+                #expect(!page.view.subviews.isEmpty)
+                return String(describing: type(of: page))
+            }
+            #expect(owner == nil, "\(name) should release after layout")
+        }
+
+        checkRelease { BoardingPassViewController() }
+        let photo = try #require(JournalPhoto.collection.first)
+        checkRelease { TrailPlaceController(photo: photo) }
+        if #available(iOS 26.0, *) {
+            checkRelease { LiquidGlassAlbumController() }
+        }
+        checkRelease { VideoDetailViewController(video: VideoItem.titles[0], library: VideoLibraryStore(defaults: nil)) }
+    }
+
     @Test func composerContainersOutliveOwnerWithoutRetainingIt() throws {
         guard #available(iOS 26.0, *) else { return }
         weak var owner: ComposerView?

@@ -71,7 +71,7 @@ final class LiquidGlassAlbumController: LocalizedQuickLayoutHostingController {
     }
 
     override var body: Layout {
-        GeometryReader { [self] viewport in
+        GeometryReader { viewport in
             switch layout(in: viewport) {
             case let .stacked(area):
                 stackedPage(in: area.size)
@@ -88,14 +88,14 @@ final class LiquidGlassAlbumController: LocalizedQuickLayoutHostingController {
             case .divided:
                 // overlay 样式按活动分隔带放置两个区域，内部只测量分配给自己的空间。
                 ArrangementView {
-                    GeometryReader { [self] pane in
+                    GeometryReader { pane in
                         photograph(width: max(0, pane.size.width - 24), height: max(0, pane.size.height - 24))
                             .padding(12)
                     }
                     .overlayArrangementEdge(HorizontalEdge.leading)
                     .overlayArrangementEdge(VerticalEdge.top)
                 } secondary: {
-                    GeometryReader { [self] pane in contactSheet(in: pane.size) }
+                    GeometryReader { pane in contactSheet(in: pane.size) }
                 }
                 .arrangementViewStyle(.overlay)
             }

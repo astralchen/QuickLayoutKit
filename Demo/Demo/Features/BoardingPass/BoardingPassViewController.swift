@@ -50,7 +50,7 @@ final class BoardingPassViewController: LocalizedQuickLayoutHostingController {
     }
 
     override var body: Layout {
-        GeometryReader { [self] proxy in
+        GeometryReader { proxy in
             var divisions: [CGRect] {
                 #if compiler(>=6.4)
                 if #available(iOS 27.1, *) {

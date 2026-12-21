@@ -229,7 +229,7 @@ final class VideoDetailViewController: LocalizedQuickLayoutHostingController, Ap
     }
 
     override var body: Layout {
-        GeometryReader { [self] proxy in
+        GeometryReader { proxy in
             let layout = VideoPlayerLayoutMode.resolve(in: proxy)
             VStack(spacing: layout.spacing) {
                 playerHost.resizable().frame(height: layout.playerHeight)

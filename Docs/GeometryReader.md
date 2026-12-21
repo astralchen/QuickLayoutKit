@@ -11,6 +11,24 @@ GeometryReader { proxy in
 .frame(height: 160)
 ```
 
+## 闭包与对象释放
+
+在类的 `body` 中可以省略 `self.`。访问实例成员时，Reader 的内容闭包默认强引用实例。
+普通计算属性每次生成临时布局，测量后的节点不保存 Reader 的内容闭包。
+
+如果实例把 Reader 存为属性，或者把它放在自己持有的 `QuickLayoutScrollView` 里，
+闭包再强引用该实例就会形成循环。滚动视图会保存内容元素，直到下一次替换内容。
+子视图身份固定时可以只捕获子视图。需要读取实例的最新状态时，使用 `[weak self]` 和 `if let self`。
+
+```swift
+ScrollView(scrollView) {
+    GeometryReader { [card] proxy in
+        card.resizable().frame(width: proxy.size.width / 2, height: 80)
+    }
+    .frame(height: 160)
+}
+```
+
 ## 布局约定
 
 - 有限的父建议成为 Reader 自身尺寸，子内容不影响其所需尺寸。
