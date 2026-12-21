@@ -36,6 +36,19 @@
 
 **此前记录**　[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。H3 [同版本主清单](ChatRegressionP2H3Results.md) 首轮 95/101，复测后各项末次 101/101，原生金额对照单列。H5 三轮百万行性能达标。H6 已完成启动复核、转场修复、仓储整理和专项文档，最终宿主 423/423，定向 UI 9/9，跨进程及金额菜单 5/5。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
 
+## P3-A · IM 接入前审查
+
+2026-12-21，以 `8ea9332` 为起点。按接口、能力、错误三个阶段推进。只修改隔离测试和中文文档。默认账号继续使用本机数据库与 `MockIMProvider`，保留第三方和自建后台的注入入口。接入约束与实测范围分别记录在[接入指南](ChatIMIntegrationGuide.md)和本节。
+
+使用 Xcode 27.3（27C47）、专用 iPhone 14 模拟器（iOS 26.5）、Debug arm64。独立构建目录，按现有依赖锁编译，每次改测试后重新 `build-for-testing`。使用 [回归脚本](../Scripts/test-chat-regression.py) 核对结果包中的设备、方法集合、跳过、运行时警告及各 UI 方法的数据库入口标记。宿主按方法计数，参数行和跨阶段重跑不累加。历史 H7 的[固定隔离清单](../Scripts/chat-isolated-tests.txt)保持不变，新增方法由 `core` 和 `host` 自动发现。
+
+### P3-A1 · 接口契约
+
+- 从 `ChatAccountSession.login` 追到 `ChatEnvironment`、`ChatService`、`ChatMessageRepository` 和独立模拟日志。核对登录复用、事件流生命周期、直接确认、重放、资源映射及两类分页。[接入边界](ChatIMIntegrationGuide.md#p3-a1-接口审查)区分调用方义务和现有校验。
+- 新增 `mockResumesAcrossConversations()`，交错两段会话，验证离线查询、重连查重、冲突拒绝、跨会话增量与单会话历史。使用内存模拟日志，关闭自动回复和等待，不访问网络。
+
+**验证**　宿主测试包 SHA-256 前 12 位 `7924ea73ae27`。首次 `--profile core` **42/42**，含接口相关 24 项。定向 UI **2/2**，`testCreateSendSearchAndReopen` 和 `testDraftSurvivesBackAndRelaunchThenSendingClearsIt` 均通过。0 失败、跳过、遗漏或运行时警告，两项均有数据库入口标记。回归脚本自测 19/19。保留原有 `SidebarPresentationTests.swift:213` 捕获变量编译警告。
+
 ## P3-G 待审查事项
 
 到 P3-G 再评估聊天模块是否值得拆成独立 Swift Package。届时梳理数据库、传输、业务模型和 UI 对 Demo、QuickLayoutKit、GRDB、资源及平台版本的依赖，列出实际可复用的调用方、对外接口及迁移和维护成本。结合复用收益记录拆分、局部拆分或维持现状的依据，再决定是否实施。当前阶段保留 Demo 内的模块结构与依赖边界。

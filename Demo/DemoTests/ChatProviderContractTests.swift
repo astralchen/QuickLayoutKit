@@ -133,6 +133,42 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 两个会话交错发送。重连后仍能用原游标续拉，重复提交和冲突请求都不应新增日志。
+    @Test func mockResumesAcrossConversations() async throws {
+        let provider = try MockIMProvider(autoReply: false, delay: { _ in })
+        await provider.connect()
+        let first = IMSendRequest(conversation: "a", sender: "me", clientID: "one", body: .text("甲"), time: 1)
+        let accepted = try await provider.send(first)
+        let other = try await provider.send(.init(conversation: "b", sender: "me", clientID: "two",
+                                                  body: .text("乙"), time: 2))
+        let page = try await provider.changes(after: nil, limit: 2)
+        #expect(page.messages == [accepted, other])
+        #expect(accepted.sequence == 1)
+        #expect(other.sequence == 1)
+        let checkpoint = try #require(page.cursor)
+        await provider.disconnect()
+        await #expect(throws: IMFailure.offline) { try await provider.lookup(clientID: first.clientID) }
+        await provider.connect()
+        #expect(try await provider.lookup(clientID: first.clientID) == accepted)
+        #expect(try await provider.send(first) == accepted)
+        let conflict = IMSendRequest(conversation: "b", sender: "me", clientID: first.clientID,
+                                     body: first.body, time: first.time)
+        await #expect(throws: IMFailure.identityConflict) { try await provider.send(conflict) }
+
+        let last = try await provider.send(.init(conversation: "a", sender: "me", clientID: "three",
+                                                 body: .text("丙"), time: 3))
+        #expect(last.sequence == 2)
+        let delta = try await provider.changes(after: checkpoint, limit: 2)
+        #expect(delta.messages == [last])
+        let latest = try await provider.history(conversation: "a", before: nil, limit: 1)
+        #expect(latest.messages == [last])
+        let before = try #require(latest.cursor)
+        let older = try await provider.history(conversation: "a", before: before, limit: 2)
+        #expect(older.messages == [accepted])
+        #expect(older.cursor == nil)
+        await provider.disconnect()
+    }
+
     /// 原件已上传、缩略图未完成时分别重连、删除和重开。恢复只补缺失资源，旧回调不能提交。
     @Test(arguments: ["reconnect", "delete", "restart", "cancel"])
     func interruptedAttachment(action: String) async throws {
