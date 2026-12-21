@@ -22,13 +22,15 @@ extension ChatMessageRepository {
         }
     }
 
-    func retryIdentity(_ localID: Int, in conversation: String) async throws -> String {
+    func retryIdentity(_ localID: Int, in conversation: String) async throws -> String? {
         try await database.pool.read { db in
-            guard let id = try String.fetchOne(db, sql: """
-                SELECT message_id FROM message WHERE local_id=? AND conversation_id=?
-                AND is_deleted=0 AND direction=1 AND send_status=3
+            guard let row = try Row.fetchOne(db, sql: """
+                SELECT message_id,send_status FROM message WHERE local_id=? AND conversation_id=?
+                AND is_deleted=0 AND direction=1
                 """, arguments: [localID, conversation]) else { throw IMFailure.invalidContent }
-            return id
+            // 菜单展示后可能已收到确认，过期的点击不应再次发送或提示失败。
+            guard row["send_status"] as Int == 3 else { return nil }
+            return row["message_id"]
         }
     }
 

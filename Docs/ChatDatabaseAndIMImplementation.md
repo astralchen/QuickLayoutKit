@@ -2,6 +2,8 @@
 
 分支 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
+**P3-B（2026-12-21）**　[发送、确认与重试](#p3-b--消息发送确认与重试)六个阶段完成。保留本机 v5 库与模拟后台。最终聊天宿主 **439/439**，其中 IM 相关 **33/33**，定向和跨进程 UI **13/13**。B5 首轮提示失败已修复并复测。[当前接入规则](ChatIMIntegrationGuide.md#p3-b-发送与恢复规则)覆盖 P3-A 审查时的发送行为。
+
 **P3-A（2026-12-21）**　[接口、能力与错误模型审查](#p3-a--im-接入前审查)完成。[接入指南](ChatIMIntegrationGuide.md)补充八项能力及错误处理边界。iPhone 14 模拟器最终聊天宿主 **432/432**，含契约 **26/26**，三个阶段定向 UI 共 **8/8**。只改测试和文档。下一步建议优先核对 P3-B 发送确认与重试安全。
 
 **H17 合并后验收（2026-12-21）**　[同步主分支](#h17--同步主分支)后保留本地数据库、模拟后台和 H16 依赖版本。[稳定性专项](#h17-d--合并后交互稳定性专项)记录了金额换算波动。[完整验收](#h17-e--完整模拟器验收)宿主 **429/429**，[UI](ChatRegressionP2H17Results.md) 首轮 **101/102**，同机补测后 **102/102**。Release 核心 **24/24**。保留 RTL 键盘首轮失败、实况线程警告和动画通知等待，未合并到 main。
@@ -80,6 +82,30 @@
 - 新增真实窗口宿主测试 `retryNoticePreservesDraft`，在模拟器上分别注入结果未知、身份冲突和明确拒绝，检查实际提示、正在编辑的草稿、消息身份与请求次数。
 
 **验证**　`--profile core` 首轮 **49/50**，明确拒绝重试未显示提示。先前使用时间线异步快照判断失败，可能仍在发送中。改用服务返回的失败结果并核对页面仍包含该消息。测试退出时同步按账号退出顺序停止订阅并等待草稿任务，处理首轮日志的两次 SQLite 空连接警告。重新构建后 **50/50**，三组提示通过，未再出现该日志。`testFailureMenuRetriesSameMessage` 和 `testFormattedTextMenuAndSending` 首次 UI **2/2**，数据库标记完整。复测无失败、跳过、遗漏或运行时警告。
+
+### P3-B6 · 完整宿主与发送相关交互验收
+
+- 基于 `f011346` 复核重试入口。若菜单展开后已收到确认，旧点击静默失效。仍校验会话、可见性和发件方向。新增 `lateRetryAfterConfirmationDoesNothing`。查询替身补测先返回错误身份，再查空，最后返回匹配确认，确保冲突期间不重发。重叠重试测试增加超时释放，避免回归时阻塞测试进程。
+- [接入指南](ChatIMIntegrationGuide.md#p3-b-发送与恢复规则)更新失败状态、查询结果与重启决策。默认使用独立模拟日志，真实服务仍需自行验证持久性、查询一致性与幂等范围。
+
+**最终构建**　应用调试库、宿主测试及测试清单 SHA-256 前 12 位分别为 `dbc40869c18f`、`b6d64d621b90`、`78c6af6406c3`。两台专用 iPhone 14 模拟器使用相同构建，分别核对设备和结果包。
+
+- `QLK-H-Chat14` 运行 `--profile host --isolate-paste`，首轮 **439/439**（Swift Testing 438、XCTest 1），含账号 5、服务 10、适配器 15、传输 3，共 **33/33**。B5 三组真实窗口提示再次通过，未再出现空连接警告。回归脚本自测 **19/19**。
+- 同机通过 `test-without-building` 选择 `DemoUITests/ChatDatabaseUITests` 内三个独立方法，首轮 **3/3**。各方法使用随机测试账号和明确的数据库启动参数，独立于常规 UI 清单。覆盖 `testAccountRoundTripAcrossProcesses`、`testInterruptedSendRecoversOnceAcrossRelaunches` 和 `testTextMessagePersistsAcrossProcessRestart`。无运行时警告或动画通知等待。
+
+- `QLK-H3-Media14` 使用同一测试包运行以下十项，首轮 **10/10**。每项均有数据库入口标记，0 失败、跳过、遗漏、动画通知等待或运行时警告。
+
+| UI 测试类 | 方法 | 首轮 |
+|---|---|---:|
+| `ConversationNavigationUITests` | `testCreateSendSearchAndReopen`、`testManageConversationAndConfirmDeletion` | 2/2 |
+| `ChatDraftUITests` | `testDraftSurvivesBackAndRelaunchThenSendingClearsIt`、`testMixedMediaDraftRestoresAfterRelaunchAndCanPreviewAndSend` | 2/2 |
+| `ChatAudioCardUITests` | `testInterleavedTextAndAttachmentsSendInEditorOrder`、`testLinkCardAndTextSendAsSeparateMessages` | 2/2 |
+| `ChatMessageMenuUITests` | `testFailureMenuRetriesSameMessage`、`testTextCopyDeleteCancelAndSelection` | 2/2 |
+| `ChatKeyboardUITests` | `testHistoryPaginationChineseWithRetry`、`testFormattedTextMenuAndSending` | 2/2 |
+
+**复跑与范围**　在项目根目录运行 `python3 -B Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --isolate-paste --profile host --output "$OUT/host"`。复跑表中 UI 时将 `--profile host` 换为逐项 `--test 类名/方法名` 并使用新的输出目录。跨进程测试在专用模拟器使用同一 `xctestrun`，串行执行 `test-without-building`，每项显式指定 `-only-testing:DemoUITests/ChatDatabaseUITests/方法名`。本次只在专用模拟器使用测试剪贴板样例。已恢复两台专用模拟器关机。
+
+**结论**　最终版完整聊天宿主 **439/439**，发送相关 UI 共 **13/13**。三份依赖锁和原文案未变。B5 首轮问题按上述记录保留，最终日志未发现相同 SQLite 警告。未重跑全部 102 项 UI、iPad、真机、Release 或性能专项。H17 金额换算、RTL 键盘和 Live Photo 系统解码警告继续单列。未接入外部 IM、未合并到 main、未推送。建议 P3-C 优先验证事件流中断、重连增量、游标失效和乱序补页。
 
 ## P3-A · IM 接入前审查
 

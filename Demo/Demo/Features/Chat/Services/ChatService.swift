@@ -398,7 +398,8 @@ actor ChatService {
     /// 先在原会话内核对消息归属，查询期间若发生注销，下面的重试流程仍会检查会话。
     func retry(_ localID: Int, in conversation: String) async throws {
         try requireSession()
-        let id = try await repository.retryIdentity(localID, in: conversation)
+        guard let id = try await repository.retryIdentity(localID, in: conversation),
+              !retrying.contains(id) else { return }
         try await retry(id)
         try requireSession()
         // 队列排空只表示这一轮处理完毕，详情页仍需区分该消息是已确认、离线排队还是失败。

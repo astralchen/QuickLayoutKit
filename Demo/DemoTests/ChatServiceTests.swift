@@ -5,6 +5,28 @@ import Testing
 
 /// 所有测试独占账号目录，模拟服务的日志与客户端数据库分别创建。
 struct ChatServiceTests {
+    /// 菜单打开后确认先到。旧点击应静默失效，仍须拒绝把同一行号交给其他会话。
+    @Test func lateRetryAfterConfirmationDoesNothing() async throws {
+        try await run { db in
+            let mock = try MockIMProvider(autoReply: false, delay: { _ in })
+            let service = ChatService(database: db, provider: mock)
+            try await service.start()
+            let repo = service.repository
+            try await repo.enqueue([.text("迟到的确认")], to: "a")
+            let attempt = try #require(try await repo.claimNextSend(requiresUpload: false))
+            try await repo.finishSend(attempt, as: .unknown, issue: .unknownResult)
+            let id = try #require(try await repo.page("a").messages.first?.id)
+            let ack = try await mock.send(attempt.request)
+            try await repo.merge([ack])
+            try await service.retry(id, in: "a")
+            await #expect(throws: IMFailure.invalidContent) { try await service.retry(id, in: "b") }
+            let batch = try await mock.changes(after: nil, limit: 10)
+            #expect(batch.messages == [ack])
+            try await db.verifyRecoveryIntegrity()
+            await service.stop()
+        }
+    }
+
     /// 补拉携带相同身份和不同正文时，整页回滚。真实确认和重复确认仍只能完成同一个任务。
     @Test func confirmationMustMatchStoredRequest() async throws {
         try await run { db in

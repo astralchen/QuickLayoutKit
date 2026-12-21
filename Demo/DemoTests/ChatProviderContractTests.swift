@@ -250,6 +250,13 @@ struct ChatProviderContractTests {
         let retry = Task { try await service.retry(id) }
         for _ in 0..<200 where await !provider.hasPaused { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await provider.hasPaused)
+        // 并发保护若失效，定时释放后台，避免回归测试永久等待。
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            Issue.record("重叠重试没有及时返回")
+            await provider.releaseSend()
+        }
+        defer { timeout.cancel() }
         try await service.retry(id)
         await provider.releaseSend()
         try await retry.value
@@ -292,6 +299,13 @@ struct ChatProviderContractTests {
             SELECT json_extract(payload_json,'$.lookup') FROM pending_job WHERE job_type=1
             """) }
         #expect(missing == "missing")
+        // 查询返回他人的请求后，即使再查为空也不能覆盖冲突。原确认仍可收敛。
+        let wrong = IMSendRequest(conversation: "a", sender: "me", clientID: "other", body: .text("其他"), time: 1)
+        await provider.configureLookup(value: .init(request: wrong, serverID: "s", sequence: nil, time: 1))
+        await #expect(throws: IMFailure.identityConflict) { try await service.retry(id) }
+        await provider.configureLookup()
+        await #expect(throws: IMFailure.identityConflict) { try await service.retry(id) }
+        #expect(await provider.requests == requests)
         let ack = IMEnvelope(request: original, serverID: "s", sequence: nil, time: 1)
         await provider.configureLookup(value: ack)
         try await service.retry(id)
