@@ -35,6 +35,7 @@ extension ChatMessageRepository {
                 SELECT s.conversation_id FROM conversation_sync_state s
                 WHERE EXISTS (SELECT 1 FROM message m
                               WHERE m.conversation_id=s.conversation_id AND m.seq>s.last_contiguous_seq)
+                ORDER BY s.conversation_id
                 """)
         }
     }

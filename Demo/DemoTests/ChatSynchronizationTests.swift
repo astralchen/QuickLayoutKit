@@ -18,8 +18,30 @@ private final class EventSource: @unchecked Sendable {
 }
 
 /// 每次补拉只消耗一条预定响应。未设置响应时返回当前游标的空尾页。
-private actor SyncProvider: IMProvider {
-    nonisolated let capabilities: IMCapabilities = []
+private actor SyncProvider: IMProvider, IMHistoryTransport {
+    nonisolated let capabilities: IMCapabilities
+
+    init(sequenced: Bool = false) {
+        capabilities = sequenced ? [.continuousSequence] : []
+    }
+
+    private var historyPages: [String: [IMBatch]] = [:]
+    private(set) var repairs: [String] = []
+
+    func prepareHistory(_ conversation: String, _ pages: IMBatch...) {
+        historyPages[conversation] = pages
+    }
+
+    func history(conversation: String, before cursor: String?, limit: Int) -> IMBatch {
+        repairs.append(conversation)
+        guard var pending = historyPages[conversation], !pending.isEmpty else {
+            return .init(messages: [], cursor: nil)
+        }
+        let page = pending.removeFirst()
+        historyPages[conversation] = pending
+        return page
+    }
+
     nonisolated let source = EventSource()
     nonisolated var events: AsyncStream<IMEvent> { source.subscribe() }
     nonisolated var output: AsyncStream<IMEvent>.Continuation { source.current }
@@ -52,12 +74,12 @@ private actor SyncProvider: IMProvider {
 }
 
 struct ChatSynchronizationTests {
-    private func withService(_ body: (ChatService, SyncProvider) async throws -> Void) async throws {
+    private func withService(sequenced: Bool = false, _ body: (ChatService, SyncProvider) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try ChatDatabase(account: "me", root: root)
         defer { try? db.pool.close() }
-        let provider = SyncProvider()
+        let provider = SyncProvider(sequenced: sequenced)
         let service = ChatService(database: db, provider: provider)
         do {
             try await service.start()
@@ -191,6 +213,36 @@ struct ChatSynchronizationTests {
             await #expect(throws: IMFailure.identityConflict) { try await service.synchronize() }
             #expect(try await service.repository.messageCursor() == "valid")
             #expect(try await service.repository.page("a").messages.count == 1)
+        }
+    }
+
+    @Test func historyFailureDoesNotStarveOtherConversations() async throws {
+        try await withService(sequenced: true) { service, provider async throws in
+            let repo = service.repository
+            await provider.enqueue(.success(.init(messages: [item(3), item(2, in: "b"), item(1), item(3)], cursor: "global")))
+            await provider.prepareHistory("a", .init(messages: [item(2), item(4, in: "b")], cursor: nil))
+            await provider.prepareHistory("b", .init(messages: [item(2, in: "b"), item(1, in: "b")], cursor: nil))
+            await #expect(throws: IMFailure.identityConflict) { try await service.synchronize() }
+            #expect(await provider.repairs == ["a", "b"])
+            #expect(try await repo.incompleteSequences() == ["a"])
+            #expect(try await repo.messageCursor() == "global")
+            #expect(try await repo.page("a").messages.count == 2)
+            #expect(try await repo.page("b").messages.count == 2)
+
+            await provider.prepareHistory("a", .init(messages: [item(3)], cursor: "older"),
+                                          .init(messages: [item(2)], cursor: "older"))
+            await #expect(throws: IMFailure.invalidContent) { try await service.synchronize() }
+            #expect(try await repo.incompleteSequences() == ["a"])
+            await provider.prepareHistory("a", .init(messages: [item(3), item(2), item(2), item(1)], cursor: nil))
+            try await service.synchronize()
+            #expect(try await repo.incompleteSequences().isEmpty)
+            #expect(try await repo.messageCursor() == "global")
+            let page = try await repo.page("a")
+            #expect(page.messages.map(\.content) == [.userText("消息1"), .userText("消息2"), .userText("消息3")])
+            try await repo.database.pool.read { db throws in
+                #expect(try Int.fetchAll(db, sql: "SELECT unread_count FROM conversation ORDER BY conversation_id") == [3, 2])
+                #expect(try Int.fetchAll(db, sql: "SELECT last_contiguous_seq FROM conversation_sync_state ORDER BY conversation_id") == [3, 2])
+            }
         }
     }
 

@@ -337,24 +337,38 @@ actor ChatService {
             cursor = next
         }
         guard continuous, let history = provider as? any IMHistoryTransport else { return }
+        var firstFailure: (any Error)?
         for id in try await repository.incompleteSequences() {
-            try await repair(id, using: history)
+            do {
+                try await repair(id, using: history)
+            } catch {
+                // 单个会话的坏页不能阻塞其他会话。退出、取消或离线时则停止发起请求。
+                try requireSession()
+                if error is CancellationError || error as? IMFailure == .offline { throw error }
+                if firstFailure == nil { firstFailure = error }
+            }
         }
+        if let firstFailure { throw firstFailure }
     }
 
     /// 历史页允许与增量重叠。缺口未补齐就保留水位，下一次同步继续检查。
     private func repair(_ conversation: String, using history: any IMHistoryTransport) async throws {
         var cursor: String?
         var seen = Set<String>()
+        let limit = 100
         repeat {
             try requireSession()
-            let page = try await history.history(conversation: conversation, before: cursor, limit: 100)
+            let page = try await history.history(conversation: conversation, before: cursor, limit: limit)
             try requireSession()
-            guard !page.messages.isEmpty else { return }
+            guard page.messages.count <= limit else { throw IMFailure.invalidContent }
+            if page.messages.isEmpty {
+                guard page.cursor == nil else { throw IMFailure.invalidContent }
+                return
+            }
             guard page.messages.allSatisfy({ $0.request.conversation == conversation }) else {
                 throw IMFailure.identityConflict
             }
-            if let next = page.cursor, !seen.insert(next).inserted { throw IMFailure.invalidContent }
+            if let next = page.cursor, next.isEmpty || !seen.insert(next).inserted { throw IMFailure.invalidContent }
             guard try await commitReceived(page.messages) else { return }
             cursor = page.cursor
         } while cursor != nil
