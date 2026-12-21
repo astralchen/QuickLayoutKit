@@ -6,14 +6,16 @@ import Testing
 /// 仅有发送和补拉能力的替代实现，用于检查业务层是否隐式依赖模拟服务的专有能力。
 private actor LimitedProvider: IMProvider {
     nonisolated let capabilities: IMCapabilities
+    private let sendError: any Error
     private(set) var lookups = 0
     nonisolated let events: AsyncStream<IMEvent>
     nonisolated let output: AsyncStream<IMEvent>.Continuation
     private(set) var requests: [IMSendRequest] = []
     private var available = false
 
-    init(capabilities: IMCapabilities = []) {
+    init(capabilities: IMCapabilities = [], sendError: any Error = IMFailure.unknownResult) {
         self.capabilities = capabilities
+        self.sendError = sendError
         (events, output) = AsyncStream.makeStream(of: IMEvent.self)
     }
 
@@ -21,7 +23,7 @@ private actor LimitedProvider: IMProvider {
     func disconnect() { output.finish() }
     func send(_ request: IMSendRequest) throws -> IMEnvelope {
         requests.append(request)
-        throw IMFailure.unknownResult
+        throw sendError
     }
 
     func lookup(clientID: String) throws -> IMEnvelope? {
@@ -133,6 +135,48 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 仅考察消息提交阶段。查询返回空时，无法判断是否已提交的错误必须保留尝试令牌。
+    /// 空参数代表适配器未归类的超时，不能据此假定后台未收到请求。
+    @Test(arguments: [.offline, .rejected, .unknownResult, .identityConflict,
+                      .unsupported, .invalidContent, nil] as [IMFailure?])
+    func sendFailureDisposition(failure: IMFailure?) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let error: any Error = if let failure { failure } else { URLError(.timedOut) }
+        let provider = LimitedProvider(capabilities: [.lookup], sendError: error)
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        let ids = try await service.repository.enqueue([.text("核对发送结果")], to: "a", lastClientID: "one")
+        let id = try #require(ids.first)
+        try await service.drain()
+        let uncertain = failure != .offline && failure != .rejected
+        #expect(await provider.lookups == (uncertain ? 1 : 0))
+        let page = try await service.repository.page("a")
+        #expect(page.messages.count == 1)
+        #expect(page.messages.first?.deliveryState == (failure == .offline ? .sending : .failed))
+        try await db.pool.read { db throws in
+            let row = try Row.fetchOne(db, sql: """
+                SELECT j.status, j.attempt_id, m.send_status FROM pending_job j
+                JOIN message m ON m.message_id=j.ref_id WHERE j.job_type=1 AND j.ref_id=?
+                """, arguments: [id])
+            let job = try #require(row)
+            let token: String? = job["attempt_id"]
+            #expect((token != nil) == uncertain)
+            let expected = failure == .offline ? 0 : 3
+            #expect(job["status"] as Int == expected)
+            #expect(job["send_status"] as Int == expected)
+        }
+        if uncertain {
+            // 只有查询能力、没有幂等保证，补拉也未找到确认，手动重试不能生成第二份请求。
+            await #expect(throws: IMFailure.unknownResult) { try await service.retry(id) }
+        }
+        let requests = await provider.requests
+        #expect(requests.map(\.clientID) == ["one"])
+        await service.stop()
+    }
+
     /// 只有声明位、没有可调用协议时，不允许发送本地文件。无本地资源的链接仍可继续提交。
     @Test func optionalCapabilitiesRequireTransport() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
