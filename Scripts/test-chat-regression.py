@@ -255,7 +255,7 @@ def summary(available, reports, stage="P2-G"):
 PROFILES = ("smoke", "core", "ui", "recovery", "performance", "host", "full", "money", "detection",
             "menu-timing", "money-timing", "menu-waits")
 CORE = {"ChatDatabaseTests", "ChatAccountTests", "ChatServiceTests", "ChatProviderContractTests",
-        "ChatSynchronizationTests", "ChatReceiptTests", "ChatRemoteMediaTests",
+        "ChatSynchronizationTests", "ChatReceiptTests", "ChatRemoteMediaTests", "ChatAdapterTests",
         "ChatTimelineTests", "ChatTransferTests", "ChatStoredDraftTests", "ChatTextDetectionTests"}
 RECOVERY = {"ChatDatabaseTests", "ChatAccountTests", "ChatRecoveryTests", "ChatMediaRecoveryTests",
             "ChatStoredDraftTests", "ChatStoredInteractionTests", "ChatBootstrapTests",
