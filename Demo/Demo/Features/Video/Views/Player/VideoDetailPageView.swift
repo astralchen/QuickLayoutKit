@@ -7,7 +7,9 @@ final class VideoDetailPageView: QuickLayoutView {
     let collection = VideoCollectionView()
     private let viewModel: VideoPlayerViewModel
     private let section: VideoPlayerViewModel.Section
-    private lazy var intro = QuickLayoutView { [weak self] in self?.introduction }
+    private lazy var intro = QuickLayoutView { [weak self] in
+        if let self { introduction }
+    }
     private let footnote = JournalLabel(.footnote, color: .secondaryLabel)
     private let name = JournalLabel(.title2)
     private let metadata = JournalLabel(.subheadline, color: VideoTheme.accent)

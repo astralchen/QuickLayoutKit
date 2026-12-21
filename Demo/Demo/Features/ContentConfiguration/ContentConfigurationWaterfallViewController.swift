@@ -47,16 +47,16 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
 
     private lazy var cellRegistration = UICollectionView.CellRegistration<UICollectionViewCell, Int> {
         [weak self] cell, indexPath, id in
-        guard let self, let item = self.itemsByID[id] else { return }
-        self.configure(cell, item: item, at: indexPath)
+        guard let self, let item = itemsByID[id] else { return }
+        configure(cell, item: item, at: indexPath)
         cell.accessibilityIdentifier = "waterfall.cell.\(id)"
-        cell.accessibilityHint = self.localizer.text("demo.contentConfiguration.waterfall.toggle")
+        cell.accessibilityHint = localizer.text("demo.contentConfiguration.waterfall.toggle")
     }
 
     private lazy var headerRegistration = UICollectionView.SupplementaryRegistration<ContentConfigurationWaterfallHeader>(elementKind: UICollectionView.elementKindSectionHeader) {
         [weak self] header, _, path in
-        guard let self, let id = self.dataSource.snapshot().sectionIdentifiers.dropFirst(path.section).first else { return }
-        header.configure(title: self.localizer.text("demo.contentConfiguration.waterfall.section", id + 1), direction: self.currentDirection)
+        guard let self, let id = dataSource.snapshot().sectionIdentifiers.dropFirst(path.section).first else { return }
+        header.configure(title: localizer.text("demo.contentConfiguration.waterfall.section", id + 1), direction: currentDirection)
     }
 
     private lazy var dataSource: UICollectionViewDiffableDataSource<Int, Int> = {
@@ -117,8 +117,8 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
     override func viewDidLoad() {
         waterfallLayout.sizingInvalidationHandler = { [weak self] in self?.viewIfLoaded?.setNeedsLayout() }
         waterfallLayout.itemMetadataProvider = { [weak self] path in
-            guard let self, let id = self.dataSource.itemIdentifier(for: path),
-                  let item = self.itemsByID[id] else {
+            guard let self, let id = dataSource.itemIdentifier(for: path),
+                  let item = itemsByID[id] else {
                 return .init(identifier: AnyHashable(path))
             }
             return .init(identifier: id, contentVersion: item.revision)

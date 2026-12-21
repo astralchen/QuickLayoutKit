@@ -86,8 +86,8 @@ final class GeometryWindowMonitor: NSObject {
         refreshScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.refreshScheduled = false
-            self.refresh()
+            refreshScheduled = false
+            refresh()
         }
     }
 

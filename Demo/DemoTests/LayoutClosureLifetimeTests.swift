@@ -7,6 +7,40 @@ import QuickLayoutKit
 @MainActor
 @Suite(.serialized)
 struct LayoutClosureLifetimeTests {
+    @MainActor
+    private final class LayoutOwner {
+        let scrollView = QuickLayoutScrollView()
+        let icon = UIView()
+        let title = UILabel()
+        let compactTitle = UILabel()
+        let footer = UILabel()
+
+        func makeLayout() -> Layout {
+            ScrollView(scrollView) {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        icon
+                        title
+                    }
+                    compactTitle
+                }
+                .safeAreaInset(edge: .bottom) { footer }
+            }
+        }
+    }
+
+    @Test func synchronousBuildersAllowImplicitSelfWithoutRetainingOwner() throws {
+        weak var owner: LayoutOwner?
+        let scrollView = autoreleasepool {
+            let page = LayoutOwner()
+            owner = page
+            _ = page.makeLayout()
+            return page.scrollView
+        }
+        try #require(owner == nil)
+        verifyDetachedLayouts([scrollView])
+    }
+
     @Test func geometryReaderPagesReleaseAfterLayout() throws {
         func checkRelease(_ makePage: () -> UIViewController) {
             weak var owner: UIViewController?

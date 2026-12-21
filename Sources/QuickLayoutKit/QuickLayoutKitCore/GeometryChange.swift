@@ -156,8 +156,8 @@ package final class QuickLayoutGeometryObservationRegistry: @unchecked Sendable 
         let scope = GeometryScope(name: name, container: container, anchorID: anchorID)
         scopeStates[key] = scope
         scope.view.onDetach = { [weak self, weak scope] in
-            guard let self, let scope, self.scopeStates[key] === scope else { return }
-            self.scopeStates.removeValue(forKey: key)
+            guard let self, let scope, scopeStates[key] === scope else { return }
+            scopeStates.removeValue(forKey: key)
         }
         return scope
     }
@@ -172,8 +172,8 @@ package final class QuickLayoutGeometryObservationRegistry: @unchecked Sendable 
         let state = GeometryObservationState<Value>()
         states[key] = state
         state.onDeactivate = { [weak self, weak state] in
-            guard let self, let state, self.states[key] === state else { return }
-            self.states.removeValue(forKey: key)
+            guard let self, let state, states[key] === state else { return }
+            states.removeValue(forKey: key)
         }
         return state
     }
@@ -457,10 +457,10 @@ class GeometryObserverView: UIView {
         refreshScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.refreshScheduled = false
-            guard self.hasAppliedGeometry else { return }
-            if let monitor = self.monitor { monitor.requestRefresh() }
-            else { self.deliver(self.snapshot()) }
+            refreshScheduled = false
+            guard hasAppliedGeometry else { return }
+            if let monitor { monitor.requestRefresh() }
+            else { deliver(snapshot()) }
         }
     }
 
@@ -499,11 +499,11 @@ class GeometryObserverView: UIView {
             lastSnapshot = nil
             // UIKit 重挂载会先移除再添加。仅在本轮结束仍未挂载时释放闭包与观察状态。
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.superview == nil else { return }
-                self.hasAppliedGeometry = false
-                self.scopes = []
-                self.pendingScopes = []
-                self.didDetach?()
+                guard let self, superview == nil else { return }
+                hasAppliedGeometry = false
+                scopes = []
+                pendingScopes = []
+                didDetach?()
             }
         } else {
             requestRefresh()
