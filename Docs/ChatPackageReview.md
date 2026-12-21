@@ -66,3 +66,17 @@ xcrun swiftc -typecheck -parse-as-library -swift-version 6 \
 - [ChatSampleImport](../Demo/Demo/Features/Chat/Repositories/ChatSampleImport.swift) 读取 ViewModels 中的 ChatContact 并调用页面附件仓库和样例历史。示例填充应由宿主装配，避免数据库层回调页面。
 - 消息、附件关系、任务与检查点需要同一事务。文件系统不能参加 SQLite 事务，需保留暂存、失败撤销、共享引用与草稿保护、启动回收和重新打开的顺序。主库和文件路径不能随模块名改变。迁移应验证旧账号、错误账号、未完成任务、已删除消息和索引重建，见[维护指南](ChatDatabaseGuide.md)。
 - 可复用的候选是值类型与受控的存储接口。独立暴露连接池、GRDB Row、SQL 表或整套 v5 迁移会把实现细节变成调用方必须跟随的兼容承诺。
+
+## G3 IM 协议、适配器和业务服务
+
+### 可复用契约与反向依赖
+
+| 层次 | 现有调用和证据 | 分离前需要处理 |
+|---|---|---|
+| 传输语义 | [IMProvider.swift](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) 声明消息体、请求、确认、事件、错误、能力位、增量及可选协议。富文本使用 MessageText | 先确定稳定的身份、编码版本与事件顺序。不要让厂商类型、凭证、GRDB 行或本机路径成为公开消息字段 |
+| 能力判断 | 仅把 IMProvider.swift、Models/MessageText.swift 送入 G2 类型检查，因 `self is MockIMProvider` 缺具体类型失败。加 MockIMProvider 后缺 Attachment、ChatMediaStorage；Transport 八文件加 MessageText 仍缺二者 | 如需提取，把仅允许内置模拟端读取本机资源的判定留在宿主装配处。不能删除校验或让任意外部实现自行声明 `localMedia` |
+| 模拟实现 | 内置与独立模拟端用 GRDB 和附件载荷。[MockVoiceReply](../Demo/Demo/Features/Chat/Transport/MockVoiceReply.swift) 使用 AudioController、SpeechConfiguration 及宿主本地化。第三方和自建模拟适配器共用 MockIMAdapter 与独立模拟库 | 作为适配器契约用例和 Demo 资源保留，不能以四种模拟配置推断四个独立业务方 |
+| 账号和同步 | [ChatService](../Demo/Demo/Features/Chat/Services/ChatService.swift) 具体持有 ChatMessageRepository 与 ChatSearchIndex，控制登录周期、重连、同步、回执和发件队列。仅 Services 四文件加 IMProvider、MessageText 会缺 ChatMediaStorage、ChatMessageRepository | 先确定事务拥有方、停止时的回调失效规则及异步取消语义，不能在多个目标里分别重放发件任务 |
+| 跨目录扩展 | [ChatOutbox](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift) 扩展服务目录声明的 ChatUploadProgress，[ChatMediaDownload](../Demo/Demo/Features/Chat/Services/ChatMediaDownload.swift) 同时扩展 ChatMediaStorage 和 ChatService，仓库还使用其中的 validRemoteID | 上传状态和写事务应同属持久化边界。校验可下沉为纯函数，组装与下载留给服务，避免让仓库及服务相互依赖 |
+
+**复用排序**　第一候选为收发身份、请求与确认、增量页和错误语义，以及能独立工作的消息值类型。第二候选为重新定义持久化输入后的 SQLite 层。当前只观察到一条完整业务调用链，账号装配、自动回复、预置历史及演示故障开关保留在宿主。实现真实 IM 时优先复用[接入契约](ChatIMIntegrationGuide.md#p3-f-适配器接入与续期)，分别验证受限 SDK 的未知结果核对和自建服务幂等查询。
