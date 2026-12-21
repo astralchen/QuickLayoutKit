@@ -23,6 +23,9 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
                     resource TEXT PRIMARY KEY NOT NULL, remote TEXT UNIQUE NOT NULL,
                     size INTEGER NOT NULL, digest BLOB NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS expired(
+                    remote TEXT PRIMARY KEY NOT NULL REFERENCES asset(remote) ON DELETE CASCADE
+                );
                 CREATE TABLE IF NOT EXISTS chunk(
                     remote TEXT NOT NULL REFERENCES asset(remote) ON DELETE CASCADE,
                     position INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY(remote,position)
@@ -69,6 +72,7 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
                 for (name, remote) in references {
                     guard try Int.fetchOne(db, sql: "SELECT 1 FROM asset WHERE resource=? AND remote=?",
                                            arguments: [name, remote]) == 1 else { throw IMFailure.identityConflict }
+                    try Self.requireAsset(db, remote)
                 }
             }
         }
@@ -86,13 +90,15 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
         return try await media.write { db in
             let previous = try Row.fetchOne(db, sql: "SELECT remote,digest FROM asset WHERE resource=?", arguments: [resourceID])
             let remote = previous?["remote"] as String? ?? UUID().uuidString
+            try db.execute(sql: "DELETE FROM expired WHERE remote=?", arguments: [remote])
+            let restoring = db.changesCount == 1
             if previous == nil {
                 try db.execute(sql: "INSERT INTO asset(resource,remote,size,digest) VALUES(?,?,0,X'')",
                                arguments: [resourceID, remote])
             }
             var position = 0
             let fingerprint = try IMMediaFingerprint.read(file) { bytes in
-                if previous == nil {
+                if previous == nil || restoring {
                     try db.execute(sql: "INSERT INTO chunk(remote,position,bytes) VALUES(?,?,?)",
                                    arguments: [remote, position, bytes])
                     position += 1
@@ -109,9 +115,29 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
         }
     }
 
+    /// 模拟远端过期。删除内容，保留不可变身份与摘要，防止原标识被复用为其他内容。
+    func expire(remoteID: String) async throws {
+        guard connected else { throw IMFailure.offline }
+        try await media.write { db in
+            try Self.requireAsset(db, remoteID)
+            try db.execute(sql: "DELETE FROM chunk WHERE remote=?", arguments: [remoteID])
+            try db.execute(sql: "INSERT INTO expired(remote) VALUES(?)", arguments: [remoteID])
+        }
+    }
+
+    private static func requireAsset(_ db: Database, _ remoteID: String) throws {
+        guard try Int.fetchOne(db, sql: "SELECT 1 FROM asset WHERE remote=?", arguments: [remoteID]) == 1 else {
+            throw IMFailure.invalidContent
+        }
+        if try Int.fetchOne(db, sql: "SELECT 1 FROM expired WHERE remote=?", arguments: [remoteID]) == 1 {
+            throw IMMediaFailure.expired
+        }
+    }
+
     func fingerprint(remoteID: String) async throws -> IMMediaFingerprint {
         guard connected else { throw IMFailure.offline }
         return try await media.read { db in
+            try Self.requireAsset(db, remoteID)
             guard let row = try Row.fetchOne(db, sql: "SELECT size,digest FROM asset WHERE remote=?",
                                              arguments: [remoteID]) else { throw IMFailure.invalidContent }
             return IMMediaFingerprint(size: row["size"], digest: row["digest"])
@@ -122,9 +148,7 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
     func download(remoteID: String, to destination: URL) async throws {
         guard connected else { throw IMFailure.offline }
         try await media.read { db in
-            guard try Int.fetchOne(db, sql: "SELECT 1 FROM asset WHERE remote=?", arguments: [remoteID]) == 1 else {
-                throw IMFailure.invalidContent
-            }
+            try Self.requireAsset(db, remoteID)
             try Data().write(to: destination, options: .withoutOverwriting)
             let output = try FileHandle(forWritingTo: destination)
             defer { try? output.close() }

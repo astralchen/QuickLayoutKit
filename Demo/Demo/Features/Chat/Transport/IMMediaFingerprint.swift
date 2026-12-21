@@ -1,6 +1,9 @@
 import CryptoKit
 import Foundation
 
+/// 明确过期与网络失败分开处理，只有仍持有原件的发送方可以恢复远端内容。
+enum IMMediaFailure: Error, Equatable { case expired }
+
 /// 适配器可提供远端固定内容的长度与 SHA-256。指纹必须来自上传时保存的元数据。
 protocol IMVerifiedMediaTransport: IMMediaTransport {
     func fingerprint(remoteID: String) async throws -> IMMediaFingerprint

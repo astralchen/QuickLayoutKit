@@ -646,9 +646,16 @@ actor ChatService {
                 if let remote = state.resources[name] {
                     // 跨进程复用进度前重新核对内容，避免将被替换的文件配给已上传的旧标识。
                     if let verified {
-                        let expected = try await verified.fingerprint(remoteID: remote)
-                        guard try IMMediaFingerprint.read(storage.resolve(token)) == expected else {
-                            throw IMFailure.identityConflict
+                        let file = try storage.resolve(token)
+                        do {
+                            let expected = try await verified.fingerprint(remoteID: remote)
+                            guard try IMMediaFingerprint.read(file) == expected else { throw IMFailure.identityConflict }
+                        } catch IMMediaFailure.expired {
+                            // 仅未提交的任务可恢复过期资源，要求适配器复核原始内容并返回原标识。
+                            try Task.checkCancellation()
+                            guard try await verified.upload(file: file, resourceID: name) == remote else {
+                                throw IMFailure.identityConflict
+                            }
                         }
                     }
                     continue
