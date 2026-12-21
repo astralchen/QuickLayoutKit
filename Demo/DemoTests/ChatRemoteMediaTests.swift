@@ -288,6 +288,54 @@ struct ChatRemoteMediaTests {
         }
     }
 
+    /// 用包内素材跨两个客户端传输混合消息，按编辑顺序核对正文、配对关系和每份文件。
+    @Test func mixedMessagesRoundTripWithBundledResources() async throws {
+        try await withClient { root, db, _, service async throws in
+            let bundle = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
+            let image = bundle.appendingPathComponent("History/preview-image-01.jpg")
+            let video = MediaItem(assetIdentifier: nil, originalFileURL: bundle.appendingPathComponent("preview-video-01.mp4"),
+                                  thumbnailFileURL: image, pixelSize: CGSize(width: 640, height: 480),
+                                  kind: .video(duration: 20.662))
+            let voice = AudioAttachment(fileURL: bundle.appendingPathComponent("default-message.caf"),
+                                        duration: 5.347, waveform: [0.5])
+            let pdf = bundle.appendingPathComponent("preview-document-01.pdf")
+            let size = try #require(try pdf.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+            let file = FileAttachment(id: UUID(), fileURL: pdf, displayName: "附件.pdf",
+                                      typeIdentifier: "com.adobe.pdf", byteCount: Int64(size))
+            let contents: [MessageContent] = [.attachment(try livePhoto()), .userText("视频和语音"),
+                                              .attachment(.mediaGroup(.init(items: [video]))),
+                                              .attachment(.audio(voice)), .attachment(.file(file))]
+            try await ChatMediaStorage(database: db).prepare(contents) { bodies in
+                try await service.repository.enqueue(bodies, to: "peer", lastClientID: "mixed")
+            }
+            try await service.drain()
+            let provider = try MockRemoteIMProvider(account: "me", root: root.appendingPathComponent("server"))
+            let client = try receiver(root, provider: provider)
+            defer { try? client.repository.database.pool.close() }
+            try await client.start(reclaimMedia: true)
+            try await client.synchronize()
+            let page = try await client.repository.page("peer")
+            #expect(page.messages.count == contents.count)
+            for (message, original) in zip(page.messages, contents) {
+                switch (message.content, original) {
+                case (.userText(let received), .userText(let expected)):
+                    #expect(received == expected)
+                case (.attachment(let received), .attachment(let expected)):
+                    #expect(received.localFileURLs.count == expected.localFileURLs.count)
+                    let normalized = received.mappingDraftFiles { _ in image }
+                    #expect(normalized == expected.mappingDraftFiles { _ in image })
+                    for (copy, source) in zip(received.localFileURLs, expected.localFileURLs) {
+                        #expect(copy.path != source.path)
+                        #expect(try IMMediaFingerprint.read(copy) == IMMediaFingerprint.read(source))
+                    }
+                default: Issue.record("混合消息顺序或类型有误")
+                }
+            }
+            await client.stop()
+            try await client.repository.database.verifyRecoveryIntegrity()
+        }
+    }
+
     @Test func uploadsPairedMediaAndReplaysOnce() async throws {
         try await withClient { root, db, remote, service async throws in
             #expect(service.capabilities.contains(.mediaTransfer))

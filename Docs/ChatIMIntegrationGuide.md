@@ -56,7 +56,7 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 
 ## 能力协商
 
-**P3-A2 审查**　`ChatService.capabilities` 返回 `availableCapabilities`。后者去掉适配器自行声明的历史、鉴权和媒体传输三位，再按实际实现的协议补回。其余五位直接信任声明。当前没有与远端自动协商版本的握手流程。
+**能力来源（P3-E 更新）**　`ChatService.capabilities` 返回 `availableCapabilities`。后者去掉适配器自行声明的历史、鉴权和媒体传输三位，再按实际实现的协议补回。`localMedia` 仅在内置本机模拟端保留，其余四位由适配器声明。当前没有与远端自动协商版本的握手流程。
 
 | 能力 | 来源 | 默认模拟端 | 实际使用和降级 |
 |---|---|---|---|
@@ -65,8 +65,8 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 | `continuousSequence` | 声明 | 有 | 每个会话要求正序号，跟踪连续水位。无此保证仍可用增量游标，无序号消息按服务端时间和本地行号排序 |
 | `history` | `IMHistoryTransport` | 有 | 配合连续序号修补缺口。仅实现历史协议不会启动缺口补拉。聊天页向前翻页继续读取本地库 |
 | `receipts` | 声明 | 有 | 描述送达和已读事件。服务收到事件就处理，不按该位过滤。回执可早于确认，页面在确认后才显示。本人已读上报与回执补拉分别按 `IMReceiptTransport`、`IMReceiptHistoryTransport` 是否实现判断 |
-| `localMedia` | 声明 | 有 | 只允许共享当前账号目录的模拟端使用。不会自动识别错误声明，外部适配器必须关闭 |
-| `mediaTransfer` | `IMMediaTransport` | 无 | 替身验证上传、下载、取消和恢复。进度按已完成资源数计。没有传输和共享目录时，本地文件发送失败，无本地资源的链接仍可提交 |
+| `localMedia` | 内置模拟端 | 有 | 仅 `MockIMProvider` 可直接读取本机资源。其他适配器即便声明此能力也会被移除 |
+| `mediaTransfer` | `IMMediaTransport` | 无 | 可注入独立的模拟媒体库验证上传、下载、过期、取消和恢复。进度按已完成资源数计。没有传输和共享目录时，本地文件发送失败，无本地资源的链接仍可提交 |
 | `authentication` | `IMAuthentication` | 无 | 替身验证登录、注销和过期退出。实现后登录必须提供凭证。`refreshCredential` 仍预留，不会自动续期，凭证不进入聊天主库或日志 |
 
 资源上传使用同账号稳定资源 ID，原件、缩略图和配对视频都要覆盖。远端 ID 不得使用本地路径。完整上传后才提交消息。下载写入指定临时文件并响应取消，失败不得推进增量游标。退出账号后取消网络操作，丢弃旧回调。
@@ -143,7 +143,23 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 
 回执页中身份未知或不一致时保留该页之前的游标，修正或补齐后再次同步。回执补拉和阅读上报的错误分别可查 `lastReceiptError` 与 `lastReadReportError`，不回滚已提交的本机阅读。若适配器没有实现可选接口，保留原有本机阅读和实时回执行为。手动标为未读只设置本机提醒。
 
+## P3-E 媒体传输与过期
+
+默认 Demo 继续使用本机 `MockIMProvider`。隔离测试可将 [MockRemoteIMProvider](../Demo/Demo/Features/Chat/Transport/MockRemoteMedia.swift) 注入 `ChatService`，传入账号和单独的模拟服务根目录。同一账号的两个客户端各自创建主库和媒体目录，只共享模拟服务根目录。模拟端在账号的 `Remote/` 下保存 `events.db` 与 `media.db`，不需要相册、麦克风或网络权限。
+
+| 环节 | 接入约定 |
+|---|---|
+| 命名 | 载荷只存受管文件名。远端标识作为不透明值使用，不能拼接为本地路径。原图、缩略图、视频、实况配对视频、语音和文档分别映射，按唯一资源计数 |
+| 上传与恢复 | 同账号相同资源名及内容返回相同标识，内容变化必须拒绝。每完成一项即保存进度。取消时保留已完成项，单项从头重传。进入提交阶段后保持原请求，按 P3-B 规则处理未知结果 |
+| 下载 | 实现 `IMMediaTransport` 时只向指定新文件写入。可实现 [IMVerifiedMediaTransport](../Demo/Demo/Features/Chat/Transport/IMMediaFingerprint.swift)，按远端标识返回上传时固定的长度与 SHA-256。校验通过后发布，损坏缓存可由新副本替换。只提供基础协议时无法检测等长篡改 |
+| 过期 | `IMMediaFailure.expired` 表示内容确已失效。未提交任务可用相同原件恢复原标识，适配器必须核验原始摘要。接收方遇到过期资源时保留原游标，等待上游恢复后重试。已入库消息不因重复事件触发下载 |
+| 回收 | 删除本地消息不删除模拟端文件。账号启动时核对全部本地引用后回收，保留其他消息、缩略图和草稿仍在用的资源。模拟端 `expire(remoteID:)` 用于隔离演练，没有自动过期定时器 |
+
+模拟端按账号目录隔离，真实后台仍须校验会话权限、下载授权、身份绑定与内容保留策略。测试示例见 [ChatRemoteMediaTests](../Demo/DemoTests/ChatRemoteMediaTests.swift)。
+
 ## 已验证的接入范围
+
+2026-12-21，[P3-E 最终验收](ChatDatabaseAndIMImplementation.md#p3-e6--媒体回归与阶段验收)在 iPhone 14 模拟器首轮宿主 464/465，录音启动超时项独立复测 3/3，同一构建全组重跑 465/465，含 IM 相关 59/59。独立模拟媒体专项按参数展开三轮 33/33。默认模拟后台定向 UI 16/16，跨进程 UI 4/4。关闭实况预览时的线程优先级警告在单独复测时也出现。
 
 2026-12-21，[P3-D 最终验收](ChatDatabaseAndIMImplementation.md#p3-d6--完整聊天回归与验收)在 iPhone 14 模拟器通过聊天宿主 458/458，含 IM 相关 52/52。定向 UI 10/10、跨进程 UI 4/4。[已读专项](../Demo/DemoTests/ChatReceiptTests.swift)另各重复 5 次通过。模拟客户端使用不同主库和事件流，共享同一账号的模拟服务日志。真实网络的权限控制与推送时序仍须单独联调。
 
