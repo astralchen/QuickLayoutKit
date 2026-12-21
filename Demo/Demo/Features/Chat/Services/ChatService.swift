@@ -626,14 +626,33 @@ actor ChatService {
         let database = repository.database
         let storage = ChatMediaStorage(database: database)
         let attachment = try ChatMediaStorage.decode(attempt.request.body)
-        let total = Set(attachment.localFileURLs).count
+        let tokens = Set(attachment.localFileURLs)
+        let names = Set(tokens.map(\.lastPathComponent))
+        guard Set(progress.resources.keys).isSubset(of: names),
+              progress.resources.values.allSatisfy(ChatMediaStorage.validRemoteID),
+              !progress.submitted || progress.resources.count == names.count else {
+            throw IMFailure.invalidContent
+        }
+        // 已提交的请求必须原样核对，不能用新资源替换结果未知的旧请求。
+        if progress.submitted { return progress.resources }
+        let verified = transport as? any IMVerifiedMediaTransport
+        let total = names.count
         return try await transfers.perform(.upload, request: attempt.request, completed: progress.resources.count,
                                            total: total) { report in
             var state = progress
             for token in attachment.localFileURLs {
                 let name = token.lastPathComponent
-                guard state.resources[name] == nil else { continue }
                 try Task.checkCancellation()
+                if let remote = state.resources[name] {
+                    // 跨进程复用进度前重新核对内容，避免将被替换的文件配给已上传的旧标识。
+                    if let verified {
+                        let expected = try await verified.fingerprint(remoteID: remote)
+                        guard try IMMediaFingerprint.read(storage.resolve(token)) == expected else {
+                            throw IMFailure.identityConflict
+                        }
+                    }
+                    continue
+                }
                 let file = try storage.resolve(token)
                 let properties = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
                 guard properties.isRegularFile == true, properties.isSymbolicLink == false, let size = properties.fileSize else {

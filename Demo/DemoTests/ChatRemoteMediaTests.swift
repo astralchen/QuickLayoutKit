@@ -3,6 +3,42 @@ import GRDB
 import Testing
 @testable import Demo
 
+/// 在第二个上传开始前模拟断网或阻塞，第一份资源必须已写入模拟库和客户端进度。
+private actor InterruptedMediaProvider: IMProvider, IMVerifiedMediaTransport {
+    let server: MockRemoteIMProvider
+    let pause: Bool
+    private(set) var attempts: [String] = []
+    nonisolated var capabilities: IMCapabilities { server.capabilities }
+    nonisolated var events: AsyncStream<IMEvent> { server.events }
+
+    init(_ server: MockRemoteIMProvider, pause: Bool) {
+        self.server = server
+        self.pause = pause
+    }
+
+    func connect() async { await server.connect() }
+    func disconnect() async { await server.disconnect() }
+    func send(_ request: IMSendRequest) async throws -> IMEnvelope { try await server.send(request) }
+    func lookup(clientID: String) async throws -> IMEnvelope? { try await server.lookup(clientID: clientID) }
+    func changes(after cursor: String?, limit: Int) async throws -> IMBatch {
+        try await server.changes(after: cursor, limit: limit)
+    }
+    func fingerprint(remoteID: String) async throws -> IMMediaFingerprint {
+        try await server.fingerprint(remoteID: remoteID)
+    }
+    func download(remoteID: String, to destination: URL) async throws {
+        try await server.download(remoteID: remoteID, to: destination)
+    }
+    func upload(file: URL, resourceID: String) async throws -> String {
+        attempts.append(resourceID)
+        if attempts.count == 2 {
+            if pause { try await Task.sleep(for: .seconds(30)) }
+            throw IMFailure.offline
+        }
+        return try await server.upload(file: file, resourceID: resourceID)
+    }
+}
+
 /// 客户端只持有各自的数据库和媒体目录，测试不读取系统相册或麦克风。
 struct ChatRemoteMediaTests {
     private func withClient(_ body: (URL, ChatDatabase, MockRemoteIMProvider, ChatService) async throws -> Void) async throws {
@@ -96,6 +132,68 @@ struct ChatRemoteMediaTests {
             await client.stop()
             try await db.verifyRecoveryIntegrity()
         }
+    }
+
+    @Test(arguments: ["offline", "cancel", "restart", "changed"])
+    func resumesOnlyUnfinishedResources(mode: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let server = root.appendingPathComponent("server")
+        let sender = root.appendingPathComponent("sender")
+        let db = try ChatDatabase(account: "me", root: sender)
+        let remote = try MockRemoteIMProvider(account: "me", root: server)
+        let gate = InterruptedMediaProvider(remote, pause: mode == "cancel" || mode == "restart")
+        let service = ChatService(database: db, provider: gate)
+        try await service.start()
+        try await enqueue(document(root), service: service)
+        let drain = Task { try await service.drain() }
+        for _ in 0..<500 where await gate.attempts.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        let initial = await gate.attempts
+        try #require(initial.count == 2)
+        #expect(try await remote.lookup(clientID: "one") == nil)
+        if mode == "cancel" {
+            await service.transfers.cancel(.init(direction: .upload, clientID: "one"))
+        } else if mode == "restart" {
+            await service.stop()
+        }
+        try await drain.value
+        let page = try await service.repository.page("peer")
+        let id = try #require(page.messages.first?.id)
+        let first = try await db.pool.read { db in
+            try String.fetchOne(db, sql: "SELECT remote_media_id FROM media_resource WHERE local_path=?",
+                                arguments: [initial[0]])
+        }
+        let saved = try #require(first)
+        let active: ChatService
+        let backend: MockRemoteIMProvider
+        if mode == "restart" {
+            try db.pool.close()
+            backend = try MockRemoteIMProvider(account: "me", root: server)
+            let reopened = try ChatDatabase(account: "me", root: sender)
+            active = ChatService(database: reopened, provider: backend)
+            try await active.start(reclaimMedia: true)
+        } else {
+            active = service
+            backend = remote
+            if mode == "changed" {
+                let file = ChatMediaStorage(database: db).root.appendingPathComponent(initial[0])
+                try Data([3, 2, 1]).write(to: file)
+                try await service.drain()
+                #expect(try await remote.lookup(clientID: "one") == nil)
+                #expect(await gate.attempts == initial)
+                try Data([1, 2, 3]).write(to: file)
+            }
+            if mode == "offline" { try await service.drain() }
+            else { try await service.retry(id, in: "peer") }
+            #expect(await gate.attempts == initial + [initial[1]])
+        }
+        let message = try #require(try await backend.lookup(clientID: "one"))
+        #expect(message.request.remoteResources?[initial[0]] == saved)
+        #expect(try await backend.changes(after: nil, limit: 10).messages.count == 1)
+        #expect(try await active.repository.page("peer").messages.map(\.id) == [id])
+        await active.stop()
+        try await active.repository.database.verifyRecoveryIntegrity()
+        try active.repository.database.pool.close()
     }
 
     @Test func uploadsPairedMediaAndReplaysOnce() async throws {
