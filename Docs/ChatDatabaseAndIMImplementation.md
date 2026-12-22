@@ -52,6 +52,16 @@
 
 **此前记录**　[P2-H](#p2-h--统一验收与架构收尾) 已完成 H1、H4、H2，最终宿主单轮 419/419，恢复组 36/36，H2 交互 5/5。H3 [同版本主清单](ChatRegressionP2H3Results.md) 首轮 95/101，复测后各项末次 101/101，原生金额对照单列。H5 三轮百万行性能达标。H6 已完成启动复核、转场修复、仓储整理和专项文档，最终宿主 423/423，定向 UI 9/9，跨进程及金额菜单 5/5。普通启动默认使用本机数据库。P2-E 三轮百万行 Release 基准达标。P2-F 最终 Debug 模拟器单轮 412/412，定向 UI 6/6，P2-G 金额菜单修复后，宿主分组通过 416/416，iPhone 14 定向交互 11/11。[主清单](ChatRegressionP2GResults.md)首轮 99/101，跨构建按各项末次结果 101/101。系统换算存在时序波动，跨设备补测和普通文本框对照见 G16。P0 和 P1 是各阶段当时的记录，P1-H 的旧库升级、双入口与回退方案已被 P2 取代。保留模拟 IM、第三方和自建服务接口。
 
+## P3-I · 最新主线同步与合并准备
+
+2026-12-22，从聊天分支 `codex/chat-database-im` 的 `e3bd66f` 开始，仅将远端 main 合入当前分支。保持本机 v5 数据库和默认 `MockIMProvider`，不拆分 Swift Package，不向 main 合并或推送。结果根目录 `/private/tmp/qlk-p3i.62eQrrhF`。各阶段独立执行，重复方法不累加。
+
+### P3-I1 · 主线范围及合并前基线
+
+通过 git fetch 核实远端 `main` 为 `72a9022`，本地 `main` 为 `05180f9`。共同基线 `de2c1e2` 之后，远端 7 个提交涉及 22 份文件，覆盖 GeometryReader 全局构建函数、布局捕获、相册分屏、视频详情、瀑布流回调、路径闭包说明和 LegacyZoomAnimation 的显示链接及快照释放。未涉及聊天目录或包锁。
+
+双方仅 [瀑布流示例](../Demo/Demo/Features/ContentConfiguration/ContentConfigurationWaterfallViewController.swift) 同时修改。临时副本三方预检无冲突，保留主线的弱引用和本分支的 Debug 诊断条件。核对 H6 四份 Debug 产物和三份锁文件的摘要，两个构建目录各 10 项实际依赖与工程锁一致。iPhone 14 模拟器 iOS 26.5 的 `i1/host` 核心 **89/89**，无失败、跳过、遗漏或运行时警告。
+
 ## P3-H · 合并前稳定性与完整验收
 
 从 `codex/chat-database-im` 的 `4928087` 开始，沿用本机数据库、模拟后台和三份依赖锁。只用专用模拟器，本轮结果根目录 `/private/tmp/qlk-p3h.FYQGAmd7`。重复执行与完整回归分别统计，保留首轮失败和系统诊断。
