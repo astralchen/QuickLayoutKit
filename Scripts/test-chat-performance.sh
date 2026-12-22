@@ -37,7 +37,7 @@ run_test() {
         action=test-without-building
     fi
     xcodebuild "${invocation[@]}" -destination-timeout 150 "$@" -resultBundlePath "$out/$name.xcresult" "$action" > "$log" 2>&1 || rc=$?
-    grep -E 'H6 |H5 |百万行基准|P1-E |Test run with|recorded an issue|: error:|TEST (EXECUTE )?(FAILED|SUCCEEDED)' "$log" || true
+    grep -E 'H6 |H5 |百万行基准|P1-E |P3-J4 |Test run with|recorded an issue|: error:|TEST (EXECUTE )?(FAILED|SUCCEEDED)' "$log" || true
     if ((rc != 0)); then tail -12 "$log"; fi
     return "$rc"
 }
@@ -59,6 +59,10 @@ if [[ "$mode" == launch ]]; then
     grep -q '1 test in 1 suite passed' "$out/prepare.log"
     run_test launch test-without-building -only-testing:DemoUITests/ChatLaunchBenchmarkUITests
     [[ $(grep -c 'P1-E 冷启动第' "$out/launch.log") -eq 3 ]]
+    # 核对每一轮分段，避免同一轮重复打印掩盖其他轮次缺失。
+    for round in 1 2 3; do
+        [[ $(grep -c "P3-J4 启动第${round}轮毫秒" "$out/launch.log") -eq 1 ]]
+    done
     exit 0
 fi
 
