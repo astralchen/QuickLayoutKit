@@ -29,6 +29,7 @@ SUMMARY_SECTIONS = {
     "P2-H17": "h17--同步主分支",
     "P3-H": "p3-h4--完整手机与平板交互回归",
     "P3-I": "p3-i4--完整构建与模拟器回归",
+    "P3-J": "p3-j6--完整回归与合并前复核",
 }
 
 # H17 将固定视频草稿与系统相册选取拆成独立用例。旧报告保留当时的 101 项。
@@ -55,7 +56,7 @@ def inventory(stage=None):
                 if owner in selected or name in selected:
                     found.add(name)
     names = [f"{suite}/{method}" for suite, method in expected]
-    if stage in (None, "P2-H17", "P3-H", "P3-I"):
+    if stage in (None, "P2-H17", "P3-H", "P3-I", "P3-J"):
         names.append(PICKER_VIDEO)
     else:
         found.discard(PICKER_VIDEO)

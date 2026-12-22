@@ -203,13 +203,23 @@ struct ChatFullscreenLayoutTests {
         try #require(await eventually { page.presentedViewController?.presentationController?.presentedView?.window === window })
         let sheet = try #require(page.presentedViewController?.presentationController?.presentedView)
         let input = page.composerView.inputGlassView
-        // 档位校准之后，输入栏还需要一帧来跟随选择器的呈现位置。
-        #expect(await eventually {
+        // 面板和输入栏可能相差一帧。两次采样都到达目标且位置稳定后再测间距，
+        // 避免把动画末帧的位移和坐标取整误差一起计入下方的间距断言。
+        var previous: (top: CGFloat, obstruction: CGFloat)?
+        let settled = await eventually {
             guard let panel = sheet.layer.presentation(), let root = window.layer.presentation() else { return false }
             let top = panel.convert(panel.bounds, to: root).minY
-            return abs(top - sheet.convert(sheet.bounds, to: window).minY) <= 1
-                && abs(coordinator.currentHeight - 160) <= 1
-        })
+            let obstruction = coordinator.currentHeight
+            guard abs(top - sheet.convert(sheet.bounds, to: window).minY) <= 1,
+                  abs(obstruction - 160) <= 1 else {
+                previous = nil
+                return false
+            }
+            defer { previous = (top, obstruction) }
+            guard let previous else { return false }
+            return abs(previous.top - top) <= 0.5 && abs(previous.obstruction - obstruction) <= 0.5
+        }
+        #expect(settled, "面板未稳定，最近一次到达目标的采样为 \(String(describing: previous))")
         let panelTop = sheet.convert(sheet.bounds, to: window).minY
         let gap = panelTop - input.convert(input.bounds, to: window).maxY
         #expect(abs(panelTop - host.convert(host.safeAreaLayoutGuide.layoutFrame, to: window).maxY + 160) <= 1)
