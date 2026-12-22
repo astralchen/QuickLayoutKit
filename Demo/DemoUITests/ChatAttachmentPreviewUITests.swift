@@ -1069,8 +1069,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let original = composer.frame
         app.buttons["imessage.composer.attachment"].tap()
         app.buttons["音频"].tap()
-        let stop = app.buttons["imessage.composer.recording.stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 15))
+        let stop = waitForRecordingStop(in: app, timeout: 15)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         XCTAssertEqual(composer.frame.maxY, original.maxY, accuracy: 1)
         XCTAssertGreaterThan(composer.frame.height, original.height)
@@ -1458,8 +1457,40 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
 
 }
 
-/// 聊天预览与录音用例共用系统照片面板的首次说明和坐标换算。
+/// 聊天预览与录音用例共用的系统交互。
 extension XCTestCase {
+    /// 首次授权和已授权共用原来的录音启动时限。真机的权限选择留给设备使用者。
+    @MainActor func waitForRecordingStop(
+        in app: XCUIApplication, timeout: TimeInterval, file: StaticString = #filePath, line: UInt = #line
+    ) -> XCUIElement {
+        let stop = app.buttons["imessage.composer.recording.stop"]
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        #if targetEnvironment(simulator)
+        // 仅处理演示应用的麦克风提示，避免误点其他系统授权框。
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let prompt = system.alerts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND (label CONTAINS %@ OR label CONTAINS[c] %@)",
+            "QuickLayoutKit", "麦克风", "microphone"
+        )).firstMatch
+        while !stop.exists {
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0 else { break }
+            if prompt.waitForExistence(timeout: min(1, remaining)) {
+                let allow = prompt.buttons.matching(NSPredicate(format: "label IN %@", ["允许", "Allow", "OK"])).firstMatch
+                guard allow.exists else {
+                    XCTFail("未找到麦克风授权按钮", file: file, line: line)
+                    return stop
+                }
+                allow.tap()
+                break
+            }
+        }
+        #endif
+        let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+        XCTAssertTrue(stop.waitForExistence(timeout: remaining), "录音启动后应显示停止按钮", file: file, line: line)
+        return stop
+    }
+
     /// 首次使用时网格可能已经可查询，但系统说明仍会拦截触摸。
     /// 只关闭说明，随后重新读取照片位置，不选择相册授权范围。
     @MainActor func firstPhotoCoordinate(in app: XCUIApplication, grabber: XCUIElement) -> XCUICoordinate? {

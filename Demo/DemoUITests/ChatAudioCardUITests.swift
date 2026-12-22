@@ -306,8 +306,7 @@ final class ChatAudioCardUITests: XCTestCase {
         }
         attachmentButton.tap()
         app.buttons[audioTitle].tap()
-        let stop = app.buttons["imessage.composer.recording.stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        let stop = waitForRecordingStop(in: app, timeout: 10)
         if preview {
             stop.tap()
             XCTAssertTrue(app.buttons["imessage.composer.audio.play"].waitForExistence(timeout: 10))
