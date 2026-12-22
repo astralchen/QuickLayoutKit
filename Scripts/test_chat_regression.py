@@ -203,6 +203,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(current, previous + [runner["PICKER_VIDEO"]])
         self.assertEqual(current, runner["inventory"]("P2-H17"))
         self.assertEqual(current, runner["inventory"]("P3-H"))
+        self.assertEqual(current, runner["inventory"]("P3-I"))
         self.assertEqual(runner["group"](runner["PICKER_VIDEO"]), "preview")
 
     def test_selection(self):
@@ -237,8 +238,8 @@ class ReportTests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(runner["summary"]([name], [first, retry], stage), 0)
             self.assertIn(stage, output.getvalue())
-            # P3-H 的逐项报告直接链接到 H4 验收小节，历史 P2 保持原有短标题。
-            section = "p3-h4" if stage == "P3-H" else stage[3:].lower()
+            # P3 的报告链接到各自第四阶段，历史 P2 保持原有短标题。
+            section = f"{stage.lower()}4" if stage.startswith("P3-") else stage[3:].lower()
             self.assertIn("#" + section + "--", output.getvalue())
             self.assertIn("1 失败 → 2 通过", output.getvalue())
             retry.with_suffix(".log").write_text("xcodebuild -xctestrun /tmp/other.xctestrun test-without-building")
