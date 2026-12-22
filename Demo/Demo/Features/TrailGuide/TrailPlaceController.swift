@@ -76,27 +76,31 @@ final class TrailPlaceController: LocalizedQuickLayoutHostingController, QLPrevi
     }
 
     override var body: Layout {
-        GeometryReader { [self] viewport in
-            pageLayout(in: viewport)
+        GeometryReader { [weak self] proxy in
+            guard let self else { return [] }
+            return pageLayout(in: proxy)
         }
         .safeAreaPadding(0)
     }
 
-    private func pageLayout(in viewport: GeometryProxy) -> Layout {
-        let divided: Bool
+    private func isDivided(_ viewport: GeometryProxy) -> Bool {
         if #available(iOS 27.1, *) {
             let bounds = CGRect(origin: .zero, size: viewport.size)
-            divided = viewport.reservedRegions(kind: .division).contains { region in
+            return viewport.reservedRegions(kind: .division).contains { region in
                 let cut = bounds.intersection(region.frame)
                 return !cut.isEmpty && (
                     (cut.height == bounds.height && cut.minX > 0 && cut.maxX < bounds.width)
                     || (cut.width == bounds.width && cut.minY > 0 && cut.maxY < bounds.height)
                 )
             }
-        } else {
-            divided = false
         }
-        return ArrangementView {
+        return false
+    }
+
+    @FastArrayBuilder<Element>
+    private func pageLayout(in viewport: GeometryProxy) -> [Element] {
+        let divided = isDivided(viewport)
+        ArrangementView {
             ScrollView(scroll) {
                 if divided {
                     details.frame(maxWidth: 680).padding(.horizontal, 20).frame(maxWidth: .infinity)

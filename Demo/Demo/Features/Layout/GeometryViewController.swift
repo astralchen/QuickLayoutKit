@@ -279,8 +279,8 @@ private final class GeometryCanvas: QuickLayoutView {
         readerSample.accessibilityIdentifier = "geometry.reader.sample"
         adaptiveGrid.accessibilityIdentifier = "geometry.grid"
         adaptiveGrid.didChange = { [weak self] _ in
-            guard let self, let proxy = self.lastProxy else { return }
-            self.didChange?(proxy)
+            guard let self, let proxy = lastProxy else { return }
+            didChange?(proxy)
         }
         overlay.isUserInteractionEnabled = false
         overlay.accessibilityElementsHidden = true
@@ -299,9 +299,9 @@ private final class GeometryCanvas: QuickLayoutView {
         }
         .onGeometryChange(for: GeometryProxy.self, of: { $0 }) { [weak self] proxy in
             guard let self else { return }
-            self.lastProxy = proxy
-            self.render(proxy)
-            self.didChange?(proxy)
+            lastProxy = proxy
+            render(proxy)
+            didChange?(proxy)
         }
         .coordinateSpace(.named("stage"))
         .geometryContainer(values)
@@ -316,13 +316,13 @@ private final class GeometryCanvas: QuickLayoutView {
         } else if selection == 4 {
             GeometryReader { [weak self] proxy in
                 if let self {
-                    self.readerSample.resizable()
+                    readerSample.resizable()
                         .frame(width: proxy.size.width * 0.5, height: proxy.size.height * 0.6)
                         .onGeometryChange(for: CGSize.self, of: { $0.size }) { [weak self] size in
                             guard let self else { return }
-                            self.readerSize = proxy.size
-                            self.readerChildSize = size
-                            if let latest = self.lastProxy { self.didChange?(latest) }
+                            readerSize = proxy.size
+                            readerChildSize = size
+                            if let latest = lastProxy { didChange?(latest) }
                         }
                 }
             }

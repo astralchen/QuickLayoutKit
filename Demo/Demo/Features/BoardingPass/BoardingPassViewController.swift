@@ -50,44 +50,51 @@ final class BoardingPassViewController: LocalizedQuickLayoutHostingController {
     }
 
     override var body: Layout {
-        GeometryReader { [self] proxy in
-            var divisions: [CGRect] {
-                #if compiler(>=6.4)
-                if #available(iOS 27.1, *) {
-                    return proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).map(\.frame)
-                }
-                #endif
-                return []
+        GeometryReader { [weak self] proxy in
+            guard let self else { return [] }
+            return pageLayout(in: proxy)
+        }
+        .safeAreaPadding(0)
+    }
+
+    @FastArrayBuilder<Element>
+    private func pageLayout(in proxy: GeometryProxy) -> [Element] {
+        var divisions: [CGRect] {
+            #if compiler(>=6.4)
+            if #available(iOS 27.1, *) {
+                return proxy.reservedRegions(kind: .division, layoutDirectionBehavior: .fixed).map(\.frame)
             }
-            let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-            let largeText = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-            switch BoardingPassPlacement.resolve(size: proxy.size, divisions: divisions, largeText: largeText, rtl: rtl) {
-            case .stacked(let area):
-                let scrolls = scrolls(forTwoPanes: false)
+            #endif
+            return []
+        }
+        let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let largeText = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        switch BoardingPassPlacement.resolve(size: proxy.size, divisions: divisions, largeText: largeText, rtl: rtl) {
+        case .stacked(let area):
+            let scrolls = scrolls(forTwoPanes: false)
+            ScrollView(scrolls.primary) {
+                VStack(alignment: .leading, spacing: 24) {
+                    ticket.layout(gateHost: gateHost, spacing: spacing, largeText: largeText)
+                    services.layout(showsSettings: showsSettings)
+                }.padding(16)
+            }
+            .frame(width: area.width, height: area.height)
+            .position(x: rtl ? proxy.size.width - area.midX : area.midX, y: area.midY)
+        case .panes(let preview, let controls):
+            let scrolls = scrolls(forTwoPanes: true)
+            ZStack {
                 ScrollView(scrolls.primary) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        ticket.layout(gateHost: gateHost, spacing: spacing, largeText: largeText)
-                        services.layout(showsSettings: showsSettings)
-                    }.padding(16)
+                    ticket.layout(gateHost: gateHost, spacing: spacing, largeText: largeText).padding(16)
                 }
-                .frame(width: area.width, height: area.height)
-                .position(x: rtl ? proxy.size.width - area.midX : area.midX, y: area.midY)
-            case .panes(let preview, let controls):
-                let scrolls = scrolls(forTwoPanes: true)
-                ZStack {
-                    ScrollView(scrolls.primary) {
-                        ticket.layout(gateHost: gateHost, spacing: spacing, largeText: largeText).padding(16)
-                    }
-                    .frame(width: preview.width, height: preview.height)
-                    .position(x: rtl ? proxy.size.width - preview.midX : preview.midX, y: preview.midY)
-                    if let secondary = scrolls.secondary {
-                        ScrollView(secondary) { services.layout(showsSettings: showsSettings).padding(16) }
-                            .frame(width: controls.width, height: controls.height)
-                            .position(x: rtl ? proxy.size.width - controls.midX : controls.midX, y: controls.midY)
-                    }
+                .frame(width: preview.width, height: preview.height)
+                .position(x: rtl ? proxy.size.width - preview.midX : preview.midX, y: preview.midY)
+                if let secondary = scrolls.secondary {
+                    ScrollView(secondary) { services.layout(showsSettings: showsSettings).padding(16) }
+                        .frame(width: controls.width, height: controls.height)
+                        .position(x: rtl ? proxy.size.width - controls.midX : controls.midX, y: controls.midY)
                 }
             }
-        }.safeAreaPadding(0)
+        }
     }
 
     private func scrolls(forTwoPanes twoPanes: Bool) -> (primary: QuickLayoutScrollView, secondary: QuickLayoutScrollView?) {

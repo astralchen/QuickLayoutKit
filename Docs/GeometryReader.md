@@ -1,12 +1,60 @@
 # GeometryReader
 
-`GeometryReader` 位于 `QuickLayoutKitUIKit`，统一导入 `QuickLayoutKit` 即可使用。
-最低部署目标保持 iOS 15。
+`GeometryReader` 是 `QuickLayoutKitUIKit` 中返回 `Element & Layout` 的全局函数，导入
+`QuickLayoutKit` 即可使用。最低部署目标为 iOS 15。迁移时将显式类型标注改为 `Layout`，将
+`GeometryReader.init(...)` 改为 `GeometryReader(...)`。类中的尾随闭包按 Swift 的逃逸闭包规则
+显式捕获实例或所需的子视图。
 
 ```swift
-GeometryReader { proxy in
+GeometryReader { [card] proxy in
     card.resizable()
         .frame(width: proxy.size.width / 2, height: 80)
+}
+.frame(height: 160)
+```
+
+## 闭包与对象释放
+
+Reader 在测量时才知道尺寸，因此需要保存内容闭包。简单布局可以直接使用尾随闭包。
+复杂布局可以把 QuickLayout 的 `@FastArrayBuilder<Element>` 标在实例方法上，方法体内可以省略 `self.`。
+
+```swift
+override var body: Layout {
+    GeometryReader(content: pageLayout)
+        .frame(height: 160)
+}
+
+@FastArrayBuilder<Element>
+private func pageLayout(in proxy: GeometryProxy) -> [Element] {
+    card.resizable().frame(width: proxy.size.width / 2, height: 80)
+}
+```
+
+**直接传入实例方法也会强引用实例**，与闭包中使用 `self.card` 或捕获 `[self]` 一样。
+上例的计算属性每次生成临时布局，测量后的节点不保存 Reader 的内容闭包。
+
+如果实例把 Reader 存为属性，或者把它放在自己持有的 `QuickLayoutScrollView` 里，
+闭包再强引用该实例就会形成循环。滚动视图会保存内容元素，直到下一次替换内容。
+例如，控制器持有滚动视图时，可能形成 `控制器 → 滚动视图 → Reader 布局 → content → 控制器`。
+子视图身份固定时，使用 `[card]` 只捕获该视图。
+
+```swift
+ScrollView(scrollView) {
+    GeometryReader { [card] proxy in
+        card.resizable().frame(width: proxy.size.width / 2, height: 80)
+    }
+    .frame(height: 160)
+}
+```
+
+如果宽度比例等状态需要在每次测量时从控制器读取，使用 `[weak self]`。
+控制器释放后，`if let self` 分支会跳过，Reader 不再构建子元素。
+
+```swift
+GeometryReader { [weak self] proxy in
+    if let self {
+        card.resizable().frame(width: proxy.size.width * widthFraction, height: 80)
+    }
 }
 .frame(height: 160)
 ```

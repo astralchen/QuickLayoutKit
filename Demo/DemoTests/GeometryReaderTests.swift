@@ -322,6 +322,40 @@ struct GeometryReaderTests {
         #expect(builds == settled)
     }
 
+    @Test func cachedNestedReadersReleaseHostWhileMeasuredNodeIsAlive() {
+        weak var owner: ReaderLifetimeHost?
+        let node = autoreleasepool {
+            let host = ReaderLifetimeHost(frame: CGRect(x: 0, y: 0, width: 240, height: 120))
+            owner = host
+            host.setNeedsLayout()
+            host.layoutIfNeeded()
+            #expect(host.child.superview === host)
+            #expect(host.child.frame.width == 120)
+            return host.body.layoutThatFits(host.bounds.size)
+        }
+        withExtendedLifetime(node) {
+            #expect(owner == nil)
+        }
+    }
+
+    @Test func replacingScrollContentBreaksStrongReaderCapture() throws {
+        weak var owner: ReaderLifetimeHost?
+        autoreleasepool {
+            let host = ReaderLifetimeHost()
+            owner = host
+            _ = ScrollView(host.scroll) { host.body }
+        }
+        // 只剩下 host → scroll → Reader → host。替换为仅捕获子视图的内容后，应能释放宿主。
+        let scroll = try #require(owner?.scroll)
+        let child = try #require(owner?.child)
+        _ = ScrollView(scroll) {
+            QuickLayoutKit.GeometryReader { [child] proxy in
+                child.resizable().frame(width: proxy.size.width / 2)
+            }
+        }
+        #expect(owner == nil)
+    }
+
     @Test func removedReaderReleasesCapturedContent() async {
         var visible = true
         weak var weakChild: UIView?
@@ -569,6 +603,23 @@ struct GeometryReaderTests {
             view.window?.layoutIfNeeded()
             view.layoutIfNeeded()
             try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+}
+
+@MainActor
+private final class ReaderLifetimeHost: QuickLayoutView {
+    let child = UIView()
+    let scroll = QuickLayoutScrollView()
+    override var isCachingEnabled: Bool { true }
+    override var body: QuickLayout.Layout {
+        QuickLayoutKit.GeometryReader(content: nestedContent)
+    }
+
+    @FastArrayBuilder<QuickLayout.Element>
+    private func nestedContent(in outer: QuickLayoutKitCore.GeometryProxy) -> [QuickLayout.Element] {
+        QuickLayoutKit.GeometryReader { [child] inner in
+            child.resizable().frame(width: outer.size.width / 2, height: inner.size.height)
         }
     }
 }

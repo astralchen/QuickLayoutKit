@@ -56,20 +56,20 @@ final class WaterfallLayoutTestSource: NSObject, UICollectionViewDataSource, UIC
         self.layout = layout
         layout.itemMetadataProvider = { [weak self] path in
             guard let self else { return .init(identifier: path) }
-            return .init(identifier: self.identifiers[path.section][path.item], contentVersion: self.revision)
+            return .init(identifier: identifiers[path.section][path.item], contentVersion: revision)
         }
     }
     func makeLayout() -> UICollectionViewWaterfallLayout {
         let result = UICollectionViewWaterfallLayout(sectionProvider: { [weak self] index, _ in
             guard let self else { return nil }
-            var value = self.section
-            if self.customized { value.lanes = Array(repeating: .flexible(), count: index + 1) }
-            value.contentInsets = self.sectionInsetsOverride ?? value.contentInsets
-            if self.customized { value.itemLengthDimensionProvider = { item, _ in .absolute(CGFloat(60 + item * 20)) } }
-            let direction = self.layout?.configuration.scrollDirection ?? .vertical
+            var value = section
+            if customized { value.lanes = Array(repeating: .flexible(), count: index + 1) }
+            value.contentInsets = sectionInsetsOverride ?? value.contentInsets
+            if customized { value.itemLengthDimensionProvider = { item, _ in .absolute(CGFloat(60 + item * 20)) } }
+            let direction = layout?.configuration.scrollDirection ?? .vertical
             value.boundarySupplementaryItems = []
-            if self.headerLength > 0 { value.boundarySupplementaryItems.append(waterfallBoundary(UICollectionView.elementKindSectionHeader, length: self.headerLength, direction: direction, pinned: self.pinsHeaders)) }
-            if self.footerLength > 0 { value.boundarySupplementaryItems.append(waterfallBoundary(UICollectionView.elementKindSectionFooter, length: self.footerLength, direction: direction, pinned: self.pinsFooters)) }
+            if headerLength > 0 { value.boundarySupplementaryItems.append(waterfallBoundary(UICollectionView.elementKindSectionHeader, length: headerLength, direction: direction, pinned: pinsHeaders)) }
+            if footerLength > 0 { value.boundarySupplementaryItems.append(waterfallBoundary(UICollectionView.elementKindSectionFooter, length: footerLength, direction: direction, pinned: pinsFooters)) }
             return value
         })
         bind(result)

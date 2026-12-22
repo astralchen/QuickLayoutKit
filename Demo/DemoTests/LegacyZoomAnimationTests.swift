@@ -161,6 +161,26 @@ final class LegacyZoomAnimationTests: XCTestCase {
         }
     }
 
+    func testReturnReleasesSnapshotWithoutCompletionBeforeNextFrame() async throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
+        let scene = try Scene()
+        defer { scene.window.isHidden = true }
+        let animator = scene.animator(for: .pop)
+        animator.startAnimation()
+        let ended = await waitForCondition { animator.state == .inactive }
+        XCTAssertTrue(ended)
+
+        // 模拟转场上下文提前销毁。不能依赖下一帧检测到快照已移除才释放它。
+        weak var moving: UIView?
+        autoreleasepool {
+            XCTAssertEqual(scene.host.view.subviews.count, 3)
+            moving = scene.host.view.subviews.last
+            scene.completions.removeAll()
+            moving?.removeFromSuperview()
+        }
+        XCTAssertNil(moving)
+    }
+
     func testReturnKeepsZoomWhileVisibleSourceOverlapsLanding() async throws {
         try XCTSkipIf(UIAccessibility.isReduceMotionEnabled)
         let scene = try Scene()

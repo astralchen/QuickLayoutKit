@@ -66,9 +66,10 @@ final class GeometryAdaptiveGridView: QuickLayoutView {
                 }
             }
         }
-        .onGeometryChange(for: GeometryAdaptiveGridMetrics.self, of: { .init(size: $0.size) }) { [weak self] metrics in
-            self?.metrics = metrics
-            self?.didChange?(metrics)
+        .onGeometryChange(for: GeometryAdaptiveGridMetrics.self, of: { .init(size: $0.size) }) { [weak self] newMetrics in
+            guard let self else { return }
+            metrics = newMetrics
+            didChange?(newMetrics)
         }
         .padding(contentInset)
     }

@@ -407,7 +407,7 @@ final class QuickLayoutContentMarginState {
     private func scheduleInsetsUpdate(on scrollView: UIScrollView) {
         QuickLayoutContentMarginTransaction.schedule(on: scrollView) { [weak self, weak scrollView] in
             guard let self, let scrollView else { return }
-            self.updateInsets(on: scrollView)
+            updateInsets(on: scrollView)
         }
     }
 

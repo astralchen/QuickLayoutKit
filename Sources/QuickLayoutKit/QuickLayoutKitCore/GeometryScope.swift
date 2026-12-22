@@ -137,9 +137,9 @@ final class GeometryScopeView: UIView {
         if superview != nil, let anchorID { GeometryAnchorStore.bind(anchorID, to: self) }
         if superview == nil {
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.superview == nil else { return }
-                if let id = self.anchorID { GeometryAnchorStore.unbind(id, from: self) }
-                self.onDetach?()
+                guard let self, superview == nil else { return }
+                if let id = anchorID { GeometryAnchorStore.unbind(id, from: self) }
+                onDetach?()
             }
         }
     }

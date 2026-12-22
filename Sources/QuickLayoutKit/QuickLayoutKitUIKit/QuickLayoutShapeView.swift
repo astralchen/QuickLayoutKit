@@ -22,6 +22,8 @@ public struct QuickLayoutAnyShape: QuickLayoutShape {
     private let pathProvider: PathProvider
 
     /// 擦除具体形状类型。
+    ///
+    /// 保存实例方法 `shape.path(in:)` 会保留形状。如果 `Shape` 是类，闭包会强引用该实例。
     public init<Shape: QuickLayoutShape>(_ shape: Shape) {
         pathProvider = shape.path(in:)
     }
@@ -111,6 +113,11 @@ public struct QuickLayoutFillStyle: Equatable, Sendable {
 /// 路径提供者会在视图尺寸改变时重新接收最新 `bounds`，因此调用方不需要维护图层 frame
 /// 或在外部 `layoutSubviews()` 中重建路径。动态填充色和描边色会跟随界面样式更新。
 /// 类保持开放以支持组合专用视图；受管理的形状状态可公开读写，但不允许子类覆写同步逻辑。
+///
+/// - Important: 视图会保存形状及其路径闭包。如果形状或闭包又强引用此视图，或强引用
+///   持有此视图的控制器，就会形成循环引用，例如 `控制器 → 形状视图 → 路径闭包 → 控制器`。
+///   优先只保存绘图所需的几何值。需要反向引用时，在形状中使用 `weak` 属性，
+///   或在路径闭包中使用 `[weak self]`。
 @MainActor
 open class QuickLayoutShapeView: UIView {
 
@@ -180,6 +187,8 @@ open class QuickLayoutShapeView: UIView {
     }
 
     /// 使用路径提供者创建形状视图。
+    ///
+    /// 直接传入实例方法会强引用该实例。如果实例持有此视图，请改用弱捕获的闭包。
     public convenience init(
         fillColor: UIColor? = .label,
         strokeColor: UIColor? = nil,

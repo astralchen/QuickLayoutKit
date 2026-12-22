@@ -613,8 +613,8 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
         notificationPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.notificationPending = false
-            self.sizingInvalidationHandler?()
+            notificationPending = false
+            sizingInvalidationHandler?()
         }
     }
     /// 比较影响布局的容器和环境值，变化时清空分区配置并递增版本。
@@ -643,15 +643,15 @@ open class UICollectionViewWaterfallLayout: UICollectionViewLayout {
         environmentInvalidationPending = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.environmentInvalidationPending = false
-            guard self.geometryNeedsUpdate || self.directionInvalidationPending else { return }
-            self.directionInvalidationPending = false
+            environmentInvalidationPending = false
+            guard geometryNeedsUpdate || directionInvalidationPending else { return }
+            directionInvalidationPending = false
             let context = InvalidationContext()
             context.preservesMeasurements = true
             context.invalidatesAllAttributes = true
-            self.invalidateLayout(with: context)
-            self.collectionView?.setNeedsLayout()
-            self.notifySizingChange()
+            invalidateLayout(with: context)
+            collectionView?.setNeedsLayout()
+            notifySizingChange()
         }
     }
     /// 在当前原生环境中解析、复制和规范分区配置，移除重复背景类型。

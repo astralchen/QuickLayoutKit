@@ -179,6 +179,32 @@ let viewController = QuickLayoutHostingController {
 }
 ```
 
+### 在布局闭包中省略 `self`
+
+`HStack`、`VStack`、`Grid`、`ScrollView`、`ViewThatFits` 和 `safeAreaInset`
+会立即执行内容闭包。在 `body` 里使用这些构建器时，可以直接写成员名。
+
+`QuickLayoutView`、`QuickLayoutHostingController` 和 `GeometryReader` 会保存内容闭包。
+如果当前对象也持有布局，直接捕获它或传入它的实例方法可能形成循环引用。
+只用固定子视图时可以写 `QuickLayoutView { [titleLabel] in titleLabel }`。
+需要读取最新状态时，用 `[weak self]` 捕获，解包后就能省略 `self.`。
+
+```swift
+private lazy var header = QuickLayoutView { [weak self] in
+    if let self {
+        VStack {
+            titleLabel
+            if showsSubtitle { subtitleLabel }
+        }
+    }
+}
+```
+
+`ScrollView` 和 `ArrangementView` 会保留构建出的子布局。嵌套的 `GeometryReader`
+内容闭包、`onGeometryChange` 的转换和操作闭包都可能随布局一起保留。
+如果 `render` 是控制器的实例方法，写 `[render]` 仍会强引用控制器。
+需要回调控制器时，在对应的内层闭包里使用 `[weak self]`。
+
 ### 用属性变化触发布局
 
 所有 `UIViewController` 子类都可以用 `@Invalidating(.layout)`。属性值须遵循
