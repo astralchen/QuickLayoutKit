@@ -315,7 +315,7 @@ final class ChatAudioCardUITests: XCTestCase {
         if !preview {
             let grabber = app.buttons["表单控制柄"]
             XCTAssertTrue(grabber.waitForExistence(timeout: 10))
-            try XCTUnwrap(app.firstPhotoCoordinate(grabber: grabber)).tap()
+            try XCTUnwrap(firstPhotoCoordinate(in: app, grabber: grabber)).tap()
         } else {
             let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
             XCTAssertTrue(photo.waitForExistence(timeout: 10))

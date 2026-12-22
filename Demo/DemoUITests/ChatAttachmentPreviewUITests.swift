@@ -1000,7 +1000,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "imessage.media.message").firstMatch.exists)
         capture(app, "连续选图-发送后保持面板")
         // 模拟器照片库包含系统样例；连续两次选择同一首格，验证发送会同步取消系统勾选。
-        guard let firstPhoto = app.firstPhotoCoordinate(grabber: grabber) else { return }
+        guard let firstPhoto = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
         for batch in 1...2 {
             firstPhoto.tap()
             XCTAssertTrue(thumbnail.waitForExistence(timeout: 10))
@@ -1266,7 +1266,7 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
         let grabber = app.buttons["表单控制柄"]
         XCTAssertTrue(grabber.waitForExistence(timeout: 10))
         let panelY = grabber.frame.midY
-        guard let coordinate = app.firstPhotoCoordinate(grabber: grabber) else { return }
+        guard let coordinate = firstPhotoCoordinate(in: app, grabber: grabber) else { return }
         let preview = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview.")).firstMatch
         let remove = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.remove.")).firstMatch
         // 同一网格项目再次点击取消勾选，不使用输入栏的删除按钮。
@@ -1460,6 +1460,16 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
 
 /// 聊天预览与录音用例共用系统照片面板的首次说明和坐标换算。
 extension XCTestCase {
+    /// 首次使用时网格可能已经可查询，但系统说明仍会拦截触摸。
+    /// 只关闭说明，随后重新读取照片位置，不选择相册授权范围。
+    @MainActor func firstPhotoCoordinate(in app: XCUIApplication, grabber: XCUIElement) -> XCUICoordinate? {
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "照片")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 10))
+        guard let sheet = photoPickerSheet(in: app, grabber: grabber) else { return nil }
+        return pickerCoordinate(for: photo, in: sheet, app: app)
+    }
+
     /// 首次使用时说明页会遮住照片。先关闭说明，再读取网格落稳后的坐标。
     @MainActor func photoPickerSheet(in app: XCUIApplication, grabber: XCUIElement) -> XCUIElement? {
         let sheet = app.otherElements.allElementsBoundByIndex.first {
