@@ -247,6 +247,40 @@ struct ChatLivePhotoTests {
         player.unload()
     }
 
+    /// 用真实配对资源验证原生播放后的关闭路径，重复离屏不能重复归还音频会话。
+    @Test func unloadAfterNativePlaybackReleasesPhotoAndSessionOnce() async throws {
+        let (photo, video) = try fixture()
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        let audio = DelayedAudioSession()
+        let player = AttachmentLivePhotoPlayer(coordinator: .init(), audioSession: audio)
+        defer {
+            audio.finish()
+            player.unload()
+            window.isHidden = true
+        }
+        player.view.frame = page.view.bounds
+        page.view.addSubview(player.view)
+        player.prepare(photo: photo, video: video, placeholder: nil, targetSize: page.view.bounds.size)
+        try #require(await waitForCondition { player.isReady })
+        player.play()
+        try #require(await waitForCondition { audio.pending != nil })
+        audio.finish()
+        try #require(await waitForCondition { player.isPlaying && player.view.livePhoto != nil })
+        #expect(!player.view.isMuted)
+
+        // 松手后同页可再次播放，退出页面才释放绑定的原件。
+        player.stop()
+        #expect(player.isReady && player.view.isHidden && !player.isPlaying)
+        #expect(player.view.livePhoto != nil)
+        player.unload()
+        player.view.removeFromSuperview()
+        player.unload()
+        #expect(player.view.livePhoto == nil)
+        #expect(!player.isReady && !player.isPlaying && player.view.isHidden)
+        #expect(audio.deactivations == 1)
+    }
+
     @Test func continuousEffectsDecodeActualMotionAndReverseWithoutDuplicatingFrames() async throws {
         let (_, video) = try fixture()
         let frames = try await LivePhotoMotionFrames.load(video: video, targetSize: CGSize(width: 750, height: 1000))

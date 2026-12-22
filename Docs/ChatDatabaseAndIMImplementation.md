@@ -77,6 +77,19 @@
 - iPhone 14 iOS 26.5 媒体模拟器，未预授麦克风权限，`j2first` **1/1**。日志记录本用例处理 SpringBoard 的“允许”，剩余 13.2 秒时进入停止按钮等待。验证停止、预览、取消及键盘位置恢复。
 - 同机同构建 `j2authorized` **3/3**，已授权录音无需再次处理提示。覆盖原键盘切换、录音中选图取消录音、录音预览转可删除附件。两组无跳过或运行时警告。
 
+### P3-J3 · 实况播放和解码器释放
+
+[实况宿主测试](../Demo/DemoTests/ChatLivePhotoTests.swift)新增 `unloadAfterNativePlaybackReleasesPhotoAndSessionOnce()`。用包内配对素材和可控的音频会话在真实窗口等待原生播放，核对未静音、松手后保留同页资源、退出时解除绑定、重复卸载只归还一次音频会话。媒体模拟器 iPhone 14 iOS 26.5 的 `j3host.xcresult` **20/20**，无运行时警告。
+
+| UI 入口 | 独立采样 | 关闭采样后同构建复测 |
+|---|---|---|
+| 标记菜单、草稿转消息并长按 | `j3badge` 1/1，无警告 | `j3repeat` 1/1，无警告 |
+| 系统相册选实况、长按及切换效果 | `j3live` 1/1，1 条警告 | `j3repeat` 1/1，1 条警告 |
+
+仅在长按期间启动对该模拟器 Demo 进程的采样。标记菜单 `j3badge.sample` 中解码器释放出现在 CoreMedia 异步和延后释放队列。系统选择 `j3live.sample` 第 5243 至 5263 行捕获主线程 `fdt_commitTransactionOnMainQueue` → `figVideoRenderPipelineInvalidate` → `VTDecompressionSessionInvalidate` → H264SW → 信号量等待和优先级检查。结果包指向交互线程等待无指定 QoS 的线程，未定位到应用文件。
+
+该主线程调用栈与 [H12 独立原生对照](#h12-b--独立原生对照)一致，未经采样也能复现。采样次数不能直接换算成卡顿时长。保留原生播放、及时回收和线程诊断，继续跟踪系统等待，未改动业务线程或延迟清理。
+
 ## P3-I · 最新主线同步与合并准备
 
 2026-12-22，从聊天分支 `codex/chat-database-im` 的 `e3bd66f` 开始，仅将远端 main 合入当前分支。保持本机 v5 数据库和默认 `MockIMProvider`，不拆分 Swift Package，不向 main 合并或推送。结果根目录 `/private/tmp/qlk-p3i.62eQrrhF`。各阶段独立执行，重复方法不累加。
