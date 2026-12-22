@@ -16164,6 +16164,372 @@
         }
       }
     },
+    "demo.pageControl.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page Control"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分页控件"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مؤشر الصفحات"
+          }
+        }
+      }
+    },
+    "pageControl.pages" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "页数"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عدد الصفحات"
+          }
+        }
+      }
+    },
+    "pageControl.background" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景样式"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الخلفية"
+          }
+        }
+      }
+    },
+    "pageControl.automatic" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تلقائية"
+          }
+        }
+      }
+    },
+    "pageControl.prominent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prominent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "突出"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بارزة"
+          }
+        }
+      }
+    },
+    "pageControl.minimal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimal"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "精简"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بسيطة"
+          }
+        }
+      }
+    },
+    "pageControl.linked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Linked" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "联动" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "مرتبط" } }
+      }
+    },
+    "pageControl.compare" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Independent" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "独立测试" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "مستقل" } }
+      }
+    },
+    "pageControl.reset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Reset both controls" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "重置两个控件" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "إعادة ضبط المؤشرين" } }
+      }
+    },
+    "pageControl.natural" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Auto" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "自动" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "تلقائي" } }
+      }
+    },
+    "pageControl.direction" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Direction" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "方向" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "الاتجاه" } }
+      }
+    },
+    "pageControl.enabled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Enabled" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "启用控件" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "تفعيل المؤشرين" } }
+      }
+    },
+    "pageControl.tinted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Custom colors" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "自定义颜色" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "ألوان مخصصة" } }
+      }
+    },
+    "pageControl.compareHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Repeat the same tap, hold or drag on each control. Compare the page, last interaction and event count." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在两个控件上重复相同的轻点、长按或拖动。对比页码、最近一次交互类型和事件次数。" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "كرر الضغط أو الضغط المطول أو السحب على كل مؤشر. قارن الصفحة وآخر تفاعل وعدد الأحداث." } }
+      }
+    },
+    "pageControl.pause" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pause auto-advance" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂停自动翻页" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "إيقاف التقدم التلقائي مؤقتًا" } }
+      }
+    },
+    "pageControl.resume" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Resume auto-advance" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "恢复自动翻页" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "استئناف التقدم التلقائي" } }
+      }
+    },
+    "pageControl.autoplay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "التقدم التلقائي" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Auto-advance" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "自动翻页" } }
+      }
+    },
+    "pageControl.continuous" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuous scrubbing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连续拖动"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السحب المستمر"
+          }
+        }
+      }
+    },
+    "pageControl.dots" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Dots" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "圆点" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "نقاط" } }
+      }
+    },
+    "pageControl.stars" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stars" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "星标" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "نجوم" } }
+      }
+    },
+    "pageControl.selected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Selected" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "选中图" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "المحدد" } }
+      }
+    },
+    "pageControl.irregular" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Varied" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "不等宽" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "متفاوتة" } }
+      }
+    },
+    "pageControl.limit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Available length in points" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "可用长度（点）" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "الطول المتاح بالنقاط" } }
+      }
+    },
+    "pageControl.mixed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Mixed" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "混合尺寸" } },
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "أحجام مختلفة" } }
+      }
+    },
+    "pageControl.symbols" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom indicators"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义图标"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مؤشرات مخصصة"
+          }
+        }
+      }
+    },
+    "pageControl.hide" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide for a single page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "单页时隐藏"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إخفاء عند وجود صفحة واحدة"
+          }
+        }
+      }
+    },
+    "pageControl.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap either control to turn a page, or drag across the dots to move faster."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "轻点任一控件逐页切换，沿圆点拖动可快速翻页。"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على أي من المؤشرين لتغيير الصفحة، أو اسحب عبر النقاط للتنقل بسرعة."
+          }
+        }
+      }
+    },
     "demo.quickLayoutTextField.title" : {
       "extractionState" : "manual",
       "localizations" : {
