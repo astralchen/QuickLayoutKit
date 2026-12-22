@@ -15,10 +15,11 @@ if [[ -n "${QLK_PERFORMANCE_DERIVED_DATA:-}" ]]; then
     args+=(-derivedDataPath "$QLK_PERFORMANCE_DERIVED_DATA")
 fi
 # 限制 Release 测试包的编译范围，避免无关的 Debug 预览代码。应用仍使用完整的 Release 源码。
+# ChatServiceTests 调用 ChatRecoveryTests 中的数据库完整性检查，编译时保留该扩展，执行范围仍由下方选择器决定。
 excluded=()
 while IFS= read -r path; do
     case "${path##*/}" in
-        ChatScaleTests.swift|ChatScaleTests+Lifecycle.swift|ChatDatabaseTests.swift|ChatSearchIndexTests.swift|ChatServiceTests.swift|ChatTimelineTests.swift|ChatWindowTests.swift|ChatDeepPagingTests.swift|ChatTestAvailability.swift|ChatLaunchBenchmarkUITests.swift) ;;
+        ChatScaleTests.swift|ChatScaleTests+Lifecycle.swift|ChatDatabaseTests.swift|ChatRecoveryTests.swift|ChatSearchIndexTests.swift|ChatServiceTests.swift|ChatTimelineTests.swift|ChatWindowTests.swift|ChatDeepPagingTests.swift|ChatTestAvailability.swift|ChatLaunchBenchmarkUITests.swift) ;;
         *) excluded+=("${path##*/}") ;;
     esac
 done < <(find Demo/DemoTests Demo/DemoUITests -name '*.swift')
