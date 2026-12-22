@@ -197,7 +197,11 @@ struct SidebarPresentationTests {
         #expect(content.view.bounds.width == 200)
         #expect(tabs.view.transform.tx == originalTransform.tx + 220)
         controller.presentingViewSpacing = spacing
-        var requestedWidth: CGFloat = 180
+        // 保持同一个解析闭包，在主执行器上修改宽度，验证主动失效后会重新取值。
+        @MainActor final class WidthRequest {
+            var value: CGFloat = 180
+        }
+        let requestedWidth = WidthRequest()
         controller.detent = .custom { context in
             #expect(context.containerSize == container.bounds.size)
             #expect(context.safeAreaInsets == container.safeAreaInsets)
@@ -206,11 +210,11 @@ struct SidebarPresentationTests {
             #expect(context.layoutDirection == .leftToRight)
             #expect(context.presentingViewSpacing == spacing)
             #expect(context.maximumDetentValue == container.bounds.width - 56 - spacing)
-            return requestedWidth
+            return requestedWidth.value
         }
         container.layoutIfNeeded()
         #expect(tabs.view.transform.tx == originalTransform.tx + 180 + spacing)
-        requestedWidth = 160
+        requestedWidth.value = 160
         controller.invalidateDetent()
         container.layoutIfNeeded()
         #expect(tabs.view.transform.tx == originalTransform.tx + 160 + spacing)

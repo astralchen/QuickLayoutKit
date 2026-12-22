@@ -198,7 +198,7 @@ struct MainNavigationRTLTests {
         Localization.setLocale(identifier: initialLanguage)
         let main = MainViewController()
         let navigation = UINavigationController(rootViewController: main)
-        let window = try makeVisibleTestWindow(
+        let window = try await makeAppearedTestWindow(
             rootViewController: navigation,
             size: CGSize(width: 390, height: 844),
             contentSizeCategory: .large
@@ -234,7 +234,7 @@ struct MainNavigationRTLTests {
         Localization.setLocale(identifier: "ar")
         let main = MainViewController()
         let navigation = UINavigationController(rootViewController: main)
-        let window = try makeVisibleTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
+        let window = try await makeAppearedTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
         Localization.register(window: window)
         defer {
             Localization.unregister(window: window)
@@ -271,7 +271,7 @@ struct MainNavigationRTLTests {
         Localization.setLocale(identifier: initialLanguage)
         let main = MainViewController()
         let navigation = UINavigationController(rootViewController: main)
-        let window = try makeVisibleTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
+        let window = try await makeAppearedTestWindow(rootViewController: navigation, size: CGSize(width: 390, height: 844))
         Localization.register(window: window)
         defer {
             Localization.unregister(window: window)
@@ -311,7 +311,7 @@ struct MainNavigationRTLTests {
         Localization.setLocale(identifier: "zh-Hans")
         let bridge = SwiftUILocalizationBridgeViewController()
         let navigation = UINavigationController(rootViewController: bridge)
-        let window = try makeVisibleTestWindow(rootViewController: navigation)
+        let window = try await makeAppearedTestWindow(rootViewController: navigation)
         Localization.register(window: window)
         defer {
             Localization.unregister(window: window)
