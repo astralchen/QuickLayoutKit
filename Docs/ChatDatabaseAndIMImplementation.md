@@ -62,6 +62,12 @@
 
 双方仅 [瀑布流示例](../Demo/Demo/Features/ContentConfiguration/ContentConfigurationWaterfallViewController.swift) 同时修改。临时副本三方预检无冲突，保留主线的弱引用和本分支的 Debug 诊断条件。核对 H6 四份 Debug 产物和三份锁文件的摘要，两个构建目录各 10 项实际依赖与工程锁一致。iPhone 14 模拟器 iOS 26.5 的 `i1/host` 核心 **89/89**，无失败、跳过、遗漏或运行时警告。
 
+### P3-I2 · 单向合并与核心对照
+
+再次获取远端 main 确认仍为 `72a9022`，执行非快进合并生成 `6704b3f`，第一父提交 `6c26256`，第二父提交 `72a9022`。逐路径比对合并树，21 份文件与主线一致，瀑布流示例与三方预检一致，其余路径保持当前分支原样。无冲突，无包锁变化。
+
+使用锁定版本重新构建 Debug 测试包，`i2.sha` 保存四项摘要。相同 iPhone 14 模拟器 `i2/host` **89/89**，方法和结果逐项与 I1 一致，零跳过、遗漏和运行时警告。另有一条编译警告来自未修改的 `SidebarPresentationTests.swift` 第 213 行，测试闭包捕获后修改 `requestedWidth`。该提示与聊天窗口展示无关。
+
 ## P3-H · 合并前稳定性与完整验收
 
 从 `codex/chat-database-im` 的 `4928087` 开始，沿用本机数据库、模拟后台和三份依赖锁。只用专用模拟器，本轮结果根目录 `/private/tmp/qlk-p3h.FYQGAmd7`。重复执行与完整回归分别统计，保留首轮失败和系统诊断。
