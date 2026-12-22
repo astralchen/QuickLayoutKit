@@ -68,6 +68,16 @@
 
 使用锁定版本重新构建 Debug 测试包，`i2.sha` 保存四项摘要。相同 iPhone 14 模拟器 `i2/host` **89/89**，方法和结果逐项与 I1 一致，零跳过、遗漏和运行时警告。另有一条编译警告来自未修改的 `SidebarPresentationTests.swift` 第 213 行，测试闭包捕获后修改 `requestedWidth`。该提示与聊天窗口展示无关。
 
+### P3-I3 · 布局回调与转场生命周期
+
+保留空列表释放用例，在[生命周期测试](../Demo/DemoTests/LayoutClosureLifetimeTests.swift)新增 `videoPreviewResizesAndReleasesGeometryOwner()`。单个视频激活嵌套 GeometryReader，检查播放栏在 320、720 点宽度下挂载、变宽且处于可见边界内。移除并持有播放栏所在玻璃容器后，断言预览控制层释放，再以两种宽度测量和布局。没有修改聊天业务实现。
+
+重建 Debug 后在 iPhone 14 模拟器 iOS 26.5 运行 `i3.xcresult`，12 个套件共 136 项，**133 通过、0 失败、3 跳过**，结果包无运行时警告。包含生命周期 9 项、附件预览 14 项、LegacyZoomAnimation 5 项、GeometryReader 24 项以及网格、瀑布流、视频详情、播放交互和画中画交接等。跳过项单列如下。
+
+- `photoAndGalleryRespectActiveDisplayDivision()` 要求 iOS 27.1，I4 用平板模拟器补跑。
+- `systemPiPStopsBackInFullscreen()` 明确禁用模拟器，未进行真机验证。
+- `scalabilityMatrix()` 需要显式打开瀑布流性能基准，常规 Debug 测试不计该项通过。
+
 ## P3-H · 合并前稳定性与完整验收
 
 从 `codex/chat-database-im` 的 `4928087` 开始，沿用本机数据库、模拟后台和三份依赖锁。只用专用模拟器，本轮结果根目录 `/private/tmp/qlk-p3h.FYQGAmd7`。重复执行与完整回归分别统计，保留首轮失败和系统诊断。

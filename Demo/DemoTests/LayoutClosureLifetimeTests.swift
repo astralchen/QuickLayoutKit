@@ -155,6 +155,39 @@ struct LayoutClosureLifetimeTests {
         verifyDetachedLayouts([glass])
     }
 
+    /// 视频页才会创建底部的几何读取闭包，先验证播放栏确实参与了两次布局。
+    @Test func videoPreviewResizesAndReleasesGeometryOwner() throws {
+        guard #available(iOS 26.0, *) else { return }
+        weak var owner: AttachmentPreviewControlsView?
+        let glass: QuickLayoutVisualEffectView = try autoreleasepool {
+            let item = AttachmentPreviewItem(id: UUID(), url: URL(fileURLWithPath: "/unused-video.mp4"),
+                                             thumbnailURL: nil, title: "视频", kind: .video)
+            let controls = AttachmentPreviewControlsView(items: [item], selectedIndex: 0)
+            owner = controls
+            controls.updateItem(title: item.title, position: "1/1", isPlayable: true)
+            let bar = controls.playbackControls
+            var previousWidth: CGFloat = 0
+            for width: CGFloat in [320, 720] {
+                controls.frame = CGRect(x: 0, y: 0, width: width, height: 640)
+                controls.setNeedsLayout()
+                controls.layoutIfNeeded()
+                try #require(bar.isDescendant(of: controls))
+                let frame = bar.convert(bar.bounds, to: controls)
+                #expect(frame.width > previousWidth)
+                #expect(frame.height > 0)
+                #expect(controls.bounds.contains(frame))
+                previousWidth = frame.width
+            }
+            // 保留播放栏的玻璃容器，模拟退出预览后仍有延迟布局的情况。
+            let glass = try #require(controls.allSubviews(of: QuickLayoutVisualEffectView.self)
+                .first { bar.isDescendant(of: $0) })
+            glass.removeFromSuperview()
+            return glass
+        }
+        try #require(owner == nil)
+        verifyDetachedLayouts([glass])
+    }
+
     @Test func deferredRepresentableCanLoadAfterControllerDeallocation() throws {
         weak var owner: ViewControllerRepresentableViewController?
         let deferred = autoreleasepool {
