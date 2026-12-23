@@ -28,6 +28,9 @@ actor ChatService {
     private var reportingReads: Task<Void, Never>?
     private var reportAgain = false
     private(set) var lastReadReportError: (any Error)?
+    // 断线使当前恢复失效。只有新的重连请求才会安排下一轮，持续离线不自动循环。
+    private var disconnectGeneration: UInt64 = 0
+    private var recoveryRequest: (generation: UInt64, connectProvider: Bool)?
     private var reconnecting: Task<Void, Error>?
     nonisolated let transfers = ChatMediaTransfers()
     nonisolated var capabilities: IMCapabilities { provider.availableCapabilities }
@@ -36,6 +39,7 @@ actor ChatService {
     private(set) var connection: Connection = .offline {
         didSet {
             guard oldValue != connection else { return }
+            if connection == .offline { disconnectGeneration &+= 1 }
             for output in connections.values { output.yield(connection) }
         }
     }
@@ -298,22 +302,40 @@ actor ChatService {
         try await restoreConnection(connectProvider: true)
     }
 
-    /// 网络恢复事件与手动重连可能同时到达，两者共用一次补拉和发件队列恢复。
+    /// 同一次断线的自动恢复和手动重连共用任务。新断线的请求等旧发送归还后再补拉、排空。
     private func restoreConnection(connectProvider: Bool) async throws {
         try requireSession()
+        if recoveryRequest?.generation != disconnectGeneration {
+            recoveryRequest = (disconnectGeneration, connectProvider)
+        }
         if let reconnecting { return try await reconnecting.value }
         let task = Task {
-            defer { reconnecting = nil }
-            try requireSession()
-            if connectProvider {
-                subscribeIfNeeded()
-                try await connect()
+            defer {
+                recoveryRequest = nil
+                reconnecting = nil
             }
-            try await synchronize()
             try requireSession()
-            recoveryGeneration &+= 1
-            try await drain()
-            try requireSession()
+            while let request = recoveryRequest, request.generation == disconnectGeneration {
+                try requireSession()
+                do {
+                    if request.connectProvider {
+                        subscribeIfNeeded()
+                        try await connect()
+                    }
+                    guard recoveryRequest?.generation == request.generation else { continue }
+                    try await synchronize()
+                    try requireSession()
+                    guard recoveryRequest?.generation == request.generation else { continue }
+                    recoveryGeneration &+= 1
+                    try await drain()
+                    try requireSession()
+                } catch {
+                    // 已被新请求替代时，旧连接的失败不能吞掉下一轮恢复。退出始终是终态。
+                    try requireSession()
+                    if recoveryRequest?.generation == request.generation { throw error }
+                }
+                if recoveryRequest?.generation == request.generation { return }
+            }
         }
         reconnecting = task
         try await task.value
