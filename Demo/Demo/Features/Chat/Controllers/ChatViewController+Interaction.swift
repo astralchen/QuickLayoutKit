@@ -14,6 +14,49 @@ import QuickLook
 @available(iOS 26.0, *)
 extension ChatViewController {
 
+    /// 提交失败时保留最后一份数据库快照，并通过页面现有的错误提示入口告知用户。
+    func performDatabaseAction(_ action: @escaping @MainActor () async throws -> Void) {
+        Task { [weak self] in
+            do { try await action() }
+            catch {
+                self?.pendingDraftNotice = "imessage.draft.saveFailed"
+                self?.presentPendingDraftNotice()
+            }
+        }
+    }
+
+    /// 失败标记和长按菜单必须重试同一条消息，数据库路径复用原有发件任务。
+    func retrySend(_ messageID: Int) {
+        if let databaseTimeline {
+            Task { [weak self] in
+                do {
+                    try await databaseTimeline.retry(messageID)
+                } catch is CancellationError {
+                    // 注销或切换账号时不向新页面展示旧请求的提示。
+                } catch {
+                    // 失败结果以服务写入的任务为准。此时观察者可能还停留在重试中的快照。
+                    guard let self, self.databaseTimeline === databaseTimeline, !hasCleanedUpChat,
+                          isActiveChatTab, isChatWindowActive, presentedViewController == nil,
+                          viewModel.messages.contains(where: { $0.id == messageID })
+                    else { return }
+                    let key: String
+                    switch error as? IMFailure {
+                    case .unknownResult: key = "imessage.status.retry.unknown"
+                    case .identityConflict: key = "imessage.status.retry.conflict"
+                    case .offline: key = "imessage.status.retry.offline"
+                    default: key = "imessage.status.retry.failed"
+                    }
+                    // 消息重试与草稿保存分别反馈，不消费其他窗口的草稿冲突。
+                    let alert = UIAlertController(title: nil, message: Localization.text(key), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
+                    present(alert, animated: true)
+                }
+            }
+        } else {
+            viewModel.immediateActions?.retryMessage(id: messageID)
+        }
+    }
+
     /// 连接输入栏动作、媒体状态、文档插入和消息交互到页面控制器。
     func configureInteractions() {
         composerView.attachmentButton.menuVisibilityDidChange = { [weak self] visible in
@@ -248,8 +291,21 @@ extension ChatViewController {
 
         case .sendAttachmentDraft:
             guard composerView.canSendAudioDraft, photoController.draft == nil, documentController.drafts.isEmpty else { return false }
-            guard let attachment = audioController.previewAttachment,
-                  viewModel.sendAttachment(attachment) else {
+            guard let attachment = audioController.previewAttachment else { return false }
+            if let databaseTimeline {
+                guard !submittingToDatabase, viewModel.validatedContents([.attachment(attachment)]) != nil else { return false }
+                let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
+                submittingToDatabase = true
+                draftCoordinator?.flush()
+                let operation = databaseTimeline.submit([.attachment(attachment)])
+                performDatabaseAction { [weak self] in
+                    defer { release?(); self?.submittingToDatabase = false }
+                    try await operation.value
+                    _ = self?.audioController.commitPreviewAttachment(id: attachment.id)
+                }
+                return false
+            }
+            guard viewModel.immediateActions?.sendAttachment(attachment) == true else {
                 return false
             }
             return audioController.commitPreviewAttachment(id: attachment.id)
@@ -315,7 +371,41 @@ extension ChatViewController {
                 }
             }
         }
-        guard viewModel.sendContents(contents) else {
+        if let databaseTimeline {
+            guard !submittingToDatabase else { return false }
+            guard let payloads = viewModel.validatedContents(contents) else {
+                presentMediaFailure(.mediaInvalid)
+                return false
+            }
+            let snapshot = composerView.persistentDraftSegments
+            let media = photoController.draftAttachment
+            let release = (attachmentStore as? PageAttachmentStore)?.acquireFileLease()
+            submittingToDatabase = true
+            draftCoordinator?.flush()
+            let operation = databaseTimeline.submit(payloads)
+            Task { [weak self] in
+                defer { release?(); self?.submittingToDatabase = false }
+                do {
+                    try await operation.value
+                    guard let self, !hasCleanedUpChat else { return }
+                    if media != nil && photoController.draftAttachment == media { _ = photoController.commitDraft() }
+                    if composerView.persistentDraftSegments == snapshot {
+                        documentController.commit(ids)
+                        composerView.finishStoredSend(ifUnchanged: snapshot)
+                    }
+                } catch IMFailure.identityConflict {
+                    // 冲突只能由当前窗口决定是否替换。保留编辑器内容，不自动重发。
+                    guard let self, presentedViewController == nil else { return }
+                    pendingDraftNotice = "imessage.draft.saveFailed"
+                    presentPendingDraftNotice()
+                } catch {
+                    self?.presentMediaFailure(.mediaInvalid)
+                }
+            }
+            // 告知同步入口暂不清空，数据库提交成功后再消费这份快照。
+            return false
+        }
+        guard viewModel.immediateActions?.sendContents(contents) == true else {
             presentMediaFailure(.mediaInvalid)
             return false
         }
@@ -359,7 +449,7 @@ extension ChatViewController {
         case .menu(let operation, let target):
             handleMenuAction(operation, target: target)
         case .retryMessage(let messageID):
-            viewModel.retryMessage(id: messageID)
+            retrySend(messageID)
         case .saveAttachment(let messageID, let attachment):
             guard let message = viewModel.state.timeline.compactMap({ item -> MessagePresentation? in
                 guard case .message(let message) = item.content else { return nil }

@@ -1,4 +1,5 @@
 import UIKit
+import struct GRDB.AsyncValueObservation
 
 /// 本地联系人使用稳定标识。切换界面语言只更新展示名，已保存的草稿仍能归到原会话。
 enum ChatContact: String, CaseIterable {
@@ -28,14 +29,6 @@ enum ChatContact: String, CaseIterable {
         }
     }
 
-    /// Alex 沿用旧版草稿目录。UI 测试传入的命名空间按联系人细分，避免测试之间互相覆盖。
-    var draftID: String {
-        let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "-chat-draft-session"), arguments.indices.contains(index + 1) {
-            return arguments[index + 1] + (self == .alex ? "" : "." + rawValue)
-        }
-        return rawValue
-    }
 }
 
 /// 一行会话的内容。消息和草稿各有来源，编辑草稿时保留最后一条消息的时间。
@@ -50,9 +43,6 @@ struct ConversationEntry: Equatable {
     }
     @MainActor var displayName: String { preferences.alias.isEmpty ? contact.name : preferences.alias }
     var unread = 0
-    var seed: [Message] = []
-    var loadsAlexHistory = false
-
     /// 优先展示未发送的正文或附件数量；清空草稿后，重新按消息类型生成本地化摘要。
     @MainActor var summary: String {
         if let draft, !draft.isEmpty {
@@ -85,43 +75,113 @@ struct ConversationEntry: Equatable {
 @available(iOS 16.0, *)
 final class ConversationDirectory {
     private(set) var entries: [ChatContact: ConversationEntry] = [:]
+    private var environment: ChatEnvironment?
+    private var settingsTask: Task<Void, Never>?
+
+    /// 按提交顺序覆盖尚未落库的字段。编号用于隔离重新观察、删除后重建和账号退出。
+    private struct Edit {
+        let id = UUID()
+        let preferences: ChatPreferenceChanges?
+        let unread: Int?
+
+        func apply(to entry: inout ConversationEntry) {
+            if let alias = preferences?.alias { entry.preferences.alias = alias }
+            if let muted = preferences?.muted { entry.preferences.muted = muted }
+            if let pinned = preferences?.pinned { entry.pinned = pinned }
+            if let wallpaper = preferences?.wallpaper { entry.preferences.wallpaper = wallpaper }
+            if let unread { entry.unread = unread }
+        }
+    }
+
+    private struct PendingSettings {
+        var committed: ChatPreferences
+        var unread: Int
+        var edits: [Edit] = []
+    }
+    private var pendingSettings: [ChatContact: PendingSettings] = [:]
+
+    private var observation: Task<Void, Never>?
+    deinit { observation?.cancel() }
+
+    /// 让旧窗口中的迟到操作失去目标，同时保留已排队写入的等待句柄。
+    @discardableResult
+    func resetForLogout() -> Task<Void, Never>? {
+        stopObserving()
+        changed = nil
+        contactRemoved = nil
+        observationFailed = nil
+        selected = nil
+        pendingSettings.removeAll()
+        entries.removeAll()
+        return settingsTask
+    }
+
+    func stopObserving() {
+        observation?.cancel()
+        observation = nil
+    }
+
+    /// 同一账号的所有窗口订阅同一主库，选中位置和未提交的编辑仍归各自场景持有。
+    func observe(_ environment: ChatEnvironment) {
+        observation?.cancel()
+        self.environment = environment
+        pendingSettings.removeAll()
+        entries.removeAll()
+        changed?()
+        observation = Task { [weak self] in
+            do {
+                let service = try await environment.service.value
+                // 仅比较数据库实际出现过的联系人，避免把刚打开的空会话当作已删除。
+                var observed = Set<ChatContact>()
+                // 当前列表只能展示本地联系人，无需先解码其他会话的摘要和草稿。
+                let contacts = ChatContact.allCases.map(\.rawValue)
+                for try await rows in service.repository.inbox(conversations: contacts) {
+                    guard !Task.isCancelled, let self else { return }
+                    var next: [ChatContact: ConversationEntry] = [:]
+                    for row in rows {
+                        guard let contact = ChatContact(rawValue: row.conversation) else { continue }
+                        var entry = self.entries[contact] ?? ConversationEntry(contact: contact)
+                        entry.lastMessage = row.last
+                        entry.unread = max(row.unread, row.manualUnread ? 1 : 0)
+                        entry.preferences = row.preferences
+                        if var pending = self.pendingSettings[contact] {
+                            pending.committed = entry.preferences
+                            pending.unread = entry.unread
+                            self.pendingSettings[contact] = pending
+                            for edit in pending.edits { edit.apply(to: &entry) }
+                        }
+                        if self.selected != contact { entry.draft = row.draft }
+                        next[contact] = entry
+                    }
+                    let removed = observed.subtracting(next.keys)
+                    observed = Set(next.keys)
+                    // 新建会话从首次发送或保存草稿开始入库。在此之前，其他会话的更新
+                    // 不能移除正在编辑的空会话。已入库后被删除的联系人仍按删除处理。
+                    if let selected = self.selected, next[selected] == nil, !removed.contains(selected) {
+                        next[selected] = self.entries[selected]
+                    }
+                    self.entries = next
+                    for contact in removed {
+                        self.pendingSettings[contact] = nil
+                        self.contactRemoved?(contact)
+                    }
+                    self.changed?()
+                }
+            } catch {
+                if !Task.isCancelled { self?.observationFailed?() }
+            }
+        }
+    }
+    var contactRemoved: ((ChatContact) -> Void)?
+    var observationFailed: (() -> Void)?
     var selected: ChatContact?
     var changed: (() -> Void)?
 
-    /// 列表摘要与详情共用同一批示例消息及时间戳，首次打开不会改变列表排序。
-    let preferencesStore: ChatPreferencesStore
+    /// 只保留窗口的展示快照。已提交的会话、偏好和草稿来自同一个数据库观察。
+    let preferencesStore: ChatWallpaperStore
 
-    init(now: Date = Date(), preferencesStore: ChatPreferencesStore = .init(defaults: nil)) {
-        self.preferencesStore = preferencesStore
-        var alex = ConversationEntry(contact: .alex)
-        alex.loadsAlexHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
-        if alex.loadsAlexHistory {
-            alex.lastMessage = Message(id: -1, direction: .outgoing, content: .localized(key: "imessage.seed.link.title"),
-                                       sentAt: now, deliveryState: .read)
-        }
-        entries[.alex] = alex
-        for (contact, keys, age) in [(ChatContact.lin, ["chats.hello"], 240.0),
-                                     (.chen, ["chats.meet", "chats.arrived"], 1200.0)] {
-            let messages = keys.enumerated().map { index, key in
-                Message(id: index, direction: .incoming, content: .localized(key: key),
-                        sentAt: now.addingTimeInterval(-age + Double(index)), deliveryState: nil)
-            }
-            entries[contact] = ConversationEntry(contact: contact, lastMessage: messages.last,
-                                                  unread: contact == .chen ? messages.count : 0, seed: messages)
-        }
-        for contact in ChatContact.allCases {
-            let preferences = preferencesStore.read(contact)
-            guard preferences != ChatPreferences() else { continue }
-            var entry = entries[contact] ?? ConversationEntry(contact: contact)
-            entry.preferences = preferences
-            if preferences.historyCleared {
-                entry.seed = []
-                entry.unread = 0
-                entry.lastMessage = nil
-                entry.loadsAlexHistory = false
-            }
-            entries[contact] = entry
-        }
+    init(photoDirectory: URL? = nil) {
+        preferencesStore = ChatWallpaperStore(photoDirectory: photoDirectory)
     }
 
     func matches(_ contact: ChatContact, query: String) -> Bool {
@@ -155,27 +215,74 @@ final class ConversationDirectory {
         edit(&entry)
         guard entry != previous else { return }
         entries[contact] = entry
-        if previous.preferences != entry.preferences {
-            preferencesStore.save(entry.preferences, for: contact)
-            if previous.preferences.wallpaper != entry.preferences.wallpaper,
-               let oldPhoto = preferencesStore.photoURL(previous.preferences.wallpaper) {
-                try? FileManager.default.removeItem(at: oldPhoto)
+        if let environment {
+            let preferences = ChatPreferenceChanges(from: previous.preferences, to: entry.preferences)
+            let unread = previous.unread == entry.unread ? nil : entry.unread > 0
+            if preferences != nil || unread != nil {
+                let change = Edit(preferences: preferences, unread: unread == nil ? nil : entry.unread)
+                let baseline = PendingSettings(committed: previous.preferences, unread: previous.unread)
+                pendingSettings[contact, default: baseline].edits.append(change)
+                let previousTask = settingsTask
+                settingsTask = Task { [weak self] in
+                    await previousTask?.value
+                    do {
+                        try await environment.service.value.update(contact.rawValue, preferences: preferences, manualUnread: unread)
+                        self?.finish(change, for: contact, failed: false)
+                    } catch {
+                        // 其他窗口可能已提交新照片并回收原图。优先读主库，读取也失败时使用最近的快照。
+                        guard self?.pendingSettings[contact]?.edits.first?.id == change.id else { return }
+                        var row: ChatInboxRow?
+                        if let repository = try? await environment.service.value.repository {
+                            row = try? await repository.database.pool.read { db in
+                                try repository.loadInbox(db, conversations: [contact.rawValue]).first
+                            }
+                        }
+                        self?.finish(change, for: contact, failed: true, latest: row)
+                    }
+                }
             }
         }
         changed?()
     }
 
-    /// 重启只恢复草稿；即使联系人不在初始示例列表，也要为这份草稿提供入口。
-    func restoreDraft(_ draft: ChatDraftSnapshot, for contact: ChatContact) {
-        if entries[contact] == nil { entries[contact] = ConversationEntry(contact: contact) }
-        update(contact) { $0.draft = draft }
+    /// 只撤销失败的写入。保留后续选择、草稿和最新消息，避免迟到回调恢复已删除的会话。
+    private func finish(_ change: Edit, for contact: ChatContact, failed: Bool, latest: ChatInboxRow? = nil) {
+        guard var pending = pendingSettings[contact], pending.edits.first?.id == change.id,
+              var entry = entries[contact] else { return }
+        pending.edits.removeFirst()
+        entry.preferences = latest?.preferences ?? pending.committed
+        entry.unread = latest.map { max($0.unread, $0.manualUnread ? 1 : 0) } ?? pending.unread
+        if !failed { change.apply(to: &entry) }
+        pending.committed = entry.preferences
+        pending.unread = entry.unread
+        pendingSettings[contact] = pending.edits.isEmpty ? nil : pending
+        guard failed else { return }
+        for edit in pending.edits { edit.apply(to: &entry) }
+        if entry != entries[contact] {
+            entries[contact] = entry
+            changed?()
+        }
+        observationFailed?()
+    }
+
+    /// 删除排在同一窗口已提交的设置之后，防止旧的置顶或备注晚到。
+    func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
+        let previous = settingsTask
+        settingsTask = Task { [weak self] in
+            await previous?.value
+            do {
+                try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
+            } catch {
+                guard self?.observation != nil else { return }
+                self?.observe(environment)
+                self?.observationFailed?()
+            }
+        }
     }
 
     func remove(_ contact: ChatContact) {
-        if let entry = entries.removeValue(forKey: contact) {
-            preferencesStore.save(.init(), for: contact)
-            if let photo = preferencesStore.photoURL(entry.preferences.wallpaper) { try? FileManager.default.removeItem(at: photo) }
-        }
+        pendingSettings[contact] = nil
+        entries.removeValue(forKey: contact)
         if selected == contact { selected = nil }
         changed?()
     }

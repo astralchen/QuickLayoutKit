@@ -69,6 +69,12 @@ final class ChatDraftCoordinator {
         }
     }
 
+    /// 用户确认替换另一窗口的草稿后，旧的本地去重基线不再有效。
+    func retry(_ snapshot: ChatDraftSnapshot) {
+        submitted = nil
+        changed(snapshot, immediately: true)
+    }
+
     /// 结束防抖并提交最新内容，空快照提交删除操作。
     ///
     /// 文件租约在同步入队前取得，存储完成后释放；提交失败通过 `failed` 报告。

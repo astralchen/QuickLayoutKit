@@ -1,5 +1,5 @@
 {
-  "originHash" : "7e70191b248eee545f42cd0d4c055b5fcdf22e1b12c5edc1e49f35d7ed75b755",
+  "originHash" : "60961d8fe312767de94912726f1f0a5f6dc7d7488d55e5c932dd5d8ca9e5efa6",
   "pins" : [
     {
       "identity" : "applocalization",
@@ -8,6 +8,15 @@
       "state" : {
         "branch" : "main",
         "revision" : "f5a7ea314af9933ac8c85f99ffcba59f9d2a190a"
+      }
+    },
+    {
+      "identity" : "grdb.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/groue/GRDB.swift.git",
+      "state" : {
+        "revision" : "92a554cd0d5e8d67cb18993c6054e73fe42c066c",
+        "version" : "7.12.0"
       }
     },
     {
@@ -25,7 +34,7 @@
       "location" : "https://github.com/facebookincubator/QuickLayout",
       "state" : {
         "branch" : "main",
-        "revision" : "c0e77748b6b2cac77fa142b3a577b5640436aa6d"
+        "revision" : "77e11654c9cfc37fb65bbb06ee1519f856594044"
       }
     },
     {
@@ -51,8 +60,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-protobuf.git",
       "state" : {
-        "revision" : "fed2f76413026cb0ae90999a8c9116949dfe6aa6",
-        "version" : "1.41.0"
+        "revision" : "0c8bd809d31c7322762454fbc2395ce25d1e661f",
+        "version" : "1.43.0"
       }
     },
     {

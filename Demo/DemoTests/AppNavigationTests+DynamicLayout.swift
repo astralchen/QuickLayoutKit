@@ -28,11 +28,12 @@ extension AppNavigationTests {
     }
 
     /// 遍历目录中的真实页面；同一控制器连续缩放，检查页面滚动视口的交叉轴范围。
-    @Test func catalogPagesKeepVerticalScrollContentWithinResizedViewport() throws {
+    @Test func catalogPagesKeepVerticalScrollContentWithinResizedViewport() async throws {
         let router = MainRouter()
         for route in MainRoute.allCases where AppTab(route: route) == nil && route.isAvailable {
             let controller = try #require(router.makeViewController(for: route))
-            let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 1024, height: 900))
+            // 等待首次显示完成，避免遍历目录时在转场期间隐藏上一页。
+            let window = try await makeAppearedTestWindow(rootViewController: controller, size: CGSize(width: 1024, height: 900))
             defer { window.isHidden = true }
             (controller as? ViewThatFitsViewController)?.setProposedSize(CGSize(width: 320, height: 160))
             for width in [1024.0, 768.0, 600.0, 375.0, 320.0, 1366.0, 1024.0] {
@@ -165,9 +166,9 @@ extension AppNavigationTests {
     }
 
     /// 不重建控制器：扩展、缩小、加入侧栏安全区，再恢复原尺寸。
-    @Test func dashboardReflowsWithinChangingSafeViewport() throws {
+    @Test func dashboardReflowsWithinChangingSafeViewport() async throws {
         let controller = DashboardViewController()
-        let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 1200, height: 900))
+        let window = try await makeAppearedTestWindow(rootViewController: controller, size: CGSize(width: 1200, height: 900))
         defer { window.isHidden = true }
         for (width, inset) in [(1200.0, 0.0), (1200.0, 360.0), (390.0, 0.0), (1200.0, 0.0)] {
             window.frame.size.width = width
@@ -195,9 +196,9 @@ extension AppNavigationTests {
         }
     }
 
-    @Test func frameLabKeepsControlsInsideResizedViewport() throws {
+    @Test func frameLabKeepsControlsInsideResizedViewport() async throws {
         let controller = FrameLabViewController()
-        let window = try makeVisibleTestWindow(rootViewController: controller, size: CGSize(width: 1200, height: 900))
+        let window = try await makeAppearedTestWindow(rootViewController: controller, size: CGSize(width: 1200, height: 900))
         defer { window.isHidden = true }
         controller.selectPresentation(.guided)
         let page = controller.contentView

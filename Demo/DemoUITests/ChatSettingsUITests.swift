@@ -8,7 +8,7 @@ final class ChatSettingsUITests: XCTestCase {
         defer { XCUIDevice.shared.appearance = appearance }
         for (locale, title) in [("ar", "إعدادات المحادثة"), ("zh-Hans", "聊天设置")] {
             XCUIDevice.shared.appearance = locale == "ar" ? .dark : .light
-            let app = XCUIApplication()
+            let app = XCUIApplication.chatRegression()
             app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", locale, "-imessage-basic-history"]
             if locale == "ar" {
                 app.launchArguments += ["-UIPreferredContentSizeCategoryName",
@@ -48,7 +48,7 @@ final class ChatSettingsUITests: XCTestCase {
         let original = XCUIDevice.shared.orientation
         defer { XCUIDevice.shared.orientation = original }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
@@ -73,11 +73,20 @@ final class ChatSettingsUITests: XCTestCase {
     }
 
     @MainActor func testSettingsRoundTripAndClearKeepsDraft() throws {
+        try verifySettingsAndDraft(basicHistory: true)
+    }
+
+    /// 使用完整历史验证设置和草稿，覆盖默认样例初始化。
+    @MainActor func testDatabaseSettingsRoundTripAndClearKeepsDraft() throws {
+        try verifySettingsAndDraft(basicHistory: false)
+    }
+
+    @MainActor private func verifySettingsAndDraft(basicHistory: Bool) throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
         continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en",
-                                "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+        let app = XCUIApplication.chatRegression()
+        app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
+        if basicHistory { app.launchArguments += ["-imessage-basic-history"] }
 
         func openChat() {
             app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
@@ -120,6 +129,10 @@ final class ChatSettingsUITests: XCTestCase {
         clear.tap()
         XCTAssertTrue(app.alerts.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "June")).firstMatch.exists)
         app.alerts.buttons["Clear History"].tap()
+        // 删除事务完成后，详情订阅才刷新按钮。弹窗消失并不代表主库已提交。
+        let disabled = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == YES AND enabled == NO"), object: clear)
+        wait(for: [disabled], timeout: 5)
         XCTAssertFalse(clear.isEnabled)
         let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         screenshot.name = "Chat settings after clearing history"
@@ -152,7 +165,7 @@ final class ChatPhotoWallpaperUITests: XCTestCase {
             throw XCTSkip("Requires a prepared simulator photo library")
         }
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()

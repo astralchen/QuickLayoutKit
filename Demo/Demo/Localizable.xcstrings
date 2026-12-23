@@ -14117,6 +14117,52 @@
         }
       }
     },
+    "imessage.draft.conflict" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一窗口更新了草稿。要用本窗口的内容替换已保存的草稿吗？取消后会保留本窗口的输入。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another window updated the draft. Replace the saved draft with the contents of this window? Cancel to keep your input here."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تحديث المسودة في نافذة أخرى. هل تريد استبدال المسودة المحفوظة بمحتوى هذه النافذة؟ اختر إلغاء للاحتفاظ بإدخالك هنا."
+          }
+        }
+      }
+    },
+    "imessage.draft.replace" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换草稿"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace Draft"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استبدال المسودة"
+          }
+        }
+      }
+    },
     "imessage.draft.saveFailed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21425,6 +21471,98 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已读"
+          }
+        }
+      }
+    },
+    "imessage.status.retry.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未确认发送结果，请稍后再试。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending hasn’t been confirmed. Try again later."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يتأكد إرسال الرسالة بعد. حاول مرة أخرى لاحقًا."
+          }
+        }
+      }
+    },
+    "imessage.status.retry.conflict" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息信息不一致，已暂停重发。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message details don’t match. Resending is paused."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تفاصيل الرسالة غير متطابقة. تم إيقاف إعادة الإرسال مؤقتًا."
+          }
+        }
+      }
+    },
+    "imessage.status.retry.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息未能发送，请稍后重试。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t send the message. Try again later."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر إرسال الرسالة. حاول مرة أخرى لاحقًا."
+          }
+        }
+      }
+    },
+    "imessage.status.retry.offline" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接服务，请检查网络后重试。"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t connect. Check your network and try again."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر الاتصال بالخدمة. تحقق من الشبكة وحاول مرة أخرى."
           }
         }
       }

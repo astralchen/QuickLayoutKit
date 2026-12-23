@@ -59,16 +59,26 @@ extension ComposerView {
                 accepted = actionRequested?(.sendText(text)) == true
             }
             guard accepted else { return }
-            for attachment in textAttachments.values { attachment.open = nil; attachment.remove = nil }
-            textAttachments.removeAll()
-            textView.text = nil
-            resetTypingAttributes(preservingFormatting: false)
-            updateComposerState()
-            // 发送后的空草稿与新消息同步布局，避免收起过程继续遮住刚发送的长文本。
-            updateTextHeight(animated: false)
-            // 仅在模型受理且输入栏清空后报告空快照；被拒绝的发送保留原草稿。
-            draftDidChange?()
+            finishAcceptedSend()
         }
+    }
+
+    /// 异步入库时只消费提交时的草稿，等待期间产生的新输入由编辑器继续持有。
+    func finishStoredSend(ifUnchanged snapshot: [DraftSegment]) {
+        guard persistentDraftSegments == snapshot else { return }
+        performPresentationUpdate(animated: false) { [self] in finishAcceptedSend() }
+    }
+
+    private func finishAcceptedSend() {
+        for attachment in textAttachments.values { attachment.open = nil; attachment.remove = nil }
+        textAttachments.removeAll()
+        textView.text = nil
+        resetTypingAttributes(preservingFormatting: false)
+        updateComposerState()
+        // 发送后的空草稿与新消息同步布局，避免收起过程继续遮住刚发送的长文本。
+        updateTextHeight(animated: false)
+        // 仅在模型受理且输入栏清空后报告空快照；被拒绝的发送保留原草稿。
+        draftDidChange?()
     }
 
     /// 根据当前听写状态转发开始或停止听写动作。

@@ -14,7 +14,7 @@ extension ApplicationTests {
         let sleeper = ControlledSleeper()
         let fixedDate = Date(timeIntervalSince1970: 1_800_000_000)
         let localizer = Localizer { key, _ in "localized.\(key)" }
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: localizer,
             clock: { fixedDate },
             sleeper: { duration in
@@ -87,7 +87,7 @@ extension ApplicationTests {
         guard #available(iOS 26.0, *) else { return }
         let localization = MutableLocalization(prefix: "first")
         let sleeper = ControlledSleeper()
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in
                 localization.text(for: key)
             },
@@ -140,7 +140,7 @@ extension ApplicationTests {
             duration: 3.25,
             waveform: [0, 0.4, 2]
         )
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in "localized.\(key)" },
             clock: { Date(timeIntervalSince1970: 1_800_000_000) },
             sleeper: { duration in
@@ -191,7 +191,7 @@ extension ApplicationTests {
         guard #available(iOS 26.0, *) else { return }
         let sleeper = ControlledSleeper()
         let synthesizer = ControlledReplyAudioSynthesizer()
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in "localized.\(key)" },
             clock: { Date(timeIntervalSince1970: 1_800_000_000) },
             localeProvider: { Locale(identifier: "zh-Hans") },
@@ -250,7 +250,7 @@ extension ApplicationTests {
             duration: 1.75,
             waveform: [0.2, 0.8]
         )
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in "localized.\(key)" },
             clock: { Date(timeIntervalSince1970: 1_800_000_000) },
             localeProvider: { Locale(identifier: "zh-Hans") },
@@ -302,7 +302,7 @@ extension ApplicationTests {
             .appendingPathExtension("m4a")
         try Data([0]).write(to: fileURL)
         defer { try? FileManager.default.removeItem(at: fileURL) }
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in "localized.\(key)" },
             clock: { Date(timeIntervalSince1970: 1_800_000_000) },
             localeProvider: { Locale(identifier: "ar") },
@@ -356,7 +356,7 @@ extension ApplicationTests {
             .appendingPathExtension("m4a")
         try Data([0]).write(to: fileURL)
         defer { try? FileManager.default.removeItem(at: fileURL) }
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in "localized.\(key)" },
             clock: { Date(timeIntervalSince1970: 1_800_000_000) },
             localeProvider: { Locale(identifier: "en") },
@@ -431,7 +431,7 @@ extension ApplicationTests {
                 try? FileManager.default.removeItem(at: url)
             }
         }
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in "localized.\(key)" },
             clock: { Date(timeIntervalSince1970: 1_800_000_000) },
             localeProvider: { Locale(identifier: "en") },
@@ -508,7 +508,7 @@ extension ApplicationTests {
         defer { try? FileManager.default.removeItem(at: fileURL) }
 
         let sleeper = ControlledSleeper()
-        let viewModel = ChatViewModel(
+        let viewModel = ChatTestViewModel(
             localizer: Localizer { key, _ in
                 localization.text(for: key)
             },
@@ -628,7 +628,7 @@ extension ApplicationTests {
         weak var releasedViewModel: ChatViewModel?
 
         do {
-            let viewModel = ChatViewModel(
+            let viewModel = ChatTestViewModel(
                 localizer: Localizer { key, _ in key },
                 clock: { Date(timeIntervalSince1970: 1_800_000_000) },
                 sleeper: { duration in

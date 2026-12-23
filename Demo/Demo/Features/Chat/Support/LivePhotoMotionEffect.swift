@@ -27,6 +27,8 @@ enum LivePhotoPlaybackMode: CaseIterable {
 
 /// 配对视频的有界帧序列。倒序直接引用同一批帧，不依赖编码器是否支持负速率播放。
 struct LivePhotoMotionFrames: Sendable {
+    // 复用 Core Image 渲染上下文和已编译的内核。帧数组仍由每次播放独占，停止时随播放器释放。
+    private static let context = CIContext(options: [.cacheIntermediates: false])
     let images: [CGImage]
     let duration: TimeInterval
 
@@ -43,6 +45,8 @@ struct LivePhotoMotionFrames: Sendable {
 
     @concurrent
     nonisolated static func load(video: URL, targetSize: CGSize) async throws -> Self {
+        // 快速切换预览时，已取消的任务无需再打开配对视频。
+        try Task.checkCancellation()
         let asset = AVURLAsset(url: video)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw CocoaError(.fileReadCorruptFile)
@@ -63,26 +67,22 @@ struct LivePhotoMotionFrames: Sendable {
         let pixelBudget = 12_000_000.0 / Double(count)
         let scale = min(1, sqrt(pixelBudget / (width * height)),
                         max(1, targetSize.width) / width, max(1, targetSize.height) / height)
+        try Task.checkCancellation()
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
         output.alwaysCopiesSampleData = false
-        reader.add(output)
-        guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
-        defer { reader.cancelReading() }
-        let context = CIContext(options: [.cacheIntermediates: false])
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         let bounds = CGRect(x: 0, y: 0, width: max(1, floor(width * scale)), height: max(1, floor(height * scale)))
         var images: [CGImage] = []
-        // 顺序解码只经过一次 GOP；避免对真实 HEVC 配对视频密集随机寻帧。
-        while reader.status == .reading {
+        // 两条读取路径共用采样时钟、像素上限和方向变换，不持有解码器的临时缓冲区。
+        func appendFrame(_ sample: CMSampleBuffer) throws {
             try Task.checkCancellation()
-            let hasSample = try autoreleasepool {
-                guard let sample = output.copyNextSampleBuffer() else { return false }
+            try autoreleasepool {
                 let seconds = CMSampleBufferGetPresentationTimeStamp(sample).seconds - range.start.seconds
                 guard images.count < count, seconds >= Double(images.count) * duration / Double(count),
-                      let pixels = CMSampleBufferGetImageBuffer(sample) else { return true }
+                      let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
                 var image = CIImage(cvPixelBuffer: pixels).transformed(by: imageTransform)
                 image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
                     .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
@@ -91,9 +91,24 @@ struct LivePhotoMotionFrames: Sendable {
                 }
                 repeat { images.append(rendered) }
                 while images.count < count && seconds >= Double(images.count) * duration / Double(count)
-                return true
             }
-            if !hasSample { break }
+        }
+        defer { reader.cancelReading() }
+        if #available(iOS 26.0, *) {
+            // 按顺序异步获取已就绪的帧，等待解码期间让出执行线程。
+            let provider = reader.outputProvider(for: output)
+            try reader.start()
+            while let sample = try await provider.next() {
+                try sample.withUnsafeSampleBuffer { try appendFrame($0) }
+            }
+        } else {
+            reader.add(output)
+            guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
+            while reader.status == .reading {
+                try Task.checkCancellation()
+                guard let sample = output.copyNextSampleBuffer() else { break }
+                try appendFrame(sample)
+            }
         }
         try Task.checkCancellation()
         guard reader.status != .failed, let last = images.last else {

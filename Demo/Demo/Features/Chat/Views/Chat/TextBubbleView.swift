@@ -14,9 +14,9 @@ final class TextBubbleView: QuickLayoutView {
     let messageTextView = MessageBodyTextView()
     /// 按消息方向裁剪气泡圆角的形状遮罩。
     private let bubbleMask = QuickLayoutShapeView(frame: .zero)
-    /// 当前消息的接收或发出方向，用于确定气泡外观与语义对齐。
-    private var direction: MessageDirection = .incoming
-    private var formattedText: MessageText?
+    /// 只比较影响正文渲染的字段。送达状态由外层单元格单独刷新。
+    private var renderedMessage: MessagePresentation?
+    private var direction: MessageDirection { renderedMessage?.direction ?? .incoming }
 
     /// 定义 `TextBubbleView` 的布局层级、间距和对齐方式。
     override var body: Layout {
@@ -66,8 +66,13 @@ final class TextBubbleView: QuickLayoutView {
 
     /// 应用消息文本、收发方向和辅助功能信息，并请求重新布局。
     func configure(_ message: MessagePresentation) {
-        direction = message.direction
-        if case .richText(let text) = message.content { formattedText = text } else { formattedText = nil }
+        messageTextView.dismissAmountMenu()
+        // 清空再写入相同正文会丢失 UIKit 已识别的电话等文本项，打断长按中的菜单。
+        if let renderedMessage, renderedMessage.id == message.id,
+           renderedMessage.direction == message.direction, renderedMessage.content == message.content {
+            return
+        }
+        renderedMessage = message
         messageTextView.attributedText = nil
         messageTextView.font = .preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
         messageTextView.text = message.text
@@ -93,8 +98,8 @@ final class TextBubbleView: QuickLayoutView {
     func reset() {
         messageTextView.endMessageSelection()
         messageTextView.usesMessageMenu = false
-        direction = .incoming
-        formattedText = nil
+        messageTextView.messageMenuCoordinator = nil
+        renderedMessage = nil
         messageTextView.attributedText = nil
         messageTextView.text = nil
         messageTextView.accessibilityLabel = nil
@@ -106,7 +111,7 @@ final class TextBubbleView: QuickLayoutView {
     }
 
     private func renderFormattedText() {
-        guard let formattedText else { return }
+        guard case .richText(let formattedText) = renderedMessage?.content else { return }
         messageTextView.attributedText = formattedText.attributedString(
             font: .preferredFont(forTextStyle: .body, compatibleWith: traitCollection),
             color: direction == .outgoing ? .white : .label

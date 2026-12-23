@@ -1,0 +1,98 @@
+import Foundation
+import GRDB
+
+/// 只携带本次编辑的字段。未修改的字段为 nil，清除备注、关闭开关和恢复系统壁纸都有明确取值。
+struct ChatPreferenceChanges: Sendable {
+    var alias: String?
+    var muted: Bool?
+    var pinned: Bool?
+    var wallpaper: ChatWallpaper?
+}
+
+extension ChatPreferenceChanges {
+    init?(from previous: ChatPreferences, to next: ChatPreferences) {
+        if previous.alias != next.alias { alias = next.alias }
+        if previous.muted != next.muted { muted = next.muted }
+        if previous.pinned != next.pinned { pinned = next.pinned }
+        if previous.wallpaper != next.wallpaper { wallpaper = next.wallpaper }
+        guard alias != nil || muted != nil || pinned != nil || wallpaper != nil else { return nil }
+    }
+}
+
+extension ChatMessageRepository {
+    /// 直接更新本次变更的列，保留另一窗口已经提交的值。清空历史的边界仅由删除事务维护。
+    private func writePreferences(_ changes: ChatPreferenceChanges, conversation: String, db: Database) throws {
+        try Self.ensureConversation(db, account: database.account, id: conversation, time: Self.now)
+        if changes.pinned != nil || changes.muted != nil {
+            try db.execute(sql: """
+                UPDATE conversation SET is_pinned=coalesce(?,is_pinned),is_muted=coalesce(?,is_muted)
+                WHERE conversation_id=?
+                """, arguments: [changes.pinned, changes.muted, conversation])
+        }
+        if let alias = changes.alias {
+            try db.execute(sql: """
+                INSERT INTO conversation_setting(conversation_id,user_id,alias) VALUES(?,?,?)
+                ON CONFLICT(conversation_id) DO UPDATE SET alias=excluded.alias
+                """, arguments: [conversation, database.account, alias])
+        }
+        guard let wallpaper = changes.wallpaper else { return }
+        var filename: String?
+        if case .photo(let id) = wallpaper {
+            let name = id.uuidString + ".jpg"
+            // 旧窗口可能仍持有已回收的照片。失效路径不能替换当前壁纸或触发原图回收。
+            guard Self.isWallpaperFile(name, in: database.directory.appendingPathComponent("Wallpapers")) else {
+                throw IMFailure.invalidContent
+            }
+            filename = name
+        }
+        let encoded = String(decoding: try JSONEncoder().encode(wallpaper), as: UTF8.self)
+        try db.execute(sql: """
+            INSERT INTO chat_background(id,user_id,scope_type,conversation_id,background_type,local_path,color_value)
+            VALUES(?,?,2,?,?,?,?) ON CONFLICT(id) DO UPDATE SET background_type=excluded.background_type,
+            local_path=excluded.local_path,color_value=excluded.color_value
+            """, arguments: ["chat." + conversation, database.account, conversation, filename == nil ? 1 : 2, filename, encoded])
+    }
+
+    private static func isWallpaperFile(_ name: String, in folder: URL) -> Bool {
+        let files = FileManager.default
+        return (try? files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType) == .typeDirectory
+            && (try? files.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.type] as? FileAttributeType) == .typeRegular
+    }
+
+    func update(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?, report: Bool = false) async throws {
+        try await writeReclaimingWallpaper(for: preferences?.wallpaper == nil ? nil : id) { db in
+            if let preferences {
+                try writePreferences(preferences, conversation: id, db: db)
+            }
+            if let manualUnread {
+                if manualUnread {
+                    try db.execute(sql: "UPDATE conversation_local_state SET manual_unread=1 WHERE conversation_id=?",
+                                   arguments: [id])
+                } else {
+                    try Self.applyLocalRead(db, conversation: id, latest: nil, report: report)
+                }
+            }
+        }
+    }
+
+    /// 更换壁纸或移除会话时只检查原图。传入 nil 的操作不读写壁纸文件。
+    func writeReclaimingWallpaper(for conversation: String?, _ changes: @Sendable (Database) throws -> Void) async throws {
+        try await database.pool.write { db in
+            let previous = try conversation.flatMap { id in
+                try String.fetchOne(db, sql: "SELECT local_path FROM chat_background WHERE id=?", arguments: ["chat." + id])
+            }
+            try changes(db)
+            guard let name = previous, let photo = UUID(uuidString: String(name.dropLast(4))),
+                  name == photo.uuidString + ".jpg",
+                  try Int.fetchOne(db, sql: "SELECT 1 FROM chat_background WHERE local_path=? LIMIT 1",
+                                   arguments: [name]) == nil else { return }
+
+            // 在写队列上等事务提交后再删，回滚时保留原图。只处理账号壁纸目录下的普通文件。
+            let folder = database.directory.appendingPathComponent("Wallpapers")
+            db.afterNextTransaction { _ in
+                guard Self.isWallpaperFile(name, in: folder) else { return }
+                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+            }
+        }
+    }
+}

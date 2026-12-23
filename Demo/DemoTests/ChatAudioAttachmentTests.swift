@@ -299,7 +299,7 @@ private final class AudioFixture {
             audioSession: SystemAudioSessionController(), fileManager: .default,
             speechTranscriber: SilentTranscriber(), permissionProvider: GrantedPermissions(), attachmentStore: store
         )
-        page = ChatViewController(viewModel: ChatViewModel(), audioController: audio)
+        page = ChatViewController(viewModel: ChatTestViewModel(), audioController: audio)
     }
     func cleanUp() { page.documentController.discardAll(); audio.cancelRecordingOrPreview(); page.viewModel.cancelPendingReply(); store.removeAll() }
 }

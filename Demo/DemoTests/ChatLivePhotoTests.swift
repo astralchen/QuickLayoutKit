@@ -105,6 +105,67 @@ struct ChatLivePhotoTests {
         controller.discardDraft()
     }
 
+    /// 模拟选择器同时交付实况包和静态照片，验证不申请相册权限也能恢复配对。
+    @Test func bundledLivePhotoTakesPrecedenceOverStillImage() async throws {
+        let (photo, video) = try fixture()
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let bundle = root.appendingPathComponent("asset.pvt")
+        try manager.createDirectory(at: bundle, withIntermediateDirectories: true)
+        try manager.copyItem(at: photo, to: bundle.appendingPathComponent("IMG.JPG"))
+        try manager.copyItem(at: video, to: bundle.appendingPathComponent("IMG.MOV"))
+        try Data().write(to: bundle.appendingPathComponent("Metadata.plist"))
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(forTypeIdentifier: LivePhotoImportRequest.bundleIdentifier,
+                                            fileOptions: [], visibility: .all) { completion in
+            completion(bundle, false, nil)
+            return nil
+        }
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.jpeg.identifier, visibility: .all) { completion in
+            completion(Data(), nil)
+            return nil
+        }
+        #expect(LivePhotoImportRequest.supports(provider))
+        let target = root.appendingPathComponent("output")
+        let request = LivePhotoImportRequest()
+        let pair = try await request.load(provider: provider) { target.appendingPathExtension($0) }
+        try manager.removeItem(at: bundle)
+        #expect(try Data(contentsOf: pair.photo) == Data(contentsOf: photo))
+        #expect(try Data(contentsOf: pair.video) == Data(contentsOf: video))
+        _ = try await reconstruct(pair.photo, pair.video)
+    }
+
+    /// 不完整、多组或指向包外的文件不能进入草稿。视频写入冲突时只删除本次创建的照片。
+    @Test func bundleFailureDoesNotLeakOrOverwriteFiles() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let bundle = root.appendingPathComponent("source.pvt")
+        try manager.createDirectory(at: bundle, withIntermediateDirectories: true)
+        let photo = bundle.appendingPathComponent("IMG.JPG")
+        let video = bundle.appendingPathComponent("IMG.MOV")
+        let target = root.appendingPathComponent("output")
+        let existing = target.appendingPathExtension("mov")
+        try Data([1]).write(to: photo)
+        try Data([2]).write(to: existing)
+        func checkRejected() throws {
+            #expect(throws: (any Error).self) { try LivePhotoImportRequest.copyPair(in: bundle, target: target) }
+            #expect(!manager.fileExists(atPath: target.appendingPathExtension("jpg").path))
+            #expect(try Data(contentsOf: existing) == Data([2]))
+        }
+        try checkRejected()
+        try manager.createSymbolicLink(at: video, withDestinationURL: existing)
+        try checkRejected()
+        try manager.removeItem(at: video)
+        try Data([3]).write(to: video)
+        try checkRejected()
+        try manager.copyItem(at: photo, to: bundle.appendingPathComponent("extra.jpg"))
+        #expect(throws: (any Error).self) {
+            try LivePhotoImportRequest.copyPair(in: bundle, target: root.appendingPathComponent("ambiguous"))
+        }
+    }
+
     @Test func partialExportAndCancellationRemoveUnclaimedResources() async throws {
         let (photo, video) = try fixture()
         let live = try await reconstruct(photo, video)
@@ -141,6 +202,8 @@ struct ChatLivePhotoTests {
         player.prepare(photo: photo, video: video, placeholder: nil, targetSize: CGSize(width: 375, height: 500))
         for _ in 0..<100 where !player.isReady { try await Task.sleep(for: .milliseconds(50)) }
         #expect(player.isReady && failures == 0)
+        // 仅预览和切换模式时，已重建资源不应占用系统播放视图。
+        #expect(player.view.livePhoto == nil)
         player.unload()
         try await Task.sleep(for: .milliseconds(100))
         #expect(!player.isReady && !player.isPlaying && player.view.isHidden && failures == 0)
@@ -170,6 +233,7 @@ struct ChatLivePhotoTests {
         player.play()
         for _ in 0..<50 where audio.pending == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(audio.pending != nil)
+        #expect(player.view.livePhoto == nil)
         var newOwnerStopped = false
         let newOwner = UUID()
         coordinator.acquire(owner: newOwner) { newOwnerStopped = true }
@@ -177,9 +241,44 @@ struct ChatLivePhotoTests {
         audio.finish()
         try await Task.sleep(for: .milliseconds(100))
         #expect(!player.isPlaying && player.view.isHidden)
+        #expect(player.view.livePhoto == nil)
         #expect(!newOwnerStopped)
         coordinator.release(owner: newOwner)
         player.unload()
+    }
+
+    /// 用真实配对资源验证原生播放后的关闭路径，重复离屏不能重复归还音频会话。
+    @Test func unloadAfterNativePlaybackReleasesPhotoAndSessionOnce() async throws {
+        let (photo, video) = try fixture()
+        let page = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: page)
+        let audio = DelayedAudioSession()
+        let player = AttachmentLivePhotoPlayer(coordinator: .init(), audioSession: audio)
+        defer {
+            audio.finish()
+            player.unload()
+            window.isHidden = true
+        }
+        player.view.frame = page.view.bounds
+        page.view.addSubview(player.view)
+        player.prepare(photo: photo, video: video, placeholder: nil, targetSize: page.view.bounds.size)
+        try #require(await waitForCondition { player.isReady })
+        player.play()
+        try #require(await waitForCondition { audio.pending != nil })
+        audio.finish()
+        try #require(await waitForCondition { player.isPlaying && player.view.livePhoto != nil })
+        #expect(!player.view.isMuted)
+
+        // 松手后同页可再次播放，退出页面才释放绑定的原件。
+        player.stop()
+        #expect(player.isReady && player.view.isHidden && !player.isPlaying)
+        #expect(player.view.livePhoto != nil)
+        player.unload()
+        player.view.removeFromSuperview()
+        player.unload()
+        #expect(player.view.livePhoto == nil)
+        #expect(!player.isReady && !player.isPlaying && player.view.isHidden)
+        #expect(audio.deactivations == 1)
     }
 
     @Test func continuousEffectsDecodeActualMotionAndReverseWithoutDuplicatingFrames() async throws {
@@ -286,6 +385,16 @@ struct ChatLivePhotoTests {
         #expect(Double(differences.reduce(0, +)) / Double(differences.count) < 8)
     }
 
+    /// 已取消的读取不能再访问文件。用不存在的文件区分主动取消和读取失败。
+    @Test func cancelledEffectStopsBeforeOpeningVideo() async {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await LivePhotoMotionFrames.load(video: url, targetSize: CGSize(width: 375, height: 500))
+        }
+        await #expect(throws: CancellationError.self) { try await task.value }
+    }
+
     @Test func effectCancellationAndOwnershipStopPendingAndVisiblePlayback() async throws {
         let (_, video) = try fixture()
         let coordinator = PlaybackCoordinator()
@@ -298,8 +407,11 @@ struct ChatLivePhotoTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(!player.isPlaying && player.effect.view.isHidden && failures == 0)
         for mode: LivePhotoPlaybackMode in [.loop, .bounce] {
+            let start = ProcessInfo.processInfo.systemUptime
             player.playEffect(video: video, mode: mode, targetSize: size)
             for _ in 0..<200 where !player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
+            let elapsed = Int((ProcessInfo.processInfo.systemUptime - start) * 1000)
+            print("实况特效 \(mode) 等待 \(elapsed) 毫秒，播放 \(player.isPlaying)，失败回调 \(failures)")
             #expect(player.isPlaying && !player.effect.view.isHidden)
             if mode == .loop {
                 NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
@@ -361,14 +473,14 @@ struct ChatLivePhotoTests {
         #expect(!FileManager.default.fileExists(atPath: try #require(retained.livePhotoVideoURL).path))
     }
 
-    @Test func menuSelectionIsPerItemPerPreviewAndHiddenWithChrome() throws {
+    @Test func menuSelectionIsPerItemPerPreviewAndHiddenWithChrome() async throws {
         guard #available(iOS 26.0, *) else { return }
         let live = try item()
         let ordinary = MediaItem(assetIdentifier: nil, originalFileURL: live.originalFileURL,
             thumbnailFileURL: live.thumbnailFileURL, pixelSize: live.pixelSize, kind: .image)
         let items = AttachmentPreviewItem.prepare(.mediaGroup(.init(items: [live, ordinary])))
         let controller = AttachmentPreviewController(items: items, initialIndex: 0, playbackCoordinator: .init())
-        let window = try makeVisibleTestWindow(rootViewController: controller)
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
         defer { controller.completeDismissal(); window.isHidden = true; window.rootViewController = nil }
         controller.view.layoutIfNeeded()
         let button = controller.chrome.livePhotoButton
@@ -439,7 +551,9 @@ struct ChatLivePhotoTests {
         player.play()
         for _ in 0..<50 where !player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
         #expect(player.isPlaying)
+        #expect(player.view.livePhoto != nil)
         controller.setLivePhotoMode(.off)
+        #expect(player.view.livePhoto == nil)
         #expect(!player.isPlaying && !player.isReady && player.view.isHidden)
         controller.setLivePhotoMode(.live)
         for _ in 0..<100 where !player.isReady { try await Task.sleep(for: .milliseconds(100)) }

@@ -21,26 +21,6 @@ extension XCUIElement {
 }
 
 extension XCUIApplication {
-    @MainActor func firstPhotoCoordinate(grabber: XCUIElement) -> XCUICoordinate? {
-        let photo = self.images.matching(identifier: "PXGGridLayout-Info")
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "照片")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 10))
-        let frame = photo.frame
-        let sheet = self.otherElements.allElementsBoundByIndex.first {
-            let f = $0.frame
-            return f.minY > grabber.frame.minY && f.minY < grabber.frame.maxY
-                && f.width < self.frame.width && f.width > self.frame.width * 0.8 && f.height > 200
-        }
-        XCTAssertNotNil(sheet)
-        guard let sheet else { return nil }
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        let scale = sheet.frame.width / self.frame.width
-        let point = sheet.frame.contains(center) ? center : CGPoint(
-            x: sheet.frame.minX + frame.midX * scale, y: sheet.frame.minY + frame.midY * scale)
-        return self.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: point.x, dy: point.y))
-    }
-
     /// 首页只为临近可见范围的示例创建单元格。
     @MainActor func openExample(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
         let catalog = collectionViews.firstMatch

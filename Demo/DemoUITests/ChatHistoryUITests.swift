@@ -4,7 +4,7 @@ import XCTest
 extension ChatKeyboardUITests {
     @MainActor func testInitialHistoryStartsAtBottomAndStaysThere() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
         let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch
@@ -29,7 +29,7 @@ extension ChatKeyboardUITests {
 
     @MainActor private func checkInitialHistory(locale: String, richText: String) throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-quicklayoutkit.demo.locale.identifier", locale]
         app.launch()
         let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch

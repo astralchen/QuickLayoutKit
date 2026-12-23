@@ -144,8 +144,10 @@ final class ContentConfigurationWaterfallViewController: LocalizedQuickLayoutHos
         collectionView.isDirectionalLockEnabled = true
         // 先配置控件，再由宿主应用初始语言和方向并附加 body。
         super.viewDidLoad()
+        #if DEBUG
         // 目录默认使用小标题。滚动诊断需要可折叠的大标题，才能观察真实的安全区变化。
         if recordsScrollDiagnostics { navigationItem.largeTitleDisplayMode = .always }
+        #endif
         setContentScrollView(collectionView, for: .top)
         view.backgroundColor = .systemGroupedBackground
         if #available(iOS 17.0, *) {

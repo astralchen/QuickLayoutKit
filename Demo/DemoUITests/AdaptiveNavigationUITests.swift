@@ -27,6 +27,17 @@ extension XCUIApplication {
 final class AdaptiveNavigationUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    /// 旋转与窗口吸附期间，系统按钮可能已存在但还不能点击。只操作当前前台应用的窗口。
+    @MainActor private func zoomDemoWindow(_ app: XCUIApplication) {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let controls = system.buttons["window-controls:com.sondra.Demo"].firstMatch
+        waitFor(app) { app.state == .runningForeground && controls.exists && controls.isHittable }
+        controls.tap()
+        let zoom = system.buttons["Zoom-button"].firstMatch
+        waitFor(app) { zoom.exists && zoom.isHittable }
+        zoom.tap()
+    }
+
     @MainActor private func launchWideMediaWindow() throws -> XCUIApplication {
         let app = launch()
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -36,10 +47,16 @@ final class AdaptiveNavigationUITests: XCTestCase {
             return frame.width > frame.height && frame.width >= 760 && frame.height >= 500
         }
         if UIDevice.current.userInterfaceIdiom == .pad {
-            app.maximizeDemoWindowIfNeeded()
+            if #available(iOS 26, *), !isWide() {
+                // 全屏窗口可能仍在从竖屏转向横屏，先等待旋转，避免把已经展开的窗口反向缩小。
+                let rotation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in isWide() }, object: app)
+                if XCTWaiter.wait(for: [rotation], timeout: 2) != .completed { zoomDemoWindow(app) }
+            }
             waitFor(app) { isWide() }
         } else if !isWide() {
-            throw XCTSkip("Requires a wide landscape window to show both media columns")
+            // Duo 内屏的窗口方向由设备姿态决定，和 XCUIDevice 的方向值可能相差 90°。
+            XCUIDevice.shared.orientation = .portrait
+            try XCTSkipUnless(isWide(), "Requires a wide landscape window to show both media columns")
         }
         return app
     }
@@ -247,6 +264,43 @@ final class AdaptiveNavigationUITests: XCTestCase {
         }
     }
 
+    @MainActor func testExampleScrollViewAcrossColumnCollapseAndExpansion() throws {
+        let device = XCUIDevice.shared
+        let originalOrientation = device.orientation
+        defer { device.orientation = originalOrientation }
+        let app = try launchWideMediaWindow()
+        let wideOrientation = device.orientation
+        let narrowOrientation: UIDeviceOrientation = wideOrientation.isLandscape ? .portrait : .landscapeLeft
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("Counter")
+        let route = app.cells["demo.counter.title"]
+        route.tap()
+        let increment = app.buttons["counter.increment"]
+        XCTAssertTrue(increment.waitForExistence(timeout: 5))
+        increment.tap()
+        let count = app.staticTexts.matching(NSPredicate(format: "label == %@ AND value == %@", "Log a glass", "4 of 8 glasses")).firstMatch
+        let navigationBar = app.navigationBars["Counter"].firstMatch
+        XCTAssertTrue(count.exists)
+
+        for orientation in [narrowOrientation, wideOrientation] {
+            device.orientation = orientation
+            waitFor(app) {
+                let frame = app.windows.firstMatch.frame
+                return orientation == wideOrientation ? frame.width > frame.height : frame.height > frame.width
+            }
+            XCTAssertTrue(count.exists)
+            XCTAssertTrue(navigationBar.isHittable)
+            if orientation == narrowOrientation {
+                XCTAssertFalse(route.exists && route.isHittable)
+            } else {
+                XCTAssertTrue(route.isHittable)
+                XCTAssertTrue(route.isSelected)
+            }
+        }
+    }
+
+    /// 需要 iPadOS 窗口模式；并排用例的系统选择器需可见“设置”（中文或英文）。
     /// 通过 SpringBoard 窗口边框进行真实触摸缩放，不修改应用的 frame。
     @MainActor func testSystemWindowResizePreservesSelectedExample() throws {
         guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPadOS 26 system window controls") }
@@ -324,51 +378,94 @@ final class AdaptiveNavigationUITests: XCTestCase {
         guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("需要 iPadOS 26 的窗口缩放控件")
         }
-        let app = launch()
+        // 上次中断后系统会记住窄窗口，先用真实窗口控件恢复可展示双栏的尺寸。
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        let app = try launchWideMediaWindow()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        // 先等旋转后的窗口几何生效，再用系统坐标拖动真正的窗口角。
-        defer { XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.orientation = .landscapeLeft
-        app.maximizeDemoWindowIfNeeded()
-        waitFor(app) { app.windows.firstMatch.frame.width >= 760 && app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
+        // 上一轮可能停在可显示双栏的浮窗。统一从系统全屏开始，避免累积偏移。
+        let window = app.windows.firstMatch
+        // SpringBoard 的应用边界未必是屏幕尺寸。先处理有偏移的浮窗，再记录应用自己的基准尺寸。
+        if window.frame.origin != .zero {
+            zoomDemoWindow(app)
+            waitFor(app) { window.frame.origin == .zero && window.frame.width > 760 }
+        }
         app.buttons.matching(identifier: "app.tab.chat").firstMatch.tap()
         app.openAlexFromInbox()
         let editor = app.textViews["imessage.composer.text"]
+        let row = app.cells["chats.row.demo.chat"]
+        waitFor(app) { editor.isHittable && row.exists && row.isSelected && row.isHittable }
         editor.tap()
         editor.typeText("Window draft")
-        // 只收起覆盖拖柄的停靠键盘。浮动键盘右下角是回车键。
-        let window = app.windows.firstMatch
+        // 系统可能在输入事件结束后才完成键盘布局。等草稿显示后按窗口内的实际占用判断。
+        waitFor(app) { editor.value as? String == "Window draft" }
         let keyboard = app.keyboards.firstMatch
-        if keyboard.exists, keyboard.frame.contains(CGPoint(x: window.frame.maxX - 8, y: window.frame.maxY - 8)) {
+        let full = window.frame
+        let clearance = editor.frame.height * 3
+        let covered = full.maxY - editor.frame.maxY
+        print("聊天输入后窗口 \(full)，输入框 \(editor.frame)，底部占用 \(covered)")
+        // 有键盘节点时只处理覆盖拖柄的停靠键盘。系统未暴露节点时按输入栏的实际占用判断。
+        let handlePoint = CGPoint(x: full.maxX - 8, y: full.maxY - 8)
+        if keyboard.exists ? keyboard.frame.contains(handlePoint) : covered > clearance {
             let timeline = app.collectionViews["imessage.timeline"]
             let start = timeline.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.99))
             start.press(forDuration: 0.05, thenDragTo: end)
-            waitFor(app) { editor.frame.midY > window.frame.maxY - 120 }
         }
-        XCTAssertEqual(editor.value as? String, "Window draft")
-        let full = window.frame
+        waitFor(app) {
+            app.state == .runningForeground && row.exists && row.isHittable && row.isSelected &&
+                editor.isHittable && full.maxY - editor.frame.maxY <= clearance &&
+                editor.value as? String == "Window draft"
+        }
         let origin = system.coordinate(withNormalizedOffset: .zero)
+        // 沿右下角拖柄的竖边起手，避开屏幕底部上滑进入应用切换器的手势区域。
+        func handle(_ frame: CGRect) -> CGPoint {
+            CGPoint(x: frame.maxX - 7, y: frame.maxY - 24)
+        }
         func resize(to target: CGPoint) {
-            let frame = window.frame
-            origin.withOffset(CGVector(dx: frame.maxX - 8, dy: frame.maxY - 8))
+            let start = handle(window.frame)
+            origin.withOffset(CGVector(dx: start.x, dy: start.y))
                 .press(forDuration: 0.2, thenDragTo: origin.withOffset(CGVector(dx: target.x, dy: target.y)),
                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
+        capture(app, "聊天-系统双栏拖动前")
         resize(to: CGPoint(x: full.minX + 560, y: full.minY + 520))
         defer {
-            if window.frame.width < 720 { resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8)) }
+            // 不能对应用切换器里的卡片执行清理手势。
+            if app.state == .runningForeground, window.exists, window.frame.width < 720, editor.isHittable {
+                resize(to: handle(full))
+            }
         }
-        waitFor(app) { window.frame.width < 720 }
+        // 系统窗口先变窄，分栏转场与键盘避让随后完成。同时等待实际命中，失败时也保留现场。
+        let compact = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningForeground && window.exists && window.frame.width < 720 &&
+                editor.isHittable && !(row.exists && row.isHittable)
+        }, object: app)
+        let result = XCTWaiter.wait(for: [compact], timeout: 10)
+        capture(app, "聊天-系统窄窗口")
+        XCTAssertEqual(result, .completed, "应用状态 \(app.state.rawValue)，窗口 \(window.frame)，输入框 \(editor.frame)")
+        let narrow = window.frame
+        XCTAssertLessThan(window.frame.width, 720)
         XCTAssertEqual(editor.value as? String, "Window draft")
         XCTAssertTrue(editor.isHittable)
-        let row = app.cells["chats.row.demo.chat"]
         XCTAssertFalse(row.exists && row.isHittable)
-        capture(app, "聊天-系统窄窗口")
-        resize(to: CGPoint(x: full.maxX - 8, y: full.maxY - 8))
-        waitFor(app) { row.exists && row.isHittable && window.frame.width > 760 }
+        resize(to: handle(full))
+        // 拖动吸附到中间尺寸时可能已恢复双栏。仍须通过系统放大按钮恢复原尺寸。
+        func matchesOriginalWindow() -> Bool {
+            let frame = window.frame
+            return frame.origin == full.origin &&
+                abs(frame.width - full.width) <= 1 && abs(frame.height - full.height) <= 1
+        }
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in matchesOriginalWindow() }, object: app)
+        if XCTWaiter.wait(for: [restored], timeout: 2) != .completed {
+            zoomDemoWindow(app)
+        }
+        waitFor(app) {
+            app.state == .runningForeground && matchesOriginalWindow() && window.frame.width > 760 &&
+                row.exists && row.isHittable && editor.isHittable
+        }
         XCTAssertEqual(editor.value as? String, "Window draft")
         XCTAssertTrue(row.isSelected)
+        print("聊天窗口 \(full) → \(narrow) → \(window.frame)")
         capture(app, "聊天-系统恢复双栏")
     }
 
@@ -687,9 +784,9 @@ final class AdaptiveNavigationUITests: XCTestCase {
 
     @MainActor private func launch() -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en-US",
-                                "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+                                "-imessage-basic-history"]
         app.launch()
         app.maximizeDemoWindowIfNeeded()
         return app

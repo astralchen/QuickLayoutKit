@@ -46,30 +46,19 @@ struct ChatPreferences: Codable, Equatable {
     var historyCleared = false
 }
 
-/// Each contact has its own defaults record. Photo files are immutable so replacing one
-/// cannot corrupt an applied background if an import fails partway.
+/// 偏好保存在账号数据库中，壁纸原图单独存放。退出账号时没有可写目录。
 @MainActor
 @available(iOS 16.0, *)
-struct ChatPreferencesStore {
-    let defaults: UserDefaults?
-    var photoDirectory = URL.applicationSupportDirectory.appending(path: "ChatWallpapers")
-
-    func read(_ contact: ChatContact) -> ChatPreferences {
-        guard let data = defaults?.data(forKey: "chat.preferences." + contact.draftID),
-              let preferences = try? JSONDecoder().decode(ChatPreferences.self, from: data) else { return .init() }
-        return preferences
-    }
-
-    func save(_ preferences: ChatPreferences, for contact: ChatContact) {
-        defaults?.set(try? JSONEncoder().encode(preferences), forKey: "chat.preferences." + contact.draftID)
-    }
+struct ChatWallpaperStore {
+    let photoDirectory: URL?
 
     func photoURL(_ wallpaper: ChatWallpaper) -> URL? {
         guard case .photo(let id) = wallpaper else { return nil }
-        return photoDirectory.appending(path: id.uuidString + ".jpg")
+        return photoDirectory?.appending(path: id.uuidString + ".jpg")
     }
 
     func storePhoto(_ data: Data) throws -> ChatWallpaper {
+        guard let photoDirectory else { throw IMFailure.invalidContent }
         let wallpaper = ChatWallpaper.photo(UUID())
         try FileManager.default.createDirectory(at: photoDirectory, withIntermediateDirectories: true)
         if let url = photoURL(wallpaper) { try data.write(to: url, options: .atomic) }

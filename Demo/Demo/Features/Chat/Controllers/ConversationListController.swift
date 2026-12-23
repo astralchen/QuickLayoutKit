@@ -9,8 +9,8 @@ import UIKit
 final class ConversationListController: LocalizedQuickLayoutHostingController, UISearchControllerDelegate, UISearchResultsUpdating {
     private let directory: ConversationDirectory
     private let picker: Bool
-    private let searchController = UISearchController(searchResultsController: nil)
-    private let list = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
+    private lazy var searchController = UISearchController(searchResultsController: nil)
+    private lazy var list = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
     private lazy var adapter = CollectionListAdapter<String>(collectionView: list)
     /// 开始搜索前记录列表位置；点进某条结果保留筛选，只有取消搜索才恢复原位置。
     private var beforeSearch: CGPoint?
@@ -195,11 +195,15 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         let query = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let contacts = picker ? ChatContact.allCases.filter { directory.matches($0, query: query) }
                            : directory.contacts(matching: query).filter { !unreadOnly || (directory.entries[$0]?.unread ?? 0) > 0 }
-        var empty = UIContentUnavailableConfiguration.empty()
-        empty.image = UIImage(systemName: query.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
-        empty.text = Localization.text(query.isEmpty ? (unreadOnly ? "chats.noUnread" : "chats.empty") : "chats.noResults")
-        empty.secondaryText = query.isEmpty ? nil : Localization.text("chats.tryName")
-        list.backgroundView = contacts.isEmpty ? UIContentUnavailableView(configuration: empty) : nil
+        if contacts.isEmpty {
+            var empty = UIContentUnavailableConfiguration.empty()
+            empty.image = UIImage(systemName: query.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
+            empty.text = Localization.text(query.isEmpty ? (unreadOnly ? "chats.noUnread" : "chats.empty") : "chats.noResults")
+            empty.secondaryText = query.isEmpty ? nil : Localization.text("chats.tryName")
+            list.backgroundView = UIContentUnavailableView(configuration: empty)
+        } else {
+            list.backgroundView = nil
+        }
         // 搜索和辅助字号都使用完整列表行，便于阅读匹配摘要；只有普通浏览时展示置顶头像网格。
         let tiles = !picker && query.isEmpty && !traitCollection.preferredContentSizeCategory.isAccessibilityCategory
             ? contacts.filter { directory.entries[$0]?.pinned == true } : []

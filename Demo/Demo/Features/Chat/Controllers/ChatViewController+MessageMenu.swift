@@ -20,7 +20,7 @@ extension ChatViewController {
                 }
             }
         case .selectText: conversationView.selectMessageText(target)
-        case .retry: viewModel.retryMessage(id: target.messageID)
+        case .retry: retrySend(target.messageID)
         case .openLink:
             if case .link(let link) = target.attachment(in: message) {
                 viewIfLoaded?.window?.windowScene?.open(link.url, options: nil, completionHandler: nil)
@@ -102,6 +102,8 @@ extension ChatViewController {
         guard conversationView.message(for: target) != nil else { return }
         if audioController.playbackState.messageID == target.messageID { audioController.stopPlayback() }
         conversationView.endMessageSelection()
-        viewModel.deleteMessage(id: target.messageID)
+        if let databaseTimeline {
+            performDatabaseAction { try await databaseTimeline.delete(target.messageID) }
+        } else { viewModel.immediateActions?.deleteMessage(id: target.messageID) }
     }
 }

@@ -9,12 +9,12 @@ import UniformTypeIdentifiers
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatAttachmentPreviewTests {
     /// 拖动暂隐控制层但不改写沉浸偏好；取消必须恢复命中，且不改变主图布局和滑块身份。
-    @Test func seekingPresentationRestoresControlsAfterCancellation() throws {
+    @Test func seekingPresentationRestoresControlsAfterCancellation() async throws {
         guard #available(iOS 26.0, *) else { return }
         let item = AttachmentPreviewItem(id: UUID(), url: URL(fileURLWithPath: "/unused-video.mp4"),
             thumbnailURL: nil, title: "视频", kind: .video)
         let controller = AttachmentPreviewController(items: [item], initialIndex: 0, playbackCoordinator: .init())
-        let window = try makeVisibleTestWindow(rootViewController: controller)
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
         defer { controller.completeDismissal(); window.isHidden = true; window.rootViewController = nil }
         controller.view.layoutIfNeeded()
         let frame = controller.collectionView.frame
@@ -37,7 +37,7 @@ struct ChatAttachmentPreviewTests {
         #expect(!controller.chrome.controlsVisible)
     }
     /// 首次视频仅在页面展开完成后启动，后续出现回调不得覆盖手动暂停。
-    @Test func initialVideoAutoplaysOnlyAfterFirstAppearance() throws {
+    @Test func initialVideoAutoplaysOnlyAfterFirstAppearance() async throws {
         guard #available(iOS 26.0, *) else { return }
         let bundle = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
         let item = AttachmentPreviewItem(id: UUID(), url: bundle.appendingPathComponent("preview-video-01.mp4"),
@@ -45,18 +45,18 @@ struct ChatAttachmentPreviewTests {
         let controller = AttachmentPreviewController(items: [item], initialIndex: 0, playbackCoordinator: .init())
         controller.loadViewIfNeeded()
         #expect(controller.playback.activationTask == nil)
-        let window = try makeVisibleTestWindow(rootViewController: controller)
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
         defer { controller.completeDismissal(); window.isHidden = true; window.rootViewController = nil }
         controller.view.layoutIfNeeded()
-        controller.viewDidAppear(false)
-        #expect(controller.playback.activationTask != nil)
+        // 首次显示由 UIKit 触发，检查时音频会话可能已完成激活。
+        #expect(controller.playback.activationTask != nil || controller.playback.isPlaying)
         controller.playback.pause()
         controller.viewDidAppear(false)
         #expect(controller.playback.activationTask == nil)
         #expect(!controller.playback.isPlaying)
     }
     /// 翻页停稳才自动播放视频，缩略图中间项、音频和暂停后的布局更新不得重新启动。
-    @Test func videoAutoplayWaitsForSettledUserNavigation() throws {
+    @Test func videoAutoplayWaitsForSettledUserNavigation() async throws {
         guard #available(iOS 26.0, *) else { return }
         let base = ConversationPreviewData.attachmentPreviewItems[0]
         let bundle = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
@@ -66,7 +66,7 @@ struct ChatAttachmentPreviewTests {
             AttachmentPreviewItem(id: UUID(), url: url, thumbnailURL: nil, title: "视频 2", kind: .video),
             AttachmentPreviewItem(id: UUID(), url: url, thumbnailURL: nil, title: "音频", kind: .audio)]
         let controller = AttachmentPreviewController(items: items, initialIndex: 0, playbackCoordinator: .init())
-        let window = try makeVisibleTestWindow(rootViewController: controller)
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
         defer { controller.completeDismissal(); window.isHidden = true; window.rootViewController = nil }
         controller.view.layoutIfNeeded()
         controller.toggleControls()
@@ -305,7 +305,7 @@ struct ChatAttachmentPreviewTests {
     @Test func detachedSourceFallsBackAndRestoresPresenter() async throws {
         guard #available(iOS 26.0, *) else { return }
         let presenter = UIViewController()
-        let window = try makeVisibleTestWindow(rootViewController: presenter)
+        let window = try await makeAppearedChatWindow(rootViewController: presenter)
         defer { window.isHidden = true; window.rootViewController = nil }
         let preview = AttachmentPreviewController(items: ConversationPreviewData.attachmentPreviewItems, initialIndex: 0, playbackCoordinator: .init())
         let detachedCard = UIView(frame: CGRect(x: 0, y: 0, width: 120, height: 120))

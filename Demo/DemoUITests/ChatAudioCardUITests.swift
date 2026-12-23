@@ -12,7 +12,7 @@ final class ChatAudioCardUITests: XCTestCase {
     @MainActor
     func testTypingAfterTwoLoadedLinkPreviews() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -72,13 +72,28 @@ final class ChatAudioCardUITests: XCTestCase {
     private func verifyNativePaste(language: String, largeText: Bool) throws {
         continueAfterFailure = false
         let pasteboard = UIPasteboard.general
-        let originalItems = pasteboard.items
-        pasteboard.string = "https://example.com"
+        // UI 测试进程与宿主测试不共享粘贴权限。专用模拟器只写本地样例，不读外部内容。
+        #if targetEnvironment(simulator)
+        let env = ProcessInfo.processInfo.environment
+        let device = env["QLK_CHAT_PASTE_DEVICE"]
+        let isolated = device?.isEmpty == false && device == env["SIMULATOR_UDID"]
+        #else
+        let isolated = false
+        #endif
+        // 启动前准备样例，避免 UI 测试进程在后台写入时读到尚未更新的变更计数。
+        let originalItems = isolated ? [] : pasteboard.items
+        if isolated {
+            pasteboard.setItems([["public.utf8-plain-text": "https://example.com"]], options: [.localOnly: true])
+            print("已准备专用模拟器粘贴样例")
+        } else {
+            pasteboard.string = "https://example.com"
+        }
         let fixtureChange = pasteboard.changeCount
         defer {
             if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
         }
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
+        if isolated { app.launchArguments += ["-chat-debug-logs", "true"] }
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", language]
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -108,26 +123,31 @@ final class ChatAudioCardUITests: XCTestCase {
             return item
         }
         let paste = editAction("Paste")
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
+        // 在原来的等待时限内确认菜单可点击。只核对版本，不读取外部剪贴板内容。
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            paste.exists && paste.isHittable
+        }, object: paste)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "原生粘贴菜单尚不可点击")
+        XCTAssertEqual(pasteboard.changeCount, fixtureChange, "点击前粘贴样例已变化")
         paste.tap()
         let card = app.buttons["imessage.attachment.link.card"]
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        let appeared = card.waitForExistence(timeout: 10)
+        XCTAssertTrue(appeared, "未生成链接卡片，粘贴样例版本 \(fixtureChange)，当前版本 \(pasteboard.changeCount)")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         let body = (text.value as? String)?.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\n", with: "")
         XCTAssertTrue(body?.contains("Keep") == true)
-        // 粘贴后编辑器滚到了插入点，先让卡片的删除区域回到可见范围。
-        if card.frame.minY < text.frame.minY {
-            let start = text.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(.init(dx: 0, dy: text.frame.minY - card.frame.minY + 24)),
-                        withVelocity: .slow, thenHoldForDuration: 0.2)
-            XCTAssertGreaterThanOrEqual(card.frame.minY + 26, text.frame.minY)
+        // 链接从占位符变为完整卡片后宽度会改变。大字号下先把右上角滚入编辑器的可见范围。
+        for _ in 0..<3 where card.frame.minY + 22 < text.frame.minY {
+            text.swipeDown()
         }
         let before = XCTAttachment(screenshot: app.screenshot())
         before.name = "原生粘贴与右上角删除-\(language)"
         before.lifetime = .keepAlways
         add(before)
-        // 删除按钮物理右上角有独立的 44pt 命中区域；VO 以卡片自定义动作提供。
-        card.coordinate(withNormalizedOffset: .zero).withOffset(.init(dx: card.frame.width - 26, dy: 26)).tap()
+        let remove = card.coordinate(withNormalizedOffset: .init(dx: 1, dy: 0))
+            .withOffset(.init(dx: -22, dy: 22))
+        XCTAssertTrue(text.frame.contains(remove.screenPoint), "删除按钮应在编辑器可见区域")
+        remove.tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
         XCTAssertTrue((text.value as? String)?.contains("Keep") == true)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
@@ -160,7 +180,7 @@ final class ChatAudioCardUITests: XCTestCase {
     @MainActor
     func testLinkCardAndTextSendAsSeparateMessages() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -201,7 +221,7 @@ final class ChatAudioCardUITests: XCTestCase {
     @MainActor
     func testInterleavedTextAndAttachmentsSendInEditorOrder() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans"]
         app.launch()
@@ -266,7 +286,7 @@ final class ChatAudioCardUITests: XCTestCase {
         largeText: Bool = false, preview: Bool = true, sendMixed: Bool = false
     ) throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-quicklayoutkit.demo.locale.identifier", language]
         if largeText {
@@ -286,10 +306,15 @@ final class ChatAudioCardUITests: XCTestCase {
         attachmentButton.tap()
         app.buttons[photosTitle].tap()
         XCTAssertTrue(app.scrollViews["photosView_content_scroll_view"].waitForExistence(timeout: 45))
+        // 全新模拟器的首次说明会遮住网格。只关闭说明，不替用户选择相册授权范围。
+        if app.textViews["私密访问照片"].exists {
+            let grabber = app.buttons["表单控制柄"]
+            XCTAssertTrue(grabber.waitForExistence(timeout: 5))
+            guard photoPickerSheet(in: app, grabber: grabber) != nil else { return }
+        }
         attachmentButton.tap()
         app.buttons[audioTitle].tap()
-        let stop = app.buttons["imessage.composer.recording.stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 10))
+        let stop = waitForRecordingStop(in: app, timeout: 10)
         if preview {
             stop.tap()
             XCTAssertTrue(app.buttons["imessage.composer.audio.play"].waitForExistence(timeout: 10))
@@ -297,7 +322,7 @@ final class ChatAudioCardUITests: XCTestCase {
         if !preview {
             let grabber = app.buttons["表单控制柄"]
             XCTAssertTrue(grabber.waitForExistence(timeout: 10))
-            try XCTUnwrap(app.firstPhotoCoordinate(grabber: grabber)).tap()
+            try XCTUnwrap(firstPhotoCoordinate(in: app, grabber: grabber)).tap()
         } else {
             let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
             XCTAssertTrue(photo.waitForExistence(timeout: 10))
@@ -322,7 +347,7 @@ final class ChatAudioCardUITests: XCTestCase {
             for index in 1...2 {
                 photos.element(boundBy: index).coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
             }
-            tapAfterAttachment(card, in: text)
+            app.focusTextBesideAttachment(text, card: card)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
             text.typeText("The only")
             app.buttons["imessage.composer.send"].tap()
@@ -337,7 +362,13 @@ final class ChatAudioCardUITests: XCTestCase {
                 return !keyboard.exists || keyboard.frame.intersection(app.frame).height < 100
             }, object: app)
             XCTAssertEqual(XCTWaiter.wait(for: [keyboardHidden], timeout: 5), .completed)
-            for _ in 0..<3 where !reply.isHittable { timeline.swipeUp() }
+            // 高图组可能覆盖列表中心，直接从中心滑动会命中可翻页的媒体。
+            // 从收到的图片右侧留白向上拖动列表，仍在真实画面核对三条回复和间距。
+            let start = timeline.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.76))
+            let end = timeline.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.25))
+            for _ in 0..<3 where !reply.isHittable {
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
             XCTAssertTrue(reply.waitForExistence(timeout: 15))
             let files = app.buttons.matching(identifier: "imessage.attachment.file.card")
                 .allElementsBoundByIndex.sorted { $0.frame.minY < $1.frame.minY }
@@ -358,11 +389,23 @@ final class ChatAudioCardUITests: XCTestCase {
         picture.lifetime = .keepAlways
         add(picture)
         // 关闭照片面板后，通过真实键盘移动到附件后并删除附件字符。
-        tapAfterAttachment(card, in: text)
+        app.focusTextBesideAttachment(text, card: card, rtl: language == "ar")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        text.typeText("a")
+        // 点按附件侧边时光标可能在卡片前，也可能在分隔符前。
+        // 通过已聚焦的系统键盘移到卡片后的空行，验证真实插入位置。
+        app.typeKey(.downArrow, modifierFlags: .command)
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeText("a")
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
-        text.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        // 逐次按退格，区分光标落在附件前、键盘尚未提交文字和实际删除失败。
+        // 音频附件后有一个段落分隔符，三个按键依次删除文字、分隔符和附件。
+        XCTAssertEqual(text.value as? String, "\u{FFFC}\na")
+        for expected in ["\u{FFFC}\n", "\u{FFFC}"] {
+            text.typeText(XCUIKeyboardKey.delete.rawValue)
+            let deleted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: text)
+            XCTAssertEqual(XCTWaiter.wait(for: [deleted], timeout: 3), .completed, "退格后内容为 \(String(describing: text.value))")
+        }
+        text.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertTrue(card.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["imessage.composer.send"].isEnabled)
         let deleted = XCTAttachment(screenshot: app.screenshot())
@@ -370,14 +413,21 @@ final class ChatAudioCardUITests: XCTestCase {
         deleted.lifetime = .keepAlways
         add(deleted)
     }
+}
 
-    @MainActor private func tapAfterAttachment(_ card: XCUIElement, in text: XCUIElement) {
-        // 多张照片或大字号下附件可能占满编辑器，先滚到附件后的文本行，避免点开预览。
-        if card.frame.maxY >= text.frame.maxY {
-            let start = text.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.8))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(.init(dx: 0, dy: -card.frame.height)),
-                        withVelocity: .slow, thenHoldForDuration: 0.2)
-        }
-        text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+extension XCUIApplication {
+    /// 高度受限时，附件可能占满可见文本行。点卡片末端与编辑器边界间的留白，避免进入附件预览。
+    @MainActor func focusTextBesideAttachment(_ editor: XCUIElement, card: XCUIElement, rtl: Bool = false) {
+        let frame = editor.frame
+        let attachment = card.frame
+        let x = rtl ? (frame.minX + attachment.minX) / 2 : (frame.maxX + attachment.maxX) / 2
+        // RTL 大字号时发送按钮的命中区域延伸到左下角，使用同一侧上方留白。
+        let send = buttons["imessage.composer.send"].frame.insetBy(dx: -6, dy: -6)
+        var point = CGPoint(x: x, y: frame.maxY - 2)
+        if send.contains(point) { point.y = frame.minY + 4 }
+        XCTAssertTrue(frame.contains(point) && !attachment.contains(point) && !send.contains(point),
+                      "须点击附件和发送按钮之外的编辑区域")
+        editor.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: point.x - frame.minX, dy: point.y - frame.minY)).tap()
     }
 }

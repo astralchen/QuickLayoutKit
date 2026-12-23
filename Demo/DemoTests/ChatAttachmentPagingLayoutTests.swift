@@ -73,12 +73,12 @@ struct ChatAttachmentPagingLayoutTests {
         #expect(layout.collectionViewContentSize.width == 402)
     }
 
-    @Test func interruptedPagingRotationAndCloseChooseTheVisibleAttachment() throws {
+    @Test func interruptedPagingRotationAndCloseChooseTheVisibleAttachment() async throws {
         guard #available(iOS 26.0, *) else { return }
         let base = ConversationPreviewData.attachmentPreviewItems[0]
         let items = (0..<20).map { _ in AttachmentPreviewItem(id: UUID(), url: base.url, thumbnailURL: base.thumbnailURL, title: "Photo", kind: .image) }
         let controller = AttachmentPreviewController(items: items, initialIndex: 4, playbackCoordinator: .init())
-        let window = try makeVisibleTestWindow(rootViewController: controller)
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
         defer { controller.completeDismissal(); window.isHidden = true }
         controller.view.layoutIfNeeded()
         let width = controller.collectionView.bounds.width

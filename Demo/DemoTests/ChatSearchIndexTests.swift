@@ -1,0 +1,236 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Demo
+
+struct ChatSearchIndexTests {
+    /// 关闭后即使旧页面再次提交后台预建，也不能重新打开连接。
+    @Test func closedIndexRejectsPreparation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try ChatDatabase(account: "me", root: root)
+        let index = ChatSearchIndex(database: database)
+        try await index.prepareInBackground().value
+        await index.close()
+        do {
+            try await index.prepareInBackground().value
+            Issue.record("已关闭的索引不应重新打开")
+        } catch is CancellationError {}
+        try database.pool.close()
+    }
+
+    /// 在已有批次落盘后取消真实的构建任务。重开主库后，续建与并发收信共用触发器补齐增量。
+    @Test func cancelDuringBuildThenReopenAndReceive() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let path = ChatDatabase.directory(for: "me", root: root).appendingPathComponent("Database/search.db").path
+        do {
+            let database = try ChatDatabase(account: "me", root: root)
+            try await database.pool.write { db in
+                try ChatMessageRepository.ensureConversation(db, account: "me", id: "a", time: 1)
+                try db.execute(sql: """
+                    WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM series WHERE n<30000)
+                    INSERT INTO message(message_id,conversation_id,sender_id,msg_type,direction,send_status,
+                                        local_time,seq,sort_bucket,sort_seq)
+                    SELECT 'item-'||n,'a','a',1,2,2,n,n,0,n FROM series;
+                    INSERT INTO message_text(message_id,text) SELECT message_id,'聊天记录' FROM message;
+                    """)
+                try ChatMessageRepository.refresh(db, conversation: "a")
+            }
+            let repo = ChatMessageRepository(database: database)
+            try await repo.enqueue([.text("待发送")], to: "b")
+            let index = ChatSearchIndex(database: database)
+            let build = index.prepareInBackground { progress in
+                if case .building(let through, let upper) = progress, through > 0, through < upper {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            }
+            do {
+                _ = try await build.value
+                Issue.record("已取消的构建不应返回部分命中")
+            } catch is CancellationError {}
+            let partial = try await DatabaseQueue(path: path).read { db in
+                try [Int.fetchOne(db, sql: "PRAGMA user_version"), Int.fetchOne(db, sql: "SELECT count(*) FROM message_scope")]
+            }
+            #expect(partial == [0, 2000])
+            // 已扫过的消息也可能在暂停期间被修改。恢复后须重放增量，不能只扫描后半段。
+            try await database.pool.write { db in
+                try db.execute(sql: "UPDATE message_text SET text='已更正' WHERE message_id='item-1'")
+            }
+            try await repo.delete(in: "a", localID: 2)
+            try await repo.delete(in: "a", localID: 29_999)
+            await index.close()
+            try database.pool.close()
+        }
+
+        let reopened = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: reopened)
+        let index = ChatSearchIndex(database: reopened)
+        let (events, output) = AsyncStream<ChatSearchIndex.Progress>.makeStream()
+        let search = Task {
+            defer { output.finish() }
+            return try await index.matching("聊天", conversation: "a") { output.yield($0) }
+        }
+        var reports: [ChatSearchIndex.Progress] = []
+        var received = false
+        for await progress in events {
+            reports.append(progress)
+            guard !received, case .building(let through, _) = progress, through > 0 else { continue }
+            let request = IMSendRequest(conversation: "a", sender: "a", clientID: "remote",
+                                        body: .text("聊天记录"), time: 30_002)
+            let item = IMEnvelope(request: request, serverID: "remote", sequence: 30_002, time: request.time)
+            try await repo.merge([item, item])
+            received = true
+        }
+        let hits = try await search.value
+        let newest = try await repo.page("a", limit: 1)
+        let last = try #require(newest.messages.first?.id)
+        #expect(received && hits.count == 50 && hits.first == Int64(last))
+        #expect(Set(hits).count == 50 && !hits.contains(29_999))
+        #expect(reports.first == .building(through: 2_000, upperBound: 30_001))
+        #expect(reports.suffix(2) == [.updating, .ready])
+        let pending = try await reopened.pool.read { db in
+            try Int.fetchAll(db, sql: "SELECT job_type FROM pending_job WHERE job_type IN (1,6)")
+        }
+        #expect(pending == [1])
+        let warm = try await index.matching("聊天", conversation: "a")
+        #expect(warm == hits)
+        let corrected = try await index.matching("已更正", conversation: "a")
+        #expect(corrected == [1])
+        let deleted = try await DatabaseQueue(path: path).read { db in
+            try Int.fetchOne(db, sql: "SELECT count(*) FROM message_scope WHERE local_id IN (2,29999)")
+        }
+        #expect(deleted == 0)
+    }
+
+    /// 旧派生库补齐会话映射后必须继续处理升级前排队的新增、删除，不能让其他会话占用结果名额。
+    @Test(arguments: [false, true])
+    func upgradeKeepsPendingChangesAndConversationRanking(afterDowngrade: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("同词"), .text("同词")], to: "a")
+        try await repo.enqueue([.text("同词")], to: "b")
+        let original = try await repo.page("a").messages
+        let path = db.directory.appendingPathComponent("Database/search.db").path
+        try #require(original.count == 2)
+        do {
+            let index = ChatSearchIndex(database: db)
+            let hits = try await index.matching("同词", conversation: "a")
+            #expect(hits == original.reversed().map { Int64($0.id) })
+        }
+        // 原始 v1 只有全文表，降级运行过的 v1 还可能保留已过期的会话映射。
+        try await DatabaseQueue(path: path).write { db in
+            if afterDowngrade {
+                try db.execute(sql: "UPDATE message_scope SET conversation_id='过期'")
+            } else {
+                try db.execute(sql: "DROP TABLE message_scope")
+            }
+            try db.execute(sql: "PRAGMA user_version=1")
+        }
+        try await repo.delete(in: "a", localID: original[0].id)
+        try await repo.enqueue([.text("同词")], to: "b")
+        let upgraded = ChatSearchIndex(database: db)
+        let a = try await upgraded.matching("同词", conversation: "a", limit: 1)
+        let b = try await upgraded.matching("同词", conversation: "b")
+        #expect(a == [Int64(original[1].id)])
+        #expect(b.count == 2)
+        let rows = try await DatabaseQueue(path: path).read { db in
+            try Int64.fetchSet(db, sql: "SELECT local_id FROM message_scope")
+        }
+        #expect(rows == Set(a + b))
+    }
+
+    /// 模拟上次全量扫描尚未完成时退出。再次打开应丢弃半成品，并保留正常的发送任务。
+    @Test func unfinishedRebuildRestartsWithoutConsumingSendJobs() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("重新扫描")], to: "a")
+        let path = db.directory.appendingPathComponent("Database/search.db").path
+        try await DatabaseQueue(path: path).write { db in
+            try db.execute(sql: ChatSchema.search)
+            try db.execute(sql: "CREATE TABLE message_scope(local_id INTEGER PRIMARY KEY)")
+        }
+        let index = ChatSearchIndex(database: db)
+        let hits = try await index.matching("扫描", conversation: "a")
+        #expect(hits.count == 1)
+        let jobs = try await db.pool.read { try Int.fetchAll($0, sql: "SELECT job_type FROM pending_job") }
+        #expect(jobs == [1])
+    }
+
+    /// 首次建库、增量更新、清空和删除派生库后重开，命中行必须始终属于当前会话。
+    @Test func chineseSearchAndContextSurviveRebuild() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("之前"), .text("今天下雨了"), .text("之后")], to: "a")
+        try await repo.enqueue([.text("下雨")], to: "b")
+        let page = try await repo.page("a")
+        let target = Int64(page.messages[1].id)
+        do {
+            let index = ChatSearchIndex(database: db)
+            let results = try await index.matching("下雨", conversation: "a")
+            #expect(results == [target])
+            let context = try await repo.context(target, in: "a", radius: 1)
+            #expect(context == page.messages)
+            try await repo.enqueue([.rich(.init(runs: [.init("明天下雨", style: .bold)]))], to: "a")
+            let updated = try await index.matching("下雨", conversation: "a")
+            #expect(updated.count == 2)
+            try await repo.delete(in: "a", localID: Int(target))
+            let remaining = try await index.matching("下雨", conversation: "a")
+            #expect(remaining.count == 1)
+            #expect(!remaining.contains(target))
+            let removed = try await repo.context(target, in: "a")
+            #expect(removed.isEmpty)
+        }
+        try FileManager.default.removeItem(at: db.directory.appendingPathComponent("Database/search.db"))
+        let rebuilt = ChatSearchIndex(database: db)
+        let hits = try await rebuilt.matching("明天", conversation: "a")
+        #expect(hits.count == 1)
+        try await repo.delete(in: "a")
+        let empty = try await rebuilt.matching("下雨", conversation: "a")
+        #expect(empty.isEmpty)
+        let other = try await rebuilt.matching("下雨", conversation: "b")
+        #expect(other.count == 1)
+    }
+
+    /// 语音转写独立更新索引，文件反查同时校验当前账号磁盘上的实际资源。
+    @Test func transcriptLinksFilenamesAndResourceLookup() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: db)
+        let index = ChatSearchIndex(database: db)
+        let source = root.appendingPathComponent("voice.m4a")
+        try Data([1, 2, 3]).write(to: source)
+        let audio = AudioAttachment(fileURL: source, duration: 1, waveform: [0.2])
+        let url = try #require(URL(string: "https://example.com/guide"))
+        try await ChatMediaStorage(database: db).prepare([
+            .attachment(.audio(audio)), .attachment(.link(.init(url: url, title: "示例网站"))),
+            .attachment(.file(.init(id: UUID(), fileURL: source, displayName: "录音附件.m4a",
+                                    typeIdentifier: "public.audio", byteCount: 3)))
+        ]) { bodies in
+            try await repo.enqueue(bodies, to: "a")
+        }
+        let page = try await repo.page("a")
+        for query in ["示例", "example", "录音"] {
+            let hits = try await index.matching(query, conversation: "a")
+            #expect(hits.count == 1)
+        }
+        let first = try #require(page.messages.first)
+        try await repo.transcribe(first.id, conversation: "a", attachmentID: audio.id, text: "下午开会")
+        let hit = try await index.matching("开会", conversation: "a")
+        #expect(hit == [Int64(first.id)])
+        guard case .attachment(.audio(let stored)) = first.content else { Issue.record("未读到录音"); return }
+        let name = stored.fileURL.lastPathComponent
+        let resources = try await index.resources(at: name)
+        #expect(resources == [name])
+        try FileManager.default.removeItem(at: stored.fileURL)
+        let missing = try await index.resources(at: name)
+        #expect(missing.isEmpty)
+    }
+}

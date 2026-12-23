@@ -1,3 +1,4 @@
+import GRDB
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -37,12 +38,23 @@ struct ConversationDirectoryTests {
                 split.select(.lin)
                 let detail = try #require(split.selectedChat)
                 detail.loadViewIfNeeded()
+                // 栈顶在动画开始时就会变化。等页面真实可交互后再点击，避免连续推入两个控制器。
+                func visible(_ page: UIViewController) -> Bool {
+                    guard let navigation = page.navigationController else { return false }
+                    return navigation.topViewController === page && page.viewIfLoaded?.window === window
+                        && navigation.transitionCoordinator == nil
+                }
+                try #require(await waitForCondition { !detail.isRestoringDraft && visible(detail) })
                 detail.composerView.textView.insertText("Resize with draft")
-                try #require(await waitForCondition { detail.navigationController?.topViewController === detail })
                 detail.showSettings()
-                try #require(await waitForCondition { detail.navigationController?.topViewController is ChatSettingsController })
                 let settings = try #require(detail.settingsPage)
+                try #require(await waitForCondition { visible(settings) })
+                try #require(split.directory.entries[.lin] != nil)
                 settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row: 0, section: 2))
+                try #require(await waitForCondition {
+                    guard let gallery = detail.navigationController?.topViewController as? ChatBackgroundController else { return false }
+                    return visible(gallery)
+                })
                 let gallery = try #require(detail.navigationController?.topViewController as? ChatBackgroundController)
                 gallery.tableView(gallery.tableView, didSelectRowAt: IndexPath(row: 3, section: 2))
             } else {
@@ -80,7 +92,9 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let directory = ConversationDirectory(preferencesStore: .init(defaults: nil, photoDirectory: folder))
+        let directory = ConversationDirectory(photoDirectory: folder)
+        directory.open(.lin)
+        directory.open(.chen)
         let entry = try #require(directory.entries[.chen])
         let root = UIViewController()
         let nav = UINavigationController(rootViewController: root)
@@ -90,9 +104,19 @@ struct ConversationDirectoryTests {
         nav.pushViewController(page, animated: false)
         let png = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
             .appending(path: "preview-image-03.jpg")
+        // 控制器入栈后可能尚未挂到窗口，提示框出现和消失也各有独立转场。
+        try #require(await waitForCondition {
+            page.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
+        })
         page.importPhoto(from: NSItemProvider())
-        try #require(await waitForCondition { page.presentedViewController is UIAlertController })
+        try #require(await waitForCondition {
+            guard let alert = page.presentedViewController as? UIAlertController else { return false }
+            return alert.viewIfLoaded?.window != nil && !alert.isBeingPresented && alert.transitionCoordinator == nil
+        })
         page.dismiss(animated: false)
+        try #require(await waitForCondition {
+            page.presentedViewController == nil && page.transitionCoordinator == nil && nav.transitionCoordinator == nil
+        })
         let provider = NSItemProvider()
         provider.registerFileRepresentation(forTypeIdentifier: UTType.jpeg.identifier, fileOptions: [], visibility: .all) { finish in
             finish(png, false, nil)
@@ -104,19 +128,24 @@ struct ConversationDirectoryTests {
         #expect(directory.entries[.chen]?.preferences.wallpaper == .system)
         let action = try #require(item.action)
         UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
+        // 同时验证应用成功后确实返回上一页，避免只验证写入而漏掉导航失败。
+        try #require(await waitForCondition {
+            nav.topViewController === root && root.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
+        })
         let applied = try #require(directory.entries[.chen]?.preferences.wallpaper)
         let photo = try #require(directory.preferencesStore.photoURL(applied))
         #expect(UIImage(contentsOfFile: photo.path) != nil)
         #expect(directory.entries[.lin]?.preferences.wallpaper == .system)
     }
 
-    @Test func photoBackgroundRemainsLegibleInDarkAndLightContainers() throws {
+    @Test func photoBackgroundRemainsLegibleInDarkAndLightContainers() async throws {
         guard #available(iOS 26.0, *) else { return }
         let directory = ConversationDirectory()
+        directory.open(.lin)
         var entry = try #require(directory.entries[.lin])
         entry.preferences.wallpaper = .artwork(.botanical)
         let page = ChatBackgroundController(entry: entry, directory: directory)
-        let window = try makeVisibleTestWindow(rootViewController: UINavigationController(rootViewController: page))
+        let window = try await makeAppearedChatWindow(rootViewController: UINavigationController(rootViewController: page))
         defer { window.isHidden = true }
         for style in [UIUserInterfaceStyle.dark, .light] {
             window.overrideUserInterfaceStyle = style
@@ -148,17 +177,16 @@ struct ConversationDirectoryTests {
         }
     }
 
-    @Test func settingsRestoreForEachContactAndReplacePhotoSafely() throws {
+    @Test func settingsRestoreForEachContactAndReplacePhotoSafely() async throws {
         guard #available(iOS 26.0, *) else { return }
         let name = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: name))
         let folder = URL.temporaryDirectory.appending(path: name)
-        defer {
-            defaults.removePersistentDomain(forName: name)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        let store = ChatPreferencesStore(defaults: defaults, photoDirectory: folder)
-        let directory = ConversationDirectory(preferencesStore: store)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let environment = ChatEnvironment(account: "me", root: folder, seed: true)
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        directory.observe(environment)
+        try #require(await waitForCondition { directory.entries[.chen]?.lastMessage != nil })
+        let store = directory.preferencesStore
         directory.open(.maya)
         let original = UIGraphicsImageRenderer(size: CGSize(width: 3000, height: 100)).image { context in
             UIColor.red.setFill()
@@ -172,38 +200,55 @@ struct ConversationDirectoryTests {
         let wallpaper = try store.storePhoto(data)
         let photo = try #require(store.photoURL(wallpaper))
         directory.update(.maya) { $0.preferences = .init(alias: "Sky", muted: true, pinned: true, wallpaper: wallpaper) }
-        directory.update(.chen) { $0.preferences.historyCleared = true }
-        let restored = ConversationDirectory(preferencesStore: store)
+        await directory.resetForLogout()?.value
+        try await environment.service.value.repository.delete(in: ChatContact.chen.rawValue)
+        await environment.close(after: [])
+        let reopened = ChatEnvironment(account: "me", root: folder, seed: true)
+        let restored = ConversationDirectory(photoDirectory: reopened.wallpapers)
+        restored.observe(reopened)
+        try #require(await waitForCondition { restored.entries[.maya] != nil })
         #expect(restored.contacts(matching: "").first == .maya)
         #expect(restored.contacts(matching: "sky") == [.maya])
         #expect(restored.contacts(matching: "Maya") == [.maya])
         #expect(restored.entries[.maya]?.preferences.muted == true)
         #expect(restored.entries[.maya]?.preferences.wallpaper == wallpaper)
-        #expect(restored.entries[.chen]?.seed.isEmpty == true)
+        #expect(restored.entries[.chen]?.preferences.historyCleared == true)
         #expect(restored.entries[.chen]?.unread == 0)
         #expect(restored.entries[.chen]?.lastMessage == nil)
-        #expect(restored.entries[.lin]?.seed.isEmpty == false)
+        #expect(restored.entries[.lin]?.lastMessage != nil)
         #expect(ChatBackgroundController.photoData(at: folder) == nil)
         #expect(FileManager.default.fileExists(atPath: photo.path))
         restored.update(.maya) { $0.preferences.wallpaper = .system }
+        await restored.resetForLogout()?.value
         #expect(!FileManager.default.fileExists(atPath: photo.path))
+        await reopened.close(after: [])
     }
 
     /// A 的离屏回调只能更新 A；删除后重建同一联系人必须得到新的空会话。
-    @Test func switchingAndDeletingIsolatesSessionResources() throws {
+    @Test func switchingAndDeletingIsolatesSessionResources() async throws {
         guard #available(iOS 26.0, *) else { return }
-        let split = ChatSplitViewController()
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root)
+        let session = ChatAccountSession(root: root, initial: environment)
+        let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        let repo = try await environment.service.value.repository
+        try #require(await waitForCondition { split.directory.entries[.lin] != nil })
         split.select(.lin)
         let lin = try #require(split.selectedChat)
         lin.loadViewIfNeeded()
+        try #require(await waitForCondition { !lin.isRestoringDraft })
         lin.composerView.textView.insertText("unsent note")
         split.select(.maya)
         let maya = try #require(split.selectedChat)
         maya.loadViewIfNeeded()
         #expect(maya.viewModel.messages.isEmpty)
         #expect(maya.composerView.plainDraftText.isEmpty)
-        lin.viewModel.appendSavePreviewAttachment(.link(.init(url: URL(string: "https://example.com")!)))
-        #expect(split.directory.entries[.lin]?.unread == 1)
+        // 对方消息从仓库进入，验证离屏未读和仍未发送第一条消息的当前会话。
+        let id = ChatContact.lin.rawValue
+        let request = IMSendRequest(conversation: id, sender: id, clientID: "incoming", body: .text("收到"), time: 10)
+        try await repo.merge([.init(request: request, serverID: "incoming", sequence: 1, time: 10)])
+        #expect(await waitForCondition { split.directory.entries[.lin]?.unread == 1 })
         #expect(split.directory.entries[.maya]?.unread == 0)
         split.select(.lin)
         #expect(split.selectedChat === lin)
@@ -213,6 +258,7 @@ struct ConversationDirectoryTests {
         split.select(.lin)
         #expect(split.selectedChat !== lin)
         #expect(split.selectedChat?.viewModel.messages.isEmpty == true)
+        await session.logout()
     }
 
     /// 导入失败保留原槽位，重新提供可读文件后重试；期间切换会话不会消费或移动草稿。
@@ -266,12 +312,165 @@ struct ConversationDirectoryTests {
         #expect(directory.contacts(matching: "aya") == [.maya])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = ChatDraftStore(directory: root)
-        try await store.save(draft).value
-        let snapshots = try await store.summaries(ids: [draft.conversationID, ChatContact.alex.rawValue]).value
-        let restored = ConversationDirectory()
-        restored.restoreDraft(try #require(snapshots[draft.conversationID]), for: .maya)
+        let environment = ChatEnvironment(account: "me", root: root)
+        try await DatabaseDraftStore(environment: environment).save(draft).value
+        await environment.close(after: [])
+        let reopened = ChatEnvironment(account: "me", root: root)
+        let restored = ConversationDirectory(photoDirectory: reopened.wallpapers)
+        restored.observe(reopened)
+        try #require(await waitForCondition { restored.entries[.maya]?.draft != nil })
         #expect(restored.entries[.maya]?.summary.contains("Keep this draft") == true)
-        #expect(snapshots.count == 1)
+        #expect(restored.entries.values.compactMap(\.draft).count == 1)
+        restored.stopObserving()
+        await reopened.close(after: [])
+    }
+}
+
+extension ConversationDirectoryTests {
+    /// 两个窗口从同一张照片开始，暂停观察模拟另一窗口尚未收到数据库通知。
+    @Test(arguments: [false, true])
+    func concurrentPinAndWallpaper(photoFirst: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root)
+        let repo = try await environment.service.value.repository
+        let left = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let right = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let store = left.preferencesStore
+        let old = try store.storePhoto(Data([1]))
+        let new = try store.storePhoto(Data([2]))
+        let oldFile = try #require(store.photoURL(old))
+        let newFile = try #require(store.photoURL(new))
+        let id = ChatContact.maya.rawValue
+        try await repo.update(id, preferences: .init(wallpaper: old), manualUnread: nil)
+        for window in [left, right] {
+            window.observe(environment)
+            try #require(await waitForCondition { window.entries[.maya]?.preferences.wallpaper == old })
+            window.stopObserving()
+        }
+        for window in photoFirst ? [left, right] : [right, left] {
+            window.update(.maya) { entry in
+                if window === left {
+                    entry.preferences.wallpaper = new
+                } else {
+                    entry.pinned = true
+                    entry.preferences.muted = true
+                    entry.preferences.alias = "朋友"
+                }
+            }
+            await window.resetForLogout()?.value
+        }
+        // 已回收的旧文件不能覆盖新设置，也不能触发第二次回收。
+        await #expect(throws: IMFailure.invalidContent) {
+            try await repo.update(id, preferences: .init(wallpaper: old), manualUnread: nil)
+        }
+        var inbox = repo.inbox(conversations: [id]).makeAsyncIterator()
+        let row = try await inbox.next()?.first
+        #expect(row?.preferences == ChatPreferences(alias: "朋友", muted: true, pinned: true, wallpaper: new))
+        #expect(!FileManager.default.fileExists(atPath: oldFile.path))
+        #expect(try Data(contentsOf: newFile) == Data([2]))
+        await environment.close(after: [])
+    }
+}
+
+extension ConversationDirectoryTests {
+    /// 保存前失效的壁纸不能留在窗口里，恢复文件后应允许重选同一张照片。
+    @Test(arguments: [false, true]) func wallpaperRollback(missing: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let env = ChatEnvironment(account: "me", root: root)
+        let repo = try await env.service.value.repository
+        let directory = ConversationDirectory(photoDirectory: env.wallpapers)
+        let store = directory.preferencesStore
+        let previous = try store.storePhoto(Data([1]))
+        let new = try store.storePhoto(Data([2]))
+        let file = try #require(store.photoURL(new))
+        let original = try #require(store.photoURL(previous))
+        let id = ChatContact.maya.rawValue
+        try await repo.update(id, preferences: .init(wallpaper: previous), manualUnread: nil)
+        directory.observe(env)
+        try #require(await waitForCondition { directory.entries[.maya]?.preferences.wallpaper == previous })
+        if missing { try FileManager.default.removeItem(at: file) }
+        var rejected = false
+        directory.observationFailed = { rejected = true }
+        directory.update(.maya) { $0.preferences.wallpaper = new }
+        if missing {
+            try #require(await waitForCondition { rejected })
+            #expect(directory.entries[.maya]?.preferences.wallpaper == previous)
+            #expect(FileManager.default.fileExists(atPath: original.path))
+            let saved = try await repo.database.pool.read { db in
+                try repo.loadInbox(db, conversations: [id]).first?.preferences.wallpaper
+            }
+            #expect(saved == previous)
+            try Data([2]).write(to: file)
+            directory.update(.maya) { $0.preferences.wallpaper = new }
+        }
+        await directory.resetForLogout()?.value
+        let result = try await repo.database.pool.read { db in
+            try repo.loadInbox(db, conversations: [id]).first?.preferences.wallpaper
+        }
+        #expect(result == new)
+        await env.close(after: [])
+    }
+}
+
+extension ConversationDirectoryTests {
+    /// 另一窗口替换并回收原图后，失败的多字段写入要回到主库，并保留后续编辑。
+    @Test(arguments: ["alias", "photo", "logout"])
+    func failedWallpaperWithQueuedEdit(action: String) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let env = ChatEnvironment(account: "me", root: root)
+        let repo = try await env.service.value.repository
+        let left = ConversationDirectory(photoDirectory: env.wallpapers)
+        let right = ConversationDirectory(photoDirectory: env.wallpapers)
+        let store = left.preferencesStore
+        let id = ChatContact.maya.rawValue
+        let old = try store.storePhoto(Data([1]))
+        let other = try store.storePhoto(Data([2]))
+        let valid = try store.storePhoto(Data([3]))
+        try await repo.update(id, preferences: .init(wallpaper: old), manualUnread: nil)
+        for directory in [left, right] {
+            directory.observe(env)
+            try #require(await waitForCondition { directory.entries[.maya]?.preferences.wallpaper == old })
+            directory.stopObserving()
+        }
+        right.update(.maya) { $0.preferences.wallpaper = other }
+        await right.resetForLogout()?.value
+        let expected = action == "photo" ? valid : other
+        var rejected = false
+        left.observationFailed = {
+            rejected = true
+            #expect(left.entries[.maya]?.preferences.wallpaper == expected)
+            #expect(left.entries[.maya]?.preferences.alias == "新备注")
+            #expect(left.entries[.maya]?.pinned == false)
+            #expect(left.entries[.maya]?.unread == 0)
+        }
+        left.update(.maya) {
+            $0.preferences.wallpaper = .photo(UUID())
+            $0.pinned = true
+            $0.unread = 1
+        }
+        if action != "logout" {
+            left.update(.maya) {
+                $0.preferences.alias = "新备注"
+                if action == "photo" { $0.preferences.wallpaper = valid }
+            }
+            try #require(await waitForCondition { rejected })
+        }
+        await left.resetForLogout()?.value
+        #expect(left.entries.isEmpty)
+        #expect(rejected == (action != "logout"))
+        let saved = try await repo.database.pool.read { db in
+            try repo.loadInbox(db, conversations: [id]).first
+        }
+        #expect(saved?.preferences == ChatPreferences(alias: action == "logout" ? "" : "新备注", wallpaper: expected))
+        #expect(saved?.manualUnread == false)
+        let file = try #require(store.photoURL(expected))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        await env.close(after: [])
     }
 }

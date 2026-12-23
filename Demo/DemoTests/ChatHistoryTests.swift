@@ -14,7 +14,7 @@ struct ChatHistoryTests {
         let store = PageAttachmentStore()
         defer { store.removeAll() }
         let samples = try await SampleChatHistory.load(store: store)
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         #expect(model.messages.isEmpty && model.state.timeline.isEmpty)
         #expect(model.nextMessageID == 0)
         model.insertInitialHistory(samples)
@@ -87,7 +87,7 @@ struct ChatHistoryTests {
 
     @Test func loadingPreservesNewMessagesAndTheirIDs() async throws {
         guard #available(iOS 26.0, *) else { return }
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         #expect(model.send("sent during loading"))
         let sent = try #require(model.messages.last)
         let store = PageAttachmentStore()
@@ -142,7 +142,7 @@ struct ChatHistoryTests {
         for argument in ["-imessage-save-fixture", "preview-video", "-media-benchmark", "-imessage-basic-history"] {
             #expect(!SampleChatHistory.isEnabled(arguments: [argument]))
         }
-        let injected = ChatViewController(viewModel: ChatViewModel())
+        let injected = ChatViewController(viewModel: ChatTestViewModel())
         injected.loadViewIfNeeded()
         #expect(injected.viewModel.messages.isEmpty)
         for _ in 0..<2 {
@@ -152,7 +152,8 @@ struct ChatHistoryTests {
                 try await Task.sleep(for: .milliseconds(100))
             }
             #expect(page.viewModel.messages.count == 38)
-            #expect(page.viewModel.sendTasks.isEmpty)
+            #expect(page.viewModel.immediateActions == nil)
+            #expect(!page.viewModel.state.isProcessingMessages)
         }
     }
 
@@ -184,7 +185,7 @@ struct ChatHistoryTests {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKeyAndVisible() }
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let now = Date()
         model.messages += (0..<45).map {
             Message(id: $0, direction: .incoming, content: .userText("History \($0)\nSecond line"),
@@ -221,14 +222,20 @@ struct ChatHistoryTests {
         defer { model.cancelPendingReply() }
         #expect(model.send("Sent from long history"))
         let sentID = model.messages.last?.id
-        #expect(await eventually {
+        let ready = await eventually {
             conversation.layoutIfNeeded()
             list.layoutIfNeeded()
             return model.messages.first(where: { $0.id == sentID })?.deliveryState == .read
                 && conversation.isNearBottom && list.visibleCells.contains {
                 ($0 as? TextBubbleCell)?.bubbleView.accessibilityLabel == "Sent from long history"
             }
-        })
+        }
+        // 失败时区分回执、列表定位和气泡显示，保留相同的等待期限与同时成立条件。
+        if !ready {
+            let status = model.messages.first { $0.id == sentID }?.deliveryState
+            let visible = list.indexPathsForVisibleItems.map(\.item).sorted()
+            Issue.record("回执 \(String(describing: status))，贴底 \(conversation.isNearBottom)，偏移 \(list.contentOffset.y)，内容 \(list.contentSize)，视口 \(list.bounds)，可见项 \(visible)")
+        }
     }
 
     /// 逐次采样可见帧，而非仅等待最终 isNearBottom；同时覆盖数据先到和视口先到。
@@ -244,7 +251,7 @@ struct ChatHistoryTests {
         host.view = conversation
         window.rootViewController = host
         defer { window.isHidden = true; previous?.makeKeyAndVisible() }
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         conversation.initialPresentation.waitForHistory(in: conversation)
         model.bind { state, reason in conversation.render(state, reason: reason) }
         if messageCount != 1 { window.makeKeyAndVisible() }
@@ -321,7 +328,7 @@ struct ChatHistoryTests {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true; previous?.makeKeyAndVisible() }
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         defer { model.cancelPendingReply() }
         conversation.initialPresentation.waitForHistory(in: conversation)
         model.bind { state, reason in conversation.render(state, reason: reason) }
@@ -332,6 +339,43 @@ struct ChatHistoryTests {
         }
         #expect(await eventually { conversation.collectionView.alpha == 1 })
         #expect(conversation.subviews.compactMap { $0 as? UIActivityIndicatorView }.isEmpty)
+    }
+
+    /// 隐藏期间向旧位置滚动，模拟转场留下的偏移。首帧必须贴底，显示后的主动滚动仍能到达指定位置。
+    @Test func initialPresentationDiscardsOnlyHiddenScrollAnimation() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = UIViewController()
+        let window = try await makeAppearedChatWindow(rootViewController: root)
+        defer { window.isHidden = true }
+        let layout = UICollectionViewFlowLayout()
+        layout.itemSize = CGSize(width: 300, height: 60)
+        let list = ConversationCollectionView(frame: CGRect(x: 0, y: 100, width: 320, height: 420),
+                                              collectionViewLayout: layout)
+        root.view.addSubview(list)
+        list.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "row")
+        let source = UICollectionViewDiffableDataSource<Int, Int>(collectionView: list) { list, path, _ in
+            list.dequeueReusableCell(withReuseIdentifier: "row", for: path)
+        }
+        defer { withExtendedLifetime(source) {} }
+        var animationAtPresentation: Bool?
+        let presentation = ConversationInitialPresentation(collectionView: list) {
+            animationAtPresentation = list.isScrollAnimating
+        }
+        var rows = NSDiffableDataSourceSnapshot<Int, Int>()
+        rows.appendSections([0])
+        rows.appendItems(Array(0..<30))
+        await source.apply(rows, animatingDifferences: false)
+        list.layoutIfNeeded()
+        let destination = CGPoint(x: 0, y: list.bottomOffset - 100)
+        try #require(destination.y > 0)
+        list.setContentOffset(destination, animated: true)
+        try #require(list.isScrollAnimating)
+        presentation.didApplySnapshot()
+        try #require(await eventually { presentation.isPresented })
+        #expect(animationAtPresentation == false)
+        #expect(abs(list.contentOffset.y - list.bottomOffset) < 1)
+        list.setContentOffset(destination, animated: true)
+        #expect(await eventually { !list.isScrollAnimating && abs(list.contentOffset.y - destination.y) < 1 })
     }
 
     @Test func normalEntryKeepsEveryVisibleFrameAtBottom() async throws {
@@ -380,20 +424,6 @@ struct ChatHistoryTests {
         }
         return condition()
     }
-}
-
-/// 按实际刷新节奏观察列表；测试不调用 layoutIfNeeded 或滚动来帮助被测页面通过。
-@MainActor
-private final class ChatInitialFrameProbe: NSObject {
-    private let sample: () -> Void
-    private var link: CADisplayLink?
-    init(sample: @escaping () -> Void) { self.sample = sample }
-    func start() {
-        link = CADisplayLink(target: self, selector: #selector(tick))
-        link?.add(to: .main, forMode: .common)
-    }
-    func stop() { link?.invalidate(); link = nil }
-    @objc private func tick() { sample() }
 }
 
 /// 在真实页面目录上注入部分导入失败或取消，检查实际文件回收。

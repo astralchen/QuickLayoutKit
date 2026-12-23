@@ -11,7 +11,7 @@ final class ChatKeyboardUITests: XCTestCase {
     @MainActor
     func testFormattedTextMenuAndSending() throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "en"]
         app.launch()
@@ -89,7 +89,7 @@ final class ChatKeyboardUITests: XCTestCase {
         linkTitle: String? = nil
     ) throws {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += [
             "-AppleLanguages", "(\(language))",
@@ -109,6 +109,11 @@ final class ChatKeyboardUITests: XCTestCase {
         }
         XCTAssertTrue(route.exists)
         route.tap()
+        // 大字号下前两条会话就可能占满首屏。只在目标尚未显示时滚动真实会话列表。
+        let inbox = app.collectionViews["chats.list"]
+        let alex = app.cells["chats.row.demo.chat"]
+        XCTAssertTrue(inbox.waitForExistence(timeout: 8))
+        for _ in 0..<3 where !alex.exists || !alex.isHittable { inbox.swipeUp() }
         app.openAlexFromInbox()
         let text = app.textViews["imessage.composer.text"]
         XCTAssertTrue(text.waitForExistence(timeout: 10))
@@ -127,7 +132,7 @@ final class ChatKeyboardUITests: XCTestCase {
             // Measure the loaded link card, not its shorter URL-only placeholder.
             expectation(for: NSPredicate(format: "label CONTAINS %@", "Apple"), evaluatedWith: card)
             waitForExpectations(timeout: 25)
-            text.coordinate(withNormalizedOffset: .init(dx: 0.15, dy: 0.98)).tap()
+            app.focusTextBesideAttachment(text, card: card)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         }
         let originalText = text.value as? String
@@ -168,13 +173,12 @@ final class ChatKeyboardUITests: XCTestCase {
         let original = device.orientation
         defer { device.orientation = original }
         device.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
             "-quicklayoutkit.demo.locale.identifier", "zh-Hans",
         ]
-        app.launchArguments += ["-chat-draft-session", UUID().uuidString]
         app.launch()
         let window = app.windows.firstMatch
         let route = app.buttons.matching(identifier: "app.tab.chat").firstMatch

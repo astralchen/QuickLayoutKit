@@ -654,7 +654,7 @@ extension ApplicationTests {
                 equalTo: controller.view.bottomAnchor
             ),
         ])
-        let window = try makeVisibleTestWindow(
+        let window = try await makeAppearedChatWindow(
             rootViewController: controller,
             size: CGSize(width: 390, height: 300)
         )

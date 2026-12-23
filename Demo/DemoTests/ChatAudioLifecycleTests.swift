@@ -68,9 +68,12 @@ struct ChatAudioLifecycleTests {
     @Test func dismissingParentContainerCleansUpChat() async throws {
         guard #available(iOS 26.0, *) else { return }
         let fixture = try Fixture()
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let host = try WindowHost(root: root)
         defer { fixture.clean(); host.close() }
+        // 等窗口首次显示完成再展示全屏导航，避免同一轮主循环同时进入和离开根控制器。
+        let ready = await eventually { root.appeared }
+        try #require(ready)
         let navigation = UINavigationController(rootViewController: fixture.makeChat())
         navigation.modalPresentationStyle = .fullScreen
         await withCheckedContinuation { continuation in
@@ -271,6 +274,54 @@ struct ChatAudioLifecycleTests {
         #expect(fixture.media.player == nil)
     }
 
+    /// 快速切换 A → B → A 后先完成最新激活。旧 A 成功和旧 B 失败都不能接管播放器。
+    @Test func rapidMessageSwitchKeepsLatestActivation() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let session = DelayedAudioSession()
+        let fixture = try Fixture(audioSession: session)
+        let media = fixture.media
+        defer {
+            fixture.clean()
+            // 即使中途断言失败，也要让已挂起的任务退出。
+            while !session.pending.isEmpty { session.completeFirst(error: CancellationError()) }
+        }
+        var failures = 0
+        var started: [Int] = []
+        media.failureDidOccur = { _ in failures += 1 }
+        media.playbackDidChange = { state in
+            if state.isPlaying, let id = state.messageID { started.append(id) }
+        }
+        // 故意共用一个附件，验证消息身份和请求顺序都参与隔离。
+        var tasks: [Task<Void, Never>] = []
+        for id in [1, 2, 1] {
+            media.toggleMessagePlayback(messageID: id, attachment: fixture.audio)
+            tasks.append(try #require(media.playbackTask.currentTask))
+            try #require(await eventually { session.pending.count == tasks.count })
+        }
+        #expect(started.isEmpty)
+        #expect(session.deactivationCount == 2)
+        session.pending.removeLast().resume()
+        await tasks[2].value
+        let current = try #require(media.player)
+        #expect(media.playbackState.isPlaying)
+        #expect(media.playbackState.messageID == 1)
+        session.completeFirst()
+        session.completeFirst(error: CocoaError(.fileReadUnknown))
+        await tasks[0].value
+        await tasks[1].value
+        #expect(media.player === current)
+        #expect(current.isPlaying)
+        #expect(Set(started) == [1])
+        #expect(media.ownsAudioSession)
+        #expect(session.deactivationCount == 2)
+        #expect(failures == 0)
+        media.stopPlayback()
+        #expect(session.deactivationCount == 3)
+        #expect(media.playbackState == .idle)
+        #expect(media.playbackTimer == nil)
+        #expect(fixture.fileExists)
+    }
+
     /// 录音和听写等待会话时退出，不能在系统回调到达后启动麦克风。
     @Test(arguments: [false, true])
     func stoppingPendingCapturePreventsRecorderAndTranscriberStart(dictation: Bool) async throws {
@@ -336,36 +387,10 @@ struct ChatAudioLifecycleTests {
     @available(iOS 26.0, *)
     private func makeVideo(in store: PageAttachmentStore) async throws -> URL {
         let url = store.makeFileURL(prefix: "lifecycle-video", pathExtension: "mov")
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        defer { if writer.status == .writing { writer.cancelWriting() } }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 48,
-        ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 48,
-        ])
-        writer.add(input)
-        try #require(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        try #require(CVPixelBufferCreate(kCFAllocatorDefault, 64, 48, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
-        let pixels = try #require(buffer)
-        CVPixelBufferLockBaseAddress(pixels, [])
-        memset(CVPixelBufferGetBaseAddress(pixels), 0x7f, CVPixelBufferGetBytesPerRow(pixels) * 48)
-        CVPixelBufferUnlockBaseAddress(pixels, [])
-        for frame in 0..<2 {
-            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-            while !input.isReadyForMoreMediaData, writer.status == .writing, ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            try #require(input.isReadyForMoreMediaData && writer.status == .writing)
-            try #require(adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame * 5), timescale: 1)))
-        }
-        writer.endSession(atSourceTime: CMTime(seconds: 10, preferredTimescale: 600))
-        input.markAsFinished()
-        await writer.finishWriting()
-        try #require(writer.status == .completed)
+        try await AttachmentSavePreviewFixtures.writeVideo(to: url, width: 64, height: 48, seconds: 10)
+        // 验证文件的实际轨道时长，不依赖附件声明的十秒元数据。
+        let duration = try await AVURLAsset(url: url).load(.duration)
+        #expect(duration.seconds == 10)
         return url
     }
 
@@ -385,10 +410,10 @@ private final class Fixture {
     let store = PageAttachmentStore()
     let audio: AudioAttachment
     let media: AudioController
-    let model: ChatViewModel
+    let model: ChatTestViewModel
 
     init(audioSession: AudioSessionControlling? = nil) throws {
-        model = ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
+        model = ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init,
                               sleeper: { _ in try await Task.sleep(for: .seconds(3600)) })
         let url = store.makeFileURL(prefix: "lifecycle", pathExtension: "caf")
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))

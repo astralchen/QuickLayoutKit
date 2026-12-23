@@ -10,6 +10,14 @@ final class LivePhotoImportRequest {
         let video: URL
     }
 
+    // PHPicker 可同时提供实况资源包和静态 JPEG。资源包没有声明遵循 UTType.livePhoto。
+    nonisolated static let bundleIdentifier = "com.apple.live-photo-bundle"
+
+    static func supports(_ provider: NSItemProvider) -> Bool {
+        provider.registeredTypeIdentifiers.contains(bundleIdentifier)
+            || provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier)
+    }
+
     private var cancelled = false
 
     func cancel() {
@@ -19,6 +27,19 @@ final class LivePhotoImportRequest {
     /// 使用提供者返回的同一个 PHLivePhoto 导出照片与视频，避免混用调整前后的资源。
     func load(provider: NSItemProvider, makeURL: (String) -> URL) async throws -> Resources {
         try checkCancellation()
+        if provider.registeredTypeIdentifiers.contains(Self.bundleIdentifier) {
+            let target = makeURL("pvt").deletingPathExtension()
+            let pair = try await Self.copyBundle(provider, target: target)
+            do {
+                try checkCancellation()
+                try await validate(pair)
+                try checkCancellation()
+                return pair
+            } catch {
+                await Self.remove([pair.photo, pair.video])
+                throw error
+            }
+        }
         let livePhoto: PHLivePhoto = try await withCheckedThrowingContinuation { continuation in
             // iOS 27.1 的类加载也会调用异常的 readableTypeIdentifiersForItemProvider。
             // 使用明确类型的兼容接口绕过该查询；接口不返回 Progress，取消后等待回调再丢弃结果。
@@ -29,6 +50,59 @@ final class LivePhotoImportRequest {
         }
         try checkCancellation()
         return try await export(livePhoto, makeURL: makeURL)
+    }
+
+    /// 系统临时目录只在回调内有效。复制在提供者回调内完成，保留文件原始格式。
+    private static func copyBundle(_ provider: NSItemProvider, target: URL) async throws -> Resources {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadFileRepresentation(forTypeIdentifier: bundleIdentifier) { @Sendable directory, error in
+                guard let directory else {
+                    continuation.resume(throwing: error ?? CocoaError(.fileReadCorruptFile))
+                    return
+                }
+                continuation.resume(with: Result { try copyPair(in: directory, target: target) })
+            }
+        }
+    }
+
+    /// 只接受同一资源包中唯一的一组普通文件，不跟随符号链接，不混用多组照片或视频。
+    nonisolated static func copyPair(in directory: URL, target: URL) throws -> Resources {
+        let manager = FileManager.default
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        let files = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys),
+                                                    options: .skipsHiddenFiles).filter { url in
+            let values = try url.resourceValues(forKeys: keys)
+            return values.isRegularFile == true && values.isSymbolicLink != true
+        }
+        func source(_ type: UTType) throws -> URL {
+            let candidates = files.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: type) == true }
+            guard candidates.count == 1, let match = candidates.first else { throw CocoaError(.fileReadCorruptFile) }
+            return match
+        }
+        let photo = try source(.image)
+        let video = try source(.movie)
+        let pair = Resources(photo: target.appendingPathExtension(photo.pathExtension.lowercased()),
+                             video: target.appendingPathExtension(video.pathExtension.lowercased()))
+        try manager.copyItem(at: photo, to: pair.photo)
+        do {
+            try manager.copyItem(at: video, to: pair.video)
+            return pair
+        } catch {
+            try? manager.removeItem(at: pair.photo)
+            throw error
+        }
+    }
+
+    /// 在交给草稿前让 PhotoKit 重建实况，避免把不匹配或损坏的两个文件标记为实况。
+    private func validate(_ pair: Resources) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            PHLivePhoto.request(withResourceFileURLs: [pair.photo, pair.video], placeholderImage: nil,
+                                targetSize: CGSize(width: 160, height: 160), contentMode: .aspectFit) { photo, info in
+                guard info[PHLivePhotoInfoIsDegradedKey] as? Bool != true else { return }
+                if photo != nil { continuation.resume() }
+                else { continuation.resume(throwing: info[PHLivePhotoInfoErrorKey] as? Error ?? CocoaError(.fileReadCorruptFile)) }
+            }
+        }
     }
 
     /// 循环等效果可能只交付 GIF/MOV；经授权读取所选资源的真实类型和原始配对。

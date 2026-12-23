@@ -69,8 +69,14 @@ extension AppNavigationTests {
         let previousLocale = Localization.localizationController.currentLocale.identifier
         let followedSystem = Localization.localizationController.followsSystemLocale
         Localization.setLocale(identifier: initialLanguage)
-        let tabs = AppTabBarController()
-        let window = try makeVisibleTestWindow(rootViewController: tabs)
+        // 与 SceneDelegate 一致，分栏环境的标签位于主列，详情页由外层分栏承载。
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let padHost = scene.traitCollection.userInterfaceIdiom == .pad ? PadSplitViewController() : nil
+        let tabs = padHost?.tabs ?? AppTabBarController()
+        let root: UIViewController = padHost ?? tabs
+        // 同时检查标签和详情需要展开两列。单栏进入详情后，系统会移走目录和标签。
+        let size = padHost == nil ? nil : CGSize(width: 1366, height: 1024)
+        let window = try await makeAppearedTestWindow(rootViewController: root, size: size)
         window.makeKeyAndVisible()
         Localization.register(window: window)
         defer {
@@ -80,25 +86,29 @@ extension AppNavigationTests {
                 ? LocalizationController.followSystemLocaleIdentifier : previousLocale)
         }
         let originalControllers = tabs.featureControllers
-        let split = try #require(originalControllers[.examples] as? CatalogSplitViewController)
-        split.select(.frame)
-        let detail = try #require(split.detailNavigationController.viewControllers.first)
+        let examples = try #require(originalControllers[.examples])
+        let catalog = try #require(tabs.sections[.examples] as? CatalogSection)
+        if let padHost {
+            try #require(await waitForCondition { !padHost.isCollapsed && tabs.tabBar.window === window })
+        }
+        catalog.select(.frame)
+        let detail = try #require(catalog.detail.viewControllers.first)
         let originalTabBar = tabs.tabBar
         var originalFloatingCollection: UICollectionView?
 
         for language in [initialLanguage, "zh-Hans", "en", "zh-Hans", "ar", "zh-Hans", "ar", "en", "zh-Hans"] {
-            split.tabBarItem.badgeValue = "7"
+            examples.tabBarItem.badgeValue = "7"
             Localization.setLocale(identifier: language)
             let expectedDirection: UIUserInterfaceLayoutDirection = language == "ar" ? .rightToLeft : .leftToRight
             #expect(await waitForCondition {
-                split.view.effectiveUserInterfaceLayoutDirection == expectedDirection
+                examples.view.effectiveUserInterfaceLayoutDirection == expectedDirection
                     && tabs.featureControllers[.examples]?.tabBarItem.title == Localization.text("app.tab.examples")
             })
             // 让系统消费 trait、语义方向及标题更新后再检查最终绘制坐标。
             try await Task.sleep(nanoseconds: 300_000_000)
             window.layoutIfNeeded()
             #expect(tabs.tabBar === originalTabBar)
-            #expect(split.tabBarItem.badgeValue == "7")
+            #expect(examples.tabBarItem.badgeValue == "7")
             let floatingCollections = tabs.view.allSubviews(of: UICollectionView.self).filter {
                 NSStringFromClass(type(of: $0)) == "_UIFloatingTabBarCollectionView"
             }
@@ -124,6 +134,11 @@ extension AppNavigationTests {
                 let labels = tabs.view.allSubviews(of: UILabel.self).filter {
                     titles.contains($0.text ?? "") && !$0.isHidden && $0.bounds.width > 0
                 }
+                if padHost != nil {
+                    // 主列使用紧凑标签栏，逐项核对真实标题，不能用目录里的同名文本代替。
+                    let tabTitles = labels.filter { $0.isDescendant(of: tabs.tabBar) }.compactMap(\.text)
+                    for title in titles { #expect(tabTitles.contains(title)) }
+                }
                 #expect(!labels.isEmpty)
                 for label in labels {
                     let left = label.convert(CGPoint.zero, to: window)
@@ -133,7 +148,7 @@ extension AppNavigationTests {
             }
             expectReadableLabels()
             // 防止只在语言切换结束时暂时正常，后续内容/尺寸更新又读到旧 RTL 缓存。
-            let item = split.tabBarItem
+            let item = examples.tabBarItem
             item?.badgeValue = language
             let originalBounds = window.bounds
             window.bounds.size.width = max(320, originalBounds.width - 40)
@@ -145,14 +160,14 @@ extension AppNavigationTests {
             window.layoutIfNeeded()
             try await Task.sleep(for: .milliseconds(150))
             expectReadableLabels()
-            #expect(window.rootViewController === tabs)
+            #expect(window.rootViewController === root)
             #expect(tabs.traitCollection.layoutDirection == (language == "ar" ? .rightToLeft : .leftToRight))
             #expect(tabs.view.effectiveUserInterfaceLayoutDirection == expectedDirection)
             let logical = tabs.viewModel.state.items.compactMap { originalControllers[$0.id] }
             #expect(tabs.viewControllers == logical)
             #expect(tabs.selectedFeature == .examples)
-            #expect(tabs.selectedViewController === split)
-            #expect(split.detailNavigationController.viewControllers.first === detail)
+            #expect(tabs.selectedViewController === examples)
+            #expect(catalog.detail.viewControllers.first === detail)
             for (tab, controller) in originalControllers {
                 #expect(tabs.featureControllers[tab] === controller)
             }

@@ -41,6 +41,8 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 
     /// 保存消息并生成时间线展示状态的视图模型。
     let viewModel: ChatViewModel
+    var databaseTimeline: ChatTimelineBinding?
+    var submittingToDatabase = false
     /// 呈现消息时间线和单元格交互的会话视图。
     let conversationView = ConversationView()
     #if DEBUG
@@ -76,7 +78,6 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     lazy var settingsItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), primaryAction: UIAction { [weak self] _ in
         self?.showSettings()
     })
-    var sessionChanged: ((ChatViewModel.UpdateReason) -> Void)?
     var draftChanged: ((ChatDraftSnapshot) -> Void)?
     var readLatest: (() -> Void)?
     var didShow: (() -> Void)?
@@ -88,23 +89,16 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         didSet { if oldValue != hasNewMessages { viewIfLoaded?.setNeedsLayout() } }
     }
 
-    /// 正常演示和显式指定命名空间的草稿测试允许访问磁盘，普通测试从隔离的空草稿开始。
-    static var usesPersistentDrafts: Bool {
-        let args = ProcessInfo.processInfo.arguments
-        return args.contains("-chat-draft-session") || (SampleChatHistory.isEnabled(arguments: args) &&
-            NSClassFromString("XCTestCase") == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil)
-    }
-
-    /// 多会话入口沿用已有的媒体与草稿服务，再注入联系人和该会话独有的初始消息。
-    convenience init(contact: ChatContact, entry: ConversationEntry) {
+    /// 正式会话在加载视图前绑定同一账号的消息和草稿，联系人标识只在账号库内使用。
+    convenience init(contact: ChatContact, environment: ChatEnvironment) {
         self.init()
         self.contact = contact
-        conversationID = contact.draftID
-        loadsInitialHistory = entry.loadsAlexHistory
+        conversationID = contact.rawValue
         viewModel.contact = contact
-        viewModel.messages = entry.seed
-        viewModel.nextMessageID = (entry.seed.last?.id ?? -1) + 1
-        viewModel.publish(reason: .initial)
+        loadsInitialHistory = false
+        let binding = ChatTimelineBinding(model: viewModel, environment: environment, conversation: contact.rawValue)
+        databaseTimeline = binding
+        draftStore = binding.drafts
     }
 
     var isActiveChatTab: Bool {
@@ -113,11 +107,19 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         return tabs.selectedViewController === splitViewController || tabs.selectedViewController === navigationController
     }
 
+    /// 进程活跃不表示每个窗口都在前台。普通单窗口仍沿用应用的生命周期。
+    var isChatWindowActive: Bool {
+        guard let window = viewIfLoaded?.window else { return false }
+        if databaseTimeline != nil, UIApplication.shared.supportsMultipleScenes {
+            return window.windowScene?.activationState == .foregroundActive
+        }
+        return UIApplication.shared.applicationState == .active
+    }
+
     /// 只有活动 Tab 中实际露出最新收到的消息时推进已读；仅选中列表行不会消除未读。
     func checkVisibleMessages() {
-        guard readLatest != nil, isActiveChatTab, viewIfLoaded?.window != nil,
+        guard readLatest != nil, databaseTimeline?.hasLaterMessages != true, isActiveChatTab, isChatWindowActive,
               presentedViewController == nil, !isBeingDismissed,
-              UIApplication.shared.applicationState == .active,
               let latest = viewModel.messages.last(where: { $0.direction == .incoming }),
               conversationView.isMessageVisible(latest.id) else { return }
         readLatest?()
@@ -143,7 +145,9 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     lazy var audioTranscription = AudioTranscriptionCoordinator(
         transcriber: audioFileTranscriber
     ) { [weak self] messageID, attachmentID, text in
-        self?.viewModel.updateAudioTranscript(text, messageID: messageID, attachmentID: attachmentID)
+        if let binding = self?.databaseTimeline {
+            self?.performDatabaseAction { try await binding.transcribe(messageID, attachmentID: attachmentID, text: text) }
+        } else { self?.viewModel.updateAudioTranscript(text, messageID: messageID, attachmentID: attachmentID) }
     }
 
     /// 提供系统键盘可见性、几何和动画上下文的观察对象。
@@ -165,16 +169,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
             attachmentStore: attachmentStore
         )
         self.init(
-            viewModel: ChatViewModel(
-                replyAudioSynthesizer: audioController
-            ),
+            viewModel: ChatViewModel(),
             audioController: audioController,
             attachmentStore: attachmentStore
         )
         loadsInitialHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
-        // 注入入口和 XCTest 宿主默认不访问用户草稿；草稿 UI 测试显式选择独立会话。
-        conversationID = ChatContact.alex.draftID
-        draftStore = Self.usesPersistentDrafts ? ChatDraftStore.shared : nil
     }
 
     /// 使用指定的视图模型和真实媒体控制器创建聊天视图控制器。
@@ -261,9 +260,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         photoController = PhotoPickerController(
             attachmentStore: attachmentStore, imageLoader: mediaImageLoader
         )
-        viewModel = ChatViewModel(
-            replyAudioSynthesizer: audioController
-        )
+        viewModel = ChatViewModel()
         super.init(coder: coder)
         (attachmentStore as? PageAttachmentStore)?.imageLoader = mediaImageLoader
         loadsInitialHistory = SampleChatHistory.isEnabled(arguments: ProcessInfo.processInfo.arguments)
@@ -272,110 +269,30 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 页面释放时使历史请求失效，并回收正常入口拥有的附件目录。
     isolated deinit {
         viewModel.cancelHistory()
-        // 正常入口独占页面目录；外部保留 ViewModel 时也不能延长附件文件生命周期。
+        // 独立历史样例由页面持有，外部保留模型时也不能延长临时文件的生命周期。
         if loadsInitialHistory { attachmentStore.removeAll() }
     }
 
-    /// 为正常入口配置样例来源并请求首页；依赖注入和 fixture 入口保持关闭。
+    /// 正式会话订阅账号时间线，独立页面测试才从样例来源分页读取。
     ///
     /// 来源与页面共享附件目录，并使用模型时钟作为所有分页消息的固定时间基准。
     private func loadInitialHistory() {
+        if let databaseTimeline {
+            databaseTimeline.observe()
+            return
+        }
         guard loadsInitialHistory else { return }
         viewModel.configureHistory(source: SampleHistoryLoader(
             store: attachmentStore, localizer: viewModel.localizer, referenceDate: viewModel.clock()))
         viewModel.loadHistory()
     }
 
-    /// 定义 `ChatViewController` 的布局层级、间距和对齐方式。
-    override var body: Layout {
-        ZStack(alignment: .bottom) {
-            conversationView
-                .resizable()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            VStack(spacing: 0) {
-                if hasNewMessages { newMessagesButton.fixedSize().padding(.bottom, 4) }
-                composerSlot.resizable(axis: .horizontal).fixedSize(axis: .vertical)
-            }
-                .frame(maxWidth: .infinity)
-                .padding(.bottom, bottomObstruction)
-                .safeAreaPadding([.horizontal, .bottom], 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// 配置导航标题、保存状态与交互绑定，并开始观察消息和底部遮挡变化。
-    override func viewDidLoad() {
-        quickLayoutKeyboardSafeAreaBehavior = .disabled
-        super.viewDidLoad()
-
-        view.accessibilityIdentifier = "imessage.page"
-        newMessagesButton.configuration = .glass()
-        newMessagesButton.accessibilityIdentifier = "chats.newMessages"
-        newMessagesButton.addAction(UIAction { [weak self] _ in
-            self?.conversationView.scrollToBottom(animated: !UIAccessibility.isReduceMotionEnabled)
-        }, for: .touchUpInside)
-        conversationView.readingDidChange = { [weak self] in self?.checkVisibleMessages() }
-        contactTitleView.sizeToFit()
-        navigationItem.largeTitleDisplayMode = .never
-        navigationItem.titleView = contactTitleView
-        if directory != nil {
-            settingsItem.accessibilityIdentifier = "chats.settings"
-            navigationItem.rightBarButtonItems = [settingsItem] + (navigationItem.rightBarButtonItems ?? [])
-            refreshSettings()
-        }
-        let timeline = conversationView.collectionView
-        setContentScrollView(timeline, for: .top)
-        timeline.bottomEdgeEffect.style = .soft
-        // 将边缘交互挂在悬浮输入栏上，让 UIKit 根据输入栏的位置对其后方的消息做淡出处理。
-        let composerEdge = UIScrollEdgeElementContainerInteraction()
-        composerEdge.scrollView = timeline
-        composerEdge.edge = .bottom
-        composerView.addInteraction(composerEdge)
-        view.keyboardLayoutGuide.followsUndockedKeyboard = true
-        bottomObstructionCoordinator.restingInputFrame = { [weak self] in
-            guard let self, composerView.bounds.height > 0 else { return .null }
-            let frame = composerView.convert(composerView.bounds, to: view)
-            return CGRect(x: frame.minX, y: view.safeAreaLayoutGuide.layoutFrame.maxY - frame.height,
-                          width: frame.width, height: frame.height)
-        }
-        conversationView.viewportDidLayout = { [weak self] in self?.updateConversationViewport() }
-        composerView.geometryDidLayout = { [weak self] in self?.updateConversationViewport() }
-        view.backgroundColor = .systemBackground
-        conversationView.attachmentSaveState = { [weak self] key in
-            self?.attachmentSaveCoordinator.state(for: key) ?? .available
-        }
-        attachmentSaveCoordinator.stateDidChange = { [weak self] key, state in
-            self?.conversationView.updateSaveState(state, for: key)
-            if state == .completed {
-                UIAccessibility.post(notification: .announcement, argument: Localization.text("imessage.save.completed"))
-            }
-        }
-        attachmentSaveCoordinator.failed = { [weak self] error in self?.presentAttachmentSaveFailure(error) }
-        conversationView.openMenuAttachment = { [weak self] in self?.openMenuAttachment($0) }
-        conversationView.menuSaveState = { [weak self] in self?.menuSaveCoordinator.state(for: $0) ?? .available }
-        menuSaveCoordinator.failed = { [weak self] in self?.presentAttachmentSaveFailure($0) }
-        menuSaveCoordinator.changed = { [weak self] in self?.conversationView.refreshMenuAccessibility() }
-        conversationView.loadEarlierHistory = { [weak self] in self?.viewModel.loadHistory() }
-        conversationView.retryHistory = { [weak self] in self?.viewModel.loadHistory(retrying: true) }
-        configureInteractions()
-        #if DEBUG
-        let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-imessage-menu-long-text") {
-            viewModel.insertInitialHistory([.init(direction: .outgoing, content: .userText(
-                String(repeating: "Long message keeps its original bubble. 长按保留原消息气泡与排版。\n", count: 12)))])
-        } else if arguments.contains("-imessage-menu-fixture") {
-            viewModel.insertInitialHistory([
-                .init(direction: .incoming, content: .userText("Menu text https://www.apple.com")),
-                .init(direction: .outgoing, content: .richText(.init(runs: [.init("Bold menu text", style: .bold)])))
-            ])
-        }
-        if arguments.contains("-imessage-menu-web") {
-            let url = URL(string: "https://www.apple.com")!
-            viewModel.appendSavePreviewAttachment(.link(.init(url: url, title: "Apple")))
-        }
+    #if DEBUG
+    /// 只在调试构建下安装测试指定的照片、文件及视频。
+    private func installPreviewFixtures(_ arguments: [String]) {
         if let index = arguments.firstIndex(of: "-imessage-save-fixture"),
            arguments.indices.contains(index + 1),
-           ["resources", "resources-video", "resources-pdf", "resources-heic", "resources-draft", "resources-live", "resources-live-single", "resources-live-audio"].contains(arguments[index + 1]) {
+           AttachmentSavePreviewFixtures.bundledNames.contains(arguments[index + 1]) {
             resourceFixtureTask = Task { [weak self] in
                 guard let self else { return }
                 do {
@@ -420,8 +337,105 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
                 }
             }
         }
+    }
+    #endif
+
+    /// 定义 `ChatViewController` 的布局层级、间距和对齐方式。
+    override var body: Layout {
+        ZStack(alignment: .bottom) {
+            conversationView
+                .resizable()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                if hasNewMessages { newMessagesButton.fixedSize().padding(.bottom, 4) }
+                composerSlot.resizable(axis: .horizontal).fixedSize(axis: .vertical)
+            }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, bottomObstruction)
+                .safeAreaPadding([.horizontal, .bottom], 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 配置导航标题、保存状态与交互绑定，并开始观察消息和底部遮挡变化。
+    override func viewDidLoad() {
+        quickLayoutKeyboardSafeAreaBehavior = .disabled
+        super.viewDidLoad()
+
+        view.accessibilityIdentifier = "imessage.page"
+        newMessagesButton.configuration = .glass()
+        newMessagesButton.accessibilityIdentifier = "chats.newMessages"
+        newMessagesButton.addAction(UIAction { [weak self] _ in
+            if let binding = self?.databaseTimeline, binding.hasLaterMessages {
+                binding.loadLater(jumpToLatest: true)
+            } else {
+                self?.conversationView.scrollToBottom(animated: !UIAccessibility.isReduceMotionEnabled)
+            }
+        }, for: .touchUpInside)
+        databaseTimeline?.activityOutsideWindow = { [weak self] in self?.hasNewMessages = true }
+        conversationView.loadLaterHistory = { [weak self] in self?.databaseTimeline?.loadLater() }
+        conversationView.readingDidChange = { [weak self] in self?.checkVisibleMessages() }
+        contactTitleView.sizeToFit()
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.titleView = contactTitleView
+        if directory != nil {
+            settingsItem.accessibilityIdentifier = "chats.settings"
+            navigationItem.rightBarButtonItems = [settingsItem] + (navigationItem.rightBarButtonItems ?? [])
+            refreshSettings()
+        }
+        let timeline = conversationView.collectionView
+        setContentScrollView(timeline, for: .top)
+        timeline.bottomEdgeEffect.style = .soft
+        // 将边缘交互挂在悬浮输入栏上，让 UIKit 根据输入栏的位置对其后方的消息做淡出处理。
+        let composerEdge = UIScrollEdgeElementContainerInteraction()
+        composerEdge.scrollView = timeline
+        composerEdge.edge = .bottom
+        composerView.addInteraction(composerEdge)
+        view.keyboardLayoutGuide.followsUndockedKeyboard = true
+        bottomObstructionCoordinator.restingInputFrame = { [weak self] in
+            guard let self, composerView.bounds.height > 0 else { return .null }
+            let frame = composerView.convert(composerView.bounds, to: view)
+            return CGRect(x: frame.minX, y: view.safeAreaLayoutGuide.layoutFrame.maxY - frame.height,
+                          width: frame.width, height: frame.height)
+        }
+        conversationView.viewportDidLayout = { [weak self] in self?.updateConversationViewport() }
+        composerView.geometryDidLayout = { [weak self] in self?.updateConversationViewport() }
+        view.backgroundColor = .systemBackground
+        conversationView.attachmentSaveState = { [weak self] key in
+            self?.attachmentSaveCoordinator.state(for: key) ?? .available
+        }
+        attachmentSaveCoordinator.stateDidChange = { [weak self] key, state in
+            self?.conversationView.updateSaveState(state, for: key)
+            if state == .completed {
+                UIAccessibility.post(notification: .announcement, argument: Localization.text("imessage.save.completed"))
+            }
+        }
+        attachmentSaveCoordinator.failed = { [weak self] error in self?.presentAttachmentSaveFailure(error) }
+        conversationView.openMenuAttachment = { [weak self] in self?.openMenuAttachment($0) }
+        conversationView.menuSaveState = { [weak self] in self?.menuSaveCoordinator.state(for: $0) ?? .available }
+        menuSaveCoordinator.failed = { [weak self] in self?.presentAttachmentSaveFailure($0) }
+        menuSaveCoordinator.changed = { [weak self] in self?.conversationView.refreshMenuAccessibility() }
+        conversationView.loadEarlierHistory = { [weak self] in
+            if let binding = self?.databaseTimeline { binding.observe(loadingEarlier: true) }
+            else { self?.viewModel.loadHistory() }
+        }
+        conversationView.retryHistory = { [weak self] in
+            if let binding = self?.databaseTimeline { binding.observe() }
+            else { self?.viewModel.loadHistory(retrying: true) }
+        }
+        configureInteractions()
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if databaseTimeline == nil {
+            let entries = AttachmentSavePreviewFixtures.menuEntries(arguments)
+            if !entries.isEmpty { viewModel.insertInitialHistory(entries) }
+        }
+        // 已提交的测试消息由数据库初始化。输入栏中的待发草稿仍走页面原有的导入和预览路径。
+        if databaseTimeline == nil || arguments.contains("-imessage-preview-draft") {
+            installPreviewFixtures(arguments)
+        }
         #endif
-        if loadsInitialHistory {
+        if loadsInitialHistory || databaseTimeline != nil {
             conversationView.initialPresentation.waitForHistory(in: conversationView)
         }
         bindViewModel()
@@ -632,7 +646,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         // 临时覆盖只停播放；交互式返回取消后仍需要这些附件和页面任务。
         guard isLeavingChat, transitionCoordinator?.isCancelled != true,
               !hasCleanedUpChat else { return }
-        if sessionChanged != nil {
+        if databaseTimeline != nil {
             if viewIfLoaded?.window == nil { resignActiveTab() }
             return
         }
@@ -640,11 +654,13 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     }
 
     /// 会话被删除或独立详情真正退出后，释放本页拥有的异步任务、媒体和临时目录。
-    func endConversation() {
+    func endConversation(savingDraft: Bool = true) {
         guard !hasCleanedUpChat else { return }
         // 先冻结快照并取得文件租约，再关闭回调和清理页面，防止复制源被提前删除。
-        flushDraftBeforeLeaving()
+        if savingDraft { flushDraftBeforeLeaving() }
+        else { draftCoordinator = nil }
         hasCleanedUpChat = true
+        databaseTimeline?.stopObserving()
         viewModel.cancelHistory()
         #if MEDIA_BENCHMARK
         mediaBenchmark?.cancel()
@@ -736,20 +752,12 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 }
 
 #if DEBUG
-/// 创建使用固定时钟与示例依赖的完整聊天页面预览。
+/// 用独立的临时账号预览完整聊天页，避免覆盖本机消息或草稿。
 @available(iOS 26.0, *)
 @MainActor
 private func makeChatViewControllerPreview() -> UIViewController {
-    let viewModel = ChatViewModel(
-        localizer: .live,
-        clock: { ConversationPreviewData.fixedDate },
-        sleeper: { duration in
-            try await Task.sleep(for: duration)
-        }
-    )
-    return UINavigationController(
-        rootViewController: ChatViewController(viewModel: viewModel)
-    )
+    let environment = ChatEnvironment(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
+    return UINavigationController(rootViewController: ChatViewController(contact: .alex, environment: environment))
 }
 
 @available(iOS 26.0, *)

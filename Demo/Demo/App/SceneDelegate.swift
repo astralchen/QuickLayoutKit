@@ -11,6 +11,14 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     var window: UIWindow?
 
+    /// 只从当前场景的根控制器取聊天分区，避免误操作同账号的其他窗口。
+    @available(iOS 26, *)
+    private var chatSection: ChatSection? {
+        let root = window?.rootViewController
+        let tabs = (root as? PadSplitViewController)?.tabs ?? (root as? AppTabBarController)
+        return tabs?.sections[.chat] as? ChatSection
+    }
+
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -23,7 +31,37 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             return
         }
         #endif
+        #if targetEnvironment(simulator)
+        let connecting = ProcessInfo.processInfo.systemUptime
+        #endif
         let window = UIWindow(windowScene: windowScene)
+        #if DEBUG && targetEnvironment(simulator)
+        // 系统识别对照专用。使用独立根控制器，排除聊天气泡、菜单代理和数据库的影响。
+        let phoneControl = ProcessInfo.processInfo.arguments.contains("-chat-native-phone-control")
+        if #available(iOS 16, *), phoneControl || ProcessInfo.processInfo.arguments.contains("-chat-native-money-control") {
+            let controller = UIViewController()
+            controller.view.backgroundColor = .systemBackground
+            let text = UITextView()
+            text.accessibilityIdentifier = phoneControl ? "chat.control.phone" : "chat.control.money"
+            text.isEditable = false
+            text.isSelectable = true
+            text.isScrollEnabled = false
+            text.font = .preferredFont(forTextStyle: .body)
+            text.dataDetectorTypes = [.phoneNumber, .link, .address, .calendarEvent, .flightNumber,
+                                      .shipmentTrackingNumber, .money, .physicalValue]
+            text.text = phoneControl ? "+1 (202) 555-0147" : "€18.50"
+            controller.view.addSubview(text)
+            text.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                text.centerXAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.centerXAnchor),
+                text.centerYAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.centerYAnchor)
+            ])
+            window.rootViewController = controller
+            self.window = window
+            window.makeKeyAndVisible()
+            return
+        }
+        #endif
         if windowScene.traitCollection.userInterfaceIdiom == .pad {
             let split = PadSplitViewController()
             if #available(iOS 17, *) { window.rootViewController = split }
@@ -34,12 +72,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         Localization.register(window: window)
         window.makeKeyAndVisible()
+        #if targetEnvironment(simulator)
+        if #available(iOS 26, *) { ChatLaunchBenchmark.measure(window, connecting: connecting) }
+        #endif
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
         // 系统释放场景后，清理下次连接时可以重新创建的场景资源。
         // 场景可能在进入后台后断开并再次连接；断开并不表示会话已经被丢弃。
         if let window {
+            if #available(iOS 26, *), UIApplication.shared.supportsMultipleScenes {
+                chatSection?.disconnectWindow()
+            }
             Localization.unregister(window: window)
         }
     }
@@ -49,10 +93,16 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         if let window {
             Localization.synchronize(window: window)
         }
+        if #available(iOS 26, *), UIApplication.shared.supportsMultipleScenes {
+            chatSection?.windowDidActivate()
+        }
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
-        // 场景即将进入非活跃状态；来电等临时中断可能触发该回调。
+        // iPad 切换窗口时进程可能始终在前台，只保存失去活动状态的场景。
+        if #available(iOS 26, *), UIApplication.shared.supportsMultipleScenes {
+            chatSection?.windowWillDeactivate()
+        }
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {

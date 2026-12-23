@@ -13,6 +13,7 @@
 		77BB26A63040283A001C1ED9 /* AppLocalization in Frameworks */ = {isa = PBXBuildFile; productRef = 77BB26A53040283A001C1ED9 /* AppLocalization */; };
 		AB1500000000000000000013 /* VAPView in Frameworks */ = {isa = PBXBuildFile; productRef = AB1500000000000000000012 /* VAPView */; };
 		AB1500000000000000000023 /* SVGAView in Frameworks */ = {isa = PBXBuildFile; productRef = AB1500000000000000000022 /* SVGAView */; };
+		CDBA00032FD0000000000003 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = CDBA00022FD0000000000002 /* GRDB */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -78,6 +79,7 @@
 				773074FB30BFC2C3005F797A /* StickyPagerKit in Frameworks */,
 				AB1500000000000000000013 /* VAPView in Frameworks */,
 				AB1500000000000000000023 /* SVGAView in Frameworks */,
+				CDBA00032FD0000000000003 /* GRDB in Frameworks */,
 				4C4B00032FD0000000000003 /* ListKit in Frameworks */,
 				77BB26A63040283A001C1ED9 /* AppLocalization in Frameworks */,
 				7714E9A22EFE2AB100F8BC60 /* QuickLayoutKit in Frameworks */,
@@ -143,6 +145,7 @@
 			packageProductDependencies = (
 				AB1500000000000000000012 /* VAPView */,
 				AB1500000000000000000022 /* SVGAView */,
+				CDBA00022FD0000000000002 /* GRDB */,
 				4C4B00022FD0000000000002 /* ListKit */,
 				7714E9A12EFE2AB100F8BC60 /* QuickLayoutKit */,
 				77BB26A53040283A001C1ED9 /* AppLocalization */,
@@ -235,6 +238,7 @@
 			packageReferences = (
 				AB1500000000000000000021 /* XCRemoteSwiftPackageReference "SVGAView" */,
 				AB1500000000000000000011 /* XCRemoteSwiftPackageReference "VAPView" */,
+				CDBA00012FD0000000000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				4C4B00012FD0000000000001 /* XCRemoteSwiftPackageReference "ListKit" */,
 				7714E9A02EFE2AB100F8BC60 /* XCLocalSwiftPackageReference ".." */,
 				77BB26A430402839001C1ED9 /* XCRemoteSwiftPackageReference "AppLocalization" */,
@@ -323,7 +327,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = MP8ZV9A8HZ;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = Demo/Info.plist;
+				QLK_DEMO_INFO_PLIST = Demo/Info.plist;
+				INFOPLIST_FILE = "$(QLK_DEMO_INFO_PLIST)";
 				INFOPLIST_KEY_CFBundleDisplayName = Demo;
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The demo uses the microphone to record audio messages and convert speech to text.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "The demo adds received photos and videos to your photo library when you tap Save.";
@@ -339,7 +344,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.sondra.Demo;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.sondra.Demo$(QLK_SCENE_TEST_SUFFIX)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -686,6 +691,14 @@
 				kind = branch;
 			};
 		};
+		CDBA00012FD0000000000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/groue/GRDB.swift.git";
+			requirement = {
+				kind = exactVersion;
+				version = 7.12.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -717,6 +730,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AB1500000000000000000021 /* XCRemoteSwiftPackageReference "SVGAView" */;
 			productName = SVGAView;
+		};
+		CDBA00022FD0000000000002 /* GRDB */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CDBA00012FD0000000000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */;
+			productName = GRDB;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -4,6 +4,7 @@ import Testing
 import UIKit
 import AppLocalization
 import QuickLayoutKit
+import StickyPagerKit
 @_spi(Testing) import QuickLayoutKitUIKit
 @testable import Demo
 
@@ -203,7 +204,11 @@ final class TestAppearanceProbe: UIViewController {
 
 /// view.window 在 viewDidAppear 之前就可能非空。等待初始页面完成显示后再操作导航栈或释放窗口。
 @MainActor
-func makeAppearedTestWindow(rootViewController: UIViewController, size: CGSize? = nil) async throws -> UIWindow {
+func makeAppearedTestWindow(
+    rootViewController: UIViewController,
+    size: CGSize? = nil,
+    contentSizeCategory: UIContentSizeCategory? = nil
+) async throws -> UIWindow {
     // 将探针挂到内容页，不能直接往 UIKit 管理的导航、标签或分栏容器添加子控制器。
     let navigation: UINavigationController?
     if let tabs = rootViewController as? AppTabBarController {
@@ -217,6 +222,10 @@ func makeAppearedTestWindow(rootViewController: UIViewController, size: CGSize? 
     if let navigation {
         if navigation.viewControllers.isEmpty { navigation.loadViewIfNeeded() }
         page = try #require(navigation.topViewController)
+    } else if let pager = rootViewController as? StickyPagerKit.PageViewController {
+        // 分页容器只向当前选中页转发显示事件，探针需要随该页一起显示。
+        pager.loadViewIfNeeded()
+        page = try #require(pager.selectedViewController)
     } else {
         page = rootViewController
     }
@@ -230,7 +239,10 @@ func makeAppearedTestWindow(rootViewController: UIViewController, size: CGSize? 
         probe.view.removeFromSuperview()
         probe.removeFromParent()
     }
-    let window = try makeVisibleTestWindow(rootViewController: rootViewController, size: size)
+    // 在首次显示前应用字体大小，保持语言和导航测试的初始环境。
+    let window = try makeVisibleTestWindow(
+        rootViewController: rootViewController, size: size, contentSizeCategory: contentSizeCategory
+    )
     let appeared = await waitForCondition { probe.hasAppeared }
     if !appeared { window.isHidden = true }
     try #require(appeared)
@@ -350,4 +362,40 @@ extension UIView {
             return matches
         }
     }
+}
+
+/// 等待 UIKit 完成首次显示，避免短用例在显示转场尚未结束时隐藏测试窗口。
+@MainActor
+final class ChatAppearanceProbe: UIViewController {
+    private(set) var appeared = false
+
+    func waitForAppearance(in window: UIWindow) async throws {
+        let ready = await waitForCondition { self.appeared }
+        if !ready { window.isHidden = true }
+        try #require(ready)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        appeared = true
+    }
+}
+
+/// 在原有控制器下观察首次显示，不改变导航栈、窗口大小或键盘焦点。
+@MainActor
+func makeAppearedChatWindow(rootViewController root: UIViewController, size: CGSize? = nil) async throws -> UIWindow {
+    let page = (root as? UINavigationController)?.topViewController ?? root
+    let probe = ChatAppearanceProbe()
+    page.addChild(probe)
+    probe.view.frame = .zero
+    page.view.addSubview(probe.view)
+    probe.didMove(toParent: page)
+    defer {
+        probe.willMove(toParent: nil)
+        probe.view.removeFromSuperview()
+        probe.removeFromParent()
+    }
+    let window = try makeVisibleTestWindow(rootViewController: root, size: size)
+    try await probe.waitForAppearance(in: window)
+    return window
 }

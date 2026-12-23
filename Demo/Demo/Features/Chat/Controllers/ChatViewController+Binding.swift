@@ -18,10 +18,17 @@ extension ChatViewController {
     func bindViewModel() {
         viewModel.bind { [weak self] state, reason in
             guard let self else { return }
-            if reason == .receivedMessage && !conversationView.isNearBottom { hasNewMessages = true }
-            sessionChanged?(reason)
-            if reason == .historyLoaded || reason == .olderHistoryLoaded { settingsPage?.refresh() }
-            conversationView.render(state, reason: reason)
+            let receivedWhileReading = reason == .receivedMessage && !conversationView.isNearBottom
+            if receivedWhileReading { hasNewMessages = true }
+            if reason == .messageDeleted && state.timeline.isEmpty { hasNewMessages = false }
+            // 数据库列表和详情独立发布。两者到达顺序不固定，清空完成后按详情的最终状态刷新按钮。
+            if reason == .historyLoaded || reason == .olderHistoryLoaded ||
+                (databaseTimeline != nil && reason == .messageDeleted) {
+                settingsPage?.refresh()
+            }
+            // 窗口收到新消息时仍按收信处理提醒，渲染时按翻页方式保持可见消息的偏移。
+            let preserveAnchor = receivedWhileReading && databaseTimeline?.readingAnchor != nil
+            conversationView.render(state, reason: preserveAnchor ? .olderHistoryLoaded : reason)
             audioTranscription.enqueue(state, locale: SpeechConfiguration.recognitionLocale(
                 for: Localization.localizationController.currentLocale.locale
             ))
@@ -35,6 +42,9 @@ extension ChatViewController {
             .sink { [weak self] context in
                 guard let self, viewIfLoaded?.window != nil,
                       isActiveChatTab else { return }
+                // 键盘通知按进程广播。其他窗口编辑时不要让本页的输入栏和阅读位置跟随上移。
+                if databaseTimeline != nil, UIApplication.shared.supportsMultipleScenes, context.isVisible,
+                   !isChatWindowActive || !composerView.textView.isFirstResponder { return }
                 bottomObstructionCoordinator.updateKeyboard(context)
             }
             .store(in: &cancellables)

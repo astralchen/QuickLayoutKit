@@ -1,6 +1,6 @@
 import AVFoundation
-import CoreVideo
 import Foundation
+import os
 import QuickLayoutKit
 import Testing
 import UIKit
@@ -10,16 +10,29 @@ import UniformTypeIdentifiers
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatPasteTests {
+    /// 仅在脚本指定的专用模拟器中预置本应用的样例，避免保存旧值时读取外部剪贴板。
+    private func testPasteboard() -> UIPasteboard {
+        let board = UIPasteboard.general
+        #if targetEnvironment(simulator)
+        let env = ProcessInfo.processInfo.environment
+        if let device = env["QLK_CHAT_PASTE_DEVICE"], !device.isEmpty, device == env["SIMULATOR_UDID"] {
+            board.setItems([[UTType.utf8PlainText.identifier: "Chat paste fixture"]], options: [.localOnly: true])
+            print("已准备专用模拟器粘贴样例")
+        }
+        #endif
+        return board
+    }
+
     @Test func realWindowPureURLPasteReplacesSelectionAndKeepsFocus() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = page
         window.makeKeyAndVisible()
-        let pasteboard = UIPasteboard.general
+        let pasteboard = testPasteboard()
         let original = pasteboard.items
         pasteboard.string = "https://example.invalid/path"
         let change = pasteboard.changeCount
@@ -54,12 +67,12 @@ struct ChatPasteTests {
         let previousWindow = scene.windows.first(where: \.isKeyWindow)
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = page
         window.makeKeyAndVisible()
-        let pasteboard = UIPasteboard.general
+        let pasteboard = testPasteboard()
         let originalItems = pasteboard.items
         var ownedPasteboardChange: Int?
         defer {
@@ -204,14 +217,15 @@ struct ChatPasteTests {
         }
     }
 
-    @Test func realWindowBatchInsertionReplacesMarkedSelectionWithoutDuplicatingComposition() throws {
+    @Test func realWindowBatchInsertionReplacesMarkedSelectionWithoutDuplicatingComposition() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousWindow = scene.windows.first(where: \.isKeyWindow)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         let composer = makeComposer(text: "前文后文")
         composer.frame.origin.y = 120
         root.view.addSubview(composer)
@@ -259,6 +273,81 @@ struct ChatPasteTests {
         namedText.suggestedName = "Notes.txt"
         #expect(PasteSource.fileType(in: namedText) == UTType.plainText.identifier)
         #expect(PasteSource.fileType(in: NSItemProvider(object: "正文" as NSString)) == nil)
+    }
+
+    /// 同一剪贴项同时含 RTF 与纯文本。两种注册顺序下都只替换一次选区，连续粘贴沿用新光标。
+    @Test(arguments: [true, false])
+    func copiedRichMessagePastesOnceAtCurrentSelection(rtfFirst: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let rich = MessageText(runs: [.init("Bold", style: .bold), .init(" 消息\n€18.50")])
+        let message = MessagePresentation(id: 1, direction: .outgoing, richText: rich, deliveryText: nil)
+        let values = try await MessageClipboard.representations(for: message, target: .init(messageID: 1))
+        let provider = NSItemProvider()
+        let types: [UTType] = rtfFirst ? [.rtf, .utf8PlainText] : [.utf8PlainText, .rtf]
+        for type in types {
+            registerData(on: provider, type: type, data: try #require(values[type.identifier]))
+        }
+        #expect(PasteSource.fileType(in: provider) == nil)
+        let composer = makeComposer(text: "👋替换尾")
+        let editor = composer.textView
+        editor.selectedRange = (editor.text as NSString).range(of: "替换")
+        var prefix = "👋"
+        for _ in 0..<2 {
+            try await paste([provider], into: composer)
+            prefix += rich.text
+            #expect(editor.text == prefix + "尾")
+            #expect(editor.selectedRange == NSRange(location: prefix.utf16.count, length: 0))
+        }
+    }
+
+    /// 纯文本提供器第一次读取失败时，只允许从同一项目再取一次明确的 UTF-8 表示。
+    @Test func recoversTransientURLProviderFailure() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let provider = NSItemProvider()
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let url = "https://example.invalid/recover"
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { completion in
+            let first = attempts.withLock { count in
+                count += 1
+                return count == 1
+            }
+            if first { completion(nil, CocoaError(.fileReadUnknown)) }
+            else { completion(Data(url.utf8), nil) }
+            return nil
+        }
+        let composer = makeComposer(text: "保留")
+        composer.textView.selectedRange = NSRange(location: 1, length: 0)
+        var links: [String] = []
+        composer.pasteAttachments = { sources in
+            for case .link(let link) in sources { links.append(link.absoluteString) }
+        }
+        try await paste([provider], into: composer)
+        let reads = attempts.withLock { $0 }
+        #expect(reads == 2)
+        #expect(links == [url])
+        #expect(composer.plainDraftText == "保留")
+        #expect(composer.textView.selectedRange == NSRange(location: 1, length: 0))
+    }
+
+    /// 反复失败必须结束，用户取消和权限拒绝不得再次取数，正文和选择范围保持不变。
+    @Test(arguments: [CocoaError.Code.fileReadUnknown, .userCancelled, .fileReadNoPermission])
+    func unavailableTextCompletesOnce(code: CocoaError.Code) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let composer = makeComposer(text: "正文")
+        composer.textView.selectedRange = NSRange(location: 0, length: 1)
+        let provider = NSItemProvider()
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { completion in
+            attempts.withLock { $0 += 1 }
+            completion(nil, CocoaError(code))
+            return nil
+        }
+        composer.pasteAttachments = { _ in Issue.record("失败的粘贴不应插入附件") }
+        try await paste([provider], into: composer)
+        let reads = attempts.withLock { $0 }
+        #expect(reads == (code == .fileReadUnknown ? 2 : 1))
+        #expect(composer.plainDraftText == "正文")
+        #expect(composer.textView.selectedRange == NSRange(location: 0, length: 1))
     }
 
     @Test func installedPasteDelegateTurnsOnlyPureURLsIntoCards() async throws {
@@ -406,7 +495,7 @@ struct ChatPasteTests {
         guard #available(iOS 26.0, *) else { return }
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); model.cancelPendingReply(); store.removeAll(); files.remove() }
@@ -446,7 +535,7 @@ struct ChatPasteTests {
         #expect(imageGroup.items[0].kind == .image)
         #expect(imageGroup.items[0].pixelSize == CGSize(width: 64, height: 48))
         #expect(videoGroup.items[0].kind.isVideo)
-        #expect((videoGroup.items[0].kind.duration ?? 0) > 0)
+        #expect(videoGroup.items[0].kind.duration == 1)
         #expect(videoGroup.items[0].pixelSize == CGSize(width: 64, height: 48))
         for item in [imageGroup.items[0], videoGroup.items[0]] {
             #expect(UIImage(contentsOfFile: item.thumbnailFileURL.path) != nil)
@@ -491,7 +580,7 @@ struct ChatPasteTests {
         guard #available(iOS 26.0, *) else { return }
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         let source = try files.image()
@@ -535,7 +624,7 @@ struct ChatPasteTests {
         guard #available(iOS 26.0, *) else { return }
         let files = PasteFiles()
         let store = PageAttachmentStore()
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let page = ChatViewController(viewModel: model, audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); model.cancelPendingReply(); store.removeAll(); files.remove() }
@@ -590,7 +679,7 @@ struct ChatPasteTests {
     @Test func consecutivePastesInsertAtCaretAndReplacingOldCardCreatesNewIdentity() async throws {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll() }
         let composer = page.composerView
@@ -776,35 +865,7 @@ private final class PasteFiles {
 
     func video() async throws -> URL {
         let url = store.makeFileURL(prefix: "video", pathExtension: "mov")
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
-        defer { if writer.status == .writing { writer.cancelWriting() } }
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 48,
-        ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 64, kCVPixelBufferHeightKey as String: 48,
-        ])
-        try #require(writer.canAdd(input))
-        writer.add(input)
-        try #require(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        var buffer: CVPixelBuffer?
-        try #require(CVPixelBufferCreate(kCFAllocatorDefault, 64, 48, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess)
-        let pixels = try #require(buffer)
-        CVPixelBufferLockBaseAddress(pixels, [])
-        let base = try #require(CVPixelBufferGetBaseAddress(pixels))
-        memset(base, 0x7f, CVPixelBufferGetBytesPerRow(pixels) * 48)
-        CVPixelBufferUnlockBaseAddress(pixels, [])
-        for frame in 0..<2 {
-            try await waitUntil { input.isReadyForMoreMediaData || writer.status == .failed }
-            try #require(writer.status == .writing)
-            try #require(adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame), timescale: 2)))
-        }
-        writer.endSession(atSourceTime: CMTime(seconds: 1, preferredTimescale: 600))
-        input.markAsFinished()
-        await writer.finishWriting()
-        try #require(writer.status == .completed)
+        try await AttachmentSavePreviewFixtures.writeVideo(to: url, width: 64, height: 48, seconds: 1)
         return url
     }
 

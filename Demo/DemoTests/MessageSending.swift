@@ -1,6 +1,7 @@
 import Foundation
+@testable import Demo
 
-/// 本地 Demo 的送达边界。返回成功仅代表模拟收件端确认，不等于真实网络或 Apple 回执。
+/// 独立页面测试的送达边界。返回成功仅代表模拟收件端确认，不等于真实网络或 Apple 回执。
 @MainActor
 protocol MessageSending: AnyObject {
     /// 异步发送一条消息，并在模拟收件端确认后返回。
@@ -19,15 +20,6 @@ final class SimulatedMessageSender: MessageSending {
     /// 创建模拟发送器，并指定是否使首次发送失败；默认不模拟失败。
     init(failsNextSend: Bool = false) {
         self.failsNextSend = failsNextSend
-    }
-
-    /// 创建页面使用的模拟发送器，调试构建可通过启动参数启用首次失败。
-    static func configured() -> SimulatedMessageSender {
-        #if DEBUG
-        return .init(failsNextSend: ProcessInfo.processInfo.arguments.contains("-imessage-fail-first-send"))
-        #else
-        return .init()
-        #endif
     }
 
     /// 等待模拟发送延时，检查一次性故障及附件文件可读性。

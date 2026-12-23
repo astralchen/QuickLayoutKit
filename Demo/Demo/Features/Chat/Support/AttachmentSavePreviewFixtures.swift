@@ -6,6 +6,58 @@ import UIKit
 @available(iOS 16.0, *)
 @MainActor
 enum AttachmentSavePreviewFixtures {
+    static let bundledNames = ["resources", "resources-video", "resources-pdf", "resources-heic", "resources-draft",
+                               "resources-live", "resources-live-single", "resources-live-audio"]
+
+    /// 独立页面和数据库回归共用菜单样例，避免直接往已订阅的消息数组追加临时记录。
+    static func menuEntries(_ arguments: [String]) -> [MessageHistoryEntry] {
+        var entries: [MessageHistoryEntry] = []
+        if arguments.contains("-imessage-menu-long-text") {
+            entries = [.init(direction: .outgoing, content: .userText(
+                String(repeating: "Long message keeps its original bubble. 长按保留原消息气泡与排版。\n", count: 12)))]
+        } else if arguments.contains("-imessage-menu-fixture") {
+            entries = [
+                .init(direction: .incoming, content: .userText("Menu text https://www.apple.com")),
+                .init(direction: .outgoing, content: .richText(.init(runs: [.init("Bold menu text", style: .bold)])))
+            ]
+        }
+        if arguments.contains("-imessage-menu-web") {
+            let url = URL(string: "https://www.apple.com")!
+            entries.append(.init(direction: .incoming, content: .attachment(.link(.init(url: url, title: "Apple")))))
+        }
+        return entries
+    }
+
+    /// 数据库测试的已提交附件由账号在首次开库时导入，预览草稿仍由输入栏负责。
+    static func committedHistory(store: any AttachmentStoring) async throws -> [MessageHistoryEntry] {
+        let args = ProcessInfo.processInfo.arguments
+        var entries = menuEntries(args)
+        guard !args.contains("-imessage-preview-draft") else { return entries }
+        let fixture: Attachment?
+        if #available(iOS 17, *), let index = args.firstIndex(of: "-imessage-save-fixture"), args.indices.contains(index + 1),
+           bundledNames.contains(args[index + 1]) {
+            fixture = try await resourceAttachment(named: args[index + 1], store: store)
+        } else if args.contains("preview-video") || args.contains("preview-video-file") {
+            let file = args.contains("preview-video-file")
+            let video = try await videoAttachment(store: store, transform: file ? CGAffineTransform(rotationAngle: .pi / 2) : .identity)
+            if file, let item = video.mediaGroup?.items.first {
+                fixture = .file(.init(id: UUID(), fileURL: item.originalFileURL, displayName: "Portrait.mov",
+                                     typeIdentifier: "com.apple.quicktime-movie", byteCount: 0))
+            } else { fixture = video }
+        } else {
+            fixture = try attachment(store: store)
+        }
+        if let fixture {
+            if args.contains("preview-unavailable"), case .file(let missing) = fixture {
+                // 先完成真实入库，再删除本次样例的原件，模拟预览时文件已经丢失。
+                try Data().write(to: missing.fileURL)
+            }
+            entries.append(.init(direction: args.contains("-imessage-menu-audio-outgoing") ? .outgoing : .incoming,
+                                 content: .attachment(fixture)))
+        }
+        return entries
+    }
+
     /// 从随包资源创建页面独立副本；逐项导入，取消或失败时删除部分产物。
     ///
     /// `resources` 使用全部 20 张图片，`resources-video` 使用 6 段视频，
@@ -120,37 +172,54 @@ enum AttachmentSavePreviewFixtures {
         guard exporter.status == .completed else { throw exporter.error ?? CocoaError(.fileWriteUnknown) }
     }
 
-    /// 为页内播放 UI 测试生成固定十秒视频，不读取相册或网络。
-    static func videoAttachment(store: any AttachmentStoring, transform: CGAffineTransform = .identity) async throws -> Attachment {
-        let url = store.makeFileURL(prefix: "preview-video", pathExtension: "mov")
+    /// 样例视频只编码两帧。文件分配、缩略图和附件登记仍由调用方负责。
+    /// 编码器初始化和写帧可能等待系统媒体服务，不能占用主线程。
+    @concurrent
+    nonisolated static func writeVideo(to url: URL, width: Int, height: Int, seconds: Int64,
+                                       transform: CGAffineTransform = .identity) async throws {
+        try Task.checkCancellation()
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         defer { if writer.status == .writing { writer.cancelWriting() } }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 240,
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
         ])
         input.transform = transform
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 240,
-        ])
-        let error = NSError(domain: "PreviewFixture", code: 1)
+        let error = CocoaError(.fileWriteUnknown)
+        guard writer.canAdd(input) else { throw error }
         writer.add(input)
-        guard writer.startWriting() else { throw error }
+        guard writer.startWriting() else { throw writer.error ?? error }
         writer.startSession(atSourceTime: .zero)
         var buffer: CVPixelBuffer?
-        guard CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess, let pixels = buffer else { throw error }
-        CVPixelBufferLockBaseAddress(pixels, [])
-        memset(CVPixelBufferGetBaseAddress(pixels), 0x7f, CVPixelBufferGetBytesPerRow(pixels) * 240)
-        CVPixelBufferUnlockBaseAddress(pixels, [])
-        for frame in 0..<2 {
-            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
-            while !input.isReadyForMoreMediaData, writer.status == .writing, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-            guard input.isReadyForMoreMediaData, adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame * 5), timescale: 1)) else { throw error }
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, nil, &buffer) == kCVReturnSuccess,
+              let pixels = buffer, CVPixelBufferLockBaseAddress(pixels, []) == kCVReturnSuccess else { throw error }
+        do {
+            defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+            guard let base = CVPixelBufferGetBaseAddress(pixels) else { throw error }
+            memset(base, 0x7f, CVPixelBufferGetBytesPerRow(pixels) * height)
         }
-        writer.endSession(atSourceTime: CMTime(seconds: 10, preferredTimescale: 600))
-        input.markAsFinished()
+        // 两帧各占一半时长。最后一帧的结束时间就是样例终点，无需同步结束编码会话。
+        let format = try CMVideoFormatDescription(imageBuffer: pixels)
+        let duration = CMTime(value: seconds, timescale: 2)
+        for frame in 0..<2 {
+            try Task.checkCancellation()
+            let deadline = ContinuousClock.now.advanced(by: .seconds(10))
+            while !input.isReadyForMoreMediaData, writer.status == .writing, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: frame == 0 ? .zero : duration,
+                                            decodeTimeStamp: .invalid)
+            let sample = try CMSampleBuffer(imageBuffer: pixels, formatDescription: format, sampleTiming: timing)
+            guard writer.status == .writing, input.isReadyForMoreMediaData,
+                  input.append(sample) else { throw writer.error ?? error }
+        }
         await writer.finishWriting()
-        guard writer.status == .completed else { throw error }
+        guard writer.status == .completed else { throw writer.error ?? error }
+    }
+
+    /// 为页内播放 UI 测试生成固定十秒视频，不读取相册或网络。
+    static func videoAttachment(store: any AttachmentStoring, transform: CGAffineTransform = .identity) async throws -> Attachment {
+        let url = store.makeFileURL(prefix: "preview-video", pathExtension: "mov")
+        try await writeVideo(to: url, width: 320, height: 240, seconds: 10, transform: transform)
         let thumbnail = store.makeFileURL(prefix: "preview-video-cover", pathExtension: "png")
         let image = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 240)).image { context in
             UIColor.gray.setFill(); context.fill(CGRect(x: 0, y: 0, width: 320, height: 240))

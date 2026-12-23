@@ -78,10 +78,10 @@ final class TabLocalizationUITests: XCTestCase {
     @MainActor func testChatDraftAndFocusSurviveLanguageRoundTrip() throws {
         guard #available(iOS 26.0, *) else { throw XCTSkip("Chat requires iOS 26") }
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)",
                                 "-quicklayoutkit.demo.locale.identifier", "zh-Hans",
-                                "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+                                "-imessage-basic-history"]
         app.launch()
         let chat = app.buttons.matching(identifier: "app.tab.chat").firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 10))
@@ -128,7 +128,7 @@ final class TabLocalizationUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)",
                                 "-quicklayoutkit.demo.locale.identifier", "zh-Hans",
-                                "-imessage-basic-history", "-chat-draft-session", UUID().uuidString]
+                                "-imessage-basic-history", "-chat-database-samples", "-chat-database-session", UUID().uuidString]
         app.launch()
         let identifiers = ["examples", "chat", "voiceRoom"]
         let initialItems = identifiers.map {

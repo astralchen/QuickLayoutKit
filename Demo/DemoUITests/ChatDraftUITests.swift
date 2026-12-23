@@ -12,8 +12,7 @@ final class ChatDraftUITests: XCTestCase {
 
     /// 验证长文本返回及重启后完整恢复、键盘保持关闭，继续编辑发送后不再恢复草稿。
     @MainActor func testDraftSurvivesBackAndRelaunchThenSendingClearsIt() {
-        let session = "ui-draft-\(UUID().uuidString)"
-        let app = launch(session: session)
+        let app = launch()
         let text = "Draft 中文\nLine 2 with spaces  \n" + String(repeating: "Long draft remains editable. ", count: 5)
         let editor = app.textViews["imessage.composer.text"]
         editor.tap()
@@ -49,8 +48,7 @@ final class ChatDraftUITests: XCTestCase {
 
     /// 验证混合媒体与正文重启后仍可预览和发送，随后重新进入时附件草稿为空。
     @MainActor func testMixedMediaDraftRestoresAfterRelaunchAndCanPreviewAndSend() {
-        let session = "ui-media-draft-\(UUID().uuidString)"
-        let app = launch(session: session, fixture: true)
+        let app = launch(fixture: true)
         let previews = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "imessage.composer.media.preview."))
         XCTAssertTrue(previews.firstMatch.waitForExistence(timeout: 20))
         let count = previews.count
@@ -60,7 +58,7 @@ final class ChatDraftUITests: XCTestCase {
         app.returnToInboxIfCollapsed()
         app.buttons.matching(identifier: "app.tab.examples").firstMatch.tap()
         app.terminate()
-        app.launchArguments = arguments(session: session)
+        app.launchArguments = arguments()
         app.launch()
         enterChat(app)
         assertValue(editor, "照片 GIF Live Photo 视频草稿")
@@ -84,7 +82,7 @@ final class ChatDraftUITests: XCTestCase {
 
     /// 验证取消交互式返回后可以继续编辑，手动全选删除后的空状态可跨页面保留。
     @MainActor func testCancelledBackSwipeKeepsEditingAndManualClearPersists() {
-        let app = launch(session: "ui-cancelled-draft-\(UUID().uuidString)")
+        let app = launch()
         let editor = app.textViews["imessage.composer.text"]
         editor.tap()
         editor.typeText("Preserved draft")
@@ -111,22 +109,21 @@ final class ChatDraftUITests: XCTestCase {
 
     /// 构造稳定界面语言与独立草稿会话的启动参数。
     ///
-    /// - Parameter session: 当前用例独占的会话标识，重启时复用以读取同一草稿。
+    /// 重启时复用同一应用实例的账号环境变量，仅读取本用例保存的草稿。
     /// - Returns: 使用英文系统菜单、中文 Demo 文案和简化历史的启动参数。
-    @MainActor private func arguments(session: String) -> [String] {
+    @MainActor private func arguments() -> [String] {
         ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", "zh-Hans",
-         "-imessage-basic-history", "-chat-draft-session", session]
+         "-imessage-basic-history"]
     }
 
     /// 启动 Demo 并进入可编辑的聊天页面。
     ///
     /// - Parameters:
-    ///   - session: 当前用例的独立草稿会话标识。
     ///   - fixture: 是否在首次启动时安装本地混合媒体样例；默认为 `false`，恢复验证时不再注入。
     /// - Returns: 已完成聊天入口导航的应用实例。
-    @MainActor private func launch(session: String, fixture: Bool = false) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = arguments(session: session)
+    @MainActor private func launch(fixture: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication.chatRegression()
+        app.launchArguments = arguments()
         if fixture { app.launchArguments += ["-imessage-save-fixture", "resources-live", "-imessage-preview-draft"] }
         app.launch()
         enterChat(app)

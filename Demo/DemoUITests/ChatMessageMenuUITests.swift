@@ -16,7 +16,7 @@ final class ChatMessageMenuUITests: XCTestCase {
     /// - Returns: 已进入聊天页面的测试应用。
     @MainActor private func open(_ arguments: [String] = ["-imessage-menu-fixture"], locale: String = "en") -> XCUIApplication {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         app.launchArguments += arguments + ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", locale]
         app.launch()
         XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 10))
@@ -415,12 +415,17 @@ final class ChatMessageMenuUITests: XCTestCase {
 
     /// 在横屏、RTL 与辅助功能大字号组合下检查媒体菜单，并在结束时恢复竖屏。
     @MainActor func testMediaMenuLandscapeRTLAndLargeText() throws {
-        XCUIDevice.shared.orientation = .portrait
+        // 用竖屏完成列表导航，横屏验证实际菜单。即使用例中途失败也要恢复方向，避免污染后续截图。
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
         let app = open(["-imessage-save-fixture", "stack5",
                         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"], locale: "ar")
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        let window = app.windows.firstMatch
+        let rotated = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            window.frame.width > window.frame.height
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [rotated], timeout: 8), .completed)
         let media = app.descendants(matching: .any).matching(identifier: "imessage.media.message").firstMatch
         XCTAssertTrue(media.waitForExistence(timeout: 15))
         let visible = media.frame.intersection(app.collectionViews["imessage.timeline"].frame)
@@ -535,7 +540,9 @@ final class ChatMessageMenuUITests: XCTestCase {
                 allow.tap()
             }
             media.press(forDuration: 0.6)
-            XCTAssertTrue(app.buttons["Saved"].exists || app.buttons["Saved"].waitForExistence(timeout: 3), "Photos must report success, not just dismiss the menu")
+            // 等待 Photos 的异步写入结果，不能把「正在保存」或菜单收起当作保存成功。
+            XCTAssertTrue(app.buttons["Saved"].exists || app.buttons["Saved"].waitForExistence(timeout: 15),
+                          "相册必须报告保存成功")
             capture(app, title == "Save Live Photo" ? "live-photo-saved" : "gif-saved")
             XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 5), "Completion feedback must restore the save action in the open menu")
             XCTAssertTrue(app.buttons[title].isEnabled)

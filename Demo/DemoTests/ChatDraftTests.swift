@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import QuickLayoutKit
 import Testing
 import UIKit
@@ -10,17 +11,17 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatDraftTests {
-    /// 验证全部附件类型及多语言富文本往返一致，清单只记录相对路径且不依赖原页面文件。
+    /// 验证全部附件类型及多语言富文本往返一致，快照只记录相对路径且不依赖原页面文件。
     @Test func allAttachmentKindsAndRichTextRoundTripWithoutAbsolutePaths() async throws {
+        guard #available(iOS 26, *) else { return }
         let fixture = try Fixture()
-        defer { fixture.clean() }
+        defer { await fixture.clean() }
         let original = try fixture.snapshot()
         try await fixture.store.save(original).value
-        let manifest = try fixture.manifest()
-        let json = try String(contentsOf: manifest, encoding: .utf8)
+        let json = try await fixture.json()
         #expect(!json.contains(fixture.root.lastPathComponent))
-        let encoded = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: manifest))
-        #expect(encoded.localFileURLs.allSatisfy { $0.scheme == nil && $0.relativeString.hasPrefix("assets/") })
+        let encoded = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(json.utf8))
+        #expect(encoded.localFileURLs.allSatisfy { $0.scheme == nil && $0.relativeString == $0.lastPathComponent })
         let first = try #require(try await fixture.store.load(conversationID: "chat", into: fixture.output()).value.snapshot)
         #expect(first.segments == original.segments)
         #expect(first.documents.map(\.id) == original.documents.map(\.id))
@@ -35,36 +36,39 @@ struct ChatDraftTests {
         }
         // 删除整个原页面目录，再用新实例模拟进程重启。
         try FileManager.default.removeItem(at: fixture.sources)
-        let restarted = ChatDraftStore(directory: fixture.disk)
+        let restarted = DatabaseDraftStore(environment: fixture.store.environment)
         let next = try await restarted.load(conversationID: "chat", into: fixture.output()).value
         #expect(next.snapshot?.segments == original.segments)
         #expect(!next.hasMissingAttachments)
     }
 
-    /// 验证纯文本变更复用媒体副本、递增清单修订号，并且单会话删除不影响其他会话。
+    /// 验证纯文本变更复用媒体副本、递增快照修订号，并且单会话删除不影响其他会话。
     @Test func textEditsReuseAssetsAndConversationsRemainIsolated() async throws {
+        guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         var snapshot = try f.snapshot()
         try await f.store.save(snapshot).value
-        let assets = try f.manifest().deletingLastPathComponent().appendingPathComponent("assets")
+        let assets = try await f.media().root
         let before = try FileManager.default.contentsOfDirectory(at: assets, includingPropertiesForKeys: [.contentModificationDateKey])
         let dates = try before.map { try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
         snapshot.segments.append(.text(" changed"))
         try await f.store.save(snapshot).value
         #expect(try before.map { try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } == dates)
-        let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: f.manifest()))
+        let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
         #expect(stored.revision == 2)
-        try await f.store.save(.init(conversationID: "other", segments: [.text("other")])).value
+        let other = DatabaseDraftStore(environment: f.store.environment)
+        try await other.save(.init(conversationID: "other", segments: [.text("other")])).value
         try await f.store.remove(conversationID: "chat").value
         #expect(try await f.store.load(conversationID: "chat", into: f.output()).value.snapshot == nil)
-        #expect(try await f.store.load(conversationID: "other", into: f.output()).value.snapshot?.segments == [.text("other")])
+        #expect(try await other.load(conversationID: "other", into: f.output()).value.snapshot?.segments == [.text("other")])
     }
 
-    /// 验证新快照的源文件复制失败时，上一份完整清单仍可读取。
+    /// 验证新快照的源文件复制失败时，上一份完整快照仍可读取。
     @Test func failedCopyKeepsLastCompleteVersion() async throws {
+        guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let old = ChatDraftSnapshot(conversationID: "chat", segments: [.text("saved")])
         try await f.store.save(old).value
         var next = try f.snapshot()
@@ -78,14 +82,14 @@ struct ChatDraftTests {
 
     /// 验证原件或 Live Photo 配对视频缺失时只跳过受影响条目，保留其他媒体顺序和正文。
     @Test func missingOriginalAndLivePairDropOnlyAffectedItems() async throws {
+        guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         try await f.store.save(f.snapshot()).value
-        let manifest = try f.manifest()
-        let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: manifest))
+        let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
         let group = try #require(stored.media)
         for relative in [group.items[0].originalFileURL, try #require(group.items[2].livePhotoVideoURL)] {
-            try FileManager.default.removeItem(at: manifest.deletingLastPathComponent().appendingPathComponent(relative.relativeString))
+            try FileManager.default.removeItem(at: try await f.media().resolve(relative))
         }
         let result = try await f.store.load(conversationID: "chat", into: f.output()).value
         #expect(result.hasMissingAttachments)
@@ -95,8 +99,9 @@ struct ChatDraftTests {
 
     /// 使用可解码的图片验证缩略图缺失时能从原件重建，且不误报附件丢失。
     @Test func missingImageThumbnailIsRegenerated() async throws {
+        guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { context in
             UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
         }
@@ -105,10 +110,9 @@ struct ChatDraftTests {
         let media = MediaGroupAttachment(items: [.init(assetIdentifier: nil, originalFileURL: source,
             thumbnailFileURL: thumb, pixelSize: CGSize(width: 40, height: 20), kind: .image)])
         try await f.store.save(.init(conversationID: "chat", media: media)).value
-        let manifest = try f.manifest()
-        let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: manifest))
+        let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
         let relative = try #require(stored.media?.items.first?.thumbnailFileURL)
-        try FileManager.default.removeItem(at: manifest.deletingLastPathComponent().appendingPathComponent(relative.relativeString))
+        try FileManager.default.removeItem(at: try await f.media().resolve(relative))
         let result = try await f.store.load(conversationID: "chat", into: f.output()).value
         let restored = try #require(result.snapshot?.media?.items.first)
         #expect(UIImage(contentsOfFile: restored.thumbnailFileURL.path) != nil)
@@ -117,19 +121,19 @@ struct ChatDraftTests {
 
     /// 验证未知版本、越界资源路径及损坏 JSON 均以读取错误结束。
     @Test func corruptVersionAndEscapingPathFailSafely() async throws {
+        guard #available(iOS 26, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         try await f.store.save(f.snapshot()).value
-        let path = try f.manifest()
-        var snapshot = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(contentsOf: path))
+        var snapshot = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
         snapshot.version = 99
-        try JSONEncoder().encode(snapshot).write(to: path)
+        try await f.replaceJSON(JSONEncoder().encode(snapshot))
         do { _ = try await f.store.load(conversationID: "chat", into: f.output()).value; Issue.record("Unknown version accepted") } catch {}
         snapshot.version = 1
         snapshot.audio = .init(fileURL: URL(string: "../outside.m4a")!, duration: 1, waveform: [])
-        try JSONEncoder().encode(snapshot).write(to: path)
+        try await f.replaceJSON(JSONEncoder().encode(snapshot))
         do { _ = try await f.store.load(conversationID: "chat", into: f.output()).value; Issue.record("Escaping path accepted") } catch {}
-        try Data("broken".utf8).write(to: path)
+        try await f.replaceJSON(Data("broken".utf8))
         do { _ = try await f.store.load(conversationID: "chat", into: f.output()).value; Issue.record("Corrupt JSON accepted") } catch {}
     }
 
@@ -137,7 +141,7 @@ struct ChatDraftTests {
     @Test func pendingWritesCannotResurrectClearedDraftAndFileLeaseDefersCleanup() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let page = PageAttachmentStore(parentDirectory: f.root)
         let file = try page.importFile(at: f.file("document.pdf"), prefix: "doc", pathExtension: nil)
         let attachment = Attachment.file(.init(id: UUID(), fileURL: file, displayName: "doc.pdf", typeIdentifier: "com.adobe.pdf", byteCount: 3))
@@ -162,7 +166,7 @@ struct ChatDraftTests {
     @Test func controllerRestoresWhitespaceAndFormattingThenClearsOnlyAcceptedSend() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let segments: [DraftSegment] = [.richText(.init(runs: [.init("  中文👨‍👩‍👧‍👦\nمرحبا", style: [.bold, .italic, .underline, .strikethrough])])), .text("\n  ")]
         try await f.store.save(.init(conversationID: "chat", segments: segments)).value
         let chat = f.controller()
@@ -189,7 +193,7 @@ struct ChatDraftTests {
     @Test func controllerSavesMixedSegmentsAndRestoresControllersWithSameOrder() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         var original = try f.snapshot()
         original.audio = nil // 独立音频预览与混合编辑器互斥。
         try await f.store.save(original).value
@@ -213,7 +217,7 @@ struct ChatDraftTests {
     @Test func audioPreviewRestoresPausedAndIncompleteDraftsAreExcluded() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let audio = try #require(f.snapshot().audio)
         try await f.store.save(.init(conversationID: "chat", audio: audio)).value
         let chat = f.controller()
@@ -237,7 +241,7 @@ struct ChatDraftTests {
     @Test func partiallyImportedMediaSavesOnlyReadyItemsAndImmediateReentryReadsLastWrite() async throws {
         guard #available(iOS 26.0, *) else { return }
         let f = try Fixture()
-        defer { f.clean() }
+        defer { await f.clean() }
         let chat = f.controller()
         chat.loadViewIfNeeded()
         await chat.draftRestoreTask?.value
@@ -260,25 +264,33 @@ struct ChatDraftTests {
 
     /// 为单个用例提供独立的源文件、磁盘草稿目录及可注入控制器。
     @MainActor
+    @available(iOS 26, *)
     private final class Fixture {
         /// 当前用例独占的临时根目录，使用随机身份避免并行运行时相互覆盖。
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("ChatDraftTests-\(UUID().uuidString)")
         /// 模拟原页面拥有的附件源目录，可删除它来验证草稿副本独立性。
         var sources: URL { root.appendingPathComponent("page") }
-        /// 模拟 Application Support 草稿存储的测试目录。
-        var disk: URL { root.appendingPathComponent("disk") }
         /// 当前用例共享的存储实例，使各页面的读取与写入保持提交顺序。
-        let store: ChatDraftStore
+        let store: DatabaseDraftStore
 
         /// 创建隔离存储及源文件目录。
         ///
         /// - Throws: 无法创建测试目录时的文件系统错误。
         init() throws {
-            store = ChatDraftStore(directory: root.appendingPathComponent("disk"))
+            // 草稿和附件仍写入磁盘。模拟服务没有跨进程需求，使用内存日志避免持有临时目录。
+            let provider = try MockIMProvider()
+            store = DatabaseDraftStore(environment: ChatEnvironment(account: "me", root: root, transport: provider))
             try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
         }
-        /// 尽力删除当前用例的全部临时文件，供测试的 `defer` 清理使用。
-        func clean() { try? FileManager.default.removeItem(at: root) }
+        /// 等待账号服务和数据库连接关闭，再删除用例目录，避免移除仍被 SQLite 使用的文件。
+        func clean() async {
+            await store.environment.close(after: [])
+            do {
+                try FileManager.default.removeItem(at: root)
+            } catch {
+                Issue.record("草稿测试目录清理失败，错误为 \(error)")
+            }
+        }
         /// 返回尚未创建的独立恢复目标目录，每次调用均模拟一个新页面。
         func output() -> URL { root.appendingPathComponent(UUID().uuidString) }
         /// 在模拟页面目录中写入附件原件或预览资源。
@@ -293,14 +305,27 @@ struct ChatDraftTests {
             try data.write(to: url)
             return url
         }
-        /// 定位存储目录中第一个会话的清单，仅用于当前只保存一个会话的测试步骤。
-        ///
-        /// - Returns: 该会话的 `draft.json` URL。
-        /// - Throws: 枚举目录失败或没有会话目录时的错误。
-        func manifest() throws -> URL {
-            let dirs = try FileManager.default.contentsOfDirectory(at: disk, includingPropertiesForKeys: nil)
-            return try #require(dirs.first).appendingPathComponent("draft.json")
+        /// 直接读取本用例的库内记录，检查真实持久化格式及附件相对路径。
+        func json() async throws -> String {
+            let database = try await store.environment.service.value.repository.database
+            return try await database.pool.read { db in
+                try #require(try String.fetchOne(db, sql: "SELECT content_json FROM draft WHERE conversation_id='chat'"))
+            }
         }
+
+        func media() async throws -> ChatMediaStorage {
+            ChatMediaStorage(database: try await store.environment.service.value.repository.database)
+        }
+
+        /// 只在用例独享的临时库注入格式错误，验证正常读取路径拒绝非法数据。
+        func replaceJSON(_ data: Data) async throws {
+            let database = try await store.environment.service.value.repository.database
+            try await database.pool.write { db in
+                try db.execute(sql: "UPDATE draft SET content_json=? WHERE conversation_id='chat'",
+                               arguments: [String(decoding: data, as: UTF8.self)])
+            }
+        }
+
         /// 创建涵盖富文本、文件、链接、各类媒体及独立语音的持久化测试快照。
         ///
         /// 使用占位文件验证复制和元数据往返，不用于真实解码或播放。
@@ -330,7 +355,7 @@ struct ChatDraftTests {
         @available(iOS 26.0, *)
         func controller() -> ChatViewController {
             let page = PageAttachmentStore(parentDirectory: root)
-            return ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: page),
+            return ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: page),
                                       conversationID: "chat", draftStore: store)
         }
     }

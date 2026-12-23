@@ -13,6 +13,8 @@ final class MessageMenuCoordinator {
         let target: MessageMenuTarget
         /// 用户选中的待执行操作；未选择或已经取消时为 `nil`。
         var operation: MessageMenuOperation?
+        /// 仅保留当前长按由系统返回的换算项，关闭后不传给下一条消息。
+        var conversions: [UIAction] = []
         /// 是否已经收到本会话的关闭通知，初始为 `false`。
         var isEnding = false
         /// 页面退出或目标失效后置为 `true`，使已创建的动作回调失效。
@@ -161,10 +163,11 @@ final class MessageMenuCoordinator {
             return (item.operation, action)
         }
         let groups: [[MessageMenuOperation]] = [[.copy, .selectText, .save, .share, .openLink], [.retry], [.delete]]
-        return UIMenu(children: groups.compactMap { group in
+        let sections = groups.compactMap { group -> UIMenu? in
             let children = actions.filter { group.contains($0.0) }.map(\.1)
             return children.isEmpty ? nil : UIMenu(options: .displayInline, children: children)
-        })
+        }
+        return UIMenu(children: value.conversions + sections)
     }
 
     /// 每次请求都重新读取真实几何；源 Cell 被复用或媒体封面改变时不返回错误目标。
@@ -192,6 +195,15 @@ final class MessageMenuCoordinator {
         return UITargetedPreview(view: previewView, parameters: parameters, target: target)
     }
 
+    /// 仅合并当前正文的系统操作。换算结果迟到时，其他气泡和正在收起的菜单保持原样。
+    func includeConversions(_ actions: [UIAction], from body: MessageBodyTextView) {
+        guard let value = session, !value.isEnding, !value.isCancelled,
+              let bubble = resolve(value.target)?.view as? TextBubbleView,
+              bubble.messageTextView === body else { return }
+        value.conversions = actions
+        refresh()
+    }
+
     /// 根据最新保存状态和权限刷新菜单；消息或附件失效时结束会话。
     func refresh() {
         guard let value = session, !value.isEnding else { return }
@@ -210,6 +222,8 @@ final class MessageMenuCoordinator {
     func willEnd(_ configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
         guard let value = session, configuration.identifier as? String == value.id, !value.isEnding else { return }
         value.isEnding = true
+        // 用户快速收起消息菜单时，取消同一气泡尚在等待的换算，避免关闭后又弹出。
+        (resolve(value.target)?.view as? TextBubbleView)?.messageTextView.dismissAmountMenu()
         if let animator { animator.addCompletion { [weak self] in self?.complete(value) } }
         else { complete(value) }
     }

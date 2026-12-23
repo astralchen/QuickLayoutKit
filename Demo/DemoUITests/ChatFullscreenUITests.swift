@@ -158,13 +158,11 @@ final class ChatFullscreenUITests: XCTestCase {
 
     @MainActor private func openChat(rtl: Bool = false, loadsHistory: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
-        let app = XCUIApplication()
+        let app = XCUIApplication.chatRegression()
         let language = rtl ? "ar" : "zh-Hans"
         app.launchArguments += ["-AppleLanguages", "(\(language))",
                                 "-quicklayoutkit.demo.locale.identifier", language]
-        if loadsHistory {
-            app.launchArguments += ["-chat-draft-session", "horizontal-scroll-regression"]
-        } else {
+        if !loadsHistory {
             app.launchArguments += ["-imessage-basic-history"]
         }
         if rtl {

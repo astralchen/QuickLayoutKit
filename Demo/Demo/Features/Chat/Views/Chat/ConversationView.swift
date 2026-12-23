@@ -106,6 +106,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     private var hasInteractedWithTimeline = false
     /// 用户向顶部翻看且满足阈值时请求下一页，由页面转交模型处理。
     var loadEarlierHistory: (() -> Void)?
+    var loadLaterHistory: (() -> Void)?
     /// 用户点击顶部失败提示时请求重试，区别于自动滚动触发。
     var retryHistory: (() -> Void)?
     /// 标记当前一次拖动及其减速过程是否已请求过历史，防止短列表连续自动翻页。
@@ -144,6 +145,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     var attachmentSaveState: ((AttachmentSaveKey) -> AttachmentSaveState)?
     /// 最近一次渲染的完整状态，用于附件保存状态变化时重新配置列表。
     var readingDidChange: (() -> Void)?
+
+    /// 只遍历当前可见项，避免长会话在每次收信时从最早一条开始反复查找。
+    var readingMessageID: Int? {
+        guard !isNearBottom else { return nil }
+        if case .message(let id) = inactivePosition?.itemID { return id }
+        guard case .message(let id) = captureMessageAnchor(in: lastState)?.id else { return nil }
+        return id
+    }
 
     func isMessageVisible(_ id: Int) -> Bool {
         guard let index = lastState?.timeline.firstIndex(where: { $0.id == .message(id) }),
@@ -489,8 +498,14 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         }
         guard scrollView === collectionView, initialPresentation.isPresented,
               !isApplyingTimeline, !isUpdatingViewport, !pendingExplicitScroll,
-              scrollView.isDragging || scrollView.isDecelerating,
-              scrollView.contentOffset.y < previousScrollOffset,
+              scrollView.isDragging || scrollView.isDecelerating else { return }
+        // 在历史窗口内向下滚动时补回较新的消息，不拦截手势或程序化定位。
+        if scrollView.contentOffset.y > previousScrollOffset,
+           scrollView.contentOffset.y >= collectionView.bottomOffset - 120 {
+            loadLaterHistory?()
+            return
+        }
+        guard scrollView.contentOffset.y < previousScrollOffset,
               scrollView.contentOffset.y + scrollView.adjustedContentInset.top <= 120,
               !requestedHistoryDuringDrag, lastState?.historyState == .idle else { return }
         requestedHistoryDuringDrag = true
@@ -859,6 +874,11 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
             // 在首帧绘制前先完成自适应测量和定位，后续状态提交仍保留底部跟随。
             collectionView.layoutIfNeeded()
             scrollToBottom(animated: false)
+            // 从较早的历史跳到末条时，进入视口的气泡会修正估算行高。首帧按测量后的内容高度校准。
+            if !collectionView.isDragging && !collectionView.isTracking {
+                collectionView.layoutIfNeeded()
+                collectionView.alignToBottom()
+            }
             pendingExplicitScroll = true
         }
     }
@@ -945,7 +965,9 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     @objc private func dismissSelectionOutside(_ gesture: UITapGestureRecognizer) {
         for cell in collectionView.visibleCells.compactMap({ $0 as? TextBubbleCell }) {
             let text = cell.bubbleView.messageTextView
-            if text.isSelectingMessageText && text.bounds.contains(gesture.location(in: text)) { return }
+            // 汇率查询返回较晚时，列表也可能收到同一触点的松手。正文内的操作不能当成外部点按。
+            if (text.isSelectingMessageText || text.hasAmountMenu),
+               text.bounds.contains(gesture.location(in: text)) { return }
         }
         endMessageSelection()
     }
@@ -1053,6 +1075,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
             menu = cell.messageMenu
             accessibilityView = cell.bubbleView.messageTextView
             cell.bubbleView.messageTextView.usesMessageMenu = true
+            cell.bubbleView.messageTextView.messageMenuCoordinator = messageMenuCoordinator
             source = { [weak cell] in
                 guard let cell, !cell.bubbleView.messageTextView.isSelectingMessageText else { return nil }
                 return .init(target: target, view: cell.bubbleView, path: cell.bubbleView.menuPreviewPath)

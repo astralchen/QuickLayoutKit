@@ -15,7 +15,7 @@ struct ChatMessageDeletionTests {
         let url = try store.importFile(at: directory.appendingPathComponent("default-message.caf"), prefix: "menu-audio", pathExtension: nil)
         let attachment = AudioAttachment(fileURL: url, duration: 8, waveform: [0.2, 0.5], transcript: "Audio")
         let reply = try #require(Demo.Attachment.audio(attachment).simulatedReply().audio)
-        let model = ChatViewModel(localizer: Localizer { key, _ in key }, clock: Date.init, sleeper: { try await Task.sleep(for: $0) })
+        let model = ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init, sleeper: { try await Task.sleep(for: $0) })
         model.insertInitialHistory([
             .init(direction: .incoming, content: .attachment(.audio(attachment))),
             .init(direction: .outgoing, content: .attachment(.audio(reply)))

@@ -11,9 +11,16 @@ struct ChatRecordingHintTests {
         guard #available(iOS 26.0, *) else { return }
         let sleeper = HintSleeper()
         let composer = makeComposer(sleeper: sleeper)
+        let host = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: host)
+        defer { window.isHidden = true }
+        host.view.addSubview(composer)
         if rtl {
             composer.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+            applyTestLayoutDirection(.rightToLeft, to: host)
+            window.layoutIfNeeded()
             composer.applyLayoutDirection(.rightToLeft)
+            #expect(composer.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         }
         layout(composer)
         let draft = DocumentDraft(
@@ -21,6 +28,7 @@ struct ChatRecordingHintTests {
         )
         composer.insertDocument(draft)
         layout(composer)
+        try await waitForMountedLayout(composer)
         let originalHeight = composer.intrinsicContentSize.height
         let originalText = NSAttributedString(attributedString: composer.textView.attributedText)
         let originalSelection = composer.textView.selectedRange
@@ -191,15 +199,23 @@ struct ChatRecordingHintTests {
         #expect(actions == [.sendMediaDraft("caption")])
     }
 
-    @Test func hintFitsBothDirectionsAtAccessibilityTextSize() {
+    @Test func hintFitsBothDirectionsAtAccessibilityTextSize() async throws {
         guard #available(iOS 26.0, *) else { return }
+        let host = UIViewController()
+        let window = try makeVisibleTestWindow(rootViewController: host)
+        defer { window.isHidden = true }
         let composer = makeComposer()
+        host.view.addSubview(composer)
         composer.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
         composer.textView.text = "多行\n草稿"
         composer.textViewDidChange(composer.textView)
+        try await waitForMountedLayout(composer)
         for direction in [UIUserInterfaceLayoutDirection.leftToRight, .rightToLeft] {
-            applyTestLayoutDirection(direction, to: composer)
+            // 由宿主切换方向，验证输入栏和提示文字均通过 UIKit 层级继承。
+            applyTestLayoutDirection(direction, to: host)
+            window.layoutIfNeeded()
             composer.applyLayoutDirection(direction)
+            #expect(composer.effectiveUserInterfaceLayoutDirection == direction)
             #expect(!composer.validateAudioRecordingRequest())
             layout(composer)
             let label = composer.recordingUnavailableLabel
@@ -295,6 +311,25 @@ struct ChatRecordingHintTests {
     private func layout(_ composer: ComposerView) {
         composer.frame.size.height = composer.intrinsicContentSize.height
         composer.layoutIfNeeded()
+    }
+
+    /// 等待窗口显示和附件宽度回调完成，连续三帧高度不变后再保存草稿基线。
+    @available(iOS 26.0, *)
+    private func waitForMountedLayout(_ composer: ComposerView) async throws {
+        var previous: CGFloat = 0
+        var stable = 0
+        let probe = ChatInitialFrameProbe {
+            layout(composer)
+            let height = composer.bounds.height
+            stable = height == previous && height > 0 ? stable + 1 : 1
+            previous = height
+        }
+        probe.start()
+        defer { probe.stop() }
+        for _ in 0..<100 where stable < 3 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(stable >= 3)
     }
 
     @available(iOS 26.0, *)

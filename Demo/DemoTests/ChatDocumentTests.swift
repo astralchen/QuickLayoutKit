@@ -129,15 +129,16 @@ struct ChatDocumentTests {
         #expect(composer.textView.isFirstResponder)
     }
 
-    @Test func audioFileCardsHugContentAndReserveRemovalSpaceOnlyForDrafts() throws {
+    @Test func audioFileCardsHugContentAndReserveRemovalSpaceOnlyForDrafts() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
         window.overrideUserInterfaceStyle = .dark
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         root.view.backgroundColor = .systemBackground
         defer { window.isHidden = true; previous?.makeKey() }
         let file = FileAttachment(id: UUID(), fileURL: URL(fileURLWithPath: "/tmp/audio.m4a"),
@@ -201,11 +202,12 @@ struct ChatDocumentTests {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         previous?.endEditing(true)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
         window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         window.overrideUserInterfaceStyle = .light
         root.view.backgroundColor = .systemBackground
         defer { window.isHidden = true; previous?.makeKey() }
@@ -354,10 +356,11 @@ struct ChatDocumentTests {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let root = UIViewController()
+        let root = ChatAppearanceProbe()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
         window.makeKeyAndVisible()
+        try await root.waitForAppearance(in: window)
         defer { window.isHidden = true; previous?.makeKey() }
         window.overrideUserInterfaceStyle = .dark
         root.view.backgroundColor = .systemBackground
@@ -560,7 +563,7 @@ struct ChatDocumentTests {
             pixelSize: CGSize(width: 100, height: 100), kind: .image
         )])
         let link = LinkAttachment(url: URL(string: "https://developer.apple.com")!, title: "Apple Developer")
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let firstMessageID = model.nextMessageID
         defer { model.cancelPendingReply() }
         var sentUpdates = 0
@@ -678,12 +681,30 @@ struct ChatDocumentTests {
         #expect(controller.drafts.isEmpty)
     }
 
-    @Test func failedControllerSendRetainsFileAndBodyThenRetrySendsBoth() throws {
+    /// 等待系统弹层完成展示，避免仅凭 presentedViewController 已赋值就继续操作。
+    private func presented<T: UIViewController>(_ type: T.Type, on page: UIViewController) async throws -> T {
+        try #require(await waitForCondition(attempts: 800) {
+            guard let modal = page.presentedViewController as? T else { return false }
+            return modal.viewIfLoaded?.window != nil && !modal.isBeingPresented && modal.transitionCoordinator == nil
+        })
+        return try #require(page.presentedViewController as? T)
+    }
+
+    /// 等待页面重新挂到原窗口，确保重试或下一次选择不会与关闭转场冲突。
+    private func dismissModal(on page: UIViewController, in window: UIWindow) async throws {
+        page.dismiss(animated: false)
+        try #require(await waitForCondition {
+            page.presentedViewController == nil && page.transitionCoordinator == nil && page.viewIfLoaded?.window === window
+        })
+    }
+
+    @Test func failedControllerSendRetainsFileAndBodyThenRetrySendsBoth() async throws {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
         let audio = AudioController(attachmentStore: store)
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: audio)
-        page.loadViewIfNeeded()
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: audio)
+        let window = try await makeAppearedChatWindow(rootViewController: page)
+        defer { window.isHidden = true }
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll() }
         let file = try makeFile(in: store)
         page.documentController.adoptRecording(.init(id: file.id, fileURL: file.fileURL, duration: 2, waveform: [0.3]))
@@ -696,6 +717,9 @@ struct ChatDocumentTests {
         #expect(composer.orderedDocumentIDs == [file.id])
         #expect(composer.plainDraftText == "caption")
         #expect(page.documentController.drafts[file.id] != nil)
+        let alert = try await presented(UIAlertController.self, on: page)
+        #expect(alert.message == Localization.text("imessage.error.mediaInvalid"))
+        try await dismissModal(on: page, in: window)
         try data.write(to: file.fileURL)
         composer.sendButton.sendActions(for: .touchUpInside)
         #expect(composer.textAttachments.isEmpty)
@@ -807,7 +831,7 @@ struct ChatDocumentTests {
         defer { store.removeAll() }
         let file = try makeFile(in: store)
         let link = LinkAttachment(url: URL(string: "https://example.invalid")!)
-        let model = ChatViewModel()
+        let model = ChatTestViewModel()
         let firstMessageID = model.nextMessageID
         defer { model.cancelPendingReply() }
         var updates = 0
@@ -829,7 +853,7 @@ struct ChatDocumentTests {
     @Test func controllerSendsFivePositionedSegmentsAndConvertsURLInPlace() {
         guard #available(iOS 26.0, *) else { return }
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
         page.loadViewIfNeeded()
         let firstMessageID = page.viewModel.nextMessageID
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll() }
@@ -860,17 +884,36 @@ struct ChatDocumentTests {
         guard #available(iOS 26.0, *) else { return }
         let sourceStore = PageAttachmentStore()
         let store = PageAttachmentStore()
-        let page = ChatViewController(viewModel: ChatViewModel(), audioController: AudioController(attachmentStore: store))
-        page.loadViewIfNeeded()
+        let page = ChatViewController(viewModel: ChatTestViewModel(), audioController: AudioController(attachmentStore: store))
+        let window = try await makeAppearedChatWindow(rootViewController: page)
+        defer { window.isHidden = true }
         defer { page.documentController.discardAll(); page.viewModel.cancelPendingReply(); store.removeAll(); sourceStore.removeAll() }
         let file = try makeFile(in: sourceStore)
         let editor = page.composerView
         editor.textView.text = "ABCD"
+        // 先取消一次，确认旧选区不会留到下一次选择，也不会产生占位附件。
+        editor.textView.selectedRange = NSRange(location: 0, length: 1)
+        try #require(editor.actionRequested?(.requestAttachment(kind: .file)) == true)
+        let cancelled = try await presented(UIDocumentPickerViewController.self, on: page)
+        try #require(cancelled.delegate === page.documentController)
+        #expect(page.documentMenuSelection == NSRange(location: 0, length: 1))
+        try await dismissModal(on: page, in: window)
+        cancelled.delegate?.documentPickerWasCancelled?(cancelled)
+        #expect(page.documentMenuSelection == nil)
+        #expect(editor.plainDraftText == "ABCD")
+        #expect(editor.orderedDocumentIDs.isEmpty)
+        #expect(page.documentController.drafts.isEmpty)
+
         editor.textView.selectedRange = NSRange(location: 1, length: 2)
-        #expect(editor.actionRequested?(.requestAttachment(kind: .file)) == true)
-        // 模态界面接管焦点后，不能使用后来变化的光标。
+        try #require(editor.actionRequested?(.requestAttachment(kind: .file)) == true)
+        let picker = try await presented(UIDocumentPickerViewController.self, on: page)
+        try #require(picker.delegate === page.documentController)
+        #expect(picker.allowsMultipleSelection)
+        // 保留真实选择器和代理，仅用隔离临时文件模拟系统返回结果，不读取用户文档。
+        try await dismissModal(on: page, in: window)
         editor.textView.selectedRange = NSRange(location: 4, length: 0)
-        page.documentController.documentPicker(UIDocumentPickerViewController(forOpeningContentTypes: [.item]), didPickDocumentsAt: [file.fileURL, file.fileURL])
+        picker.delegate?.documentPicker?(picker, didPickDocumentsAt: [file.fileURL, file.fileURL])
+        #expect(page.documentMenuSelection == nil)
         let ids = editor.orderedDocumentIDs
         try #require(ids.count == 2)
         #expect(editor.draftSegments == [.text("A"), .attachment(ids[0]), .attachment(ids[1]), .text("D")])
