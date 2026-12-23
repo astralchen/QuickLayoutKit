@@ -206,12 +206,14 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(current, runner["inventory"]("P3-I"))
         self.assertEqual(current, runner["inventory"]("P3-J"))
         self.assertEqual(current, runner["inventory"]("P3-L"))
+        self.assertEqual(current, runner["inventory"]("P3-M"))
         self.assertEqual(runner["group"](runner["PICKER_VIDEO"]), "preview")
 
     def test_selection(self):
         methods = runner["host_inventory"]()
         self.assertIn("ChatHistoryTests/initialFailureRetriesAndEmptyPageFinishes", methods)
         self.assertIn("ChatDeepPagingTests/moveBackWhileReceivingAndSend", methods)
+        self.assertIn("ChatReconnectTests/mockReconnect", runner["profile_groups"]("core", {})["host"])
         self.assertNotIn("ChatSceneTests", {name.split("/")[0] for name in methods})
         selectors = runner["selectors"](methods, True)
         self.assertIn("-only-testing:DemoTests/ApplicationTests/chatSendReplyAndReadFlowIsDeterministic()", selectors)
@@ -241,7 +243,7 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual(runner["summary"]([name], [first, retry], stage), 0)
             self.assertIn(stage, output.getvalue())
             # 逐项报告链接到对应的完整回归阶段，历史 P2 保持原有短标题。
-            sections = {"P3-H": "p3-h4", "P3-I": "p3-i4", "P3-J": "p3-j6", "P3-L": "p3-l4"}
+            sections = {"P3-H": "p3-h4", "P3-I": "p3-i4", "P3-J": "p3-j6", "P3-L": "p3-l4", "P3-M": "p3-m6"}
             section = sections.get(stage, stage[3:].lower())
             self.assertIn("#" + section + "--", output.getvalue())
             self.assertIn("1 失败 → 2 通过", output.getvalue())
