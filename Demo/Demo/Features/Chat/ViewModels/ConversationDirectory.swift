@@ -182,7 +182,7 @@ final class ConversationDirectory {
         guard entry != previous else { return }
         entries[contact] = entry
         if let environment {
-            let preferences = previous.preferences == entry.preferences ? nil : entry.preferences
+            let preferences = ChatPreferenceChanges(from: previous.preferences, to: entry.preferences)
             let unread = previous.unread == entry.unread ? nil : entry.unread > 0
             if preferences != nil || unread != nil {
                 let previousTask = settingsTask

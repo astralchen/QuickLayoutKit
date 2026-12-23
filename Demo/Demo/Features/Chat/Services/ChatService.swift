@@ -556,7 +556,7 @@ actor ChatService {
     }
 
     /// 列表和详情页共用同一上报队列，远端故障不回滚已经完成的本机阅读。
-    func update(_ id: String, preferences: ChatPreferences?, manualUnread: Bool?) async throws {
+    func update(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?) async throws {
         try requireSession()
         try await repository.update(id, preferences: preferences, manualUnread: manualUnread,
                                     report: provider is any IMReceiptTransport)

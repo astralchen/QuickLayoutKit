@@ -20,7 +20,7 @@ struct ChatRecoveryTests {
         let bytes = Data([1, 2, 3])
         try bytes.write(to: image)
         try bytes.write(to: unrelated)
-        let settings = ChatPreferences(wallpaper: .photo(photo))
+        let settings = ChatPreferenceChanges(wallpaper: .photo(photo))
         try await repo.update("a", preferences: settings, manualUnread: nil)
         try await repo.delete(in: "a")
         #expect(try Data(contentsOf: image) == bytes)
@@ -52,19 +52,28 @@ struct ChatRecoveryTests {
         defer { try? db.pool.close() }
         let repo = ChatMessageRepository(database: db)
         let photo = UUID()
-        let settings = ChatPreferences(wallpaper: .photo(photo))
+        let settings = ChatPreferenceChanges(wallpaper: .photo(photo))
         let folder = db.directory.appendingPathComponent("Wallpapers")
         let directory = folder.appendingPathComponent(photo.uuidString + ".jpg")
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
-        try await repo.update("a", preferences: settings, manualUnread: nil)
+        await #expect(throws: IMFailure.invalidContent) {
+            try await repo.update("a", preferences: settings, manualUnread: nil)
+        }
+        // 绕过保存时的校验，模拟数据库中既有的损坏路径，仍需验证删除时的保护。
+        try await repo.update("a", preferences: .init(wallpaper: .system), manualUnread: nil)
+        try await db.pool.write { db in
+            try db.execute(sql: "UPDATE chat_background SET local_path=? WHERE conversation_id='a'",
+                           arguments: [directory.lastPathComponent])
+        }
         try await repo.delete(in: "a", removeConversation: true)
         #expect(files.fileExists(atPath: directory.path))
 
         let outside = db.directory.appendingPathComponent(photo.uuidString + ".jpg")
         try Data([1]).write(to: outside)
-        try await repo.update("b", preferences: settings, manualUnread: nil)
+        try await repo.update("b", preferences: .init(wallpaper: .system), manualUnread: nil)
         try await db.pool.write { db in
-            try db.execute(sql: "UPDATE chat_background SET local_path='../' || local_path WHERE conversation_id='b'")
+            try db.execute(sql: "UPDATE chat_background SET local_path=? WHERE conversation_id='b'",
+                           arguments: ["../" + outside.lastPathComponent])
         }
         try await repo.delete(in: "b", removeConversation: true)
         #expect(files.fileExists(atPath: outside.path))

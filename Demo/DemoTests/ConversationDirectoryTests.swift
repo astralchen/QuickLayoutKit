@@ -1,3 +1,4 @@
+import GRDB
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -322,5 +323,53 @@ struct ConversationDirectoryTests {
         #expect(restored.entries.values.compactMap(\.draft).count == 1)
         restored.stopObserving()
         await reopened.close(after: [])
+    }
+}
+
+extension ConversationDirectoryTests {
+    /// 两个窗口从同一张照片开始，暂停观察模拟另一窗口尚未收到数据库通知。
+    @Test(arguments: [false, true])
+    func concurrentPinAndWallpaper(photoFirst: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root)
+        let repo = try await environment.service.value.repository
+        let left = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let right = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let store = left.preferencesStore
+        let old = try store.storePhoto(Data([1]))
+        let new = try store.storePhoto(Data([2]))
+        let oldFile = try #require(store.photoURL(old))
+        let newFile = try #require(store.photoURL(new))
+        let id = ChatContact.maya.rawValue
+        try await repo.update(id, preferences: .init(wallpaper: old), manualUnread: nil)
+        for window in [left, right] {
+            window.observe(environment)
+            try #require(await waitForCondition { window.entries[.maya]?.preferences.wallpaper == old })
+            window.stopObserving()
+        }
+        for window in photoFirst ? [left, right] : [right, left] {
+            window.update(.maya) { entry in
+                if window === left {
+                    entry.preferences.wallpaper = new
+                } else {
+                    entry.pinned = true
+                    entry.preferences.muted = true
+                    entry.preferences.alias = "朋友"
+                }
+            }
+            await window.resetForLogout()?.value
+        }
+        // 已回收的旧文件不能覆盖新设置，也不能触发第二次回收。
+        await #expect(throws: IMFailure.invalidContent) {
+            try await repo.update(id, preferences: .init(wallpaper: old), manualUnread: nil)
+        }
+        var inbox = repo.inbox(conversations: [id]).makeAsyncIterator()
+        let row = try await inbox.next()?.first
+        #expect(row?.preferences == ChatPreferences(alias: "朋友", muted: true, pinned: true, wallpaper: new))
+        #expect(!FileManager.default.fileExists(atPath: oldFile.path))
+        #expect(try Data(contentsOf: newFile) == Data([2]))
+        await environment.close(after: [])
     }
 }
