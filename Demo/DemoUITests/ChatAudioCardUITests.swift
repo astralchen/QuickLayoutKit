@@ -80,6 +80,18 @@ final class ChatAudioCardUITests: XCTestCase {
         #else
         let isolated = false
         #endif
+        // 启动前准备样例，避免 UI 测试进程在后台写入时读到尚未更新的变更计数。
+        let originalItems = isolated ? [] : pasteboard.items
+        if isolated {
+            pasteboard.setItems([["public.utf8-plain-text": "https://example.com"]], options: [.localOnly: true])
+            print("已准备专用模拟器粘贴样例")
+        } else {
+            pasteboard.string = "https://example.com"
+        }
+        let fixtureChange = pasteboard.changeCount
+        defer {
+            if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
+        }
         let app = XCUIApplication.chatRegression()
         if isolated { app.launchArguments += ["-chat-debug-logs", "true"] }
         app.launchArguments += ["-imessage-basic-history"]
@@ -95,18 +107,6 @@ final class ChatAudioCardUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()
         text.typeText("Keep")
-        // 启动和输入正文完成后再准备样例，缩短样例可能被其他进程替换的时间。
-        let originalItems = isolated ? [] : pasteboard.items
-        if isolated {
-            pasteboard.setItems([["public.utf8-plain-text": "https://example.com"]], options: [.localOnly: true])
-            print("已准备专用模拟器粘贴样例")
-        } else {
-            pasteboard.string = "https://example.com"
-        }
-        let fixtureChange = pasteboard.changeCount
-        defer {
-            if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
-        }
         if largeText {
             text.press(forDuration: 1.2)
         } else {
@@ -123,8 +123,11 @@ final class ChatAudioCardUITests: XCTestCase {
             return item
         }
         let paste = editAction("Paste")
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
-        // 只核对样例版本，不读取外部剪贴板内容。
+        // 在原来的等待时限内确认菜单可点击。只核对版本，不读取外部剪贴板内容。
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            paste.exists && paste.isHittable
+        }, object: paste)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "原生粘贴菜单尚不可点击")
         XCTAssertEqual(pasteboard.changeCount, fixtureChange, "点击前粘贴样例已变化")
         paste.tap()
         let card = app.buttons["imessage.attachment.link.card"]
