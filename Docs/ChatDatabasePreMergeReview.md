@@ -1,5 +1,24 @@
 # 聊天数据库与模拟 IM 合并前审查
 
+## P3-Q 最终合并决策
+
+2026-12-23 · [PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) · [三条讨论与验收证据](ChatDatabaseAndIMImplementation.md#p3-q--审查收尾) · [第四次正式审查](https://github.com/astralchen/QuickLayoutKit/pull/2#pullrequestreview-6477159576)
+
+**建议维护者接受当前候选版本，授权后采用 Squash and merge。** 将聊天数据库和模拟 IM 作为一个功能提交，方便整体回退。本轮仅完成审查收尾，未批准、未启用自动合并、未合入 `main`。
+
+| 核对项 | 决策依据 |
+|---|---|
+| 版本 | 基线 `main` 为 `8b9ba85`，聊天分支已包含该提交。验收源码为 `33e8b27`，至 `32fd906` 仅补实施记录。收尾文档提交前相对基线共 186 个文件、增加 22,599 行、删除 1,529 行。最终提交见 PR 正文。 |
+| 范围 | Demo 保留 `MockIMProvider`、v5 主库和 IM 适配接口。根包声明、根锁文件、公共源码及测试未变，聊天模块仍在 Demo 内。两个工程锁文件均新增 GRDB 7.12.0，QuickLayout 更新至 `77e11654c9`，SwiftProtobuf 更新至 1.43.0。 |
+| 审查 | R5、R6、R7 已回复并解决。GitHub 显示可合并，尚无 APPROVED 记录和 CI 检查结果。结论依据为代码审查和本地验收。 |
+| 验收 | P3-O 宿主 491/491，[完整 UI](ChatRegressionP3OResults.md) 首轮 98/102，补测后 102/102。R7 修复后的 P3-P 粘贴宿主展开 22/22，系统菜单 4/4，发送与重启 2/2，抽查展开 15/15。两轮范围有重叠。 |
+
+**剩余风险**　原生粘贴历史超时的完整原因未确认。若再现，核对样例版本、代理回调、操作代次、补读和卡片提交，不记录剪贴板正文。P3-O 实况照片相关的两条线程优先级警告保留观察。真实 IM、系统推送及旧开发数据迁移不在本次交付范围。
+
+**执行与回退**　合并时若基线或候选源码变化，先复核增量，按影响范围补测。若合并后需要回退，通过单独 PR 撤销实际合入的提交，以 `8b9ba85` 为本次对照基线。代码回退不会还原数据库和媒体文件，保留账号目录，避免直接删除或降级已有数据库。
+
+## 2026-12-17 历史审查
+
 2026-12-17 · `codex/chat-database-im` · [实施方案](ChatDatabaseAndIMImplementation.md) · [数据库维护](ChatDatabaseGuide.md) · [IM 接入](ChatIMIntegrationGuide.md)
 
 默认使用账号数据库和 `MockIMProvider`。本轮不切换服务商，不迁移开发期数据，不合并、不推送。
