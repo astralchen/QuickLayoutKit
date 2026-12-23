@@ -95,11 +95,12 @@ extension ChatMessageRepository {
         let changed = db.changesCount > 0
         try db.execute(sql: "UPDATE conversation SET unread_count=0 WHERE conversation_id=? AND unread_count>0",
                        arguments: [conversation])
-        guard changed, report, let anchor, let serverID: String = anchor["server_msg_id"],
-              !serverID.isEmpty else { return }
+        // 本机阅读位置独立于上报能力，补拉较早的消息时不能再产生未读。
+        guard let anchor else { return }
         if let sequence: Int64 = anchor["seq"] {
             try rememberRead(db, conversation: conversation, sequence: sequence)
         }
+        guard changed, report, let serverID: String = anchor["server_msg_id"], !serverID.isEmpty else { return }
         // 类型 7 用于补偿同步。每个会话最多保留最新的一条，正文和凭证不进入任务。
         try db.execute(sql: """
             INSERT INTO pending_job(job_id,job_type,ref_id,created_at,updated_at) VALUES(?,7,?,?,?)

@@ -441,4 +441,30 @@ struct ChatReceiptTests {
             }
         }
     }
+
+    /// 未实现远端已读上报的适配器仍应记住本机阅读位置，列表与详情遵守相同规则。
+    @Test(arguments: [false, true]) func localReadBeforeBackfill(fromList: Bool) async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.merge([item(1), item(3)])
+            if fromList {
+                try await repo.update("a", preferences: nil, manualUnread: false, report: false)
+            } else {
+                let page = try await repo.page("a")
+                let last = try #require(page.messages.last)
+                try await repo.markRead("a", through: last.id, report: false)
+            }
+            #expect(try await unread(db) == 0)
+            try await repo.update("a", preferences: nil, manualUnread: true)
+            try await repo.merge([item(2), item(2)])
+            #expect(try await unread(db) == 0)
+            try await repo.merge([item(4)])
+            #expect(try await unread(db) == 1)
+            #expect(try await repo.pendingReads().isEmpty)
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT manual_unread FROM conversation_local_state") == 1)
+                #expect(try Int.fetchAll(db, sql: "SELECT read_status FROM message ORDER BY seq") == [1, 1, 1, 0])
+            }
+        }
+    }
 }
