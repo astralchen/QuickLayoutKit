@@ -329,6 +329,27 @@ struct ChatPasteTests {
         #expect(composer.textView.selectedRange == NSRange(location: 1, length: 0))
     }
 
+    /// 反复失败必须结束，用户取消和权限拒绝不得再次取数，正文和选择范围保持不变。
+    @Test(arguments: [CocoaError.Code.fileReadUnknown, .userCancelled, .fileReadNoPermission])
+    func unavailableTextCompletesOnce(code: CocoaError.Code) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let composer = makeComposer(text: "正文")
+        composer.textView.selectedRange = NSRange(location: 0, length: 1)
+        let provider = NSItemProvider()
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { completion in
+            attempts.withLock { $0 += 1 }
+            completion(nil, CocoaError(code))
+            return nil
+        }
+        composer.pasteAttachments = { _ in Issue.record("失败的粘贴不应插入附件") }
+        try await paste([provider], into: composer)
+        let reads = attempts.withLock { $0 }
+        #expect(reads == (code == .fileReadUnknown ? 2 : 1))
+        #expect(composer.plainDraftText == "正文")
+        #expect(composer.textView.selectedRange == NSRange(location: 0, length: 1))
+    }
+
     @Test func installedPasteDelegateTurnsOnlyPureURLsIntoCards() async throws {
         guard #available(iOS 26.0, *) else { return }
         for (value, isLink) in [(" \nhttps://example.invalid/path\t", true),

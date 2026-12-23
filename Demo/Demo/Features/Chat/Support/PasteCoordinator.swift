@@ -142,15 +142,17 @@ final class PasteCoordinator: NSObject, UITextPasteDelegate {
         let id = UUID()
         pendingItems[id] = item
         if type != UTType.fileURL.identifier, provider.canLoadObject(ofClass: NSString.self) {
-            pendingLoads[id] = provider.loadObject(ofClass: NSString.self) { [weak self] value, _ in
+            pendingLoads[id] = provider.loadObject(ofClass: NSString.self) { [weak self] value, error in
                 let text = value as? String
+                let mayRetry = Self.canRetryTextLoad(error)
                 Task { @MainActor [weak self] in
-                    self?.finishText(id: id, generation: current, string: text, isFileURL: false, snapshot: snapshot)
+                    self?.finishText(id: id, generation: current, string: text, isFileURL: false,
+                                     snapshot: snapshot, mayRetry: mayRetry)
                 }
             }
             return
         }
-        provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] value, _ in
+        provider.loadItem(forTypeIdentifier: type, options: nil) { [weak self] value, error in
             // 将跨回调的数据转换为值；不把系统提供器的临时 URL 作为文件所有权。
             // 跨进程剪贴板也可能将请求的纯文本物化为临时文件；该 URL 不是正文。
             let representationURL = value as? URL
@@ -158,18 +160,53 @@ final class PasteCoordinator: NSObject, UITextPasteDelegate {
             let data = (value as? Data) ?? (materializedText ? representationURL.flatMap { try? Data(contentsOf: $0) } : nil)
             let string = (value as? String) ?? data.flatMap { String(data: $0, encoding: .utf8) }
                 ?? (materializedText ? nil : representationURL?.absoluteString)
+            let mayRetry = Self.canRetryTextLoad(error)
             Task { @MainActor [weak self] in
-                self?.finishText(id: id, generation: current, string: string, isFileURL: type == UTType.fileURL.identifier, snapshot: snapshot)
+                self?.finishText(id: id, generation: current, string: string, isFileURL: type == UTType.fileURL.identifier,
+                                 snapshot: snapshot, mayRetry: mayRetry)
             }
         }
     }
 
-    /// 校验粘贴版本与输入状态后，向 UIKit 提交异步加载的文本或 URL 结果。
-    private func finishText(id: UUID, generation current: Int, string: String?, isFileURL: Bool, snapshot: SelectionSnapshot?) {
+    /// 取消和权限拒绝都应终止本次粘贴，不能通过切换表示再次请求。
+    private nonisolated static func canRetryTextLoad(_ error: Error?) -> Bool {
+        guard let error else { return true }
+        if let error = error as? CocoaError { return error.code == .fileReadUnknown }
+        let providerError = error as NSError
+        // 系统可能把原始读取错误包装为表示转换失败。只接受明确的转换错误，并核对底层原因。
+        guard providerError.domain == NSItemProvider.errorDomain,
+              providerError.code == NSItemProvider.ErrorCode.unavailableCoercionError.rawValue ||
+              providerError.code == NSItemProvider.ErrorCode.unexpectedValueClassError.rawValue else { return false }
+        guard let cause = providerError.userInfo[NSUnderlyingErrorKey] else { return true }
+        return (cause as? CocoaError)?.code == .fileReadUnknown
+    }
+
+    /// 只在首选表示未返回文本时，向原项目补读一次明确注册的 UTF-8 数据。
+    /// 不重读系统剪贴板，沿用原选区和代次。补读回调默认禁止再试。
+    private func finishText(id: UUID, generation current: Int, string: String?, isFileURL: Bool,
+                            snapshot: SelectionSnapshot?, mayRetry: Bool = false) {
         ChatDiagnostics.log("[ChatPaste] 文本回调 有值=\(string != nil) 代次=\(current) 当前=\(generation)")
-        pendingLoads[id] = nil
-        guard let item = pendingItems.removeValue(forKey: id) else { return }
-        guard generation == current, textView?.isInputSuspended == false else { item.setNoResult(); return }
+        let cancelled = pendingLoads.removeValue(forKey: id)?.isCancelled == true
+        guard let item = pendingItems[id] else { return }
+        guard generation == current, textView?.isInputSuspended == false, !cancelled else {
+            pendingItems[id] = nil
+            item.setNoResult()
+            return
+        }
+        if string == nil, mayRetry, !isFileURL,
+           item.itemProvider.registeredTypeIdentifiers.contains(UTType.utf8PlainText.identifier) {
+            ChatDiagnostics.log("[ChatPaste] 补读纯文本 代次=\(current)")
+            pendingLoads[id] = item.itemProvider.loadDataRepresentation(
+                forTypeIdentifier: UTType.utf8PlainText.identifier
+            ) { [weak self] data, _ in
+                let text = data.flatMap { String(data: $0, encoding: .utf8) }
+                Task { @MainActor [weak self] in
+                    self?.finishText(id: id, generation: current, string: text, isFileURL: false, snapshot: snapshot)
+                }
+            }
+            return
+        }
+        pendingItems[id] = nil
         if isFileURL, let string, let url = URL(string: string), url.isFileURL {
             item.setResult(attachment: Token(.fileURL(url), generation: current, snapshot: snapshot))
         } else if let string, let url = PasteSource.webURL(in: string) {

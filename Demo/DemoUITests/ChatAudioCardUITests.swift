@@ -80,17 +80,6 @@ final class ChatAudioCardUITests: XCTestCase {
         #else
         let isolated = false
         #endif
-        let originalItems = isolated ? [] : pasteboard.items
-        if isolated {
-            pasteboard.setItems([["public.utf8-plain-text": "https://example.com"]], options: [.localOnly: true])
-            print("已准备专用模拟器粘贴样例")
-        } else {
-            pasteboard.string = "https://example.com"
-        }
-        let fixtureChange = pasteboard.changeCount
-        defer {
-            if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
-        }
         let app = XCUIApplication.chatRegression()
         if isolated { app.launchArguments += ["-chat-debug-logs", "true"] }
         app.launchArguments += ["-imessage-basic-history"]
@@ -106,6 +95,18 @@ final class ChatAudioCardUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: 10))
         text.tap()
         text.typeText("Keep")
+        // 启动和输入正文完成后再准备样例，缩短样例可能被其他进程替换的时间。
+        let originalItems = isolated ? [] : pasteboard.items
+        if isolated {
+            pasteboard.setItems([["public.utf8-plain-text": "https://example.com"]], options: [.localOnly: true])
+            print("已准备专用模拟器粘贴样例")
+        } else {
+            pasteboard.string = "https://example.com"
+        }
+        let fixtureChange = pasteboard.changeCount
+        defer {
+            if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
+        }
         if largeText {
             text.press(forDuration: 1.2)
         } else {
@@ -124,12 +125,11 @@ final class ChatAudioCardUITests: XCTestCase {
         let paste = editAction("Paste")
         XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
         // 只核对样例版本，不读取外部剪贴板内容。
-        print("[ChatPaste] 准备=\(fixtureChange) 点击前=\(pasteboard.changeCount)")
+        XCTAssertEqual(pasteboard.changeCount, fixtureChange, "点击前粘贴样例已变化")
         paste.tap()
         let card = app.buttons["imessage.attachment.link.card"]
         let appeared = card.waitForExistence(timeout: 10)
-        print("[ChatPaste] 点击后=\(pasteboard.changeCount) 卡片=\(appeared)")
-        XCTAssertTrue(appeared)
+        XCTAssertTrue(appeared, "未生成链接卡片，粘贴样例版本 \(fixtureChange)，当前版本 \(pasteboard.changeCount)")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         let body = (text.value as? String)?.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\n", with: "")
         XCTAssertTrue(body?.contains("Keep") == true)
