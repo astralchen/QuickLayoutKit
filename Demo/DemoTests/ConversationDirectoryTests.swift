@@ -415,3 +415,62 @@ extension ConversationDirectoryTests {
         await env.close(after: [])
     }
 }
+
+extension ConversationDirectoryTests {
+    /// 另一窗口替换并回收原图后，失败的多字段写入要回到主库，并保留后续编辑。
+    @Test(arguments: ["alias", "photo", "logout"])
+    func failedWallpaperWithQueuedEdit(action: String) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let env = ChatEnvironment(account: "me", root: root)
+        let repo = try await env.service.value.repository
+        let left = ConversationDirectory(photoDirectory: env.wallpapers)
+        let right = ConversationDirectory(photoDirectory: env.wallpapers)
+        let store = left.preferencesStore
+        let id = ChatContact.maya.rawValue
+        let old = try store.storePhoto(Data([1]))
+        let other = try store.storePhoto(Data([2]))
+        let valid = try store.storePhoto(Data([3]))
+        try await repo.update(id, preferences: .init(wallpaper: old), manualUnread: nil)
+        for directory in [left, right] {
+            directory.observe(env)
+            try #require(await waitForCondition { directory.entries[.maya]?.preferences.wallpaper == old })
+            directory.stopObserving()
+        }
+        right.update(.maya) { $0.preferences.wallpaper = other }
+        await right.resetForLogout()?.value
+        let expected = action == "photo" ? valid : other
+        var rejected = false
+        left.observationFailed = {
+            rejected = true
+            #expect(left.entries[.maya]?.preferences.wallpaper == expected)
+            #expect(left.entries[.maya]?.preferences.alias == "新备注")
+            #expect(left.entries[.maya]?.pinned == false)
+            #expect(left.entries[.maya]?.unread == 0)
+        }
+        left.update(.maya) {
+            $0.preferences.wallpaper = .photo(UUID())
+            $0.pinned = true
+            $0.unread = 1
+        }
+        if action != "logout" {
+            left.update(.maya) {
+                $0.preferences.alias = "新备注"
+                if action == "photo" { $0.preferences.wallpaper = valid }
+            }
+            try #require(await waitForCondition { rejected })
+        }
+        await left.resetForLogout()?.value
+        #expect(left.entries.isEmpty)
+        #expect(rejected == (action != "logout"))
+        let saved = try await repo.database.pool.read { db in
+            try repo.loadInbox(db, conversations: [id]).first
+        }
+        #expect(saved?.preferences == ChatPreferences(alias: action == "logout" ? "" : "新备注", wallpaper: expected))
+        #expect(saved?.manualUnread == false)
+        let file = try #require(store.photoURL(expected))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        await env.close(after: [])
+    }
+}

@@ -117,7 +117,7 @@ extension ChatReconnectTests {
 }
 
 @available(iOS 26.0, *)
-private extension ChatService {
+extension ChatService {
     /// 在服务自身的执行器上立即进入重连，直到它挂起后才允许测试释放旧发送。
     func beginRecovery() -> Task<Void, Error> {
         Task.immediate { try await self.reconnect() }

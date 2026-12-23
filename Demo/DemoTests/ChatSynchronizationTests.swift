@@ -325,3 +325,33 @@ struct ChatSynchronizationTests {
         }
     }
 }
+
+extension ChatSynchronizationTests {
+    /// 上一次补拉暂停时再次断线，多个窗口同时请求重连。旧错误不能结束新恢复，退出不能重新登录。
+    @Test(arguments: [false, true]) func supersededSyncDuringReconnect(logout: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        try await withService { service, provider async throws in
+            await provider.pauseReplay()
+            await provider.enqueue(.failure(IMFailure.offline))
+            let first = await service.beginRecovery()
+            try await waitUntil { await provider.replayPaused }
+            provider.output.yield(.connection(false))
+            try await waitUntil { await service.connection == .offline }
+            let second = await service.beginRecovery()
+            let third = await service.beginRecovery()
+            if logout { await service.stop() }
+            await provider.releaseReplay()
+            for task in [first, second, third] {
+                if logout {
+                    await #expect(throws: CancellationError.self) { try await task.value }
+                } else {
+                    try await task.value
+                }
+            }
+            #expect(await provider.connects == (logout ? 2 : 3))
+            #expect(await provider.cursors.count == (logout ? 2 : 3))
+            #expect(await service.connection == (logout ? .stopped : .online))
+            #expect(await service.recoveryGeneration == (logout ? 0 : 1))
+        }
+    }
+}
