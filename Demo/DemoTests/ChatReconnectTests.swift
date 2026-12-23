@@ -115,3 +115,44 @@ extension ChatReconnectTests {
         }
     }
 }
+
+@available(iOS 26.0, *)
+private extension ChatService {
+    /// 在服务自身的执行器上立即进入重连，直到它挂起后才允许测试释放旧发送。
+    func beginRecovery() -> Task<Void, Error> {
+        Task.immediate { try await self.reconnect() }
+    }
+}
+
+extension ChatReconnectTests {
+    /// 暂停的是重连恢复中的首发。对照组等上轮恢复退出后再重连。
+    @Test(arguments: [false, true]) func reconnectDuringRecovery(overlap: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        try await withDatabase { db async throws in
+            let gate = MockDelayGate()
+            let mock = try MockIMProvider(autoReply: false, delay: { _ in await gate.delay() })
+            let service = ChatService(database: db, provider: mock)
+            try await service.start()
+            await service.disconnect()
+            _ = try await service.repository.enqueue([.text("恢复"), .text("后续")], to: "a", lastClientID: "next")
+            let first = await service.beginRecovery()
+            try await waitUntil { await gate.blocked }
+            await service.disconnect()
+            if !overlap {
+                await gate.resume()
+                try await first.value
+            }
+            let second = await service.beginRecovery()
+            if overlap { await gate.resume() }
+            try await first.value
+            try await second.value
+            #expect(await service.connection == .online)
+            #expect(await gate.calls == 3)
+            let pending = try await db.pool.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM pending_job WHERE job_type=1") }
+            #expect(pending == 0)
+            let page = try await mock.changes(after: nil, limit: 10)
+            #expect(page.messages.map { $0.request.body } == [.text("恢复"), .text("后续")])
+            await service.stop()
+        }
+    }
+}

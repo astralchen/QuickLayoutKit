@@ -373,3 +373,45 @@ extension ConversationDirectoryTests {
         await environment.close(after: [])
     }
 }
+
+extension ConversationDirectoryTests {
+    /// 保存前失效的壁纸不能留在窗口里，恢复文件后应允许重选同一张照片。
+    @Test(arguments: [false, true]) func wallpaperRollback(missing: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let env = ChatEnvironment(account: "me", root: root)
+        let repo = try await env.service.value.repository
+        let directory = ConversationDirectory(photoDirectory: env.wallpapers)
+        let store = directory.preferencesStore
+        let previous = try store.storePhoto(Data([1]))
+        let new = try store.storePhoto(Data([2]))
+        let file = try #require(store.photoURL(new))
+        let original = try #require(store.photoURL(previous))
+        let id = ChatContact.maya.rawValue
+        try await repo.update(id, preferences: .init(wallpaper: previous), manualUnread: nil)
+        directory.observe(env)
+        try #require(await waitForCondition { directory.entries[.maya]?.preferences.wallpaper == previous })
+        if missing { try FileManager.default.removeItem(at: file) }
+        var rejected = false
+        directory.observationFailed = { rejected = true }
+        directory.update(.maya) { $0.preferences.wallpaper = new }
+        if missing {
+            try #require(await waitForCondition { rejected })
+            #expect(directory.entries[.maya]?.preferences.wallpaper == previous)
+            #expect(FileManager.default.fileExists(atPath: original.path))
+            let saved = try await repo.database.pool.read { db in
+                try repo.loadInbox(db, conversations: [id]).first?.preferences.wallpaper
+            }
+            #expect(saved == previous)
+            try Data([2]).write(to: file)
+            directory.update(.maya) { $0.preferences.wallpaper = new }
+        }
+        await directory.resetForLogout()?.value
+        let result = try await repo.database.pool.read { db in
+            try repo.loadInbox(db, conversations: [id]).first?.preferences.wallpaper
+        }
+        #expect(result == new)
+        await env.close(after: [])
+    }
+}
