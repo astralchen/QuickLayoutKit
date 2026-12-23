@@ -77,6 +77,29 @@ final class ConversationDirectory {
     private(set) var entries: [ChatContact: ConversationEntry] = [:]
     private var environment: ChatEnvironment?
     private var settingsTask: Task<Void, Never>?
+
+    /// 按提交顺序覆盖尚未落库的字段。编号用于隔离重新观察、删除后重建和账号退出。
+    private struct Edit {
+        let id = UUID()
+        let preferences: ChatPreferenceChanges?
+        let unread: Int?
+
+        func apply(to entry: inout ConversationEntry) {
+            if let alias = preferences?.alias { entry.preferences.alias = alias }
+            if let muted = preferences?.muted { entry.preferences.muted = muted }
+            if let pinned = preferences?.pinned { entry.pinned = pinned }
+            if let wallpaper = preferences?.wallpaper { entry.preferences.wallpaper = wallpaper }
+            if let unread { entry.unread = unread }
+        }
+    }
+
+    private struct PendingSettings {
+        var committed: ChatPreferences
+        var unread: Int
+        var edits: [Edit] = []
+    }
+    private var pendingSettings: [ChatContact: PendingSettings] = [:]
+
     private var observation: Task<Void, Never>?
     deinit { observation?.cancel() }
 
@@ -88,6 +111,7 @@ final class ConversationDirectory {
         contactRemoved = nil
         observationFailed = nil
         selected = nil
+        pendingSettings.removeAll()
         entries.removeAll()
         return settingsTask
     }
@@ -101,6 +125,7 @@ final class ConversationDirectory {
     func observe(_ environment: ChatEnvironment) {
         observation?.cancel()
         self.environment = environment
+        pendingSettings.removeAll()
         entries.removeAll()
         changed?()
         observation = Task { [weak self] in
@@ -119,6 +144,12 @@ final class ConversationDirectory {
                         entry.lastMessage = row.last
                         entry.unread = max(row.unread, row.manualUnread ? 1 : 0)
                         entry.preferences = row.preferences
+                        if var pending = self.pendingSettings[contact] {
+                            pending.committed = entry.preferences
+                            pending.unread = entry.unread
+                            self.pendingSettings[contact] = pending
+                            for edit in pending.edits { edit.apply(to: &entry) }
+                        }
                         if self.selected != contact { entry.draft = row.draft }
                         next[contact] = entry
                     }
@@ -130,7 +161,10 @@ final class ConversationDirectory {
                         next[selected] = self.entries[selected]
                     }
                     self.entries = next
-                    for contact in removed { self.contactRemoved?(contact) }
+                    for contact in removed {
+                        self.pendingSettings[contact] = nil
+                        self.contactRemoved?(contact)
+                    }
                     self.changed?()
                 }
             } catch {
@@ -185,16 +219,50 @@ final class ConversationDirectory {
             let preferences = ChatPreferenceChanges(from: previous.preferences, to: entry.preferences)
             let unread = previous.unread == entry.unread ? nil : entry.unread > 0
             if preferences != nil || unread != nil {
+                let change = Edit(preferences: preferences, unread: unread == nil ? nil : entry.unread)
+                let baseline = PendingSettings(committed: previous.preferences, unread: previous.unread)
+                pendingSettings[contact, default: baseline].edits.append(change)
                 let previousTask = settingsTask
                 settingsTask = Task { [weak self] in
                     await previousTask?.value
                     do {
                         try await environment.service.value.update(contact.rawValue, preferences: preferences, manualUnread: unread)
-                    } catch { self?.observationFailed?() }
+                        self?.finish(change, for: contact, failed: false)
+                    } catch {
+                        // 其他窗口可能已提交新照片并回收原图。优先读主库，读取也失败时使用最近的快照。
+                        guard self?.pendingSettings[contact]?.edits.first?.id == change.id else { return }
+                        var row: ChatInboxRow?
+                        if let repository = try? await environment.service.value.repository {
+                            row = try? await repository.database.pool.read { db in
+                                try repository.loadInbox(db, conversations: [contact.rawValue]).first
+                            }
+                        }
+                        self?.finish(change, for: contact, failed: true, latest: row)
+                    }
                 }
             }
         }
         changed?()
+    }
+
+    /// 只撤销失败的写入。保留后续选择、草稿和最新消息，避免迟到回调恢复已删除的会话。
+    private func finish(_ change: Edit, for contact: ChatContact, failed: Bool, latest: ChatInboxRow? = nil) {
+        guard var pending = pendingSettings[contact], pending.edits.first?.id == change.id,
+              var entry = entries[contact] else { return }
+        pending.edits.removeFirst()
+        entry.preferences = latest?.preferences ?? pending.committed
+        entry.unread = latest.map { max($0.unread, $0.manualUnread ? 1 : 0) } ?? pending.unread
+        if !failed { change.apply(to: &entry) }
+        pending.committed = entry.preferences
+        pending.unread = entry.unread
+        pendingSettings[contact] = pending.edits.isEmpty ? nil : pending
+        guard failed else { return }
+        for edit in pending.edits { edit.apply(to: &entry) }
+        if entry != entries[contact] {
+            entries[contact] = entry
+            changed?()
+        }
+        observationFailed?()
     }
 
     /// 删除排在同一窗口已提交的设置之后，防止旧的置顶或备注晚到。
@@ -213,6 +281,7 @@ final class ConversationDirectory {
     }
 
     func remove(_ contact: ChatContact) {
+        pendingSettings[contact] = nil
         entries.removeValue(forKey: contact)
         if selected == contact { selected = nil }
         changed?()
