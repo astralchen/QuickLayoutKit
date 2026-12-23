@@ -164,6 +164,33 @@ struct ChatMessageRepository: Sendable {
         }
     }
 
+    /// 下载前和写事务内共用同一清空边界。无序号时按服务器时间判断。
+    static func localState(_ db: Database, conversation: String) throws -> Row? {
+        try Row.fetchOne(db, sql: """
+            SELECT s.cleared_through_seq,s.cleared_at,json_extract(c.extra_json,'$.readThroughSeq') AS read_through
+            FROM conversation_local_state s JOIN conversation c USING(conversation_id) WHERE s.conversation_id=?
+            """, arguments: [conversation])
+    }
+
+    static func wasCleared(_ item: IMEnvelope, state: Row?) -> Bool {
+        if let sequence = item.sequence, let boundary: Int64 = state?["cleared_through_seq"] {
+            return sequence <= boundary
+        }
+        guard let cleared: Int64 = state?["cleared_at"] else { return false }
+        return item.time <= cleared
+    }
+
+    /// 已清空的历史空洞和迟到的自动回复只保存核验回执所需的身份，不写入正文、附件或列表摘要。
+    private static func insertDeletedIdentity(_ db: Database, item: IMEnvelope, incoming: Bool) throws {
+        let request = item.request
+        try db.execute(sql: """
+            INSERT INTO message(message_id,conversation_id,sender_id,client_msg_id,server_msg_id,
+                msg_type,direction,send_status,is_deleted,local_time,seq,sort_bucket,sort_seq)
+            VALUES(?,?,?,?,?,1,?,2,1,?,?,?,?)
+            """, arguments: [UUID().uuidString, request.conversation, request.sender, request.clientID, item.serverID,
+                             incoming ? 2 : 1, request.time, item.sequence, item.sequence == nil ? 1 : 0, item.sequence ?? 0])
+    }
+
     /// 对比下载改写前的原请求。已确认消息只保留摘要，删除时一并移除。示例导入不经过网络。
     func merge(_ db: Database, _ item: IMEnvelope, digest: String? = nil) throws {
         let request = item.request
@@ -194,11 +221,12 @@ struct ChatMessageRepository: Sendable {
                   seq == nil || item.sequence == nil || seq == item.sequence else { throw IMFailure.identityConflict }
             id = row["message_id"]
             if row["is_deleted"] as Bool {
-                // 已删除的发送仍可能迟到确认。只补齐身份，避免后续补拉把该序号当成缺口。
-                if let sequence = item.sequence, seq == nil {
+                // 无序号的确认也有服务端身份。重复回放不能清除已经取得的序号。
+                if remote == nil || (seq == nil && item.sequence != nil) {
+                    let sequence = seq ?? item.sequence
                     try db.execute(sql: """
-                        UPDATE message SET server_msg_id=?,seq=?,sort_bucket=0,sort_seq=? WHERE message_id=?
-                        """, arguments: [item.serverID, sequence, sequence, id])
+                        UPDATE message SET server_msg_id=?,seq=?,sort_bucket=?,sort_seq=? WHERE message_id=?
+                        """, arguments: [item.serverID, sequence, sequence == nil ? 1 : 0, sequence ?? 0, id])
                 }
                 return
             }
@@ -209,29 +237,13 @@ struct ChatMessageRepository: Sendable {
             }
             if ignoreReply { return }
         } else {
-            if ignoreReply {
-                // 只留序号和去重身份，不创建正文、附件或未读，也不重新显示已隐藏的会话。
-                if let sequence = item.sequence {
-                    try db.execute(sql: """
-                        INSERT INTO message(message_id,conversation_id,sender_id,client_msg_id,server_msg_id,
-                            msg_type,direction,send_status,is_deleted,local_time,seq,sort_bucket,sort_seq)
-                        VALUES(?,?,?,?,?,1,2,2,1,?,?,0,?)
-                        """, arguments: [UUID().uuidString, c, request.sender, request.clientID, item.serverID,
-                                         request.time, sequence, sequence])
-                }
+            let state = try Self.localState(db, conversation: c)
+            if ignoreReply || Self.wasCleared(item, state: state) {
+                try Self.insertDeletedIdentity(db, item: item, incoming: incoming)
                 return
             }
-            // 补拉可能填补清空之前的空洞。优先使用会话序号，无序号的服务按服务端时间过滤。
-            if let state = try Row.fetchOne(db, sql: """
-                SELECT s.cleared_through_seq,s.cleared_at,json_extract(c.extra_json,'$.readThroughSeq') AS read_through
-                FROM conversation_local_state s JOIN conversation c USING(conversation_id) WHERE s.conversation_id=?
-                """, arguments: [c]) {
-                if let sequence = item.sequence, let boundary: Int64 = state["cleared_through_seq"] {
-                    if sequence <= boundary { return }
-                } else if let cleared: Int64 = state["cleared_at"], item.time <= cleared { return }
-                if incoming, let sequence = item.sequence, let through: Int64 = state["read_through"] {
-                    alreadyRead = sequence <= through
-                }
+            if incoming, let sequence = item.sequence, let through: Int64 = state?["read_through"] {
+                alreadyRead = sequence <= through
             }
             try Self.ensureConversation(db, account: database.account, id: c, time: item.time)
             try db.execute(sql: "UPDATE conversation SET is_hidden=0 WHERE conversation_id=?", arguments: [c])

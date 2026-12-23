@@ -347,4 +347,98 @@ struct ChatReceiptTests {
             }
         }
     }
+
+    // 清空之前缺失的消息晚到，不能让另一个会话的有效回执也无法提交。
+    @Test func receiptsAfterClear() async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.merge([item(1), item(3), item(4, outgoing: true, conversation: "b")])
+            try await repo.delete(in: "a")
+            try await repo.merge([item(2), item(2)])
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM message_text JOIN message USING(message_id) WHERE conversation_id='a'") == 0)
+            }
+            let past = IMReceipt(conversation: "a", clientID: "a-2", serverID: "s2", kind: .ownRead)
+            let valid = IMReceipt(conversation: "b", clientID: "b-4", serverID: "s4", kind: .read)
+            // 真正的身份冲突仍应回滚整页，不能跳过错误身份推进游标。
+            let conflict = IMReceipt(conversation: "a", clientID: "a-2", serverID: "wrong", kind: .ownRead)
+            await #expect(throws: IMFailure.identityConflict) {
+                try await repo.applyReceipts([valid, conflict], cursor: "bad")
+            }
+            #expect(try await repo.receiptCursor() == nil)
+            try await repo.applyReceipts([valid, past], cursor: "r")
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM message_receipt WHERE receipt_type=2") == 1)
+                #expect(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM message WHERE client_msg_id='a-2' AND is_deleted=1") == 1)
+            }
+            #expect(try await repo.receiptCursor() == "r")
+            #expect(try await repo.page("a").messages.isEmpty)
+        }
+    }
+
+    // 模拟服务器保留完整历史，客户端清空时尚未收到第 2 条。验证重复同步能否取得会话乙的回执。
+    @Test(arguments: [true, false]) func mockBackfill(gap: Bool) async throws {
+        try await withDatabase { db async throws in
+            let mock = try MockIMProvider(autoReply: false, delay: { _ in })
+            await mock.connect()
+            let one = try await mock.send(item(1).request)
+            let two = try await mock.send(item(2).request)
+            let three = try await mock.send(item(3).request)
+            try await mock.markRead(conversation: "a", through: two.serverID)
+            _ = try await mock.send(item(4, outgoing: true, conversation: "b").request)
+            let repo = ChatMessageRepository(database: db)
+            try await repo.merge(gap ? [one, three] : [one, two, three])
+            try await repo.delete(in: "a")
+            let service = ChatService(database: db, provider: mock)
+            try await service.start()
+            try await service.synchronize()
+            #expect(try await repo.page("a").messages.isEmpty)
+            #expect(try await repo.page("b").messages.count == 1)
+            let receiptCursor = try await repo.receiptCursor()
+            #expect(receiptCursor != nil)
+            let issue = await service.lastReceiptError
+            #expect(issue == nil)
+            await service.stop()
+        }
+    }
+
+    // 对方已读回执允许使用无序号的确认，删除后仍需核验服务端身份。
+    @Test(arguments: [true, false]) func deletedBeforeAck(sequenced: Bool) async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            _ = try await repo.enqueue([.text("在途")], to: "a", lastClientID: "outgoing")
+            let send = try await repo.claimNextSend(requiresUpload: false)
+            let attempt = try #require(send)
+            let page = try await repo.page("a")
+            let last = try #require(page.messages.last)
+            try await repo.delete(in: "a", localID: last.id)
+            let ack = IMEnvelope(request: attempt.request, serverID: "ack",
+                                 sequence: sequenced ? 1 : nil, time: attempt.request.time)
+            try await repo.merge([ack, ack])
+            let read = IMReceipt(conversation: "a", clientID: "outgoing", serverID: "ack", kind: .read)
+            try await repo.applyReceipts([read], cursor: "r")
+            #expect(try await repo.receiptCursor() == "r")
+            #expect(try await repo.page("a").messages.isEmpty)
+        }
+    }
+
+    /// 无连续序号的旧发件按时间过滤，仅保留身份，删除的会话不能重新出现。
+    @Test func filteredOutgoingReceiptKeepsConversationHidden() async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            try await repo.merge([item(1)])
+            try await repo.delete(in: "a", removeConversation: true)
+            let request = item(2, outgoing: true).request
+            let ack = IMEnvelope(request: request, serverID: "s2", sequence: nil, time: 2)
+            try await repo.merge([ack, ack])
+            let read = IMReceipt(conversation: "a", clientID: request.clientID, serverID: "s2", kind: .read)
+            try await repo.applyReceipts([read], cursor: "r")
+            #expect(try await repo.receiptCursor() == "r")
+            #expect(try await unread(db) == 0)
+            try await db.pool.read { db throws in
+                #expect(try Int.fetchOne(db, sql: "SELECT is_hidden FROM conversation WHERE conversation_id='a'") == 1)
+                #expect(try Int.fetchOne(db, sql: "SELECT count(*) FROM message_receipt") == 0)
+            }
+        }
+    }
 }

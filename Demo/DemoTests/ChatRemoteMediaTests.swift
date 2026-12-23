@@ -385,3 +385,31 @@ struct ChatRemoteMediaTests {
         }
     }
 }
+
+extension ChatRemoteMediaTests {
+    /// 清空时只到达下一条文本。补拉前面的文件时，不能把已清空的原件和缩略图重新下载到本机。
+    @Test func clearedGapSkipsMediaDownload() async throws {
+        try await withClient { root, _, remote, service async throws in
+            try await enqueue(document(root), service: service)
+            try await service.repository.enqueue([.text("后续")], to: "peer", lastClientID: "later")
+            try await service.drain()
+            let confirmed = try await remote.lookup(clientID: "later")
+            let later = try #require(confirmed)
+            #expect(later.sequence == 2)
+            let provider = try MockRemoteIMProvider(account: "me", root: root.appendingPathComponent("server"))
+            let client = try receiver(root, provider: provider)
+            let db = client.repository.database
+            defer { try? db.pool.close() }
+            try await client.repository.merge([later])
+            try await client.repository.delete(in: "peer")
+            try await client.start()
+            #expect(try await client.repository.page("peer").messages.isEmpty)
+            #expect(try await client.repository.receiptCursor() != nil)
+            let folder = ChatMediaStorage(database: db).root
+            if FileManager.default.fileExists(atPath: folder.path) {
+                #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+            }
+            await client.stop()
+        }
+    }
+}

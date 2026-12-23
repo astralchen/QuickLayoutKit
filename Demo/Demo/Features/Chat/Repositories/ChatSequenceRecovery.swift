@@ -56,10 +56,13 @@ extension ChatMessageRepository {
         }
     }
 
-    /// 包含已删除的消息，防止重放旧事件时再次下载已回收的媒体。
-    func containsMessage(clientID: String) async throws -> Bool {
+    /// 已知消息和清空范围内的迟到消息无需重新下载。最终身份和边界仍在写入事务中核对。
+    func skipsMediaDownload(_ item: IMEnvelope) async throws -> Bool {
         try await database.pool.read { db in
-            try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE client_msg_id=?", arguments: [clientID]) != nil
+            if try Int.fetchOne(db, sql: "SELECT 1 FROM message WHERE client_msg_id=?",
+                                arguments: [item.request.clientID]) != nil { return true }
+            let state = try Self.localState(db, conversation: item.request.conversation)
+            return Self.wasCleared(item, state: state)
         }
     }
 }

@@ -77,8 +77,7 @@ extension ChatService {
         if capabilities.contains(.localMedia), request.remoteResources == nil { return item }
         let database = repository.database
         // 已发送、已删除和重复推送都由仓库检查身份。已存在的消息不替换正文，也不重新下载。
-        let known = try await repository.containsMessage(clientID: request.clientID)
-        guard !known else { return item }
+        if try await repository.skipsMediaDownload(item) { return item }
         let attachment = try ChatMediaStorage.decode(request.body)
         var seen = Set<URL>()
         let tokens = attachment.localFileURLs.filter { seen.insert($0).inserted }
