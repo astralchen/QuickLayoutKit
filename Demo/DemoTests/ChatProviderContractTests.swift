@@ -122,7 +122,7 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
     nonisolated let capabilities: IMCapabilities = []
     nonisolated let events: AsyncStream<IMEvent>
     private let mock: MockIMProvider
-    private var waiting: CheckedContinuation<Void, Never>?
+    private var waiting: CheckedContinuation<Bool, Never>?
     private let pause: Bool
     private(set) var uploaded: [String] = []
     private(set) var sent: [IMSendRequest] = []
@@ -143,13 +143,14 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
         }
         uploaded.append(resourceID)
         if uploaded.count == 2 {
-            if pause { await withCheckedContinuation { waiting = $0 } }
-            else { throw IMFailure.offline }
+            guard pause else { throw IMFailure.offline }
+            let offline = await withCheckedContinuation { waiting = $0 }
+            if offline { throw IMFailure.offline }
         }
         return "remote-" + resourceID
     }
-    func resume() {
-        waiting?.resume()
+    func resume(offline: Bool = false) {
+        waiting?.resume(returning: offline)
         waiting = nil
     }
     func download(remoteID: String, to destination: URL) throws { throw IMFailure.unsupported }
@@ -461,7 +462,7 @@ struct ChatProviderContractTests {
     }
 
     /// 原件已上传、缩略图未完成时分别重连、删除和重开。恢复只补缺失资源，旧回调不能提交。
-    @Test(arguments: ["reconnect", "delete", "restart", "cancel"])
+    @Test(arguments: ["reconnect", "overlap", "delete", "restart", "cancel"])
     func interruptedAttachment(action: String) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -489,6 +490,19 @@ struct ChatProviderContractTests {
         #expect(await provider.sent.isEmpty)
         let sender: UploadProvider
         switch action {
+        case "overlap":
+            // 重连已补拉，上一代上传才返回离线。只重试未完成的资源。
+            await service.disconnect()
+            let recovery = Task { try await service.reconnect() }
+            for _ in 0..<500 where await service.recoveryGeneration == 0 {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(await service.recoveryGeneration == 1)
+            await provider.resume(offline: true)
+            try await recovery.value
+            try await drain.value
+            sender = provider
+            #expect(await sender.uploaded == initial + [initial[1]])
         case "cancel":
             // 模拟 SDK 不响应取消并迟到返回，此时不能提交消息。手动重试只上传剩余缩略图。
             await service.transfers.cancel(.init(direction: .upload, clientID: "file"))

@@ -17,6 +17,8 @@ actor ChatService {
     }
     private var draining: Task<Void, Error>?
     private var needsDrain = false
+    /// 每次重连完成补拉后递增。普通入队不会增加代次，持续离线时不能反复重试。
+    private(set) var recoveryGeneration: UInt64 = 0
     private var syncing: Task<Void, Error>?
     private var syncAgain = false
     /// 连接可用时补拉仍可能失败，不能用在线状态推断本机已经追平。
@@ -309,6 +311,7 @@ actor ChatService {
             }
             try await synchronize()
             try requireSession()
+            recoveryGeneration &+= 1
             try await drain()
             try requireSession()
         }
@@ -718,6 +721,13 @@ actor ChatService {
         }
     }
 
+    /// 旧连接明确未提交时先归还任务。若新连接已经完成补拉并在等本轮发送，继续按原顺序领取。
+    /// 同一代次的再次离线必须退出，结果未知的发送不进入此路径。
+    private func requeueOffline(_ attempt: ChatMessageRepository.SendAttempt, since generation: UInt64) async throws -> Bool {
+        try await repository.finishSend(attempt, as: .requeue, issue: .offline)
+        return shutdown == nil && connection == .online && recoveryGeneration != generation
+    }
+
     private func sendPending() async throws {
         let current = epoch
         let requiresUpload = provider is any IMMediaTransport
@@ -733,6 +743,7 @@ actor ChatService {
                     lastError = IMFailure.unsupported
                     continue
                 }
+                let generation = recoveryGeneration
                 if let progress = attempt.upload {
                     do {
                         var state = progress
@@ -745,10 +756,11 @@ actor ChatService {
                     } catch {
                         guard current == epoch else { return }
                         lastError = error
-                        let offline = error as? IMFailure == .offline
-                        try await repository.finishSend(attempt, as: offline ? .requeue : .failed,
-                                                        issue: offline ? .offline : .upload)
-                        if offline { return }
+                        if error as? IMFailure == .offline {
+                            guard try await requeueOffline(attempt, since: generation) else { return }
+                        } else {
+                            try await repository.finishSend(attempt, as: .failed, issue: .upload)
+                        }
                         continue
                     }
                 }
@@ -759,8 +771,8 @@ actor ChatService {
                 } catch {
                     guard current == epoch else { return }
                     if error as? IMFailure == .offline {
-                        try await repository.finishSend(attempt, as: .requeue, issue: .offline)
-                        return
+                        guard try await requeueOffline(attempt, since: generation) else { return }
+                        continue
                     }
                     if error as? IMFailure == .rejected {
                         try await repository.finishSend(attempt, as: .failed, issue: .rejected)
