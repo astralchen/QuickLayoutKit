@@ -106,6 +106,8 @@ final class PasteCoordinator: NSObject, UITextPasteDelegate {
         textView.smartInsertDeleteType = .no
         textView.willPaste = { [weak self, weak textView] in
             guard let textView else { return }
+            // 只记录阶段与代次，禁止输出剪贴板内容、网址或选区文本。
+            ChatDiagnostics.log("[ChatPaste] 开始 代次=\(self?.generation ?? -1)")
             self?.selectionSnapshot = SelectionSnapshot(selection: textView.selectedRange, text: textView.textStorage.string)
         }
     }
@@ -125,6 +127,7 @@ final class PasteCoordinator: NSObject, UITextPasteDelegate {
     func textPasteConfigurationSupporting(_ textPasteConfigurationSupporting: any UITextPasteConfigurationSupporting,
                                           transform item: any UITextPasteItem) {
         guard textView?.isInputSuspended == false else { item.setNoResult(); return }
+        ChatDiagnostics.log("[ChatPaste] 转换 代次=\(generation)")
         let provider = item.itemProvider
         let current = generation
         let snapshot = selectionSnapshot
@@ -163,12 +166,14 @@ final class PasteCoordinator: NSObject, UITextPasteDelegate {
 
     /// 校验粘贴版本与输入状态后，向 UIKit 提交异步加载的文本或 URL 结果。
     private func finishText(id: UUID, generation current: Int, string: String?, isFileURL: Bool, snapshot: SelectionSnapshot?) {
+        ChatDiagnostics.log("[ChatPaste] 文本回调 有值=\(string != nil) 代次=\(current) 当前=\(generation)")
         pendingLoads[id] = nil
         guard let item = pendingItems.removeValue(forKey: id) else { return }
         guard generation == current, textView?.isInputSuspended == false else { item.setNoResult(); return }
         if isFileURL, let string, let url = URL(string: string), url.isFileURL {
             item.setResult(attachment: Token(.fileURL(url), generation: current, snapshot: snapshot))
         } else if let string, let url = PasteSource.webURL(in: string) {
+            ChatDiagnostics.log("[ChatPaste] 识别网址 代次=\(generation)")
             item.setResult(attachment: Token(.link(url), generation: current, snapshot: snapshot))
         } else if let string {
             item.setResult(attributedString: NSAttributedString(string: string, attributes: [Self.generationKey: current]))
@@ -238,6 +243,7 @@ final class PasteCoordinator: NSObject, UITextPasteDelegate {
         if hasAttachments {
             textView.selectedRange = targetSelection
             insertAttachments?(sources)
+            ChatDiagnostics.log("[ChatPaste] 提交附件 代次=\(generation) 已绑定=\(insertAttachments != nil)")
         } else {
             guard let start = textView.position(from: textView.beginningOfDocument, offset: targetSelection.location),
                   let end = textView.position(from: start, offset: targetSelection.length),

@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import QuickLayoutKit
 import Testing
 import UIKit
@@ -297,6 +298,35 @@ struct ChatPasteTests {
             #expect(editor.text == prefix + "尾")
             #expect(editor.selectedRange == NSRange(location: prefix.utf16.count, length: 0))
         }
+    }
+
+    /// 纯文本提供器第一次读取失败时，只允许从同一项目再取一次明确的 UTF-8 表示。
+    @Test func recoversTransientURLProviderFailure() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let provider = NSItemProvider()
+        let attempts = OSAllocatedUnfairLock(initialState: 0)
+        let url = "https://example.invalid/recover"
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all) { completion in
+            let first = attempts.withLock { count in
+                count += 1
+                return count == 1
+            }
+            if first { completion(nil, CocoaError(.fileReadUnknown)) }
+            else { completion(Data(url.utf8), nil) }
+            return nil
+        }
+        let composer = makeComposer(text: "保留")
+        composer.textView.selectedRange = NSRange(location: 1, length: 0)
+        var links: [String] = []
+        composer.pasteAttachments = { sources in
+            for case .link(let link) in sources { links.append(link.absoluteString) }
+        }
+        try await paste([provider], into: composer)
+        let reads = attempts.withLock { $0 }
+        #expect(reads == 2)
+        #expect(links == [url])
+        #expect(composer.plainDraftText == "保留")
+        #expect(composer.textView.selectedRange == NSRange(location: 1, length: 0))
     }
 
     @Test func installedPasteDelegateTurnsOnlyPureURLsIntoCards() async throws {

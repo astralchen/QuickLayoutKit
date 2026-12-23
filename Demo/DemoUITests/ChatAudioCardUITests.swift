@@ -92,6 +92,7 @@ final class ChatAudioCardUITests: XCTestCase {
             if pasteboard.changeCount == fixtureChange { pasteboard.items = originalItems }
         }
         let app = XCUIApplication.chatRegression()
+        if isolated { app.launchArguments += ["-chat-debug-logs", "true"] }
         app.launchArguments += ["-imessage-basic-history"]
         app.launchArguments += ["-AppleLanguages", "(en)", "-quicklayoutkit.demo.locale.identifier", language]
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
@@ -122,9 +123,13 @@ final class ChatAudioCardUITests: XCTestCase {
         }
         let paste = editAction("Paste")
         XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
+        // 只核对样例版本，不读取外部剪贴板内容。
+        print("[ChatPaste] 准备=\(fixtureChange) 点击前=\(pasteboard.changeCount)")
         paste.tap()
         let card = app.buttons["imessage.attachment.link.card"]
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        let appeared = card.waitForExistence(timeout: 10)
+        print("[ChatPaste] 点击后=\(pasteboard.changeCount) 卡片=\(appeared)")
+        XCTAssertTrue(appeared)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         let body = (text.value as? String)?.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\n", with: "")
         XCTAssertTrue(body?.contains("Keep") == true)
