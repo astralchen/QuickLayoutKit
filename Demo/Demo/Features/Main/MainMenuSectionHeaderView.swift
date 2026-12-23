@@ -115,7 +115,7 @@ extension MainRoute {
             .systemBlue
         case .liquidGlassAlbum, .trailGuide, .profile, .dashboard, .fixedSize, .dailyRecord, .navigationLab:
             .systemIndigo
-        case .counter, .keyboard, .quickLayoutTextField, .form:
+        case .counter, .pageControl, .keyboard, .quickLayoutTextField, .form:
             .systemOrange
         case .voiceRoom:
             .systemPink

@@ -1,0 +1,13 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Page %ld of %ld" : {
+      "localizations" : {
+        "ar" : { "stringUnit" : { "state" : "translated", "value" : "الصفحة %ld من %ld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "第 %ld 页，共 %ld 页" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "第 %ld 頁，共 %ld 頁" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

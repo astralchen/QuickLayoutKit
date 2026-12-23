@@ -41,7 +41,7 @@ final class MainViewModel {
             .frame, .fixedSize, .containerRelativeSize, .geometry, .arrangement, .floatingWindow, .customTransition, .adaptivePanel, .sheetPresentation, .popoverPresentation, .overPresentation, .sidebarReveal, .alertExamples, .directionalGrid,
         ]),
         .init(titleKey: "main.section.input", routes: [
-            .horizontalScroll, .dynamicScroll, .keyboard, .quickLayoutTextField, .form,
+            .horizontalScroll, .dynamicScroll, .pageControl, .keyboard, .quickLayoutTextField, .form,
         ]),
         .init(titleKey: "main.section.lists", routes: [
             .collectionContentConfiguration,

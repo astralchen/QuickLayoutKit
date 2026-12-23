@@ -1518,6 +1518,90 @@ final class FilmPage: UIViewController {
 
 需要业务字幕时，在当前媒体的提示开始时设置 `playback.subtitleText`，结束时设为 `nil`。两行字幕可用换行符分隔；布局会跟随实际画面，并避开自定义控件登记的遮挡视图。媒体自带的字幕轨沿用 AVFoundation 的选择和渲染。[播放器架构与 API](Docs/VideoPlayerArchitectureAndAPI.md) · [验收进度](Docs/VideoPlayerDevelopmentPlan.md#本轮验收进度)
 
+### 分页控件
+
+`QuickLayoutPageControl` 直接继承 `UIControl`。点按当前指示器两侧可逐页切换。长按进入连续交互，手指保持不动时页码不变。
+拖动时每跨过一个圆点就翻一页。页数较多时，拖到可见范围边缘并停留会继续翻页，向外拖得越远翻页越快。松手或取消手势后停止。
+用户翻页时发送 `.valueChanged`，回调里可读取 `interactionState` 区分单次翻页和连续拖动。程序设置
+`currentPage` 或修改 `numberOfPages` 不会发送事件，可以直接与分页滚动视图双向同步。
+
+```swift
+let pages = QuickLayoutPageControl()
+pages.numberOfPages = 5
+pages.hidesForSinglePage = true
+pages.pageIndicatorTintColor = .systemGray4
+pages.currentPageIndicatorTintColor = .systemBlue
+pages.setIndicatorImage(UIImage(systemName: "house.fill"), forPage: 0)
+pages.addAction(UIAction { [weak pages] _ in
+    guard let pages else { return }
+    print(pages.currentPage, pages.interactionState)
+}, for: .valueChanged)
+```
+
+默认方向 `.natural` 跟随界面布局方向，也可通过 `direction` 指定水平或纵向顺序。
+`backgroundStyle` 决定长按效果。`.automatic` 显示胶囊背景，`.prominent` 将背景与圆点一起放大，`.minimal` 仅放大圆点。
+通过 `preferredIndicatorImage` 和 `preferredCurrentPageIndicatorImage` 分别指定普通与选中图标。
+选中时依次查找该页选中图、该页普通图、全局选中图、全局普通图，均未设置时显示圆点。
+传入 `nil` 可清除对应的覆盖。普通图决定布局，相邻图片间隔 8 点。选中图填入普通图的位置，切页时其他指示器保持原位。
+位图按模板着色，SF Symbols 默认采用脚注字号和小号比例。Demo 的「自定义图标」可切换圆点、星标、选中图和混合尺寸。
+
+页数较多时，控件根据可用宽度和连续图片的实际尺寸确定背景宽度，纵向排列则使用可用高度。
+滚过较宽的图片后，同一背景可以容纳更多指示器。可见数量为 4～5 个时，仍有隐藏页的一端缩小一格，
+6 个及以上时缩小两格。连续使用不同宽度的图片时，窗口起点由滚动前的容量决定，
+再从新起点按相邻占位的半宽和剩余空间重新计算容量。因此相同宽度下逐页滚动与直接跳页的结果可能不同。
+滚动过程中保留重叠页的中心间距，边缘图片随滚动位置缩放。快速切页时，控件保留当前页码的动画位置和速度，
+反向后可能先沿原方向继续移动一小段。跨多页时按每一帧的可见范围加载中间图片。
+在 iOS 17 及以上，页码变化由系统 `Spring` 驱动，边缘缩放使用 `UnitCurve`。更早系统使用相同参数计算。
+在 iOS 18 及以上，控件通过 `UIUpdateLink` 在 Core Animation 提交前按视图的模型时间推进滚动。
+更早的系统和 Mac Catalyst 使用 `CADisplayLink`。滚动中可见数量增加时，若选中页仍贴着原窗口的尾端，窗口会保留小数位置。
+
+动态换图遵循 iOS 26.5 的实测行为。首次测量全局普通图后，直接替换 `preferredIndicatorImage` 会保留旧占位，
+新图从旧占位的左上角绘制。`layoutIfNeeded()` 和 `invalidateIntrinsicContentSize()` 不会清除这份尺寸缓存。
+逐页设置或清除图片、改变页数或实际排列方向会重新测量。若要让其他指示器平滑移位，在 `UIView.animate` 中逐页换图并调用父视图的 `layoutIfNeeded()`。
+
+```swift
+pages.preferredIndicatorImage = UIImage(systemName: "heart")
+pages.preferredCurrentPageIndicatorImage = UIImage(systemName: "heart.fill")
+pages.setIndicatorImage(UIImage(systemName: "house"), forPage: 0)
+pages.setCurrentPageIndicatorImage(UIImage(systemName: "house.fill"), forPage: 0)
+```
+
+需要手动更新进度时，将 `QuickLayoutPageControlProgress()` 赋给 `progress`，再设置
+`currentProgress`（0 到 1）。也可以用定时进度自动翻页。
+
+```swift
+final class PageTimer: QuickLayoutPageControlTimerProgress {
+    override func duration(forPage page: Int) -> TimeInterval {
+        page == 0 ? 6 : super.duration(forPage: page)
+    }
+}
+
+let timer = PageTimer(preferredDuration: 4)
+timer.resetsToInitialPageAfterEnd = true
+pages.progress = timer
+timer.resumeTimer()
+```
+
+离开页面时可调用 `pauseTimer()`，返回时再调用 `resumeTimer()`。
+计时器按屏幕刷新更新进度。调用 `resumeTimer()` 后，控件进入窗口才开始计时，暂时离开窗口会挂起计时。
+长按或连续拖动时进度条收起，松手后恢复。如果页码没变，计时从中断处继续。如果翻到了其他页，则从新页的初始进度开始。
+主动调用过 `pauseTimer()` 的计时器会保持暂停。自动翻页发送 `.valueChanged`，回调内的 `interactionState` 为 `.discrete`。
+`QuickLayoutPageControlProgressDelegate` 提供每页初始进度和可见性变化通知。
+`QuickLayoutPageControlTimerProgressDelegate` 可以决定是否允许翻到下一页。否决后计时器停在上一帧的进度，恢复播放后会再次询问。
+
+计时行为以 iOS 26.5 的系统控件实测为准。`setDuration(_:forPage:)` 保留接口，调用后默认实现仍返回 `preferredDuration`。
+需要逐页时长时可按上例重写 `duration(forPage:)`。计时器在开始、恢复和切页时读取时长，播放中修改默认时长不会改变本页的计时速度。
+计时过程中不会逐帧调用 `pageControlTimerProgressDidChange(_:)`。需要同步画面时，可以在子类中为 `currentProgress` 添加 `didSet` 观察器。
+在 Demo 的「滚动与输入 → 分页控件」中可以与系统 `UIPageControl` 对照操作，打开「自动翻页」可观察进度。
+选择 30 页和「不等宽」，可在 131、132、133、152、180、220 点之间切换，比较相邻宽度下的可见页数和滚动效果。
+选择百分比可手动设置进度并退出自动翻页。选择「独立测试」后，两个控件分别记录页码、最近一次翻页的交互类型和事件数。
+在 iOS 17 及以上，两侧各用自己的计时器，可以分别打断和恢复。播放按钮可同时暂停或继续，重置按钮让两边回到首页。
+在 Xcode 选择 `PageControlRegression` 方案运行计时器和手势对照测试。测试会比较两侧的时长读回值、实际翻页间隔和代理回调顺序。
+UI 测试报告附件记录翻页顺序、长按缩放、切页位移、淡出时长与手势前后的进度采样。
+连续不等宽图片的滚动测试使用同一个 `CADisplayLink` 采样两侧的呈现层，附件按页记录每帧中心位置和缩放比例。
+快速连续切页、中途反向和跨页跳转分别验证整排位移、图片间距、缩放和最终可见范围。
+180 点宽、从索引 7 跳到 13 的用例还会在显示回调和提交后分别跟踪索引 9，逐帧检查同一时刻的中心位置差。
+
 ### 通用数值滑块
 
 `QuickLayoutSlider` 是可跨模块继承的 `UIControl`。通过 `value` 读取或设置当前数值，默认范围为 0 到 1。可通过

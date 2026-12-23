@@ -46,6 +46,7 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
     case macroCollectionContentConfiguration
     case macroWaterfallContentConfiguration
     case keyboard
+    case pageControl
     case quickLayoutTextField
     case form
     case semanticContent
@@ -139,6 +140,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "demo.contentConfiguration.macroCollection.title"
         case .macroWaterfallContentConfiguration:
             "demo.contentConfiguration.macroWaterfall.title"
+        case .pageControl:
+            "demo.pageControl.title"
         case .quickLayoutTextField:
             "demo.quickLayoutTextField.title"
         case .keyboard:
@@ -242,6 +245,8 @@ enum MainRoute: CaseIterable, Hashable, Sendable {
             "rectangle.grid.1x2.fill"
         case .macroWaterfallContentConfiguration:
             "rectangle.grid.2x2.fill"
+        case .pageControl:
+            "ellipsis"
         case .quickLayoutTextField:
             "text.bubble"
         case .keyboard:

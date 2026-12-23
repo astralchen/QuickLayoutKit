@@ -128,6 +128,8 @@ final class MainRouter: MainRouting {
             MacroContentConfigurationCollectionViewController()
         case .macroWaterfallContentConfiguration:
             MacroListKitWaterfallViewController()
+        case .pageControl:
+            PageControlViewController()
         case .quickLayoutTextField:
             QuickLayoutTextFieldExampleController()
         case .keyboard:
