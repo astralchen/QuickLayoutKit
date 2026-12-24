@@ -93,7 +93,6 @@ final class TextBubbleCell: QuickLayoutCollectionViewCell {
         self.message = message
         bubbleView.configure(message)
         deliveryStatusView.configure(message)
-        deliveryLabel.text = message.deliveryText
         deliveryLabel.accessibilityLabel = message.deliveryText
         invalidateIntrinsicContentSize()
         setNeedsLayout()
@@ -107,7 +106,6 @@ final class TextBubbleCell: QuickLayoutCollectionViewCell {
         bubbleView.reset()
         deliveryStatusView.configure(nil)
         deliveryStatusView.retryRequested = nil
-        deliveryLabel.text = nil
         deliveryLabel.accessibilityLabel = nil
         invalidateIntrinsicContentSize()
         setNeedsLayout()

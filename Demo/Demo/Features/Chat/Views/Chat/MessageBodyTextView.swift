@@ -23,25 +23,59 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     final class WidthCache {
         /// 短文直接测量，超长正文不额外保留副本。范围按 UTF-16 长度判断。
         static let lengths = 256...8192
-        private var snapshot: NSAttributedString?
+        /// 回执刷新时直接统计各段长度，避免为筛选长文反复拼接富文本。
+        static func accepts(_ content: MessagePresentationContent) -> Bool {
+            switch content {
+            case .text(let text):
+                return lengths.contains(text.utf16.count)
+            case .richText(let text):
+                var length = 0
+                for run in text.runs {
+                    length += run.text.utf16.count
+                    if length > lengths.upperBound { return false }
+                }
+                return lengths.contains(length)
+            case .attachment:
+                return false
+            }
+        }
+
+        private struct Variant {
+            let snapshot: NSAttributedString
+            var widths: [(proposal: CGFloat, fitted: CGFloat)] = []
+        }
+
+        private var variants: [Variant] = []
         private var traits: UITraitCollection?
         private var direction: UIUserInterfaceLayoutDirection?
-        private var widths: [(proposal: CGFloat, fitted: CGFloat)] = []
 
         /// 系统识别和动态字体都可能修改属性，不能只按消息编号或纯文字匹配。
         func fittingWidth(for text: NSAttributedString, proposal: CGFloat, traits: UITraitCollection,
                           direction: UIUserInterfaceLayoutDirection, measure: () -> CGFloat) -> CGFloat {
             guard Self.lengths.contains(text.length) else { return measure() }
-            if self.traits != traits || self.direction != direction || snapshot?.isEqual(to: text) != true {
-                widths.removeAll(keepingCapacity: true)
-                snapshot = NSAttributedString(attributedString: text)
+            if self.traits != traits || self.direction != direction {
+                variants.removeAll(keepingCapacity: true)
                 self.traits = traits
                 self.direction = direction
             }
-            if let entry = widths.first(where: { $0.proposal == proposal }) { return entry.fitted }
+            // 新建气泡与已完成系统识别的气泡可能交替测量。只复用属性完全相同的版本，
+            // 两个版本共用原来的正文长度预算，文字改变时不再保留旧正文。
+            if let index = variants.firstIndex(where: { $0.snapshot.isEqual(to: text) }) {
+                if index != 0 { variants.swapAt(0, index) }
+            } else {
+                if let previous = variants.first,
+                   text.length <= Self.lengths.upperBound / 2,
+                   previous.snapshot.string.utf16.elementsEqual(text.string.utf16) {
+                    if variants.count == 2 { variants.removeLast() }
+                } else {
+                    variants.removeAll(keepingCapacity: true)
+                }
+                variants.insert(Variant(snapshot: NSAttributedString(attributedString: text)), at: 0)
+            }
+            if let entry = variants[0].widths.first(where: { $0.proposal == proposal }) { return entry.fitted }
             let fitted = measure()
-            if widths.count == 3 { widths.removeFirst() }
-            widths.append((proposal, fitted))
+            if variants[0].widths.count == 3 { variants[0].widths.removeFirst() }
+            variants[0].widths.append((proposal, fitted))
             return fitted
         }
     }

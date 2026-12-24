@@ -231,6 +231,38 @@ struct ChatMessageStatusTests {
         #expect(body.widthCache == nil)
     }
 
+    /// 短回复不占用长文名额。超过六条长文或移出末十二项时，旧记录应立即释放。
+    @Test(arguments: [false, true])
+    func longMessageWidthCacheEvictsOutsideTail(newerAreLong: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let host = UIViewController()
+        let conversation = ConversationView()
+        host.view = conversation
+        let window = try await makeAppearedChatWindow(rootViewController: host)
+        defer { window.isHidden = true }
+        let long = String(repeating: "正文", count: 130)
+        func render(_ count: Int, first: Bool = false) {
+            let rows = (0...count).map { index in
+                let value = index == 0 || newerAreLong ? long : "回复"
+                let message = MessagePresentation(id: index, direction: .outgoing, text: value, deliveryText: nil)
+                return TimelineItem(id: .message(index), content: .message(message))
+            }
+            conversation.render(.init(timeline: rows, isTyping: false), reason: first ? .initial : .sentMessage)
+        }
+        render(0, first: true)
+        try #require(await eventually {
+            conversation.collectionView.visibleCells.contains { ($0 as? TextBubbleCell)?.bubbleView.messageTextView.widthCache != nil }
+        })
+        weak let cache = conversation.collectionView.visibleCells.compactMap {
+            ($0 as? TextBubbleCell)?.bubbleView.messageTextView.widthCache
+        }.first
+        let limit = newerAreLong ? 6 : 12
+        render(limit - 1)
+        #expect(cache != nil)
+        render(limit)
+        #expect(cache == nil)
+    }
+
     @Test func rapidStatusRendersRefreshVisibleCellsAndRemovePreviousReceipt() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

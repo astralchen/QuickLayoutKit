@@ -161,7 +161,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     }
 
     private var lastState: ChatViewModel.State?
-    /// 连发时上一条长文可能随回执重新创建单元格。只为尾部六项保留本页的宽度记录。
+    /// 连发时短文和时间戳会穿插在长文之间。尾部最多保留六条长文的宽度记录。
     private var recentTextWidths: [Int: MessageBodyTextView.WidthCache] = [:]
     private struct ViewportPosition {
         let followsBottom: Bool
@@ -620,10 +620,12 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         let positionRevision = readingPositionRevision
         timelineCount = state.timeline.count
         var retainedWidths: [Int: MessageBodyTextView.WidthCache] = [:]
-        for item in state.timeline.suffix(6) {
+        // 在有界范围内倒序选择，避免一条短回复就挤掉仍在参与布局的长文。
+        for item in state.timeline.suffix(12).reversed() {
             guard case .message(let message) = item.content,
-                  MessageBodyTextView.WidthCache.lengths.contains(message.text.utf16.count) else { continue }
+                  MessageBodyTextView.WidthCache.accepts(message.content) else { continue }
             retainedWidths[message.id] = recentTextWidths[message.id] ?? MessageBodyTextView.WidthCache()
+            if retainedWidths.count == 6 { break }
         }
         recentTextWidths = retainedWidths
         let mediaMessageIDs = Set(state.timeline.compactMap { item -> Int? in
