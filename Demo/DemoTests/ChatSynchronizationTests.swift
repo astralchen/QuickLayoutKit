@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import Testing
+import UIKit
 @testable import Demo
 
 /// 记录实际取流次数，区分复用存活流与结束后重新订阅。
@@ -84,6 +85,51 @@ private actor SyncProvider: IMProvider, IMHistoryTransport {
 }
 
 struct ChatSynchronizationTests {
+    /// 离屏会话继续收信，短暂的输入提示不应触发列表刷新。重进时只展示当前状态。
+    @MainActor @Test func offscreenTypingSkipsRenderingAndReplaysCurrentState() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = SyncProvider()
+        let environment = ChatEnvironment(account: "typing", root: root, transport: provider)
+        let service = try await environment.service.value
+        let lin = ChatViewController(contact: .lin, environment: environment)
+        let chen = ChatViewController(contact: .chen, environment: environment)
+        let navigation = UINavigationController(rootViewController: lin)
+        let window = try await makeAppearedChatWindow(rootViewController: navigation)
+        defer { window.isHidden = true }
+        let first = ChatContact.lin.rawValue
+        let second = ChatContact.chen.rawValue
+        provider.output.yield(.typing(conversation: first, active: true))
+        try #require(await waitForCondition { lin.viewModel.state.isTyping })
+        provider.output.yield(.typing(conversation: first, active: false))
+        try #require(await waitForCondition { !lin.viewModel.state.isTyping })
+        navigation.pushViewController(chen, animated: false)
+        try #require(await waitForCondition { lin.view.window == nil && chen.view.window === window })
+        var renders = 0
+        let render = lin.viewModel.render
+        lin.viewModel.render = { state, reason in
+            if reason == .messageStatus { renders += 1 }
+            render?(state, reason)
+        }
+        // 前台会话收到同一服务的后续事件，作为本轮状态已送达的标记。
+        for active in [true, false, true] {
+            provider.output.yield(.typing(conversation: first, active: active))
+            provider.output.yield(.typing(conversation: second, active: active))
+            try #require(await waitForCondition { chen.viewModel.state.isTyping == active })
+        }
+        let request = IMSendRequest(conversation: first, sender: first, clientID: "incoming", body: .text("收到"), time: 10)
+        try await service.repository.merge([.init(request: request, serverID: "incoming", sequence: 1, time: 10)])
+        try #require(await waitForCondition { lin.viewModel.messages.last?.content == .userText("收到") })
+        #expect(renders == 0)
+        navigation.popViewController(animated: false)
+        try #require(await waitForCondition { lin.view.window === window && lin.viewModel.state.isTyping })
+        #expect(renders == 1)
+        lin.endConversation(savingDraft: false)
+        chen.endConversation(savingDraft: false)
+        await environment.close(after: [])
+    }
+
     private func withService(sequenced: Bool = false, _ body: (ChatService, SyncProvider) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

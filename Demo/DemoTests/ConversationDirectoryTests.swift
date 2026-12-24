@@ -301,6 +301,9 @@ struct ConversationDirectoryTests {
                 #expect(split.selectedChat?.composerView.plainDraftText == "Resize with draft")
                 #expect(split.selectedChat?.hasCleanedUpChat == false)
             }
+            // 设置页覆盖详情时也要同步栏位，返回详情后窄屏只保留系统返回按钮。
+            let leading = split.selectedChat?.navigationItem.leftBarButtonItem
+            #expect((leading?.accessibilityIdentifier == "chats.sidebar") == !collapsed)
         }
     }
 

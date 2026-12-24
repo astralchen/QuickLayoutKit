@@ -55,7 +55,20 @@ final class ConversationNavigationUITests: XCTestCase {
         screenshot.name = "Alex-first-open"
         screenshot.lifetime = .keepAlways
         add(screenshot)
-        app.returnToInboxIfCollapsed()
+        // 首次返回只点一次原生按钮。分别核对详情退出、原列表恢复和标签栏可用。
+        let back = app.buttons["BackButton"].firstMatch
+        XCTAssertTrue(back.isHittable)
+        back.tap()
+        let editor = app.textViews["imessage.composer.text"]
+        let alex = app.cells["chats.row.demo.chat"]
+        let closed = editor.waitForNonExistence(timeout: 5)
+        if !closed || !alex.isHittable || !chatTab.isHittable {
+            let result = XCTAttachment(screenshot: app.screenshot())
+            result.name = "Alex-return"
+            add(result)
+        }
+        XCTAssertTrue(closed)
+        XCTAssertTrue(alex.isHittable)
         XCTAssertTrue(chatTab.isHittable)
     }
 

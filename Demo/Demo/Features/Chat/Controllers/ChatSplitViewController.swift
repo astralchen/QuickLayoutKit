@@ -250,8 +250,13 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             inbox.render()
         }
         if let chat = selectedChat {
-            if isCollapsed { chat.setBarButtonItems(for: .topBarLeading) {} }
-            else {
+            if isCollapsed {
+                // 窄屏返回由系统导航栈管理。只在宽栏收起时撤下自己的按钮，
+                // 避免在首次入栈和显示完成时反复改写原生返回区域。
+                if chat.navigationItem.leftBarButtonItem?.accessibilityIdentifier == "chats.sidebar" {
+                    chat.setBarButtonItems(for: .topBarLeading) {}
+                }
+            } else {
                 let button = UIBarButtonItem(image: UIImage(systemName: "sidebar.leading"), primaryAction: UIAction { [weak self] _ in
                     guard let self else { return }
                     focusDetail.toggle()

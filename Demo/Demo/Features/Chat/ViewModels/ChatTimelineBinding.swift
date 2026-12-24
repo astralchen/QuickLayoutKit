@@ -39,8 +39,28 @@ final class ChatTimelineBinding {
     /// UIKit 的转场可能继续持有已关闭的页面，不能等到析构才停止收取消息。
     func stopObserving() {
         task?.cancel()
-        typingTask?.cancel()
         task = nil
+        stopObservingTyping()
+    }
+
+    /// 输入提示只在详情可见时有用。每次订阅先取得当前快照，无需重放离屏期间的变化。
+    func observeTyping() {
+        guard typingTask == nil else { return }
+        typingTask = Task { [weak model, environment, conversation] in
+            guard let service = try? await environment.service.value, !Task.isCancelled else { return }
+            for await active in await service.typingUpdates() {
+                guard let model, !Task.isCancelled else { return }
+                let typing = active.contains(conversation)
+                guard model.isTyping != typing else { continue }
+                model.isTyping = typing
+                model.publish(reason: .messageStatus)
+            }
+        }
+    }
+
+    /// 保留数据库观察及分页位置，消息和回执继续由原时间线处理。
+    func stopObservingTyping() {
+        typingTask?.cancel()
         typingTask = nil
     }
 
@@ -56,18 +76,6 @@ final class ChatTimelineBinding {
 
     private func move(_ direction: Move) {
         guard let model else { return }
-        if typingTask == nil {
-            typingTask = Task { [weak model, environment, conversation] in
-                guard let service = try? await environment.service.value else { return }
-                for await active in await service.typingUpdates() {
-                    guard let model, !Task.isCancelled else { return }
-                    let typing = active.contains(conversation)
-                    guard model.isTyping != typing else { continue }
-                    model.isTyping = typing
-                    model.publish(reason: .messageStatus)
-                }
-            }
-        }
         let expanding = direction == .earlier
         let paging = expanding || direction == .later
         if paging && model.historyState == .loading { return }
