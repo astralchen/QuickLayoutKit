@@ -169,12 +169,15 @@ final class ConversationDirectory {
                     if let selected = self.selected, next[selected] == nil, !removed.contains(selected) {
                         next[selected] = self.entries[selected]
                     }
+                    // 草稿和排队设置已在本窗口生效。数据库回传相同内容时，仍要更新
+                    // 已入库联系人和回滚基线，并处理删除，只省去重复的界面通知。
+                    let entriesChanged = self.entries != next
                     self.entries = next
                     for contact in removed {
                         self.pendingSettings[contact] = nil
                         self.contactRemoved?(contact)
                     }
-                    self.changed?()
+                    if entriesChanged { self.changed?() }
                 }
             } catch {
                 if !Task.isCancelled { self?.operationFailed?(.load) }

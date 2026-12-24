@@ -8,6 +8,48 @@ import UniformTypeIdentifiers
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ConversationDirectoryTests {
+    /// 本地已显示的编辑落库后不应再次刷新。另一窗口的修改和删除仍需送达。
+    @Test func inboxPublishesOnlyChangedEntries() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "directory-updates", root: root)
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let peer = ConversationDirectory(photoDirectory: environment.wallpapers)
+        for window in [directory, peer] {
+            window.observe(environment)
+            try #require(await waitForCondition { window.entries[.lin] != nil && window.entries[.chen] != nil })
+        }
+        directory.open(.maya)
+        var updates = 0
+        var removed: [ChatContact] = []
+        directory.changed = { updates += 1 }
+        directory.contactRemoved = { removed.append($0) }
+
+        // 用另一窗口看到的提交作为进度标记，避免依赖固定的回调延时。
+        var draft = ChatDraftSnapshot(conversationID: ChatContact.maya.rawValue)
+        draft.segments = [.text("未发送")]
+        directory.update(.maya) { $0.draft = draft }
+        try await DatabaseDraftStore(environment: environment).save(draft).value
+        try #require(await waitForCondition { peer.entries[.maya]?.draft?.segments == draft.segments })
+        let pinned = try #require(directory.entries[.lin]).pinned
+        directory.update(.lin) { $0.pinned.toggle() }
+        try #require(await waitForCondition { peer.entries[.lin]?.pinned == !pinned })
+        peer.update(.chen) { $0.preferences.alias = "新备注" }
+        try #require(await waitForCondition { directory.entries[.chen]?.preferences.alias == "新备注" })
+        #expect(directory.entries[.maya]?.draft == draft)
+        #expect(updates == 3)
+
+        // 新会话首次入库时内容可能完全相同，仍要记住它，以便识别后续删除。
+        try await environment.service.value.repository.delete(in: draft.conversationID, removeConversation: true)
+        try #require(await waitForCondition { directory.entries[.maya] == nil })
+        #expect(removed == [.maya])
+        #expect(updates == 4)
+        directory.stopObserving()
+        peer.stopObserving()
+        await environment.close(after: [])
+    }
+
     /// 两个目录在同一轮主线程操作中登记同一张图，两个事务都失败时由最后一笔回收。
     @Test func twoRejectedWallpaperWritesReleaseSharedImport() async throws {
         guard #available(iOS 26.0, *) else { return }
