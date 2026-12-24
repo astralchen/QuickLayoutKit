@@ -129,6 +129,38 @@ struct ChatMediaPipelineTests {
         #expect(loader.cachedCost == 0)
     }
 
+    /// 两个会话各自保有缩略图，删除一方和退出账号分别释放对应缓存。
+    @Test func conversationThumbnailsFollowSessionLifetime() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let url = try fixture(width: 800, height: 600)
+        let root = url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "thumbnail-test", root: root)
+        let session = ChatAccountSession(root: root, initial: environment)
+        let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        try await until { split.directory.entries[.lin] != nil }
+
+        split.select(.lin)
+        let first = try #require(split.selectedChat).mediaImageLoader
+        _ = first.load(url: url, pixels: 90) { _ in }
+        try await until { first.cachedCost > 0 }
+        split.select(.maya)
+        let second = try #require(split.selectedChat).mediaImageLoader
+        #expect(second.cachedCost == 0)
+        _ = second.load(url: url, pixels: 90) { _ in }
+        try await until { second.cachedCost > 0 }
+        split.select(.lin)
+        #expect(split.selectedChat?.mediaImageLoader === first)
+        #expect(first.cachedCost > 0)
+
+        // 保留加载器引用，确保是会话主动清理，而非对象释放造成的假象。
+        split.remove(.lin)
+        #expect(first.cachedCost == 0)
+        #expect(second.cachedCost > 0)
+        await session.logout()
+        #expect(second.cachedCost == 0)
+    }
+
     @Test func cancelledRunningOriginalHoldsSlotUntilWorkActuallyReturns() async throws {
         let scheduler = MediaWorkScheduler()
         let originalGate = Gate()

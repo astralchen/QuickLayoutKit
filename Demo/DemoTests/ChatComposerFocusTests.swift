@@ -51,6 +51,39 @@ struct ChatComposerFocusTests {
         }
     }
 
+    /// 同行插入只更新发送权限和草稿。实际换行及收回时才通知聊天页调整消息区。
+    @Test func batchTextOnlyNotifiesWhenHeightChanges() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let controller = UIViewController()
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
+        defer { window.isHidden = true }
+        let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 390, height: 60))
+        composer.configure(strings: ConversationPreviewData.composerStrings)
+        controller.view.addSubview(composer)
+        window.layoutIfNeeded()
+        let singleLine = composer.intrinsicContentSize.height
+        var changes = 0
+        var drafts = 0
+        composer.heightDidChange = { _ in changes += 1 }
+        composer.draftDidChange = { drafts += 1 }
+
+        composer.insertContents([.text(" ")])
+        #expect(!composer.sendButton.isUserInteractionEnabled)
+        composer.insertContents([.text("你好"), .text("🙂")])
+        #expect(composer.sendButton.isUserInteractionEnabled)
+        #expect(composer.plainDraftText == " 你好🙂")
+        #expect(changes == 0)
+        composer.insertContents([.text("\n第二行")])
+        #expect(composer.intrinsicContentSize.height > singleLine)
+        #expect(changes == 1)
+        composer.textView.selectedRange = NSRange(location: 0, length: composer.textView.textStorage.length)
+        composer.insertContents([.text("abc")])
+        #expect(composer.intrinsicContentSize.height == singleLine)
+        #expect(changes == 2)
+        #expect(drafts == 4)
+        #expect(composer.textView.selectedRange == NSRange(location: 3, length: 0))
+    }
+
     @Test func cappedComposerCanScrollToShowTheEntireLastLine() async throws {
         guard #available(iOS 26.0, *) else { return }
         let controller = UIViewController()

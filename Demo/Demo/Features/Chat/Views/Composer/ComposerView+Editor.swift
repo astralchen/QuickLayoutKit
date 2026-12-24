@@ -42,6 +42,7 @@ extension ComposerView {
             // 结束组合输入可能同步触发编辑回调；必须在注册新附件之前完成，
             // 否则身份核对会把尚未写入 textStorage 的新卡片当作已删除对象。
             if textView.markedTextRange != nil { textView.unmarkText() }
+            let hadAttachments = !textAttachments.isEmpty
             let content = NSMutableAttributedString(string: "")
             var preceding = selection.location > 0
                 ? (textView.textStorage.string as NSString).substring(with: NSRange(location: selection.location - 1, length: 1)) : ""
@@ -83,7 +84,13 @@ extension ComposerView {
             resetTypingAttributes()
             updateTextHeight(animated: true)
             refreshTextAttachments()
-            refreshRecordingHintLayout()
+            if hadAttachments || !textAttachments.isEmpty {
+                // 插入或替换最后一张卡片可能改变操作区，即使正文高度不变也要重新布局。
+                refreshRecordingHintLayout()
+            } else {
+                // 与键盘输入一致，发送按钮和占位符就地更新，高度变化由 updateTextHeight 通知。
+                updateComposerState()
+            }
             draftDidChange?()
         }
     }

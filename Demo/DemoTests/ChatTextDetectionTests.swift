@@ -7,6 +7,25 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatTextDetectionTests {
+    /// 回执刷新可复用正文尺寸，等宽下替换正文或只改字体也必须立即重新测量。
+    @Test func measurementTracksTextAndAttributeEditsAtSameWidth() {
+        let body = MessageBodyTextView()
+        let proposal = CGSize(width: 180, height: 80)
+        body.font = .systemFont(ofSize: 14)
+        body.text = "Hello"
+        let short = body.sizeThatFits(proposal)
+        #expect(short.height > 0)
+        #expect(body.sizeThatFits(proposal) == short)
+        body.textStorage.addAttribute(.font, value: UIFont.systemFont(ofSize: 32),
+                                      range: NSRange(location: 0, length: body.textStorage.length))
+        let large = body.sizeThatFits(proposal)
+        #expect(large.height > short.height)
+        body.text = "Hello\nHello\nHello"
+        #expect(body.sizeThatFits(proposal).height > large.height)
+        body.attributedText = nil
+        #expect(body.sizeThatFits(proposal) == .zero)
+    }
+
     /// 用临时属性观察原文本存储是否被覆盖，不依赖 UIKit 异步完成号码识别的时间。
     @Test func deliveryRefreshPreservesDetectedBodyUntilReuse() {
         let cell = TextBubbleCell(frame: .zero)
