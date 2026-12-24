@@ -6,6 +6,43 @@ import QuickLayoutKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatComposerFocusTests {
+    /// 输入权限和占位符是独立状态。键盘续写、删回空白和清空都应保留当前焦点。
+    @Test func typingSwitchesActionsWithoutLosingFocus() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let controller = UIViewController()
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 390, height: 60))
+        composer.configure(strings: ConversationPreviewData.composerStrings)
+        controller.view.addSubview(composer)
+        window.layoutIfNeeded()
+        let editor = composer.textView
+        try #require(editor.becomeFirstResponder())
+        func check(_ text: String, canSend: Bool) {
+            #expect(editor.text == text)
+            #expect(editor.isFirstResponder)
+            #expect(composer.placeholderLabel.alpha == (text.isEmpty ? 1 : 0))
+            #expect(composer.sendButton.isUserInteractionEnabled == canSend)
+            #expect(composer.sendButton.accessibilityTraits.contains(.notEnabled) == !canSend)
+            let action = canSend ? composer.sendButton as UIButton : composer.dictationButton
+            #expect(action.isDescendant(of: composer.textActionContainer))
+        }
+        UIView.performWithoutAnimation {
+            editor.insertText(" ")
+            check(" ", canSend: false)
+            editor.insertText("你")
+            check(" 你", canSend: true)
+            editor.insertText("好")
+            check(" 你好", canSend: true)
+            editor.deleteBackward()
+            editor.deleteBackward()
+            check(" ", canSend: false)
+            editor.deleteBackward()
+            check("", canSend: false)
+        }
+    }
+
     @Test func singleLineCaretAndPlaceholderStayVerticallyCentered() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(

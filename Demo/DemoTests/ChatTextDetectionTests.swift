@@ -7,6 +7,28 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatTextDetectionTests {
+    /// 同一气泡在多个建议宽度间切换。只修改属性或替换正文时，所有旧尺寸都要失效。
+    @Test func alternatingWidthsFollowLongTextAndStyleChanges() {
+        let body = MessageBodyTextView()
+        let value = String(repeating: "长消息 🙂 مرحبا https://example.com\n", count: 12)
+        body.attributedText = NSAttributedString(string: value, attributes: [.font: UIFont.systemFont(ofSize: 14)])
+        let widths: [CGFloat] = [268.5, 124, 239, 268.5, 90, 124]
+        func checkSizes() {
+            let reference = MessageBodyTextView()
+            reference.attributedText = body.attributedText
+            for width in widths {
+                let proposal = CGSize(width: width, height: 100)
+                #expect(body.sizeThatFits(proposal) == reference.sizeThatFits(proposal))
+            }
+        }
+        checkSizes()
+        body.textStorage.addAttribute(.font, value: UIFont.boldSystemFont(ofSize: 25),
+                                      range: NSRange(location: 0, length: body.textStorage.length))
+        checkSizes()
+        body.text = "短消息"
+        checkSizes()
+    }
+
     /// 回执刷新可复用正文尺寸，等宽下替换正文或只改字体也必须立即重新测量。
     @Test func measurementTracksTextAndAttributeEditsAtSameWidth() {
         let body = MessageBodyTextView()

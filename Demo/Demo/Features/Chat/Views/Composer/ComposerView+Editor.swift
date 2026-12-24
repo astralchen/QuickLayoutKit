@@ -89,7 +89,7 @@ extension ComposerView {
                 refreshRecordingHintLayout()
             } else {
                 // 与键盘输入一致，发送按钮和占位符就地更新，高度变化由 updateTextHeight 通知。
-                updateComposerState()
+                updateComposerState(textOnly: true)
             }
             draftDidChange?()
         }
@@ -302,10 +302,11 @@ extension ComposerView {
     func textViewDidChange(_ textView: UITextView) {
         performPresentationUpdate { [self] in
             guard !isInsertingContents else { return }
+            let hadAttachments = !textAttachments.isEmpty
             reconcileTextAttachments()
             resetTypingAttributes()
             placeholderLabel.textAlignment = textView.textAlignment
-            updateComposerState()
+            updateComposerState(textOnly: !hadAttachments && textAttachments.isEmpty)
             updateTextHeight(animated: true)
             draftDidChange?()
         }

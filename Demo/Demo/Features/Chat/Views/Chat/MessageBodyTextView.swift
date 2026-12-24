@@ -9,9 +9,11 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     weak var messageMenuCoordinator: MessageMenuCoordinator?
     private var amountInteraction: UIInteraction?
     private var amountMenu: UIMenu?
-    /// 列表插入消息和刷新回执时会反复拟合同一段正文。每个视图只保留最近一次尺寸。
-    private var lastMeasurement: (width: CGFloat, traits: UITraitCollection,
-                                  direction: UIUserInterfaceLayoutDirection, size: CGSize)?
+    /// 同一次布局会交替询问可用宽度、最小宽度和气泡收窄后的宽度。
+    /// 只保存当前正文和环境的三组尺寸，宽度按原值匹配，避免换行边界被取整。
+    private var measurements: [(width: CGFloat, size: CGSize)] = []
+    private var measuredTraits: UITraitCollection?
+    private var measuredDirection: UIUserInterfaceLayoutDirection?
 
     /// 当前正文正在等待展示或已经展示由系统换算操作组成的编辑菜单。
     var hasAmountMenu: Bool { amountInteraction != nil }
@@ -114,7 +116,7 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     }
 
     @objc private func invalidateMeasurement(_ notification: Notification) {
-        lastMeasurement = nil
+        measurements.removeAll(keepingCapacity: true)
     }
 
     required init?(coder: NSCoder) {
@@ -125,9 +127,13 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     override func sizeThatFits(_ size: CGSize) -> CGSize {
         let width = max(1, size.width)
         let direction = effectiveUserInterfaceLayoutDirection
-        if let lastMeasurement, lastMeasurement.width == width,
-           lastMeasurement.direction == direction, lastMeasurement.traits == traitCollection {
-            return lastMeasurement.size
+        if measuredTraits != traitCollection || measuredDirection != direction {
+            measurements.removeAll(keepingCapacity: true)
+            measuredTraits = traitCollection
+            measuredDirection = direction
+        }
+        if let cached = measurements.first(where: { $0.width == width }) {
+            return cached.size
         }
         guard let attributedText, attributedText.length > 0 else { return .zero }
         let bounds = attributedText.boundingRect(
@@ -136,7 +142,8 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
         let fittingWidth = min(width, ceil(bounds.width))
         let fitting = super.sizeThatFits(CGSize(width: fittingWidth, height: .greatestFiniteMagnitude))
         let measured = CGSize(width: fittingWidth, height: ceil(fitting.height))
-        lastMeasurement = (width, traitCollection, direction, measured)
+        if measurements.count == 3 { measurements.removeFirst() }
+        measurements.append((width, measured))
         return measured
     }
 }
