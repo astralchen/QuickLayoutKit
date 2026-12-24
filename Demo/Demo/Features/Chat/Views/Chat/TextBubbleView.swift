@@ -14,6 +14,8 @@ final class TextBubbleView: QuickLayoutView {
     let messageTextView = MessageBodyTextView()
     /// 按消息方向裁剪气泡圆角的形状遮罩。
     private let bubbleMask = QuickLayoutShapeView(frame: .zero)
+    /// 回执和列表刷新可能重复布局同一个气泡，仅在边界或尖角方向变动时更新遮罩。
+    private var maskGeometry: (bounds: CGRect, compactLeft: Bool)?
     /// 只比较影响正文渲染的字段。送达状态由外层单元格单独刷新。
     private var renderedMessage: MessagePresentation?
     private var direction: MessageDirection { renderedMessage?.direction ?? .incoming }
@@ -75,7 +77,9 @@ final class TextBubbleView: QuickLayoutView {
         renderedMessage = message
         messageTextView.attributedText = nil
         messageTextView.font = .preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
-        messageTextView.text = message.text
+        let text = message.text
+        // 富文本一次写入最终属性，避免先按纯文字触发排版和系统识别。
+        if case .text = message.content { messageTextView.text = text }
         switch message.direction {
         case .incoming:
             backgroundColor = .secondarySystemFill
@@ -89,8 +93,8 @@ final class TextBubbleView: QuickLayoutView {
             .underlineStyle: NSUnderlineStyle.single.rawValue,
         ]
         renderFormattedText()
-        messageTextView.accessibilityLabel = message.text
-        accessibilityLabel = message.text
+        messageTextView.accessibilityLabel = text
+        accessibilityLabel = text
         setNeedsLayout()
     }
 
@@ -100,11 +104,13 @@ final class TextBubbleView: QuickLayoutView {
         messageTextView.usesMessageMenu = false
         messageTextView.messageMenuCoordinator = nil
         renderedMessage = nil
+        messageTextView.widthCache = nil
         messageTextView.attributedText = nil
         messageTextView.text = nil
         messageTextView.accessibilityLabel = nil
         accessibilityLabel = nil
         backgroundColor = .clear
+        maskGeometry = nil
         bubbleMask.shape = nil
         bubbleMask.layoutIfNeeded()
         setNeedsLayout()
@@ -129,12 +135,15 @@ final class TextBubbleView: QuickLayoutView {
     /// 根据当前边界和收发方向更新气泡遮罩路径。
     private func updateBubbleMask() {
         guard bounds.width > 0, bounds.height > 0 else {
+            maskGeometry = nil
             bubbleMask.shape = nil
             bubbleMask.layoutIfNeeded()
             return
         }
         let isRTL = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let compactBottomLeft = direction == .incoming ? !isRTL : isRTL
+        guard maskGeometry?.bounds != bounds || maskGeometry?.compactLeft != compactBottomLeft else { return }
+        maskGeometry = (bounds, compactBottomLeft)
         let compactBottomRight = !compactBottomLeft
         bubbleMask.frame = bounds
         bubbleMask.shape = QuickLayoutAnyShape { rect in

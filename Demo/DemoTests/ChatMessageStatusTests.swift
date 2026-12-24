@@ -200,6 +200,37 @@ struct ChatMessageStatusTests {
             text: "x", deliveryText: "发送中…", deliveryState: .failed).refreshIdentity)
     }
 
+    /// 同一条长文从发送中变为已送达时可复用宽度，删除后即使保留旧视图也不能留住快照。
+    @Test func longMessageWidthCacheFollowsTimelineMembership() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let host = UIViewController()
+        let conversation = ConversationView()
+        host.view = conversation
+        let window = try await makeAppearedChatWindow(rootViewController: host)
+        defer { window.isHidden = true }
+        let text = String(repeating: "消息正文 Hello 🙂 ", count: 32)
+        func state(_ status: MessageDeliveryState, _ label: String) -> ChatViewModel.State {
+            let message = MessagePresentation(id: 1, direction: .outgoing, text: text,
+                                              deliveryText: label, deliveryState: status)
+            return .init(timeline: [.init(id: .message(1), content: .message(message))], isTyping: false)
+        }
+        func cell() -> TextBubbleCell? {
+            conversation.collectionView.layoutIfNeeded()
+            return conversation.collectionView.visibleCells.compactMap { $0 as? TextBubbleCell }.first
+        }
+        conversation.render(state(.sending, "发送中"), reason: .initial)
+        try #require(await eventually { cell()?.deliveryLabel.text == "发送中" })
+        let body = try #require(cell()?.bubbleView.messageTextView)
+        weak let cache = body.widthCache
+        try #require(cache != nil)
+        conversation.render(state(.delivered, "已送达"), reason: .messageStatus)
+        try #require(await eventually { cell()?.deliveryLabel.text == "已送达" })
+        #expect(cache != nil && cell()?.bubbleView.messageTextView.widthCache === cache)
+        conversation.render(.init(timeline: [], isTyping: false), reason: .messageDeleted)
+        #expect(cache == nil)
+        #expect(body.widthCache == nil)
+    }
+
     @Test func rapidStatusRendersRefreshVisibleCellsAndRemovePreviousReceipt() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

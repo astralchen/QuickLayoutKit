@@ -103,6 +103,9 @@ extension ComposerView {
             identifier: "imessage.composer.send",
             action: #selector(sendButtonDidTap)
         )
+        // 用操作区相同的固定尺寸准备系统按钮，首次输入时仍由原布局挂载并执行淡入动画。
+        sendButton.bounds.size = CGSize(width: Metrics.sendButtonWidth, height: Metrics.sendButtonHeight)
+        sendButton.layoutIfNeeded()
         configurePlainButton(
             dictationButton,
             symbolName: "mic.fill",

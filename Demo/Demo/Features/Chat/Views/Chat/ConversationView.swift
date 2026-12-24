@@ -161,6 +161,8 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     }
 
     private var lastState: ChatViewModel.State?
+    /// 连发时上一条长文可能随回执重新创建单元格。只为尾部六项保留本页的宽度记录。
+    private var recentTextWidths: [Int: MessageBodyTextView.WidthCache] = [:]
     private struct ViewportPosition {
         let followsBottom: Bool
         let itemID: TimelineItemID?
@@ -617,6 +619,13 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         let restoresHistoryAnchor = pendingHistoryAnchor != nil || preservesHistoryPosition
         let positionRevision = readingPositionRevision
         timelineCount = state.timeline.count
+        var retainedWidths: [Int: MessageBodyTextView.WidthCache] = [:]
+        for item in state.timeline.suffix(6) {
+            guard case .message(let message) = item.content,
+                  MessageBodyTextView.WidthCache.lengths.contains(message.text.utf16.count) else { continue }
+            retainedWidths[message.id] = recentTextWidths[message.id] ?? MessageBodyTextView.WidthCache()
+        }
+        recentTextWidths = retainedWidths
         let mediaMessageIDs = Set(state.timeline.compactMap { item -> Int? in
             guard case .message(let message) = item.content,
                   message.mediaGroup != nil else { return nil }
@@ -728,6 +737,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                                 model: message,
                                 cell: TextBubbleCell.self
                             ) { [weak self] cell, message, _ in
+                                cell.bubbleView.messageTextView.widthCache = self?.recentTextWidths[message.id]
                                 cell.deliveryStatusView.retryRequested = { [weak self] in self?.actionRequested?(.retryMessage(messageID: $0)) }
                                 cell.configure(message)
                                 self?.configureMessageMenu(cell, message: message, reconfiguring: true)

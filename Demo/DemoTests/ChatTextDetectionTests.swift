@@ -7,6 +7,42 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatTextDetectionTests {
+    /// 长文可在不同单元格间复用边界宽度。属性、方向、字号和正文变化都必须重新测量。
+    @Test func longMessageWidthsRespectPresentationAndStorageEdits() {
+        guard #available(iOS 26.0, *) else { return }
+        let cache = MessageBodyTextView.WidthCache()
+        let text = NSMutableAttributedString(string: String(repeating: "中文 Hello 👋 ", count: 40))
+        var traits = UITraitCollection { $0.preferredContentSizeCategory = .large }
+        var calls = 0
+        func measure(_ width: CGFloat, direction: UIUserInterfaceLayoutDirection = .leftToRight) -> CGFloat {
+            cache.fittingWidth(for: text, proposal: width, traits: traits, direction: direction) {
+                calls += 1
+                return CGFloat(calls)
+            }
+        }
+        #expect(measure(240) == 1)
+        #expect(measure(240.5) == 2)
+        #expect(measure(1) == 3)
+        #expect(measure(240) == 1)
+        text.addAttribute(.font, value: UIFont.boldSystemFont(ofSize: 24),
+                          range: NSRange(location: 0, length: text.length))
+        #expect(measure(240) == 4)
+        #expect(measure(240.5) == 5)
+        text.replaceCharacters(in: NSRange(location: 0, length: 1), with: "新")
+        #expect(measure(240) == 6)
+        #expect(measure(240, direction: .rightToLeft) == 7)
+        traits = UITraitCollection { $0.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
+        #expect(measure(240, direction: .rightToLeft) == 8)
+        #expect(measure(240, direction: .rightToLeft) == 8)
+        // 短文和超出容量的正文即使连续提出相同宽度，也直接测量。
+        for length in [255, 8193] {
+            text.mutableString.setString(String(repeating: "字", count: length))
+            let previous = calls
+            #expect(measure(240) == CGFloat(previous + 1))
+            #expect(measure(240) == CGFloat(previous + 2))
+        }
+    }
+
     /// 同一气泡在多个建议宽度间切换。只修改属性或替换正文时，所有旧尺寸都要失效。
     @Test func alternatingWidthsFollowLongTextAndStyleChanges() {
         let body = MessageBodyTextView()
