@@ -15,6 +15,8 @@ final class ChatEnvironment {
     private let prepared: Task<ChatService, Error>
     let service: Task<ChatService, Error>
     let wallpapers: URL
+    /// 同一账号的所有窗口共同保护刚写入、尚未提交的自选壁纸。
+    let wallpaperImports = ChatWallpaperImports()
 
     /// 正常入口和测试账号都使用新目录，避免打开开发阶段的数据库、媒体或偏好。
     static func localDemo(support: URL, failFirst: Bool = false) -> ChatEnvironment {
@@ -125,6 +127,7 @@ final class ChatEnvironment {
     }
 
     /// 开库与连接分开等待。网络确认可能迟到，切换账号不必等它返回。
+    /// 先停止网络活动，再等待退出前排队的本地设置和草稿任务结束，最后关闭原账号连接池。
     func close(after saves: [Task<Void, Never>]) async {
         service.cancel()
         guard let instance = try? await prepared.value else { return }

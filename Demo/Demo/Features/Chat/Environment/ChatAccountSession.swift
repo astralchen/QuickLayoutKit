@@ -1,6 +1,6 @@
 import Foundation
 
-/// 窗口只拥有页面和订阅。退出时先撤下旧内容，等待各窗口已入队的草稿完成。
+/// 窗口只拥有页面和订阅。退出时先撤下旧内容，返回各窗口已入队的设置和草稿任务。
 @MainActor
 protocol ChatAccountWindow: AnyObject {
     func leaveAccount() -> [Task<Void, Never>]

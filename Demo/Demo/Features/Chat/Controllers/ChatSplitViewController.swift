@@ -52,8 +52,13 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             inbox.directoryDidChange(deferUntilVisible: isCollapsed && compactDetail)
             if let chat = selectedChat { chat.refreshSettings() }
         }
-        directory.observationFailed = { [weak self] in
-            let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.restoreFailed"), preferredStyle: .alert)
+        directory.operationFailed = { [weak self] failure in
+            let message = switch failure {
+            case .load: Localization.text("chats.loadFailed")
+            case .saveSettings: Localization.text("chats.settings.saveFailed")
+            case .deleteConversation: Localization.text("chats.deleteFailed")
+            }
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
             self?.host?.present(alert, animated: true)
         }

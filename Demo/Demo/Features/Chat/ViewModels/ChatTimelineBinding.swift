@@ -144,6 +144,7 @@ final class ChatTimelineBinding {
         }
     }
 
+    /// 用批次末条消息的客户端标识识别本窗口发送。成功表示已在本地入队，送达状态由后续观察更新。
     func submit(_ contents: [MessageContent]) -> Task<Void, Error> {
         let clientID = UUID().uuidString
         return drafts.submit(in: conversation) { [weak self, environment, conversation] revision in

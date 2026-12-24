@@ -1,6 +1,47 @@
 import Foundation
 import GRDB
 
+/// 仅跟踪本次导入的新图。目录在主线程登记，清理在数据库写队列执行，共享计数由锁保护。
+final class ChatWallpaperImports: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [UUID: Int] = [:]
+
+    func reserve(_ wallpaper: ChatWallpaper?, created: Bool) -> UUID? {
+        guard case .photo(let id) = wallpaper else { return nil }
+        return lock.withLock {
+            guard created || pending[id] != nil else { return nil }
+            pending[id, default: 0] += 1
+            return id
+        }
+    }
+
+    /// 任一编辑成功后由数据库管理生命周期。全部失败才进入最后一次引用检查。
+    func committed(_ id: UUID) {
+        lock.withLock { pending[id] = nil }
+    }
+
+    func failed(_ id: UUID, repository: ChatMessageRepository?) async {
+        guard let repository else {
+            release(id)
+            return
+        }
+        await repository.discardFailedWallpaper(id, imports: self)
+    }
+
+    /// 等待写队列时其他窗口仍可登记。同一笔失败只释放一次，最后一次释放与文件回收互斥。
+    fileprivate func release(_ id: UUID, remove: () -> Void = {}) {
+        lock.withLock {
+            guard let count = pending[id] else { return }
+            guard count == 1 else {
+                pending[id] = count - 1
+                return
+            }
+            pending[id] = nil
+            remove()
+        }
+    }
+}
+
 /// 只携带本次编辑的字段。未修改的字段为 nil，清除备注、关闭开关和恢复系统壁纸都有明确取值。
 struct ChatPreferenceChanges: Sendable {
     var alias: String?
@@ -57,6 +98,25 @@ extension ChatMessageRepository {
         let files = FileManager.default
         return (try? files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType) == .typeDirectory
             && (try? files.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.type] as? FileAttributeType) == .typeRegular
+    }
+
+    /// 失败事务已经回滚。只检查刚创建的 UUID 原图，引用不明或路径异常时保留文件。
+    fileprivate func discardFailedWallpaper(_ id: UUID, imports: ChatWallpaperImports) async {
+        let name = id.uuidString + ".jpg"
+        let folder = database.directory.appendingPathComponent("Wallpapers")
+        do {
+            try await database.pool.writeWithoutTransaction { db in
+                let referenced = try Int.fetchOne(db, sql: "SELECT 1 FROM chat_background WHERE local_path=? LIMIT 1",
+                                                  arguments: [name]) != nil
+                imports.release(id) {
+                    guard !referenced, Self.isWallpaperFile(name, in: folder) else { return }
+                    try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+                }
+            }
+        } catch {
+            // 无法确认引用时只释放本次登记，绝不删除文件。
+            imports.release(id)
+        }
     }
 
     func update(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?, report: Bool = false) async throws {
