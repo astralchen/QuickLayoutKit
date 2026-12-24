@@ -384,7 +384,7 @@ open class SheetPresentationController: UIPresentationController {
                 } else if overdrag {
                     target = selected.frame == largest.frame ? selected : largest
                 } else {
-                    target = dragLayout.stops.min {
+                    target = dragLayout.dragStops.min {
                         abs($0.frame.minY - projected) < abs($1.frame.minY - projected)
                     } ?? selected
                 }

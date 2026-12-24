@@ -384,6 +384,7 @@ final class QuickLayoutKeyboardSafeAreaCoordinator {
     /// @Published 在写入属性前发送新值；同步布局必须读取本次收到的上下文。
     private var latestContext: QuickLayoutKeyboardContext?
     private var transition: QuickLayoutKeyboardTransition?
+    private weak var dockedWindow: UIWindow?
     /// 启用前布局指南的非停靠键盘跟随配置，停止时恢复。
     private let previousFollowsUndockedKeyboard: Bool
     /// 启用前布局指南的底部安全区域配置；不支持该属性的系统为 `nil`。
@@ -418,6 +419,7 @@ final class QuickLayoutKeyboardSafeAreaCoordinator {
             .sink { [weak self] context in
                 guard let self else { return }
                 latestContext = context
+                dockedWindow = nil
                 // 快速反向时 UIKit 可能先发送上一段的 didChangeFrame，再发送下一段 will。
                 // 两次通知之间仍按进行中的过渡处理几何修正。
                 if context.event != .didChangeFrame {
@@ -453,8 +455,7 @@ final class QuickLayoutKeyboardSafeAreaCoordinator {
         guard !isStopped, let hostView else { return }
         let insets: UIEdgeInsets
         if let latestContext {
-            let docked = dockingResolver?(latestContext, hostView)
-                ?? (Self.dockedGuideHeight(in: hostView) != nil)
+            let docked = isDocked(latestContext, in: hostView)
             insets = Self.insets(
                 for: latestContext, behavior: hostView.quickLayoutKeyboardSafeAreaBehavior,
                 in: hostView, isDocked: docked
@@ -468,6 +469,15 @@ final class QuickLayoutKeyboardSafeAreaCoordinator {
             insets = initial
         }
         hostView.applyQuickLayoutKeyboardSafeAreaInsets(insets, transition: transition)
+    }
+
+    /// 同一键盘通知在同一窗口内只需确认一次停靠。Sheet 拖动期间会缩放内容，
+    /// guide 可能持续偏离宿主底边。每次布局仍按当前坐标重新计算键盘交集。
+    private func isDocked(_ context: QuickLayoutKeyboardContext, in view: UIView) -> Bool {
+        if let window = view.window, window === dockedWindow { return true }
+        let docked = dockingResolver?(context, view) ?? (Self.dockedGuideHeight(in: view) != nil)
+        dockedWindow = docked ? view.window : nil
+        return docked
     }
 
     /// 结合几何相交与可选停靠判定解析底部避让；隐藏时按策略保留底部安全区域。

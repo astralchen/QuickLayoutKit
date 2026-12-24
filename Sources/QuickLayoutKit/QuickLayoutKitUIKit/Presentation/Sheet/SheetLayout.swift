@@ -14,9 +14,10 @@ struct SheetLayout {
     let attachment: SheetRegionGeometry.PageAttachment?
     let logicalWidth: CGFloat
     let stops: [Stop]
+    let dragStops: [Stop]
     let selected: Stop
     let maximumHeight: CGFloat
-    var largest: Stop { stops[stops.count - 1] }
+    var largest: Stop { dragStops[dragStops.count - 1] }
 
     init(_ sheet: SheetPresentationController, in container: UIView) {
         let bounds = container.bounds
@@ -166,9 +167,12 @@ struct SheetLayout {
             var expanded = stop(chosen.detent, height: maximum)
             expanded.dimming = chosen.dimming
             selected = expanded
+            // 键盘展开的高度只参与手势插值，保留原有档位、标识和后页效果。
+            if let last = resolved.last, last.height < maximum { resolved.append(expanded) }
         } else {
             selected = chosen
         }
+        dragStops = resolved
         contentBottomInset = compactHeight && selected.height < 100 ? 0 : safeBottom
     }
 
@@ -188,15 +192,15 @@ struct SheetLayout {
         } else {
             top = max(limit, origin + translation)
         }
-        guard let upper = stops.firstIndex(where: { $0.frame.minY <= top }) else {
+        guard let upper = dragStops.firstIndex(where: { $0.frame.minY <= top }) else {
             var frame = largest.frame
             frame.origin.y = top
             frame.size.height += limit - top
             return (frame, largest.dimming)
         }
-        let b = stops[upper]
+        let b = dragStops[upper]
         guard upper > 0 else { return (b.frame, b.dimming) }
-        let a = stops[upper - 1]
+        let a = dragStops[upper - 1]
         let t = (a.frame.minY - top) / max(1, a.frame.minY - b.frame.minY)
         func mix(_ lhs: CGFloat, _ rhs: CGFloat) -> CGFloat { lhs + (rhs - lhs) * t }
         let frame = CGRect(x: mix(a.frame.minX, b.frame.minX), y: top,
