@@ -2,8 +2,15 @@
 
 `Chat` 是 Demo 内独立的一对一聊天页面，用来演示 QuickLayout、ListKit、AppLocalization、iOS 26 UIKit Liquid Glass、文本、音频、照片/视频、文件和网页链接消息与语音输入的组合使用。页面不复用或修改已有的 `UICollectionView` / `UITableView` 消息示例，也不为 QuickLayoutKit 增加公共 API。
 
-- [数据库、消息与媒体维护指南](../../../../Docs/ChatDatabaseGuide.md)
-- [第三方 IM 与自建后台接入指南](../../../../Docs/ChatIMIntegrationGuide.md)
+## 开发入口
+
+| 需要了解 | 从这里开始 |
+|---|---|
+| 启动与账号切换 | [ChatEnvironment](Environment/ChatEnvironment.swift) 负责开库和创建后台，[ChatAccountSession](Environment/ChatAccountSession.swift) 协调各窗口登录和退出。 |
+| 消息、草稿与媒体 | [数据库维护指南](../../../../Docs/ChatDatabaseGuide.md)说明 v5 主库、派生索引、恢复及文件回收边界。 |
+| 发送与同步 | [ChatService](Services/ChatService.swift) 协调发件及同步。默认使用 [MockIMProvider](Transport/MockIMProvider.swift)，外部实现见 [IM 接入指南](../../../../Docs/ChatIMIntegrationGuide.md)。 |
+| 排查问题与选测 | [维护记录](../../../../Docs/ChatMaintenance.md)汇总调用路径、脚本用途、已知风险和建议验证范围。 |
+| 回溯版本 | [实施方案](../../../../Docs/ChatDatabaseAndIMImplementation.md) · [正式合并记录](../../../../Docs/ChatDatabasePreMergeReview.md#p4-a1-正式合并结果) · [拆包评估](../../../../Docs/ChatPackageReview.md) |
 
 ## 会话列表与导航
 
