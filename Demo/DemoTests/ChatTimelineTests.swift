@@ -4,6 +4,56 @@ import Testing
 @testable import Demo
 
 struct ChatTimelineTests {
+    /// 恰好填满观察窗口时尚无上一页。下一条来信不能把正在阅读的首行挤出窗口。
+    @MainActor @Test(arguments: [38, 58, ChatTimeline.capacity])
+    func incomingAtExactPageBoundaryKeepsAnchor(count: Int) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        defer { await environment.close(after: []) }
+        let repo = try await environment.service.value.repository
+        func incoming(_ number: Int) -> IMEnvelope {
+            let request = IMSendRequest(conversation: "a", sender: "a", clientID: "c-\(number)",
+                                        body: .text("消息\(number)"), time: Int64(number))
+            return .init(request: request, serverID: "s-\(number)", sequence: Int64(number), time: request.time)
+        }
+        try await repo.merge((1...count).map(incoming))
+        let model = ChatViewModel()
+        let binding = ChatTimelineBinding(model: model, environment: environment, conversation: "a")
+        defer { binding.stopObserving() }
+        binding.observe()
+        try #require(await waitForCondition { model.messages.count == 38 })
+        while model.messages.count < count {
+            let previous = model.messages.count
+            binding.observe(loadingEarlier: true)
+            try #require(await waitForCondition { model.messages.count > previous })
+        }
+        let anchor = try #require(model.messages.first?.id)
+        binding.readingAnchor = { anchor }
+        #if DEBUG
+        // 首屏走一次真实的失败重试入口，其他容量直接验证自动恢复。
+        binding.failNextPage = count == 38
+        #endif
+        try await repo.merge([incoming(count + 1)])
+        #if DEBUG
+        if count == 38 {
+            try #require(await waitForCondition { model.historyState == .failed })
+            #expect(model.messages.first?.id == anchor)
+            binding.observe()
+        }
+        #endif
+        try #require(await waitForCondition { binding.hasLaterMessages || model.messages.last?.id == count + 1 })
+        #expect(model.messages.first?.id == anchor)
+        #expect(model.messages.count <= ChatTimeline.capacity)
+        if count == ChatTimeline.capacity {
+            #expect(binding.hasLaterMessages)
+            binding.readingAnchor = nil
+            binding.loadLater(jumpToLatest: true)
+            #expect(await waitForCondition { !binding.hasLaterMessages && model.messages.last?.id == count + 1 })
+        }
+    }
+
     /// 第一页返回后插入新消息，旧游标不应重复或跳过同时间戳的消息。
     @Test func pagesRemainStableAfterNewMessagesAndReopen() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

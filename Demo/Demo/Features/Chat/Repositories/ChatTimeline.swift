@@ -89,12 +89,12 @@ extension ChatMessageRepository {
 
     /// 降序多读一行判断是否还有更早的记录，按界面需要的时间正序返回。
     private func page(_ db: Database, conversation: String, before: ChatTimeline.Cursor?,
-                      limit: Int, observing: Bool = false) throws -> ChatTimeline {
+                      limit: Int, observing: Bool = false, excludingRevoked: Bool = false) throws -> ChatTimeline {
         guard (1...10000).contains(limit) else { throw IMFailure.invalidContent }
-        var filter = ""
+        var filter = excludingRevoked ? "AND m.revoke_status=0 " : ""
         var arguments: StatementArguments = [conversation]
         if let before {
-            filter = "AND (m.sort_bucket,m.timeline_order,m.local_id)<(?,?,?)"
+            filter += "AND (m.sort_bucket,m.timeline_order,m.local_id)<(?,?,?)"
             arguments += [before.bucket, before.sequence, before.row]
         }
         arguments += [limit + 1]
@@ -113,7 +113,8 @@ extension ChatMessageRepository {
                                 older: cursor, newestClientID: rows.first?["client_msg_id"])
         guard observing else { return page }
         page.latestID = page.messages.last?.id
-        if rows.count > ChatTimeline.capacity {
+        // 刚好满窗时也保留边界，下一次收信可能首次把阅读锚点挤出窗口。
+        if rows.count >= ChatTimeline.capacity {
             // 下一窗口的上界不包含该行，恰好让出最新的 20 条。
             page.earlierBound = Self.cursor(rows[ChatTimeline.step - 1])
         }
@@ -220,12 +221,15 @@ extension ChatMessageRepository {
                 SELECT sort_bucket,timeline_order FROM message WHERE local_id=? AND conversation_id=? AND is_deleted=0 AND revoke_status=0
                 """, arguments: [localID, conversation]) else { return [] }
             let cursor = ChatTimeline.Cursor(bucket: target["sort_bucket"], sequence: target["timeline_order"], row: localID)
-            let earlier = try self.page(db, conversation: conversation, before: cursor, limit: radius).messages
+            // 命中及两侧邻居使用相同的可见性条件，在限制条数前排除撤回项，避免泄露原文或占用半径。
+            let earlier = try self.page(db, conversation: conversation, before: cursor, limit: radius,
+                                        excludingRevoked: true).messages
             let newer = try Row.fetchAll(db, sql: """
                 SELECT \(Self.fields) FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
                 LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
                 LEFT JOIN message_voice v ON v.message_id=m.message_id
-                WHERE m.conversation_id=? AND m.is_deleted=0 AND (m.sort_bucket,m.timeline_order,m.local_id)>=(?,?,?)
+                WHERE m.conversation_id=? AND m.is_deleted=0 AND m.revoke_status=0
+                  AND (m.sort_bucket,m.timeline_order,m.local_id)>=(?,?,?)
                 ORDER BY m.sort_bucket,m.timeline_order,m.local_id LIMIT ?
                 """, arguments: [conversation, cursor.bucket, cursor.sequence, localID, radius + 1]).map { try self.message($0, in: db) }
             return earlier + newer

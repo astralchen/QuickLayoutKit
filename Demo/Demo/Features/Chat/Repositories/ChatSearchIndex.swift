@@ -45,12 +45,53 @@ actor ChatSearchIndex {
         report?(.ready)
     }
 
+    private static let triggers = [
+        ("insert", "AFTER INSERT ON message"),
+        ("visible", "AFTER UPDATE OF is_deleted,revoke_status ON message"),
+        ("text", "AFTER UPDATE ON message_text"),
+        ("voice", "AFTER UPDATE OF transcript ON message_voice")
+    ]
+
+    /// 只在首次打开检查结构。缺少触发器期间可能漏记增量，补装后必须从主库重新扫描。
+    private func reusableVersion(_ queue: DatabaseQueue) throws -> Int {
+        let version = try queue.read { try Int.fetchOne($0, sql: "PRAGMA user_version") }
+        guard let version, (0...2).contains(version) else { throw ChatDatabase.Failure.unsupportedSchema }
+        let hasProgress = try queue.read { try $0.tableExists("build_progress") }
+        if version == 0 && !hasProgress { return 0 }
+        let tracked = try database.pool.read { db in
+            let names = try String.fetchSet(db, sql: "SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'chat_search_*'")
+            return Self.triggers.allSatisfy { names.contains("chat_search_" + $0.0) }
+        }
+        let usable = try queue.read { db in
+            guard tracked, try db.tableExists("fts_message") else { return false }
+            if version == 1 { return true }
+            guard try db.tableExists("message_scope") else { return false }
+            if version == 2 { return true }
+            // 续建只能从唯一且合法的检查点开始，避免越过上界后误将残缺索引标记为完成。
+            guard try db.columns(in: "build_progress").map(\.name) == ["upper_id", "last_id"] else { return false }
+            return try Int.fetchOne(db, sql: """
+                SELECT count(*)=1 AND min(
+                    (upper_id IS NULL AND last_id IS NULL) OR
+                    (typeof(upper_id)='integer' AND upper_id>0 AND
+                     (last_id IS NULL OR (typeof(last_id)='integer' AND last_id BETWEEN 1 AND upper_id)))
+                ) FROM build_progress
+                """) == 1
+        }
+        if usable { return version }
+        // 先使旧进度失效，再补装触发器。两库之间即使再次退出，下次也不会信任旧快照。
+        try queue.write { db in
+            try db.execute(sql: "DROP TABLE IF EXISTS build_progress")
+            try db.execute(sql: "PRAGMA user_version=0")
+        }
+        return 0
+    }
+
     /// 仅在首次使用时启用索引。任务和原数据一起提交，不同版本的任务不能相互确认。
     private func open(report: Report?) throws -> DatabaseQueue {
         if let search { return search }
         let path = database.directory.appendingPathComponent("Database/search.db")
         let queue = try DatabaseQueue(path: path.path)
-        let version = try queue.read { try Int.fetchOne($0, sql: "PRAGMA user_version") }
+        let version = try reusableVersion(queue)
         let scope = "CREATE TABLE message_scope(local_id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL)"
         switch version {
         case 2: break
@@ -65,10 +106,7 @@ actor ChatSearchIndex {
             }
         case 0:
             try database.pool.write { db in
-                for (name, event) in [("insert", "AFTER INSERT ON message"),
-                                      ("visible", "AFTER UPDATE OF is_deleted,revoke_status ON message"),
-                                      ("text", "AFTER UPDATE ON message_text"),
-                                      ("voice", "AFTER UPDATE OF transcript ON message_voice")] {
+                for (name, event) in Self.triggers {
                     try db.execute(sql: """
                         CREATE TRIGGER IF NOT EXISTS chat_search_\(name) \(event)
                         BEGIN

@@ -4,6 +4,101 @@ import Testing
 @testable import Demo
 
 struct ChatSearchIndexTests {
+    /// 模拟停机期间派生表、进度或主库索引触发器缺失。修复时不能确认发送任务。
+    @Test(arguments: ["trigger", "visibility", "scope", "fts", "progress"])
+    func recoverIncompleteIndex(damage: String) async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // 按账号退出顺序释放索引和主库。重开时只依赖磁盘数据，不复用预建阶段的连接。
+        do {
+            let initial = try ChatDatabase(account: "me", root: root)
+            let repo = ChatMessageRepository(database: initial)
+            try await repo.enqueue([.text("旧内容"), .text("保留")], to: "a")
+            if damage == "visibility" { try await repo.enqueue([.text("已移除")], to: "b") }
+            let index = ChatSearchIndex(database: initial)
+            try await index.prepareInBackground().value
+            await index.close()
+            try initial.pool.close()
+        }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        let path = db.directory.appendingPathComponent("Database/search.db").path
+        if damage == "trigger" {
+            try await db.pool.write { try $0.execute(sql: "DROP TRIGGER chat_search_text") }
+        } else if damage == "visibility" {
+            try await db.pool.write { try $0.execute(sql: "DROP TRIGGER chat_search_visible") }
+            try await repo.delete(in: "b")
+        } else {
+            try await DatabaseQueue(path: path).write { db in
+                switch damage {
+                case "scope": try db.execute(sql: "DROP TABLE message_scope")
+                case "fts": try db.execute(sql: "DROP TABLE fts_message")
+                default:
+                    try db.execute(sql: """
+                        PRAGMA user_version=0;
+                        DELETE FROM message_scope;
+                        DELETE FROM fts_message;
+                        CREATE TABLE build_progress(upper_id INTEGER, last_id INTEGER);
+                        INSERT INTO build_progress VALUES(2,3);
+                        """)
+                }
+            }
+        }
+        try await db.pool.write { try $0.execute(sql: "UPDATE message_text SET text='修订' WHERE text='旧内容'") }
+        let reopened = ChatSearchIndex(database: db)
+        #expect(try await reopened.matching("旧内容", conversation: "a").isEmpty)
+        #expect(try await reopened.matching("保留", conversation: "a") == [2])
+        #expect(try await reopened.matching("修订", conversation: "a") == [1])
+        try await db.pool.write { try $0.execute(sql: "UPDATE message_text SET text='再次更新' WHERE text='修订'") }
+        #expect(try await reopened.matching("再次更新", conversation: "a") == [1])
+        let jobs = try await db.pool.read { try Int.fetchAll($0, sql: "SELECT job_type FROM pending_job") }
+        #expect(jobs == [1, 1])
+        try await repo.delete(in: "a", removeConversation: true)
+        try await reopened.prepareInBackground().value
+        await reopened.close()
+        let counts = try await DatabaseQueue(path: path).read { db in
+            try [Int.fetchOne(db, sql: "SELECT count(*) FROM fts_message"),
+                 Int.fetchOne(db, sql: "SELECT count(*) FROM message_scope")]
+        }
+        #expect(counts == [0, 0])
+    }
+
+    /// 不认识的派生库格式不能按缺表处理，更不能覆盖新版本数据。
+    @Test func unknownIndexVersionIsPreserved() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        let queue = try DatabaseQueue(path: db.directory.appendingPathComponent("Database/search.db").path)
+        try await queue.write { try $0.execute(sql: "CREATE TABLE future(id INTEGER); PRAGMA user_version=99") }
+        let index = ChatSearchIndex(database: db)
+        await #expect(throws: ChatDatabase.Failure.unsupportedSchema) {
+            try await index.prepareInBackground().value
+        }
+        let preserved = try await queue.read { db in
+            try db.tableExists("future") && Int.fetchOne(db, sql: "PRAGMA user_version") == 99
+        }
+        #expect(preserved)
+    }
+
+    /// 搜索定位时跳过已撤回的前后邻居，补齐半径，并再次核对目标的会话和可见性。
+    @Test func contextSkipsRevokedNeighbors() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("前"), .text("撤回"), .text("目标"), .text("撤回"), .text("后")], to: "a")
+        let index = ChatSearchIndex(database: db)
+        let target = try #require(try await index.matching("目标", conversation: "a").first)
+        try await db.pool.write { try $0.execute(sql: "UPDATE message SET revoke_status=1 WHERE local_id IN (2,4)") }
+        #expect(try await index.matching("撤回", conversation: "a").isEmpty)
+        let context = try await repo.context(target, in: "a", radius: 1)
+        #expect(context.map(\.id) == [1, 3, 5])
+        #expect(try await repo.context(target, in: "b").isEmpty)
+        #expect(try await repo.context(2, in: "a").isEmpty)
+        await index.close()
+    }
+
     /// 关闭后即使旧页面再次提交后台预建，也不能重新打开连接。
     @Test func closedIndexRejectsPreparation() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
