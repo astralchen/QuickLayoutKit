@@ -208,11 +208,13 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
     }
 
     private func confirmDelete(_ contact: ChatContact) {
+        let revision = directory.deletionRevisions[contact]
         let alert = UIAlertController(title: Localization.text("chats.deleteTitle", directory.entries[contact]?.displayName ?? contact.name),
                                       message: Localization.text("chats.deleteBody"), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: Localization.text("imessage.menu.delete"), style: .destructive) { [weak self, weak directory] _ in
-            guard let self, let directory, self.directory === directory else { return }
+            guard let self, let directory, self.directory === directory,
+                  directory.deletionRevisions[contact] == revision else { return }
             remove(contact)
         })
         host?.present(alert, animated: true)

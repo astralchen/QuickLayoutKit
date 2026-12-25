@@ -28,6 +28,12 @@ P3-F 新增可选的 `IMAccountBinding`。对声明此协议的后台，在根�
 | 草稿 | `conversation_local_state.draft_revision` 防止其他窗口覆盖更新。正文和附件引用由 `draft` 与 `draft_attachment` 共同保存。版本冲突保留新草稿。 |
 | 同步 | `sync_checkpoint` 保存增量游标，`conversation_sync_state` 保存会话水位。确认、推送、历史页和增量页共用合并规则。只有支持连续序号的后台才按序号补缺。 |
 
+### 会话摘要、设置与删除
+
+- 列表按置顶、末条时间、联系人 ID 排序。末条时间读取 `conversation.last_message_time`，有服务端时间时优先使用，详情仍显示消息原时间。排查排序问题时同时核对 `last_message_id`、`last_message_time` 和 `sort_ts`。
+- 单条 `chat_background.color_value` 解码失败时，该会话暂用系统壁纸，保留原值并提示加载失败。持续损坏期间同一订阅不重复提示。其他会话继续刷新，用户重新选择有效壁纸后可恢复。
+- 整会话删除时在同一事务内递增 `conversation.extra_json.deletionRevision`，缺省为 0。已读取会话的窗口在提交设置、手动未读、清空或整会话删除时传入所见版本，仓储在写入前核对。过期操作返回 `IMFailure.identityConflict`。仅清空记录会推进 `conversation_local_state.generation`，保留删除版本、草稿、设置和壁纸。草稿仍单独核对 `draft_revision`。详见 [P5-E 验收记录](ChatDatabaseAndIMImplementation.md#p5-e-会话管理与账号隔离)。
+
 ## 消息从发送到确认
 
 1. 输入栏通过 `DatabaseDraftStore.submit` 排在先前草稿任务之后。`ChatService.submit` 准备附件，由 `ChatMessageRepository.enqueue` 在同一事务内写消息、正文、发件任务、摘要并消费预期草稿版本。事务失败不能清空输入。

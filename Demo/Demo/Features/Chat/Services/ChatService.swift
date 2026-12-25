@@ -566,9 +566,9 @@ actor ChatService {
         try await repository.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
     }
 
-    func delete(in conversation: String, localID: Int?) async throws {
+    func delete(in conversation: String, localID: Int?, expectedDeletionRevision: Int64? = nil) async throws {
         try requireSession()
-        try await repository.delete(in: conversation, localID: localID)
+        try await repository.delete(in: conversation, localID: localID, expectedDeletionRevision: expectedDeletionRevision)
     }
 
     func markRead(_ conversation: String, through latest: Int) async throws {
@@ -586,12 +586,13 @@ actor ChatService {
     /// 目录已在退出前接收的编辑可以在停服后落库。已读补报仍由 scheduleReads 检查登录状态。
     func commitQueuedSettings(_ change: QueuedChatSettings) async throws {
         try await persistSettings(change.conversation, preferences: change.preferences,
-                                  manualUnread: change.unread.map { $0 > 0 })
+                                  manualUnread: change.unread.map { $0 > 0 }, expectedDeletionRevision: change.deletionRevision)
     }
 
-    private func persistSettings(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?) async throws {
+    private func persistSettings(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?,
+                                 expectedDeletionRevision: Int64? = nil) async throws {
         try await repository.update(id, preferences: preferences, manualUnread: manualUnread,
-                                    report: provider is any IMReceiptTransport)
+                                    report: provider is any IMReceiptTransport, expectedDeletionRevision: expectedDeletionRevision)
         if manualUnread == false { scheduleReads() }
     }
 

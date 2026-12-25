@@ -177,8 +177,9 @@ final class ChatTimelineBinding {
         try await service.retry(localID, in: conversation)
     }
 
-    func delete(_ localID: Int?) async throws {
-        try await environment.service.value.delete(in: conversation, localID: localID)
+    func delete(_ localID: Int?, expectedDeletionRevision: Int64? = nil) async throws {
+        try await environment.service.value.delete(in: conversation, localID: localID,
+                                                   expectedDeletionRevision: expectedDeletionRevision)
     }
 
     func markRead(_ latest: Int) async throws {

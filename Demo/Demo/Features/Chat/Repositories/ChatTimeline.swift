@@ -24,6 +24,8 @@ struct ChatTimeline: Equatable, Sendable {
 
 struct ChatInboxRow: Equatable, Sendable {
     let conversation: String
+    let deletionRevision: Int64
+    let invalidWallpaper: Bool
     let last: Message?
     let unread: Int
     let manualUnread: Bool
@@ -39,7 +41,7 @@ extension ChatMessageRepository {
         EXISTS(SELECT 1 FROM message_receipt r WHERE r.message_id=m.message_id AND r.receipt_type=2) AS peer_read
         """
 
-    private func message(_ row: Row, in db: Database) throws -> Message {
+    private func message(_ row: Row, in db: Database, summaryTime: Int64? = nil) throws -> Message {
         let outgoing = row["direction"] as Int == 1
         let state: MessageDeliveryState?
         if !outgoing { state = nil }
@@ -78,8 +80,10 @@ extension ChatMessageRepository {
         } else if (2...5).contains(row["msg_type"] as Int) {
             body = .localized(key: "imessage.preview.unavailable")
         } else { throw IMFailure.unsupported }
+        // 目录沿用摘要事务确定的时间，防止发送端时钟偏差打乱排序。详情仍显示原消息时间。
+        let time: Int64 = summaryTime ?? row["local_time"]
         return Message(id: row["local_id"], direction: outgoing ? .outgoing : .incoming,
-                       content: body, sentAt: Date(timeIntervalSince1970: Double(row["local_time"] as Int64) / 1000),
+                       content: body, sentAt: Date(timeIntervalSince1970: Double(time) / 1000),
                        deliveryState: state)
     }
 
@@ -172,7 +176,8 @@ extension ChatMessageRepository {
             filter = ""
         }
         let cursor = try Row.fetchCursor(db, sql: """
-            SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,
+            SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,c.last_message_time,
+                   CASE WHEN json_valid(c.extra_json) THEN CAST(json_extract(c.extra_json,'$.deletionRevision') AS INTEGER) END AS deletion_revision,
                    coalesce(s.manual_unread,0) AS manual,s.cleared_at,cs.alias,b.color_value,d.content_json,\(Self.fields)
             FROM conversation c
             LEFT JOIN conversation_local_state s ON c.conversation_id=s.conversation_id
@@ -190,7 +195,8 @@ extension ChatMessageRepository {
         while let row = try cursor.next() {
             let id: String = row["conversation_id"]
             let background: String? = row["color_value"]
-            let wallpaper = try background.map { try JSONDecoder().decode(ChatWallpaper.self, from: Data($0.utf8)) }
+            // 单条背景损坏时保留原始记录和提示，不能让其他会话的观察随解码错误一起终止。
+            let wallpaper = background.flatMap { try? JSONDecoder().decode(ChatWallpaper.self, from: Data($0.utf8)) }
             // 列表只需要摘要。单条草稿损坏时保留原记录，进入详情仍由草稿仓储严格恢复并报告错误。
             let draftJSON: String? = row["content_json"]
             let draft = draftJSON.flatMap { try? ChatDraftRepository.decode($0, for: id) }
@@ -198,7 +204,8 @@ extension ChatMessageRepository {
                                               pinned: row["is_pinned"], wallpaper: wallpaper ?? .system,
                                               historyCleared: (row["cleared_at"] as Int64?) != nil)
             items.append(ChatInboxRow(conversation: id,
-                         last: (row["local_id"] as Int64?) == nil ? nil : try message(row, in: db),
+                         deletionRevision: row["deletion_revision"] ?? 0, invalidWallpaper: background != nil && wallpaper == nil,
+                         last: (row["local_id"] as Int64?) == nil ? nil : try message(row, in: db, summaryTime: row["last_message_time"]),
                          unread: row["unread_count"], manualUnread: row["manual"],
                          preferences: preferences, draft: draft))
         }

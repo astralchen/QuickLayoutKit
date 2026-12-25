@@ -34,9 +34,21 @@ extension ChatMessageRepository {
         }
     }
 
+    /// 只在整会话删除时推进版本。清空历史也会改变 generation，不能用它拒绝仍有效的设置。
+    static func checkDeletionRevision(_ expected: Int64?, in conversation: String, db: Database) throws {
+        guard let expected else { return }
+        let current = try Int64.fetchOne(db, sql: """
+            SELECT coalesce(json_extract(extra_json,'$.deletionRevision'),0)
+            FROM conversation WHERE conversation_id=?
+            """, arguments: [conversation])
+        guard current == expected else { throw IMFailure.identityConflict }
+    }
+
     /// 删除消息时保留去重身份，清理正文及任务。清空会话不会清除正在编辑的草稿。
-    func delete(in conversation: String, localID: Int? = nil, removeConversation: Bool = false) async throws {
+    func delete(in conversation: String, localID: Int? = nil, removeConversation: Bool = false,
+                expectedDeletionRevision: Int64? = nil) async throws {
         try await writeReclaimingWallpaper(for: removeConversation ? conversation : nil) { db in
+            try Self.checkDeletionRevision(expectedDeletionRevision, in: conversation, db: db)
             let filter = localID == nil ? "" : " AND local_id=?"
             var args: StatementArguments = [conversation]
             if let localID { args += [localID] }
@@ -67,8 +79,12 @@ extension ChatMessageRepository {
                 try db.execute(sql: "DELETE FROM draft WHERE conversation_id=?", arguments: [conversation])
                 try db.execute(sql: "DELETE FROM conversation_setting WHERE conversation_id=?", arguments: [conversation])
                 try db.execute(sql: "DELETE FROM chat_background WHERE conversation_id=?", arguments: [conversation])
-                try db.execute(sql: "UPDATE conversation SET is_hidden=1,is_pinned=0,is_muted=0 WHERE conversation_id=?",
-                               arguments: [conversation])
+                try db.execute(sql: """
+                    UPDATE conversation SET is_hidden=1,is_pinned=0,is_muted=0,
+                        extra_json=json_set(coalesce(extra_json,'{}'),'$.deletionRevision',
+                                            coalesce(json_extract(extra_json,'$.deletionRevision'),0)+1)
+                    WHERE conversation_id=?
+                    """, arguments: [conversation])
             }
         }
     }
