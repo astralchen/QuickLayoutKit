@@ -4,6 +4,41 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P5-D 草稿与附件可靠性
+
+2026-12-25，在 `codex/chat-reliability` 的 P5-C 提交 `e093a91` 上继续。沿用 v5 账号库和 `MockIMProvider`。未修改依赖、工程配置、包结构、相册权限、输入栏布局或消息交互入口，未合入 `main`。
+
+### D1 至 D5 审查
+
+| 阶段 | 审查结果 |
+|---|---|
+| D1 保存与恢复 | [草稿协调器](../Demo/Demo/Features/Chat/Support/ChatDraftCoordinator.swift)保留 300 毫秒防抖、附件就绪时立即提交、离页刷新及恢复期间暂停保存。发现 D-R1，编辑后再次提交相同内容时，旧操作的失败可能让页面误报新提交失败。 |
+| D2 多窗口 | [数据库草稿存储](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift)由各编辑页独立排队，按读取时的修订号保存，发送在同一事务内核对并消费草稿。复核并发修改、冲突提示、按版本确认替换、断开窗口后等待写入及退出顺序。 |
+| D3 导入与发送 | 检查文档、链接、语音、照片、视频和 Live Photo 的就绪状态、文件租约与提交顺序。检查[照片导入](../Demo/Demo/Features/Chat/Controllers/PhotoPickerController+Import.swift)取消和迟到回调。媒体组按就绪项登记文件，保留整组就绪才能发送的规则。 |
+| D4 引用与回收 | [草稿恢复](../Demo/Demo/Features/Chat/Support/ChatDraftFiles.swift)会复用同一资源的页面副本。发现 D-R2，取消一个附件可能删除其他条目使用的副本。发现 D-R3，启动回收只查草稿关联行时可能漏掉快照中的原件。 |
+| D5 中断与重试 | 核对暂存、同卷移动、消息与草稿事务、失败后回滚、缺失原件和配对视频的部分恢复。复用混合附件写入失败、重启恢复和发送重试测试，未增加后台轮询或运行中全目录清理。 |
+
+### D6 复现、修复与验收
+
+| 编号 | 修复前复现 | 修复与保护范围 |
+|---|---|---|
+| D-R1 [旧失败与同内容新提交](../Demo/DemoTests/ChatDraftTests.swift) | 连续提交「甲、乙、甲」，用隔离库触发器只拒绝第一笔。旧失败触发提示并清除第三笔的去重基线，离页刷新又写入一次。 | 仅实际入队时递增提交序号，失败处理同时核对提交序号与快照。保留两次成功写入。另一编辑实例随后修改同一草稿时，真正的版本冲突仍需确认。 |
+| D-R2 [共享页面文件](../Demo/Demo/Features/Chat/Support/AttachmentStore.swift) | 两份文档恢复后共用一份页面副本，移除其一会误删副本。租约等待期间另一附件取得引用，原删除请求也会在释放时误删。 | 立即删除及最后一个租约释放时检查草稿和已提交附件。[照片选择器](../Demo/Demo/Features/Chat/Controllers/PhotoPickerController.swift)先登记保留项再取消导入。检查剩余文档能再次保存和入队，媒体组保留共享原图和配对视频，独有缩略图及最后一份引用释放后可回收。 |
+| D-R3 [草稿关联缺失](../Demo/DemoTests/ChatStoredDraftTests.swift) | 在隔离库移除语音草稿的关联行，快照仍有效。运行启动清理后，原件被删除，恢复报告附件缺失。 | [启动回收](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift)同时检查草稿快照与关联表。快照无效或资源名不合法时推迟该轮媒体回收。清单可读时回收孤立文件，清空草稿后可释放旧原件。该用例模拟缺失，不代表正常事务会产生缺失。 |
+
+**验收结果**　iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行运行。通过 `xcresulttool` 核对两份结果包，按方法计数，参数化方法只计一次。
+
+| 批次 | 通过 | 范围 |
+|---|---|---|
+| 修复前复现 | 0/3 | D-R1 旧失败、D-R2 立即及延迟删除、D-R3 关联缺失。 |
+| 修复后草稿与重开 | 10/10 | ChatDraftTests 8 项、ChatStoredDraftTests 2 项。包含三项复测，并补充真实修订冲突、媒体组共享引用和损坏清单保护。检查防抖、文件租约、富文本和附件往返、部分恢复及重开后的旧版本拒绝。 |
+| 同次运行的发送与中断 | 4/4 | ChatDocumentTests 1 项、ChatMediaRecoveryTests 2 项、ChatRecoveryTests 1 项。检查缺失文件后重试、部分复制、模拟磁盘空间不足、移动失败、事务拒绝、重启回收及录音草稿替换中断。 |
+| 同次运行的媒体与窗口 | 4/4 | ChatMediaTests 2 项、ConversationDirectoryTests 2 项。检查取消末项、整组提交、清空时的租约与草稿保护、断开窗口后退出账号。 |
+
+修复后合计 **18/18**，0 失败、0 跳过，结果包无运行时警告。原始日志中有一条 `cloudthumbnails.client` 报告测试文件不存在，对应文档发送失败用例主动删除的临时文件。恢复文件后重试通过。差异格式和文档链接检查通过。
+
+**边界**　多窗口冲突使用同一账号的两个独立编辑存储实例验证，未在 iPad 上并排操作两个系统窗口。中断与磁盘故障使用隔离样本和故障注入。未访问系统相册、录音或执行全量 UI、真机、Release 性能及外部 IM 联调。无法确认文件归属时可能暂时增加磁盘占用，未自动修复受损草稿或关联行。见[数据库指南](ChatDatabaseGuide.md#草稿提交和共享附件)。
+
 ## P5-C 消息接收与已读一致性
 
 2026-12-25，在 `codex/chat-reliability` 的 P5-B 提交 `264d745` 上继续。沿用 v5 账号库和 `MockIMProvider`。未调整界面、交互入口、传输协议、依赖或包结构，未合入 `main`。

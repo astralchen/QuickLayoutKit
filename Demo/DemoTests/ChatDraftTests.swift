@@ -11,6 +11,115 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatDraftTests {
+    /// 连续提交甲、乙、甲。第一笔失败返回时，不能把同内容的第三笔误认为第一笔。
+    @Test func supersededFailureDoesNotInvalidateRepeatedContent() async throws {
+        guard #available(iOS 26, *) else { return }
+        let f = try Fixture()
+        defer { await f.clean() }
+        let db = try await f.store.environment.service.value.repository.database
+        try await db.pool.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER reject_first BEFORE INSERT ON draft
+                WHEN NEW.text='甲' AND NEW.revision=1
+                BEGIN SELECT RAISE(ABORT,'首笔写入失败'); END
+                """)
+        }
+        let coordinator = ChatDraftCoordinator(conversationID: "chat", store: f.store)
+        var failures = 0
+        coordinator.failed = { failures += 1 }
+        for text in ["甲", "乙", "甲"] {
+            coordinator.changed(.init(conversationID: "chat", segments: [.text(text)]), immediately: true)
+        }
+        await coordinator.operation?.value
+        await coordinator.flush()?.value
+        let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
+        #expect(failures == 0)
+        #expect(stored.revision == 2)
+        #expect(stored.segments == [.text("甲")])
+
+        // 另一窗口在同一修订上继续编辑。当前提交的真实冲突仍应提示，并允许按版本确认替换。
+        let other = DatabaseDraftStore(environment: f.store.environment)
+        _ = try await other.load(conversationID: "chat", into: f.output()).value
+        try await other.save(.init(conversationID: "chat", segments: [.text("另一个窗口")])).value
+        let mine = ChatDraftSnapshot(conversationID: "chat", segments: [.text("继续编辑")])
+        coordinator.changed(mine, immediately: true)
+        await coordinator.operation?.value
+        #expect(failures == 1)
+        let conflict = try #require(f.store.conflictingRevision)
+        #expect(conflict == 3)
+        let current = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
+        #expect(current.segments == [.text("另一个窗口")])
+        try #require(f.store.confirmReplacement(of: conflict))
+        coordinator.retry(mine)
+        await coordinator.operation?.value
+        let saved = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
+        #expect(saved.segments == mine.segments)
+        #expect(saved.revision == 4)
+        #expect(failures == 1)
+    }
+
+    /// 媒体组中两个条目共用原图和配对视频。移除首项只释放它独有的缩略图。
+    @Test func removingOneMediaItemPreservesSharedFiles() throws {
+        guard #available(iOS 26, *) else { return }
+        let page = PageAttachmentStore()
+        defer { page.removeAll() }
+        let picker = PhotoPickerController(attachmentStore: page)
+        let image = page.makeFileURL(prefix: "shared", pathExtension: "jpg")
+        let video = page.makeFileURL(prefix: "shared", pathExtension: "mov")
+        let items = ["first", "second"].map { name in
+            MediaItem(assetIdentifier: name, originalFileURL: image,
+                      thumbnailFileURL: page.makeFileURL(prefix: name, pathExtension: "jpg"),
+                      pixelSize: CGSize(width: 60, height: 60), kind: .image, livePhotoVideoURL: video)
+        }
+        let group = MediaGroupAttachment(items: items)
+        for url in Set(group.localFileURLs) { try Data([1, 2, 3]).write(to: url) }
+        picker.restoreDraft(group)
+        picker.removeItem(id: items[0].id)
+        #expect(!FileManager.default.fileExists(atPath: items[0].thumbnailFileURL.path))
+        let remaining = try #require(picker.draftAttachment)
+        #expect(remaining.items.map(\.id) == [items[1].id])
+        #expect(remaining.localFileURLs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+        picker.discardDraft()
+        #expect(group.localFileURLs.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    /// 两份文档共用同一份恢复副本，移除其中一份后仍须能保存和发送另一份。
+    @Test(arguments: [false, true]) func sharedRestoredFileSurvivesDiscard(leased: Bool) async throws {
+        guard #available(iOS 26, *) else { return }
+        let f = try Fixture()
+        defer { await f.clean() }
+        let source = try f.file("shared.pdf")
+        let documents = ["甲", "乙"].map {
+            Attachment.file(.init(id: UUID(), fileURL: source, displayName: $0, typeIdentifier: "com.adobe.pdf", byteCount: 3))
+        }
+        let value = ChatDraftSnapshot(conversationID: "chat", segments: documents.map { .attachment($0.id) }, documents: documents)
+        try await f.store.save(value).value
+        let page = PageAttachmentStore(parentDirectory: f.root)
+        defer { page.removeAll() }
+        let result = try await f.store.load(conversationID: "chat", into: page.directoryURL).value
+        let restored = try #require(result.snapshot?.documents)
+        try #require(restored.count == 2)
+        let copy = try #require(restored[0].localFileURLs.first)
+        #expect(restored[1].localFileURLs == [copy])
+        page.registerDraft(restored[0])
+        let release = leased ? page.acquireFileLease() : nil
+        if !leased { page.registerDraft(restored[1]) }
+        page.discardDraft(id: restored[0].id)
+        if leased { page.registerDraft(restored[1]) }
+        release?()
+        try #require(FileManager.default.fileExists(atPath: copy.path))
+        try await f.store.save(.init(conversationID: "chat", segments: [.attachment(restored[1].id)], documents: [restored[1]])).value
+        let service = try await f.store.environment.service.value
+        try await f.store.submit(in: "chat") { revision in
+            try await service.submit([.attachment(restored[1])], to: "chat", draftRevision: revision, lastClientID: "remaining")
+        }.value
+        page.discardDraft(id: restored[1].id)
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+        let message = try #require(try await service.repository.page("chat").messages.first)
+        guard case .attachment(.file(let file)) = message.content else { Issue.record("未找到已入队的文档"); return }
+        #expect(try Data(contentsOf: file.fileURL) == Data([1, 2, 3]))
+    }
+
     /// 验证全部附件类型及多语言富文本往返一致，快照只记录相对路径且不依赖原页面文件。
     @Test func allAttachmentKindsAndRichTextRoundTripWithoutAbsolutePaths() async throws {
         guard #available(iOS 26, *) else { return }

@@ -4,6 +4,49 @@ import Testing
 @testable import Demo
 
 struct ChatStoredDraftTests {
+    /// 模拟草稿关联行丢失。只要快照还引用原件，启动清理就不能把它当作孤立文件。
+    @Test func sweepProtectsDraftManifestWithoutResourceRow() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let drafts = ChatDraftRepository(database: db)
+        let storage = ChatMediaStorage(database: db)
+        let source = root.appendingPathComponent("voice.m4a")
+        try Data([1, 2, 3]).write(to: source)
+        let value = ChatDraftSnapshot(conversationID: "a", audio: .init(fileURL: source, duration: 1, waveform: []))
+        let saved = try await drafts.persist(value, expected: 0, reusing: [:])
+        let token = try #require(saved.files[source])
+        let original = try storage.resolve(token)
+        try await db.pool.write { db in
+            try db.execute(sql: "DELETE FROM draft_attachment WHERE conversation_id='a'")
+        }
+        let orphan = storage.root.appendingPathComponent(UUID().uuidString + ".m4a")
+        try Data([4]).write(to: orphan)
+        // 清单也损坏时引用范围不明。保留本轮候选，恢复清单后才允许区分原件与孤立文件。
+        let json = try await db.pool.write { db in
+            let json = try #require(try String.fetchOne(db, sql: "SELECT content_json FROM draft WHERE conversation_id='a'"))
+            try db.execute(sql: "UPDATE draft SET content_json='{' WHERE conversation_id='a'")
+            return json
+        }
+        try await storage.sweepBeforeOpening(db)
+        #expect(FileManager.default.fileExists(atPath: orphan.path))
+        #expect(FileManager.default.fileExists(atPath: original.path))
+        try await db.pool.write { db in
+            try db.execute(sql: "UPDATE draft SET content_json=? WHERE conversation_id='a'", arguments: [json])
+        }
+        try await storage.sweepBeforeOpening(db)
+        #expect(!FileManager.default.fileExists(atPath: orphan.path))
+        let (result, revision) = try await drafts.load("a", into: root)
+        #expect(!result.hasMissingAttachments)
+        let audio = try #require(result.snapshot?.audio)
+        #expect(try Data(contentsOf: audio.fileURL) == Data([1, 2, 3]))
+        _ = try await drafts.save(.init(conversationID: "a"), expected: revision)
+        try await storage.sweepBeforeOpening(db)
+        #expect(!FileManager.default.fileExists(atPath: original.path))
+        try await db.verifyRecoveryIntegrity()
+    }
+
     /// 两个窗口同时编辑同一会话，过期的窗口不能覆盖新内容或在发送后复活旧草稿。
     @Test func revisionProtectsEditsAcrossSendAndRestart() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

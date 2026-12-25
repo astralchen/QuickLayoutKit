@@ -71,6 +71,16 @@ extension ChatMediaStorage {
                 guard let attachment = Self.storedAttachment(json) else { return nil }
                 keep.formUnion(attachment.localFileURLs.map(\.lastPathComponent))
             }
+            // 恢复草稿以快照为准。关联行缺失时仍须保留原件，无法核实引用时推迟本轮回收。
+            let drafts = try Row.fetchCursor(db, sql: "SELECT conversation_id,content_json FROM draft")
+            while let row = try drafts.next() {
+                guard let json: String = row["content_json"],
+                      let snapshot = try? ChatDraftRepository.decode(json, for: row["conversation_id"]) else { return nil }
+                for token in snapshot.localFileURLs {
+                    guard (try? Self.validate(token)) != nil else { return nil }
+                    keep.insert(token.lastPathComponent)
+                }
+            }
             // 图片、语音、视频、文档可仅通过关联表引用资源。资源 ID 不一定是文件名，缩略图也可能共享。
             let resources = try Row.fetchCursor(db, sql: """
                 WITH refs AS (
