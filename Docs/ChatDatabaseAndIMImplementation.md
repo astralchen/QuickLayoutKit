@@ -2,7 +2,7 @@
 
 P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前状态（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。保留原开发分支。P4 从该提交新建 `codex/chat-maintenance`，已完成至 L3，继续使用模拟后台，暂不拆包，维护分支未合入 `main`。下方各阶段的合并状态均按当时记录保留。
+**当前状态（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。保留原开发分支。P4 从该提交新建 `codex/chat-maintenance`，已完成至 L6。[PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 已进入正式审查，L-R1 待修正。继续使用模拟后台，暂不拆包，维护分支未合入 `main`。下方各阶段的合并状态均按当时记录保留。
 
 ## P4-L 维护版本与 PR 审查
 
@@ -13,6 +13,9 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | L1 版本 | `a374ff4` 包含远端 `main` 的 `316df36`。整理前维护侧独有 11 次提交、40 个文件，10 个依赖与锁定版本一致。 |
 | L2 复核 | 复查账号和设置队列、缩略图清理、预览焦点、键盘与 Sheet、长文缓存和测试条件。 |
 | L3 验收 | iPhone 14 模拟器既有定向回归 5/5。临时跨窗口专项 0/1，确认删除后重建会话可带回旧备注与置顶。L-R1 建议合并前修正。 |
+| L4 推送 | 发布 `codex/chat-maintenance` 并设置同名远端跟踪，首推版本 `252d750`。 |
+| L5 PR | 创建正式 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3)，目标为 `main`，附验收、实施记录及复现步骤。 |
+| L6 审查 | [正式审查结论](ChatMaintenanceAcceptance.md#l6-正式审查结论)为暂缓合并。修正 L-R1 后复核删除重建、正常关库及跨窗口设置。 |
 
 ## P4-K 主分支同步与集成验收
 

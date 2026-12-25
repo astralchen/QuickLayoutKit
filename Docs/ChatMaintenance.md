@@ -10,6 +10,8 @@
 
 **待修正 L-R1**　同账号两个窗口交叉执行编辑与删除时，排队的设置可能越过另一个窗口的删除事务。重登后会话已隐藏，发新消息后旧备注及置顶重现。复现条件、临时测试及建议见[风险清单](ChatMaintenanceAcceptance.md#l3-验收证据与剩余风险)。本轮其他 5 项补测通过。
 
+维护分支已推送并创建正式 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3)。本轮未变更产品和测试源码。[正式审查](ChatMaintenanceAcceptance.md#l6-正式审查结论)建议先解决 L-R1，继续保留模拟后台。
+
 ## P4-K 主分支同步与集成验收
 
 2026-12-25，`codex/chat-maintenance` 从 `849be69` 合入主分支 `316df36`，合并提交 `5a22427`。J-R1 已完成本次竖屏集成验证。详见[键盘与 Sheet 实测](ChatMaintenanceAcceptance.md#k3-键盘sheet输入栏与预览)和[剩余风险](ChatMaintenanceAcceptance.md#k5-分批验收与剩余风险)。
