@@ -661,9 +661,8 @@ actor ChatService {
                 try await accept(item)
                 return
             case .unresolved(let state):
-                if let state, !current.conflict || state == .conflict {
-                    try await repository.recordLookup(state, for: current)
-                }
+                // 查询期间推送可能已经确认消息，其他窗口也可能已删除它。旧查询不能再提示失败或触发重发。
+                guard try await repository.recordLookup(state, for: current) else { return }
                 guard !current.conflict, state != .conflict else { throw IMFailure.identityConflict }
                 guard safe, state != .failed else { throw IMFailure.unknownResult }
             }
@@ -754,10 +753,10 @@ actor ChatService {
     }
 
     /// 旧连接明确未提交时先归还任务。若新连接已经完成补拉并在等本轮发送，继续按原顺序领取。
-    /// 同一代次的再次离线必须退出，结果未知的发送不进入此路径。
+    /// 同一代次只在任务确实归队时暂停。已确认或删除的旧任务不能截断在线队列。
     private func requeueOffline(_ attempt: ChatMessageRepository.SendAttempt, since generation: UInt64) async throws -> Bool {
-        try await repository.finishSend(attempt, as: .requeue, issue: .offline)
-        return shutdown == nil && connection == .online && recoveryGeneration != generation
+        let requeued = try await repository.finishSend(attempt, as: .requeue, issue: .offline)
+        return shutdown == nil && connection == .online && (!requeued || recoveryGeneration != generation)
     }
 
     private func sendPending() async throws {

@@ -22,6 +22,40 @@ struct ChatReconnectTests {
         throw URLError(.timedOut)
     }
 
+    /// 首条发送等待期间已被删除或由推送确认。迟到的离线错误不应截断同批后续发送。
+    @Test(arguments: [false, true]) func obsoleteOfflineResultKeepsNextSend(deleted: Bool) async throws {
+        try await withDatabase { db in
+            let gate = InterruptedSendProvider(stillOffline: false)
+            let service = ChatService(database: db, provider: gate)
+            try await service.start()
+            let repo = service.repository
+            try await repo.enqueue([.text("首条"), .text("后续")], to: "a", lastClientID: "next")
+            let sending = Task { try await service.drain() }
+            try await waitUntil { await gate.blocked }
+            defer { await gate.resume() }
+            let request = try #require(await gate.requests.first)
+            let first = try #require(try await repo.page("a").messages.first)
+            if deleted {
+                try await repo.delete(in: "a", localID: first.id)
+            } else {
+                try await repo.receipt(conversation: "a", clientID: request.clientID, read: true)
+                #expect(try await repo.page("a").messages.first?.deliveryState == .sending)
+                try await repo.merge([.init(request: request, serverID: "first", sequence: nil, time: request.time)])
+            }
+            try await repo.receipt(conversation: "a", clientID: request.clientID, read: false)
+            await gate.resume()
+            try await sending.value
+            #expect(await gate.clients == [request.clientID, "next"])
+            let messages = try await repo.page("a").messages
+            #expect(messages.count == (deleted ? 1 : 2))
+            if !deleted { #expect(messages.first?.deliveryState == .read) }
+            #expect(messages.last?.deliveryState == nil)
+            let pending = try await db.pool.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM pending_job WHERE job_type=1") }
+            #expect(pending == 0)
+            await service.stop()
+        }
+    }
+
     // 重连已经完成补拉，但上次网络请求此时才返回离线。
     @Test(arguments: [false, true]) func reconnectDuringSend(stillOffline: Bool) async throws {
         try await withDatabase { db async throws in
@@ -49,7 +83,8 @@ private actor InterruptedSendProvider: IMProvider {
     nonisolated let events = AsyncStream<IMEvent> { _ in }
     private var saved: CheckedContinuation<Void, Never>?
     private let stillOffline: Bool
-    private(set) var clients: [String] = []
+    private(set) var requests: [IMSendRequest] = []
+    var clients: [String] { requests.map(\.clientID) }
 
     init(stillOffline: Bool) { self.stillOffline = stillOffline }
     var blocked: Bool { saved != nil }
@@ -61,8 +96,8 @@ private actor InterruptedSendProvider: IMProvider {
         return .init(messages: [], cursor: cursor)
     }
     func send(_ request: IMSendRequest) async throws -> IMEnvelope {
-        clients.append(request.clientID)
-        if clients.count == 1 {
+        requests.append(request)
+        if requests.count == 1 {
             await withCheckedContinuation { saved = $0 }
             throw IMFailure.offline
         }

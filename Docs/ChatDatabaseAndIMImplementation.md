@@ -4,6 +4,39 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P5-B 消息发送与迟到事件
+
+2026-12-25，在 `codex/chat-reliability` 的 P5-A 提交 `bbac879` 上继续。沿用 v5 账号库、`MockIMProvider` 和 Demo 目标。保留现有输入、发送、消息菜单和回执展示逻辑。未改动工程配置、依赖或包结构，未合入 `main`。
+
+### B1 至 B5 审查与修复
+
+| 阶段 | 审查结果与处理 |
+|---|---|
+| B1 发送与状态 | [入队](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift)在同一事务保存消息和任务。[发件仓库](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift)按本地顺序领取，使用尝试令牌区分在途回调。确认后删除任务，明确拒绝进入失败，结果未知保留令牌等待核对。现在任务状态变更后还要求消息同步变更，否则事务回滚。 |
+| B2 连发与回执 | [时间线](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)在确认前优先展示发送中或失败。先到的已读回执在确认后可见，迟到的送达回执不会降级。发现 B-R1，首条任务结束后返回的离线错误会阻断同批下一条。 |
+| B3 失败重试 | 保留同一消息重叠点击去重、补拉优先、身份冲突保护和幂等限制。发现 B-R2，旧查询结果仍会作为本次重试失败抛出。现在按原令牌核对查询结果是否有效，再决定是否提示或重发。 |
+| B4 断线恢复 | [聊天服务](../Demo/Demo/Features/Chat/Services/ChatService.swift)根据 B-R1 的任务归队结果决定是否继续。任务确实归队且未完成新一轮补拉时停止，防止循环重试。已失效的回调在服务仍在线时让队列继续。注销、离线及未知结果仍按原规则处理。 |
+| B5 删除后的事件 | [删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift)清理正文和任务，保留去重身份。复核单条删除、清空及移除会话后的确认、自动回复、回执和重放。B-R1、B-R2 均验证删除分支，不恢复旧消息或任务。 |
+
+### B6 复现与定向验收
+
+使用 iPhone 14 模拟器、iOS 26.5、Debug、锁定依赖及隔离账号。测试适配器暂停首条发送或单条查询，待确认或删除事务提交后再放行，固定回调顺序。默认后台没有注入故障。用例验证指定时序下的行为，不能据此推断出现频率。
+
+| 编号 | 修复前 | 修复后检查 |
+|---|---|---|
+| B-R1 [obsoleteOfflineResultKeepsNextSend](../Demo/DemoTests/ChatReconnectTests.swift) | 首条已确认或删除，迟到的离线错误使第二条仍在发送中，队列剩一条。 | 同轮按顺序提交两条请求，队列归零。确认分支保留已读，删除分支仅显示第二条。 |
+| B-R2 [retryIgnoresObsoleteLookup](../Demo/DemoTests/ChatProviderContractTests.swift) | 重试查询期间补拉已确认消息或消息已删除，查询超时后两组均抛出 `unknownResult`。 | 详情重试正常返回，原请求仅提交一次，确认分支保留原行号，删除分支无可见消息。 |
+
+**验收结果**　用 `xcresulttool` 核对两份结果包，按测试方法计数，参数化方法只计一次。
+
+| 批次 | 通过 | 覆盖 |
+|---|---|---|
+| 修复前复现 | 0/2 | B-R1、B-R2 在确认、删除两种时序下分别复现。 |
+| 修复后发件与重试 | 9/9 | ChatProviderContractTests 8 项和 ChatServiceTests 1 项。包括 B-R2、七种提交错误、查询失败后重开、幂等限制、并发重试、旧令牌、回执顺序和五种附件中断。窗口用例核对未知、冲突、拒绝三种重试提示，保留下一条草稿。 |
+| 同次运行的重连与删除 | 6/6 | ChatReconnectTests 4 项和 ChatRecoveryTests 2 项。包括 B-R1、持续离线、恢复重叠、模拟后台连发、清空和删除后的迟到确认、回执及自动回复。 |
+
+修复后合计 **15/15**，0 失败、0 跳过、0 运行时警告。主机高负载期间测试应用启动较慢，原批次正常完成，未追加重跑。未执行全量 UI、真机、Release 性能或外部 IM 联调。查询超时仍可在服务内部留下诊断信息，过期结果不再触发本次重试的错误提示。接入方的发送与重连规则见[接入指南](ChatIMIntegrationGuide.md#p3-b-发送与恢复规则)。
+
 ## P5-A 数据可靠性与异常恢复
 
 2026-12-25，从最新 `origin/main` 的 [4f5754c](https://github.com/astralchen/QuickLayoutKit/commit/4f5754cbedfd20f92eb88927e1823684b89b3822) 创建 `codex/chat-reliability`。沿用 v5 账号库、`MockIMProvider` 和 Demo 目标，未调整依赖、包结构及默认场景。未合入主分支。
