@@ -1,6 +1,27 @@
 # 聊天可靠性剩余风险清单
 
-2026-12-25 · `codex/chat-reliability` · [可靠性验收报告](ChatReliabilityAcceptance.md) · [实施记录](ChatDatabaseAndIMImplementation.md#p5-i-可靠性版本送审与多窗口阅读复核)
+2026-12-25 · `codex/chat-reliability` · [可靠性验收报告](ChatReliabilityAcceptance.md) · [实施记录](ChatDatabaseAndIMImplementation.md#p5-j-最终合并决策)
+
+## P5-J 合并风险复核
+
+2026-12-25 · [决策记录](ChatReliabilityAcceptance.md#p5-j-最终合并决策) · [PR #4 行内讨论](https://github.com/astralchen/QuickLayoutKit/pull/4#discussion_r5053888380)
+
+**H-01 单批来信已修复并复验，[原讨论已回复并解决](https://github.com/astralchen/QuickLayoutKit/pull/4#discussion_r5053949851)。J-01 仍待处理。** G-01 至 G-06 的触发条件与处理建议保留。下列情况细化了 I 阶段提到的再次来信风险，影响范围限于注入阅读锚点的多场景路径。
+
+### J-01 两次读取之间再次来信
+
+[时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)先异步查询上界，再建立[分页观察](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)。两次读取可能看到不同的已提交数据。首次返回的上界为空时，自动保留锚点的首个快照直接作为收信发布，未再次确认原消息是否存在于该页。
+
+在内存 SQLite 中使用候选代码的上界查询和相同的降序分页条件，按连续序号构造首行锚点。第二批在查完上界、读取新页之前提交。以下为查询返回的消息序号范围，未模拟 UIKit 或实际线程调度。
+
+| 到达顺序 | 原 38 条，扩到 58 条 | 原 58 条，扩到 78 条 |
+|---|---|---|
+| 单批 20 条 | 1–58 | 1–78 |
+| 单批 21 条 | 1–58 | 1–78 |
+| 先 20 条，再 1 条 | **2–59** | **2–79** |
+| 先 21 条，再 1 条 | 1–58 | 1–78 |
+
+**处理建议**　默认单场景未注入阅读锚点，不阻断此次默认配置。启用多场景前，用受控的两次提交复现。可让定位和取页共用同一读快照，或在发布前核对锚点，仍存在且已离开当前页时重新定位。需验证删除锚点时不会反复重试或恢复旧内容，保留 238 条上限、提醒和返回最新交互。此项尚未在双窗口界面复现。
 
 ## P5-I 复核结论
 

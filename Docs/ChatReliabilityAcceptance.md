@@ -1,6 +1,60 @@
 # 聊天可靠性验收报告
 
-2026-12-25 · P5-A 至 P5-I · `codex/chat-reliability` · [实施记录](ChatDatabaseAndIMImplementation.md#p5-i-可靠性版本送审与多窗口阅读复核) · [剩余风险](ChatReliabilityRisks.md)
+2026-12-25 · P5-A 至 P5-J · `codex/chat-reliability` · [实施记录](ChatDatabaseAndIMImplementation.md#p5-j-最终合并决策) · [剩余风险](ChatReliabilityRisks.md)
+
+## P5-J 最终合并决策
+
+**建议接受 [PR #4](https://github.com/astralchen/QuickLayoutKit/pull/4) 的默认单场景、模拟后台版本，获授权后采用 Squash and merge。** H-01 的单批来信问题已修复，原 P2 讨论已解决。启用多场景前仍需处理并复验 [J-01](ChatReliabilityRisks.md#j-01-两次读取之间再次来信)。本轮未合并。
+
+### J1 远端版本与差异
+
+2026-12-25 北京时间核对。J1 和 J2 以决策文档推送前的远端候选 `38b13f4` 为准。后续讨论和提交范围见 J4、J5。
+
+| 核对项 | 核对结果 |
+|---|---|
+| 主线 | 本地及远端 `main`、PR 基线与共同祖先均为 [4f5754c](https://github.com/astralchen/QuickLayoutKit/commit/4f5754cbedfd20f92eb88927e1823684b89b3822)。 |
+| 候选 | 本地及远端 `codex/chat-reliability`、PR 头提交均为 [38b13f4](https://github.com/astralchen/QuickLayoutKit/commit/38b13f42950001e8c1896bd6098ad08764650fcc)。领先 10 个提交、落后 0 个，无合并提交。 |
+| [累计差异](https://github.com/astralchen/QuickLayoutKit/compare/4f5754cbedfd20f92eb88927e1823684b89b3822...38b13f42950001e8c1896bd6098ad08764650fcc) | 19 个 Demo 聊天实现文件、12 个宿主测试文件和 5 份文档，共 36 个文件，新增 1,661 行、删除 193 行。逐文件路径、增删数与 Git 对象均与 GitHub 一致。框架、工程、场景清单、包声明及四份依赖锁均无变化。 |
+| 试合并 | GitHub 试合并对象 `cf22049` 的两个父提交分别是上述主线和候选。结果树与候选树均为 `00ed9e649e6ad45a4efe1e96d96ecb00d952f522`。仅供此版本比对，主线尚未变化。 |
+
+### J2 合并条件与验收依据
+
+- **平台状态**　PR 开放、非草稿，返回 `MERGEABLE`、`CLEAN`。允许 Squash，自动合并未开启，仓库未设置合并后自动删除分支。主线未受保护，适用的分支规则为空。当前候选有 0 项 GitHub 检查，无正式批准或要求修改的审查。
+- **讨论状态**　[自动审查](https://github.com/astralchen/QuickLayoutKit/pull/4#pullrequestreview-6506068039)针对初版 `9721763`，[提交者复核](https://github.com/astralchen/QuickLayoutKit/pull/4#pullrequestreview-6506084926)针对 `38b13f4`，两者均为 `COMMENTED`。J2 发现的唯一行内讨论已在 J4 处理。
+- **H-01**　[修复提交](https://github.com/astralchen/QuickLayoutKit/commit/4ebeee554de7ab365c6509b0de1a6661b8d71927)按实际排序键计算排他上界，处理了评论所举的 38 或 58 条窗口一次新增 21 条的情况。复核 [I 阶段](#p5-i-送审复验) 结果包和日志，`iPage` 的分页方法 12 组全部通过，双窗口在准备阶段失败。修正准备顺序后 `iWindow` 单独 1/1 通过，0 跳过，40 条来信后的纵向偏差 ≤ 1 pt，提醒和返回最新正常。
+- **适用范围**　从 `4ebeee5` 到候选只更新三份文档。本轮复用上述结果，仅补充内存 SQLite 时序推演，未重跑模拟器、真机或全量回归。J-01 和 G-02 留待多场景开放前复验。G-01、G-03 至 G-06 按[既有条件](ChatReliabilityRisks.md#需要继续跟踪)跟踪。默认 `MockIMProvider`、主库 v5、全文索引 v2 及 Demo 内的 IM 接口保持不变。
+
+### J3 Squash 提交说明
+
+建议获授权后使用 Squash and merge，将本轮可靠性改动作为一个可整体回退的提交。首行为标题。
+
+```text
+增强聊天数据恢复、消息同步与多窗口阅读可靠性 (#4)
+
+- 隔离损坏的附件和草稿，保护仍被引用的媒体文件及可恢复数据。
+- 校验发送尝试与迟到回执，修复断线重试、消息补序和未读计数偏差。
+- 按会话删除版本和草稿修订号隔离旧窗口操作，区分清空记录与删除会话。
+- 恢复不完整的全文索引，串行处理异步索引任务并协调账号关闭。
+- 修复同批来信挤出历史阅读位置的问题，保留翻页边界和新消息提醒。
+- 补充故障恢复、分页及双窗口定向测试，记录验收范围与剩余风险。
+
+保留模拟后台、默认单场景、现有 IM 接口和依赖版本，聊天模块继续随 Demo 构建。
+```
+
+**执行与回退**　执行前重新核对基线、最终头提交、行内讨论和检查状态。若只补交文档，更新候选文件树并核实代码未变。若代码或基线变化，按增量重新评估并定向补测。合并时锁定最终头提交，保留可靠性分支。合并后核对正式提交的唯一父节点为合并前主线，文件树与最终试合并结果一致，再快进本地 `main`。需要回退时通过独立 PR 撤销实际 Squash 提交，保留账号目录。回退代码无法恢复已删除的消息或媒体。
+
+### J4 处理行内讨论
+
+已在 [P2 原讨论](https://github.com/astralchen/QuickLayoutKit/pull/4#discussion_r5053888380) 下[回复](https://github.com/astralchen/QuickLayoutKit/pull/4#discussion_r5053949851)并标记解决。回读确认 1 条讨论已解决，0 条未解决。讨论处理不代表独立审批。
+
+- 评论中的 38 或 58 条窗口同批新增 21 条，由 `4ebeee5` 按实际排序位置移动查询上界。回复附有分页 12 组通过及 iPad 双窗口单独 1/1 通过的证据。
+- 先到 20 条、读完上界后再到 1 条的交错时序由 J-01 继续跟踪。内存 SQLite 能推演出首行丢失，尚无双窗口界面复现结果。未将其计入已修复范围。
+
+### J5 决策文档与版本核对
+
+本次文档提交的父节点为 `38b13f4`。主线基线为 `4f5754c`，本次仅更新[实施记录](ChatDatabaseAndIMImplementation.md#p5-j-最终合并决策)、本报告及[剩余风险清单](ChatReliabilityRisks.md#p5-j-合并风险复核)。与 `4ebeee5` 比较，代码、测试、依赖和产品清单均未变化。检查文档链接及差异格式，不重复运行模拟器。
+
+本次文档已改变文件树。合并时应按届时 PR 头提交与试合并树核对，J1 中的 `00ed9e6` 仅对应文档提交前的版本。
 
 ## P5-I 送审复验
 

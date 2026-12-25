@@ -4,6 +4,20 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P5-J 最终合并决策
+
+2026-12-25 · [PR #4](https://github.com/astralchen/QuickLayoutKit/pull/4) · [决策与验收依据](ChatReliabilityAcceptance.md#p5-j-最终合并决策) · [风险复核](ChatReliabilityRisks.md#p5-j-合并风险复核)
+
+| 阶段 | 结果 |
+|---|---|
+| [J1 版本](ChatReliabilityAcceptance.md#j1-远端版本与差异) | 主线 `4f5754c`，可靠性分支 `38b13f4`，领先 10 个提交、落后 0 个。36 个文件逐一核对一致，GitHub 试合并树与候选相同。 |
+| [J2 审查](ChatReliabilityAcceptance.md#j2-合并条件与验收依据) | PR 可合并，无独立批准和远端检查结果。H-01 单批来信已修复，原分页 12 组和双窗口单独复验通过。补充 SQLite 推演，记录两次读取之间再次来信的 J-01 风险。 |
+| [J3 决策](ChatReliabilityAcceptance.md#j3-squash-提交说明) | 建议获授权后对默认单场景版本采用 Squash and merge。已整理中文标题、正文、执行核对和回退说明。 |
+| [J4 讨论](ChatReliabilityAcceptance.md#j4-处理行内讨论) | 已在原 P2 讨论[回复修复与复验证据](https://github.com/astralchen/QuickLayoutKit/pull/4#discussion_r5053949851)，并确认唯一讨论已解决。J-01 单独保留，启用多场景前处理。 |
+| [J5 文档与版本](ChatReliabilityAcceptance.md#j5-决策文档与版本核对) | 本次提交仅更新实施记录、可靠性验收报告和剩余风险清单。相对修复提交 `4ebeee5` 无代码或配置变化，沿用原定向结果。 |
+
+本轮止于可靠性分支送审和版本核对，未合入 `main`。保留 `MockIMProvider`、默认单场景及现有包结构。
+
 ## P5-I 可靠性版本送审与多窗口阅读复核
 
 2026-12-25 · [PR #4](https://github.com/astralchen/QuickLayoutKit/pull/4) · [可靠性验收报告](ChatReliabilityAcceptance.md#p5-i-送审复验) · [剩余风险清单](ChatReliabilityRisks.md#p5-i-复核结论)
