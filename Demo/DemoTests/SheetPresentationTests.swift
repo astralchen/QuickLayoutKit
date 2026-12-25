@@ -2,12 +2,88 @@ import Testing
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import QuickLayoutKit
-@testable import QuickLayoutKitUIKit
+@_spi(Testing) @testable import QuickLayoutKitUIKit
 @testable import Demo
 
 @Suite(.serialized)
 @MainActor
 struct SheetPresentationTests {
+    @Test func keyboardExpandedCustomDetentDragsFromVisibleTop() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        guard window.traitCollection.userInterfaceIdiom == .phone,
+              window.traitCollection.verticalSizeClass == .regular else { return }
+        let previous = scene.keyWindow
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKey() }
+
+        let content = UIViewController()
+        let field = UITextField(frame: CGRect(x: 16, y: 40, width: 180, height: 34))
+        content.view.addSubview(field)
+        await withCheckedContinuation { end in
+            host.presentSheet(content, animated: false) { sheet in
+                sheet.detents = [.custom(identifier: "chat") { $0.maximumDetentValue * 0.75 }]
+                sheet.selectedDetentIdentifier = "chat"
+            } completion: { end.resume() }
+        }
+        let sheet = try #require(content.customSheetPresentationController)
+        let container = try #require(sheet.containerView)
+        let surface = try #require(sheet.presentedView)
+        let original = surface.frame
+        try #require(field.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(650))
+        let expanded = surface.frame
+        try #require(expanded.minY < original.minY - 40)
+        let layout = SheetLayout(sheet, in: container)
+        for overdrag in [true, false] {
+            for dy: CGFloat in [0, 4, 32] {
+                let sample = layout.sample(from: expanded.minY, translation: dy, allowsOverdrag: overdrag)
+                #expect(abs(sample.frame.minY - expanded.minY - dy) < 0.5)
+            }
+        }
+        #expect(sheet.detents.count == 1)
+        #expect(sheet.selectedDetentIdentifier == "chat")
+        field.resignFirstResponder()
+        try await Task.sleep(for: .milliseconds(650))
+        #expect(surface.frame.approximatelyEquals(original, tolerance: 0.5))
+        await withCheckedContinuation { end in content.dismiss(animated: false) { end.resume() } }
+    }
+
+    @Test func resizingHostKeepsDockingUntilNextKeyboardEvent() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let center = NotificationCenter()
+        let host = QuickLayoutView(frame: window.bounds)
+        window.addSubview(host)
+        let initialHeight = host.bounds.height
+        host.configureQuickLayoutKeyboardSafeAreaForTesting(notificationCenter: center) { _, view in
+            view.bounds.height == initialHeight
+        }
+        host.quickLayoutKeyboardSafeAreaBehavior = .followsDockedKeyboard(usesBottomSafeArea: false)
+        let frame = window.convert(CGRect(x: 0, y: window.bounds.maxY - 250, width: window.bounds.width, height: 250), to: nil)
+        func notify() {
+            center.post(name: UIResponder.keyboardWillChangeFrameNotification, object: window.screen,
+                        userInfo: [UIResponder.keyboardFrameEndUserInfoKey: frame])
+        }
+        notify()
+        #expect(host.quickLayoutKeyboardSafeAreaInsets.bottom == 250)
+        host.frame = window.bounds.inset(by: UIEdgeInsets(top: 114, left: 0, bottom: 0, right: 0))
+        host.layoutIfNeeded()
+        #expect(host.quickLayoutKeyboardSafeAreaInsets.bottom == 250)
+        host.frame.origin.y -= 10
+        host.setNeedsLayout()
+        host.layoutIfNeeded()
+        #expect(host.quickLayoutKeyboardSafeAreaInsets.bottom == 240)
+        // 相同外接矩形也可能是分离键盘，新的通知必须重新判定。
+        notify()
+        #expect(host.quickLayoutKeyboardSafeAreaInsets.bottom == 0)
+    }
+
     @Test func portraitPhoneKeyboardAnimatesMediumSheet() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
