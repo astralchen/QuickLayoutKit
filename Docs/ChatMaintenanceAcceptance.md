@@ -1,6 +1,110 @@
 # 聊天维护分支阶段验收与剩余风险
 
-2026-12-25 · P4-J、P4-K · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+2026-12-25 · P4-J 至 P4-L · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+
+## P4-L 维护版本与 PR 审查
+
+### L1 版本范围
+
+2026-12-25，审查起点为 `codex/chat-maintenance` 的 `a374ff4`。GitHub、本地和跟踪分支的 `main` 均为 `316df36`。此时维护侧独有 11 次提交，已包含主分支的全部提交。共 40 个变更文件，新增 2,091 行、删除 121 行。后续文档提交单独计数。
+
+| 范围 | 文件数 | 审查内容 |
+|---|---:|---|
+| Demo 聊天源码 | 21 | 账号与窗口、设置与壁纸、时间线、输入栏、预览、缩略图、消息布局 |
+| 本地化 | 1 | 目录加载、设置保存和会话删除三项提示，含英文、简体中文和阿拉伯文 |
+| 宿主与 UI 测试 | 10 + 2 | 数据一致性、生命周期、布局和导航，含 Sheet 联合拖动及文档预览前后台时序 |
+| 文档 | 6 | 开发入口、实施方案、数据库指南、历史合并记录、维护记录和验收报告 |
+
+工作区锁定的 10 个依赖逐项核对通过。框架源码、工程、依赖清单、锁文件、数据库迁移、传输接口和默认场景配置未改。保留 v5 主库、`MockIMProvider` 和第三方或自建后台注入点，聊天继续在 Demo 目标内。
+
+### L2 生命周期与交互
+
+- [缩略图加载器](../Demo/Demo/Features/Chat/Support/MediaImageLoader.swift)仅在会话结束或页面附件目录整体清理时关闭。已关闭的加载器拒绝新解码，单个文件失效、换页及内存告警保留后续加载能力。
+- [预览关闭](../Demo/Demo/Features/Chat/Controllers/ChatViewController+AttachmentPreview.swift)校验预览代次和页面生命周期。预览正常关闭才恢复原来的编辑状态。UI 用例仍要求只点一次关闭且能直接续写。Sheet 用例保留控制器拖动和输入框在窗口内的实际坐标断言。
+- [排队设置](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)只能由目录构造，停服后允许已接收的本地写入完成。新服务请求仍受登录检查约束。账号退出收集断开和存活窗口的写入，随后关闭连接池。同一窗口按序提交，跨窗口顺序见下文。
+- [长文测量](../Demo/Demo/Features/Chat/Views/Chat/MessageBodyTextView.swift)复用宽度时比较正文和属性、建议宽度、展示环境与方向。高度仍由当前视图测量。未改变消息与回执提交顺序。
+
+### L3 验收证据与剩余风险
+
+本轮在 iPhone 14 模拟器（iOS 26.5，Xcode 27.3，Debug）串行核对隔离账号。两批均无跳过和结果包运行时警告。没有重复执行完整 UI、Release 性能或真机测试。
+
+| 证据 | 结果 | 口径 |
+|---|---|---|
+| L 既有定向回归 | 5/5 通过 | 双窗口共同导入失败回收、壁纸失败与后续编辑（备注、照片、退出）、停服拒绝迟到操作、停服后发送确认、长文属性与宽度失效 |
+| L 跨窗口删除专项 | **0/1，两个断言失败** | 重建会话后出现删除前的备注和置顶。见 L-R1。 |
+| [K5 集成验收](#k5-分批验收与剩余风险) | 历史分批去重 19/19 | 复核了四份测试结果的计数，保留中途失败和修正记录。覆盖键盘、Sheet、预览焦点及导航。 |
+| [J5 系统场景](#j5-验证记录) | 历史分批去重 20/20 | 当时覆盖系统场景断开和重登，未组合另一个窗口删除与旧窗口排队设置。 |
+
+**L-R1 · 合并前修正**　[目录设置队列](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L247-L263)只等待本窗口的前一笔操作。[另一窗口的删除](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L295-L308)可以先于旧编辑提交。[删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift#L63-L71)清除了设置并隐藏会话，迟到的编辑仍可通过 [commitQueuedSettings](../Demo/Demo/Features/Chat/Services/ChatService.swift#L586-L597) 写回。下一条新消息让同一会话重新可见时，旧备注和置顶也随之出现。验证使用两个共享账号的 `ChatSection`，未启用系统多场景。默认 Demo 为单场景。此次未复现已删除的消息正文恢复。
+
+1. 暂停窗口 A 的第一笔备注事务，在 A 排入第二笔备注“删除前”和置顶。
+2. 窗口 B 请求删除同一会话，断开 A 并立即退出。待服务停止后放行首笔写入。
+3. 重新登录同一账号，先验证目录中已无此会话。再发送一条新消息重建会话。
+4. 预期备注为空且未置顶。实测 `alias == "删除前"`、`pinned == true`。同一测试中的两个断言失败。
+
+建议按账号和会话统一排序设置与整会话删除，或在写事务中核验专用于整会话删除的版本。保留清空记录时的有效设置和正常退出时已排队的写入。补测删除后重建、删除失败、普通退出及新编辑，兼顾待提交壁纸文件的归属。现有历史清空也会增加 `generation`，直接用它拒绝全部旧写入可能误丢有效设置。
+
+<details>
+<summary>展开临时复现代码，放入 ConversationDirectoryTests 运行</summary>
+
+本段保留本次诊断逻辑，未把已知失败的临时方法加入默认测试。它使用临时数据库触发器控制首笔写入，窗口之间的调度仍受运行环境影响。
+
+```swift
+    /// 专项验证同账号的另一个窗口删除会话后，旧窗口排队的编辑不能写回重建的会话。
+    @Test func queuedSettingsCannotSurvivePeerDeletion() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let environment = try await session.login(account: "first")
+        let service = try await environment.service.value
+        let left = ChatSection(accountSession: session)
+        let right = ChatSection(accountSession: session)
+        try #require(await waitForCondition {
+            left.directory.entries[.lin] != nil && right.directory.entries[.lin] != nil
+        })
+        let entered = OSAllocatedUnfairLock(initialState: false)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        try await service.repository.database.pool.write { db in
+            db.add(function: DatabaseFunction("pause_edit", argumentCount: 0) { _ in
+                entered.withLock { $0 = true }
+                guard release.wait(timeout: .now() + 10) == .success else { throw CancellationError() }
+                return 1
+            })
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER pause_first BEFORE INSERT ON conversation_setting
+                WHEN NEW.alias='第一笔' BEGIN SELECT pause_edit(); END
+                """)
+        }
+        left.directory.update(.lin) { $0.preferences.alias = "第一笔" }
+        try #require(await waitForCondition { entered.withLock { $0 } })
+        left.directory.update(.lin) { $0.preferences.alias = "删除前"; $0.pinned = true }
+        right.remove(.lin)
+        left.disconnectWindow()
+        let logout = Task { await session.logout() }
+        for _ in 0..<200 {
+            if await service.connection == .stopped { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(await service.connection == .stopped)
+        release.signal()
+        await logout.value
+        let next = try await session.login(account: "first")
+        let repo = try await next.service.value.repository
+        let id = ChatContact.lin.rawValue
+        try #require(try await repo.inboxRow(id) == nil)
+        try await repo.enqueue([.text("重建会话")], to: id)
+        let row = try #require(try await repo.inboxRow(id))
+        #expect(row.preferences.alias.isEmpty)
+        #expect(!row.preferences.pinned)
+        await session.logout()
+    }
+```
+
+</details>
+
+**其余风险**　沿用 [J-R2 至 J-R7](#j6-剩余风险与合并建议) 的高负载连发、长文缓存成本、异常中断、粘贴和实况照片历史告警、验证范围及多窗口快速导航。J-R1 已完成本次主分支集成验证。K-R1 的缩略图释放和预览前后台时序继续观察。详细限制见 [K5](#k5-分批验收与剩余风险)。
 
 ## P4-K 主分支同步与集成验收
 

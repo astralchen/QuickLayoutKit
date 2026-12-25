@@ -4,6 +4,12 @@
 
 当前使用账号隔离的 v5 数据库和 `MockIMProvider`，保留外部 IM 适配接口。聊天入口要求 iOS 26，代码仍在 Demo 目标内。维护时先找具体受影响的路径，再决定验证范围。
 
+## P4-L 维护版本与 PR 审查
+
+2026-12-25，业务和测试代码以 `a374ff4` 为准。本轮整理文档并核对 [PR 验收范围](ChatMaintenanceAcceptance.md#p4-l-维护版本与-pr-审查)。继续使用模拟后台，不拆包，不合入主分支。
+
+**待修正 L-R1**　同账号两个窗口交叉执行编辑与删除时，排队的设置可能越过另一个窗口的删除事务。重登后会话已隐藏，发新消息后旧备注及置顶重现。复现条件、临时测试及建议见[风险清单](ChatMaintenanceAcceptance.md#l3-验收证据与剩余风险)。本轮其他 5 项补测通过。
+
 ## P4-K 主分支同步与集成验收
 
 2026-12-25，`codex/chat-maintenance` 从 `849be69` 合入主分支 `316df36`，合并提交 `5a22427`。J-R1 已完成本次竖屏集成验证。详见[键盘与 Sheet 实测](ChatMaintenanceAcceptance.md#k3-键盘sheet输入栏与预览)和[剩余风险](ChatMaintenanceAcceptance.md#k5-分批验收与剩余风险)。
