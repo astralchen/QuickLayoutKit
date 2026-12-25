@@ -1,6 +1,20 @@
 # 聊天可靠性验收报告
 
-2026-12-25 · P5-A 至 P5-H · `codex/chat-reliability` · [实施记录](ChatDatabaseAndIMImplementation.md#p5-h-版本整理与合并前审查) · [剩余风险](ChatReliabilityRisks.md)
+2026-12-25 · P5-A 至 P5-I · `codex/chat-reliability` · [实施记录](ChatDatabaseAndIMImplementation.md#p5-i-可靠性版本送审与多窗口阅读复核) · [剩余风险](ChatReliabilityRisks.md)
+
+## P5-I 送审复验
+
+[PR #4](https://github.com/astralchen/QuickLayoutKit/pull/4) 初版 `9721763` 对照 `4f5754c`。用 iPad Pro 11 英寸（M5）模拟器、iPadOS 26.5、Debug、arm64，沿用 [多场景脚本](../Scripts/test-chat-scenes.sh) 的临时清单、独立标识后缀和随机账号。仅选取下列两个 Swift Testing 方法。未修改产品清单、依赖、主库或索引版本。
+
+| 范围 | 复现与复验 |
+|---|---|
+| [时间线](../Demo/DemoTests/ChatTimelineTests.swift) `incomingAtExactPageBoundaryKeepsAnchor(count:burst:)` | 38、58、238 条窗口分别同批新增 1、20、21、40 条。修复前 `iRed` 有 4 组丢失首行且没有后页标志，共 8 条断言失败。修复后 `iPage` 12/12，含 38 条窗口故障重试、40 条逆序入库、容量上限和返回最新页。 |
+| [系统双窗口](../Demo/DemoTests/ChatSceneTests.swift) `twoScenesHaveIndependentNavigation()` | `iSceneRed` 在 40 条同批来信后未保留历史页，断言终止于后页标志，未取得修复前的像素偏差。`iFix`、`iPage` 的双窗口部分在准备阶段超时，后一批记录两个页面消息数为 0 和 38。调整测试顺序，在首个窗口可见并开始观察后才创建第二个场景。 |
+| 最终双窗口复验 | `iWindow` 单独复验 1/1。40 条无序号来信一次提交。跟随尾页的窗口收到最后一条，阅读窗口原消息仍在视口，按消息身份计算的纵向偏差 ≤ 1 pt。向上翻页保留上界和提醒，触发实际提醒按钮后回到尾页并消除提醒。既有草稿冲突、删除与清空、关闭重开、发送、换号断言通过。 |
+
+**证据边界**　修复提交 `4ebeee5`。两个方法分别取最后一次执行结果。`iPage` 整包为 1 通过、1 失败，之后仅调整场景测试准备流程。`iWindow` 无跳过，结果包运行时警告为空，原始日志有字体替换、键盘输入会话及两条键盘快照提示。初次双窗口日志中的 `NavigationHost` 转场不平衡提示在最终包未再出现。结果包位于本次机器的临时目录 `/private/tmp/qlk-p5i.6Nac0K4t/`，未提交到仓库。
+
+**审查结论**　相对主线累计涉及 19 个聊天实现文件、12 个测试文件及 5 份文档。四份依赖锁逐字节相同。检查发送尝试与迟到事件、补序已读、删除与草稿修订、媒体引用、索引续建和关库路径后，未发现其他阻断当前默认配置送审的问题。没有重跑全量 UI、真机或性能压测。历史 89 项和本次参数组合分别统计。
 
 ## P5-H 合并前审查
 

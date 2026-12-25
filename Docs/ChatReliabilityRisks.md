@@ -1,6 +1,14 @@
 # 聊天可靠性剩余风险清单
 
-2026-12-25 · `codex/chat-reliability` · [可靠性验收报告](ChatReliabilityAcceptance.md) · [实施记录](ChatDatabaseAndIMImplementation.md#p5-g-可靠性综合审查与验收)
+2026-12-25 · `codex/chat-reliability` · [可靠性验收报告](ChatReliabilityAcceptance.md) · [实施记录](ChatDatabaseAndIMImplementation.md#p5-i-可靠性版本送审与多窗口阅读复核)
+
+## P5-I 复核结论
+
+[PR #4](https://github.com/astralchen/QuickLayoutKit/pull/4) 的 **H-01 已复现并在 `4ebeee5` 修复**。原始推演留在下方 H 阶段。[定向复验](ChatReliabilityAcceptance.md#p5-i-送审复验)覆盖三种窗口容量及四种批量大小。真实双场景模拟器仅对同批 40 条检查视口偏移、向上翻页及提醒跳转，未对所有参数组合逐帧测量。
+
+- 启用多场景前，若修改观察订阅、分页或排序规则，应复核定位上界至新订阅首帧之间再次来信、同时删除锚点或补序的情况。锚点已删除时不应恢复原文。默认单场景没有新增定位查询。
+- 最终双窗口日志仍有系统键盘快照及输入会话提示、字体替换提示，未伴随本轮断言失败。若出现键盘残影、输入失焦或文字异常，结合设备录像与系统日志追踪。
+- G-01 至 G-06 继续保留。此次覆盖部分 G-02 场景，未穷举同名会话快速删除重建时的系统通知顺序。
 
 ## P5-H 复核结论
 
