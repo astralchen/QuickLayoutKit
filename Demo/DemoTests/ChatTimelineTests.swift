@@ -4,9 +4,9 @@ import Testing
 @testable import Demo
 
 struct ChatTimelineTests {
-    /// 恰好填满观察窗口时尚无上一页。下一条来信不能把正在阅读的首行挤出窗口。
-    @MainActor @Test(arguments: [38, 58, ChatTimeline.capacity])
-    func incomingAtExactPageBoundaryKeepsAnchor(count: Int) async throws {
+    /// 恰好填满观察窗口时尚无上一页。同一事务的来信不能把正在阅读的首行挤出窗口。
+    @MainActor @Test(arguments: [38, 58, ChatTimeline.capacity], [1, 20, 21, 40])
+    func incomingAtExactPageBoundaryKeepsAnchor(count: Int, burst: Int) async throws {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -35,7 +35,11 @@ struct ChatTimelineTests {
         // 首屏走一次真实的失败重试入口，其他容量直接验证自动恢复。
         binding.failNextPage = count == 38
         #endif
-        try await repo.merge([incoming(count + 1)])
+        let latest = count + burst
+        // 两页数据逆序落库，让本地行号与服务端顺序不同。
+        var batch = ((count + 1)...latest).map(incoming)
+        if burst == 40 { batch.reverse() }
+        try await repo.merge(batch)
         #if DEBUG
         if count == 38 {
             try #require(await waitForCondition { model.historyState == .failed })
@@ -43,14 +47,15 @@ struct ChatTimelineTests {
             binding.observe()
         }
         #endif
-        try #require(await waitForCondition { binding.hasLaterMessages || model.messages.last?.id == count + 1 })
+        let tail = MessageContent.userText("消息\(latest)")
+        try #require(await waitForCondition { binding.hasLaterMessages || model.messages.last?.content == tail })
         #expect(model.messages.first?.id == anchor)
         #expect(model.messages.count <= ChatTimeline.capacity)
-        if count == ChatTimeline.capacity {
+        if count == ChatTimeline.capacity || burst > ChatTimeline.step {
             #expect(binding.hasLaterMessages)
             binding.readingAnchor = nil
             binding.loadLater(jumpToLatest: true)
-            #expect(await waitForCondition { !binding.hasLaterMessages && model.messages.last?.id == count + 1 })
+            #expect(await waitForCondition { !binding.hasLaterMessages && model.messages.last?.content == tail })
         }
     }
 

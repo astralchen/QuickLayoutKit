@@ -84,11 +84,14 @@ final class ChatTimelineBinding {
         retry = direction
         let bound: ChatTimeline.Cursor?
         switch direction {
-        case .earlier, .preserveAnchor: bound = previous?.earlierBound
+        // 保留锚点后可能尚未达到容量上限。向前翻页只扩容，不能因没有满窗游标而跳回尾页。
+        case .earlier, .preserveAnchor: bound = previous?.earlierBound ?? previous?.upperBound
         case .later: bound = previous?.laterBound
         case .initial, .latest: bound = nil
         }
         let requestedLimit = expanding ? min(limit + ChatTimeline.step, ChatTimeline.capacity) : limit
+        // 未满窗时一批来信也可能超过一次扩容。重试时重新获取当前阅读位置，满窗沿用已有的翻页边界。
+        let anchor = direction == .preserveAnchor && bound == nil ? readingAnchor?() : nil
         task?.cancel()
         model.historyState = .loading
         model.publish(reason: .historyStatus)
@@ -101,8 +104,13 @@ final class ChatTimelineBinding {
                     throw URLError(.networkConnectionLost)
                 }
                 #endif
+                var upperBound = bound
+                if let anchor {
+                    upperBound = try await service.repository.upperBound(in: conversation, keeping: anchor, limit: requestedLimit)
+                    try Task.checkCancellation()
+                }
                 var first = true
-                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit, before: bound) {
+                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit, before: upperBound) {
                     guard !Task.isCancelled, let self, let model = self.model else { return }
                     let reason: ChatViewModel.UpdateReason
                     let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID

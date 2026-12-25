@@ -131,13 +131,30 @@ extension ChatMessageRepository {
         page.upperBound = before
         page.latestID = latestID
         page.newestClientID = latest?["client_msg_id"]
+        page.laterBound = try Self.boundary(db, in: conversation, from: before, offset: ChatTimeline.step)
+        return page
+    }
+
+    /// 从起点开始数，返回窗口外第一条可见记录的排他上界。序号相同时按本地行号区分。
+    private static func boundary(_ db: Database, in conversation: String, from start: ChatTimeline.Cursor,
+                                 offset: Int) throws -> ChatTimeline.Cursor? {
         let next = try Row.fetchOne(db, sql: """
             SELECT sort_bucket,timeline_order,local_id FROM message WHERE conversation_id=? AND is_deleted=0
               AND (sort_bucket,timeline_order,local_id)>=(?,?,?)
             ORDER BY sort_bucket,timeline_order,local_id LIMIT 1 OFFSET ?
-            """, arguments: [conversation, before.bucket, before.sequence, before.row, ChatTimeline.step])
-        page.laterBound = next.map(Self.cursor)
-        return page
+            """, arguments: [conversation, start.bucket, start.sequence, start.row, offset])
+        return next.map(Self.cursor)
+    }
+
+    /// 仅在来信挤出阅读位置时定位一次。锚点已删除或扩容后能容纳全部来信时仍观察尾页。
+    func upperBound(in conversation: String, keeping anchor: Int, limit: Int) async throws -> ChatTimeline.Cursor? {
+        try await database.pool.read { db in
+            guard let row = try Row.fetchOne(db, sql: """
+                SELECT sort_bucket,timeline_order,local_id FROM message
+                WHERE conversation_id=? AND local_id=? AND is_deleted=0
+                """, arguments: [conversation, anchor]) else { return nil }
+            return try Self.boundary(db, in: conversation, from: Self.cursor(row), offset: limit)
+        }
     }
 
     private static func cursor(_ row: Row) -> ChatTimeline.Cursor {
