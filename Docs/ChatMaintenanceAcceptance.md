@@ -1,6 +1,68 @@
 # 聊天维护分支阶段验收与剩余风险
 
-2026-12-25 · P4-J · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+2026-12-25 · P4-J、P4-K · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+
+## P4-K 主分支同步与集成验收
+
+### K1 版本与依赖
+
+2026-12-25 从 `codex/chat-maintenance` 的 `849be69` 开始，工作区干净。GitHub、本地 `main` 与 `origin/main` 均指向 [316df36](https://github.com/astralchen/QuickLayoutKit/commit/316df361a459ef77106dd356623547578a3b7daf)。相对共同基线 `07f2bb6`，维护分支独有 9 次提交，主分支独有 1 次提交。复核 [J1 的 10 个依赖](#j1-分支与依赖)，检出提交均与工作区锁文件一致，依赖工作区干净。构建禁用自动解析。
+
+### K2 合并方向与影响
+
+在维护分支执行 `git merge --no-ff main`，生成合并提交 `5a22427`，父提交依次为 `849be69`、`316df36`。无冲突，合入 4 个文件，新增 98 行、删除 8 行。核验 `main` 是合并提交的祖先，合并时聊天源码与第一父提交完全一致，框架源码与第二父提交完全一致。未修改主分支、依赖、工程或默认场景配置。
+
+- [SheetLayout](../Sources/QuickLayoutKit/QuickLayoutKitUIKit/Presentation/Sheet/SheetLayout.swift) 和 [SheetPresentationController](../Sources/QuickLayoutKit/QuickLayoutKitUIKit/Presentation/Sheet/SheetPresentationController.swift) 将键盘展开高度纳入手势插值和落点选择，保留配置的档位和标识。
+- [QuickLayoutKeyboard](../Sources/QuickLayoutKit/QuickLayoutKitUIKit/QuickLayoutKeyboard.swift) 在同一窗口、同一键盘事件内复用已确认的停靠状态，布局时重新计算相交高度。新通知触发重新判定。
+- [聊天页](../Demo/Demo/Features/Chat/Controllers/ChatViewController.swift)关闭框架自动键盘避让，由页面协调输入栏与底部遮挡。[照片面板](../Demo/Demo/Features/Chat/Controllers/PhotoPickerController+SheetHost.swift)承载系统选择器。分别复核框架自定义 Sheet 和聊天系统面板，避免遗漏其中一条路径。
+
+### K3 键盘、Sheet、输入栏与预览
+
+Xcode 27.3（27C47），Debug，iPhone 14 专用模拟器，iOS 26.5（23F77）。首批 `integrated` 使用合并提交 `5a22427`，K3、K4 共用一次构建，串行运行。聊天 UI 以测试账号打开数据库，文档和图片使用测试素材。
+
+[中档 Sheet UI 对照](../Demo/DemoUITests/PresentationKeyboardUITests.swift)在两种实现中分别输入两次 x、收起键盘，核对文字保留、位置恢复及原档位。以下为输入框在窗口中的实测值，单位为点。
+
+| 实现 | 打开后顶部 Y | 编辑时顶部 Y | 编辑时宽 × 高 | 收键盘后顶部 Y |
+|---|---:|---:|---:|---:|
+| UIKit | 456.89 | 113.00 | 358 × 34 | 456.89 |
+| QuickLayoutKit | 456.94 | 113.00 | 358 × 34 | 456.94 |
+
+- 框架宿主验证 75% 自定义档位展开、拖动插值、停靠判定重置、容器缩放和中档动画。初次合入的插值测试没有同时经过实际输入框布局，后续在[同一方法](../Demo/DemoTests/SheetPresentationTests.swift)中用已有测试手势驱动控制器，比较窗口坐标中的输入框底边与键盘上沿。
+- [输入栏](../Demo/DemoTests/ChatFullscreenLayoutTests.swift)核对输入至 8 行时末行和光标可见、发送按钮不遮挡，分别从键盘显示和隐藏状态打开照片面板。[UI 操作](../Demo/DemoUITests/ChatAttachmentPreviewUITests.swift)覆盖多行输入、删除、发送后收回、照片面板短拖回弹、上下切换档位、关闭与重开、切回键盘。
+- 图片预览正常关闭，文档预览切后台再激活后关闭，两条路径都能在原文末尾直接续写 `Keep draft next`。[离开聊天的反向检查](../Demo/DemoTests/ChatAttachmentPreviewTests.swift)要求预览退出期间重新开始编辑次数为 0，原草稿仍在。
+
+### K4 关键聊天路径与缩略图
+
+[会话导航](../Demo/DemoUITests/ConversationNavigationUITests.swift)验证首次进入 Alex 后单次返回、创建会话、发送、搜索、重开。宿主覆盖连续状态刷新时回执替换，以及窗口断开后立即退出时的草稿和排队设置。
+
+首批断言全部通过，但文档预览离开后原始日志对同一临时 `file-thumbnail-*.png` 记录了 9 次 `CreateWithURL` 文件不存在。该文件属于页面副本。此前清理只取消当时的请求和缓存，仍被持有的加载器可以再次接受请求。没有证据将这个问题归因于主分支改动。
+
+[会话结束](../Demo/Demo/Features/Chat/Controllers/ChatViewController.swift)和[页面附件目录整体清理](../Demo/Demo/Features/Chat/Support/AttachmentStore.swift)时调用 [closeThumbnails()](../Demo/Demo/Features/Chat/Support/MediaImageLoader.swift)，先拒绝新请求，再取消在途任务并释放缓存。调用幂等。单个文件失效、暂时离屏及内存警告仍允许后续加载。原图读取、草稿文件租约、回执和数据库结构保持不变。
+
+[生命周期测试](../Demo/DemoTests/ChatMediaPipelineTests.swift)在文件仍存在时向两个会话请求同一文件的新尺寸。已删除会话不新增解码、不回填，存活会话正常收到结果，退出账号后也不能重新排队。
+
+### K5 分批验收与剩余风险
+
+| 批次 | 范围 | 实际结果 |
+|---|---|---|
+| `integrated` | 合并后 K3 12 项、K4 5 项 | 17/17 通过，宿主 11、UI 6。日志另有 9 次同一缩略图读取失败。 |
+| `followup` | 关闭缩略图加载后，增加生命周期与共享缓存检查，增强 Sheet 用例 | 4/6 通过。缩略图读取错误降至 0。联合拖动和文档预览各 1 个方法失败，详见下文。 |
+| `drag` | 自定义 Sheet 联合拖动 | 1/1 通过。 |
+| `focus` | 预览切回前台后关闭并续写、离开聊天无焦点回抢 | 2/2 通过。 |
+
+- 首版联合测试的输入框按自身高度在 34 点的布局框内居中，拖动时测到约 6 点偏差。改为填满布局框，在拖动前添加基准断言。使用模拟手势驱动已有控制器，下移 4、32 点时分别检查面板位移和输入框底边，键盘对齐容差维持 1 点。松手后检查回弹、焦点及原始档位，收键盘后恢复原尺寸。
+- 文档预览首次通过，补测时刚报告 `runningForeground` 就断言关闭按钮可点击，失败于点击前。改为最多等 5 秒，要求原按钮存在且可点击。保留前后台检查、单次关闭、键盘出现、草稿保留和不重新点击输入框就能续写的断言。未修改预览业务逻辑。
+- 按各方法最后一次结果去重，19/19 通过，宿主 13、UI 6。各批均无跳过、无结果包运行时警告。原始日志有 RTI 输入会话和测试启动时的调试器版本查询提示。检查照片面板重开后切回键盘的截图，原有两张缩略图、草稿和发送按钮均在键盘上方。
+
+| 跟踪项 | 本轮状态与后续动作 |
+|---|---|
+| J-R1 键盘与 Sheet | 对 `316df36` 的 iPhone 竖屏集成验证通过。若后续主分支再次修改相关代码，按新差异复核。 |
+| K-R1 缩略图与预览 | 已验证会话释放、在用会话继续加载及两种焦点路径。保留文件缺失日志与前后台时序观察，若再现，先核对文件归属和场景状态。 |
+| J-R2 至 J-R7 | 延续 [J6 记录](#j6-剩余风险与合并建议)的高负载连发、缓存成本、异常中断、历史粘贴与解码、验证范围和多窗口快速操作。未重复跑性能、完整 UI、iPad 双场景、真机和外部 IM。 |
+
+### K6 审查建议
+
+可以进入维护分支推送和 PR 审查准备阶段。提交审查前重新核对远端主分支是否前进，审查时重点检查缩略图关闭边界及两处测试时序。当前保持默认 `MockIMProvider`、v5 主库及 Demo 内部实现。未推送、未创建 PR、未将维护分支合入 `main`。下方保留 J 阶段历史基线。
 
 ## J1 分支与依赖
 
@@ -79,7 +141,7 @@ Xcode 27.3，Debug，iOS / iPadOS 26.5，锁定依赖，串行执行。iPhone 14
 
 | 跟踪项 | 影响与证据 | 后续处理 |
 |---|---|---|
-| J-R1 主分支键盘与 Sheet 变更 | `316df36` 不在维护分支，本轮无法代表合并后的交互。 | 合并决策前先将当时最新的主分支同步至维护侧，检查键盘展开时下拖 Sheet、输入栏遮挡、预览后焦点与返回。 |
+| J-R1 主分支键盘与 Sheet 变更 | J 阶段尚未包含 `316df36`，后续见 [K5](#k5-分批验收与剩余风险)。 | 合并决策前先将当时最新的主分支同步至维护侧，检查键盘展开时下拖 Sheet、输入栏遮挡、预览后焦点与返回。 |
 | J-R2 高负载连发 | [P4-I](ChatMaintenance.md#i5-低负载-release-对照)记录低负载下第二条可见 P50 从 116.01 降至 87.10 毫秒。较高负载时最慢仍为 348.27 毫秒。普通短文主对照 P95 增加 1.24 毫秒。 | 对用户可复现的慢样本同时记录主机负载、回执和重算次数。保留原回执时机，暂不扩大缓存。 |
 | J-R3 页面内存 | P4-I 采样的正文快照折算量由 7.0 增至 18.5 KiB，未含属性对象。多页面可分别持有缓存。 | 保持每页上限。若增加可保留的会话数，先验证长文与媒体共同占用。 |
 | J-R4 写入失败与中断 | 正常关库等待已排队操作。磁盘故障、进程被终止、冲突仍可能导致保存失败。引用不明的壁纸会保留。 | 继续按修订号和数据库引用恢复，避免扫描删除不确定文件。 |

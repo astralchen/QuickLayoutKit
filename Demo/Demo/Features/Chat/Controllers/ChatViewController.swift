@@ -691,8 +691,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         photoController.discardDraft()
         documentController.discardAll()
         bottomObstructionCoordinator.stop()
-        mediaImageLoader.cancelAll()
-        mediaImageLoader.clearCache()
+        mediaImageLoader.closeThumbnails()
         attachmentStore.removeAll()
     }
 

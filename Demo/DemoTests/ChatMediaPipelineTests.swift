@@ -157,8 +157,17 @@ struct ChatMediaPipelineTests {
         split.remove(.lin)
         #expect(first.cachedCost == 0)
         #expect(second.cachedCost > 0)
+        // 模拟窗口退场时旧卡片再次布局。同一份文件仍有效，只有存活会话可以发起新解码。
+        let count = first.decodeCount
+        let lateRequest = first.load(url: url, pixels: 120) { _ in Issue.record("已结束会话不应回填缩略图") }
+        #expect(lateRequest == nil)
+        #expect(first.decodeCount == count && first.pendingCount == 0)
+        var delivered = false
+        _ = second.load(url: url, pixels: 120) { delivered = $0 != nil }
+        try await until { delivered }
         await session.logout()
         #expect(second.cachedCost == 0)
+        #expect(second.load(url: url, pixels: 90) { _ in Issue.record("退出后不应回填缩略图") } == nil)
     }
 
     @Test func cancelledRunningOriginalHoldsSlotUntilWorkActuallyReturns() async throws {

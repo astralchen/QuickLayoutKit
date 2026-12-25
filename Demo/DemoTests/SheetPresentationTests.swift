@@ -20,8 +20,17 @@ struct SheetPresentationTests {
         defer { window.isHidden = true; previous?.makeKey() }
 
         let content = UIViewController()
-        let field = UITextField(frame: CGRect(x: 16, y: 40, width: 180, height: 34))
-        content.view.addSubview(field)
+        let field = UITextField()
+        let background = UIView()
+        let editor = QuickLayoutView {
+            ZStack(alignment: .bottom) {
+                background.resizable()
+                // 让输入框填满测试容器，避免固有高度居中产生的留白混入键盘间距。
+                field.resizable().frame(width: 180, height: 34).safeAreaPadding(.bottom, 0)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        editor.quickLayoutKeyboardSafeAreaBehavior = .followsDockedKeyboard()
+        content.view = editor
         await withCheckedContinuation { end in
             host.presentSheet(content, animated: false) { sheet in
                 sheet.detents = [.custom(identifier: "chat") { $0.maximumDetentValue * 0.75 }]
@@ -43,6 +52,30 @@ struct SheetPresentationTests {
                 #expect(abs(sample.frame.minY - expanded.minY - dy) < 0.5)
             }
         }
+        // 同时经过 Sheet 手势处理和输入框布局。卡片缩放会改变局部坐标，统一在窗口中比较。
+        let keyboard = editor.convert(editor.keyboardLayoutGuide.layoutFrame, to: window)
+        try #require(keyboard.height > 100)
+        try #require(abs(field.convert(field.bounds, to: window).maxY - keyboard.minY) <= 1)
+        let pan = SheetTestPan()
+        func drag(_ state: UIGestureRecognizer.State, _ distance: CGFloat) {
+            pan.state = state
+            pan.distance = distance
+            pan.speed = state == .began ? 60 : 0
+            _ = sheet.perform(NSSelectorFromString("drag:"), with: pan)
+            surface.layoutIfNeeded()
+        }
+        drag(.began, 0)
+        for distance: CGFloat in [4, 32] {
+            drag(.changed, distance)
+            #expect(abs(surface.frame.minY - expanded.minY - distance) < 0.5)
+            #expect(abs(field.convert(field.bounds, to: window).maxY - keyboard.minY) <= 1)
+        }
+        drag(.ended, 32)
+        try #require(await waitForCondition {
+            guard let visible = surface.layer.presentation() else { return false }
+            return visible.frame.approximatelyEquals(expanded, tolerance: 0.5)
+        })
+        #expect(field.isFirstResponder)
         #expect(sheet.detents.count == 1)
         #expect(sheet.selectedDetentIdentifier == "chat")
         field.resignFirstResponder()

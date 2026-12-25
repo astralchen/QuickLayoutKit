@@ -869,7 +869,10 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
                 XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
             }
             let close = app.buttons["imessage.media.preview.close"]
-            XCTAssertTrue(close.isHittable)
+            // 系统先报告应用回到前台，预览窗口稍后才能响应点击。仍只点一次关闭，不重选输入框。
+            let ready = NSPredicate { _, _ in close.exists && close.isHittable }
+            expectation(for: ready, evaluatedWith: close)
+            waitForExpectations(timeout: 5)
             close.tap()
             XCTAssertTrue(close.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
