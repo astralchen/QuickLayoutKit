@@ -1,8 +1,16 @@
 # Demo 私聊维护记录
 
-2026-12-24 · 基线 [`07f2bb6`](https://github.com/astralchen/QuickLayoutKit/commit/07f2bb65c2c7ad85c123556f541fb02b6ceaa0b1) · [开发入口](../Demo/Demo/Features/Chat/README.md) · [正式合并结果](ChatDatabasePreMergeReview.md#p4-a1-正式合并结果)
+2026-12-25 · 基线 [`07f2bb6`](https://github.com/astralchen/QuickLayoutKit/commit/07f2bb65c2c7ad85c123556f541fb02b6ceaa0b1) · [开发入口](../Demo/Demo/Features/Chat/README.md) · [正式合并结果](ChatDatabasePreMergeReview.md#p4-a1-正式合并结果)
 
 当前使用账号隔离的 v5 数据库和 `MockIMProvider`，保留外部 IM 适配接口。聊天入口要求 iOS 26，代码仍在 Demo 目标内。维护时先找具体受影响的路径，再决定验证范围。
+
+## P4-J 维护分支阶段验收
+
+2026-12-25，完成 [J1 至 J6 验收报告](ChatMaintenanceAcceptance.md)及[剩余风险清单](ChatMaintenanceAcceptance.md#j6-剩余风险与合并建议)。从 `96b3a8c` 审查维护侧 8 次提交、34 个文件和主分支独有的 4 个文件。10 个依赖版本与工作区锁文件一致，未发现需要删除的遗留文件。
+
+- B-04 已复现并修正。窗口断开时，账号接管本窗口已排队的草稿及设置任务。正常退出先等待写入完成，再关闭原账号数据库。默认 Demo 仍为单场景。
+- iPad 分栏转场期间若安全区占满列表宽度，保留上一次有效几何。后续有效布局仍恢复消息宽度和阅读位置。
+- iPhone 14 与 iPad Pro 13 英寸模拟器分批验证，去重后 20/20 个方法通过，含 2 个 UI 方法。转场及日志的复核过程见[验证记录](ChatMaintenanceAcceptance.md#j5-验证记录)。主分支独有的键盘和 Sheet 修复尚未集成。
 
 ## P4-I 连发回执与长文缓存
 
@@ -501,6 +509,6 @@ B 阶段后三项为静态推断。C 阶段已复现其中的排队设置和壁�
 | B-02 退出时排队设置 | 暂停第一笔备注，第二笔排队后退出。修复前重开只看到第一笔。现在[目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)在接收时生成不可变编辑，重置时解除环境绑定，关闭连接池前等待原账号队列。修复后重开看到第二笔，新账号没有该备注。直接调用已停止的服务仍被拒绝。 |
 | B-01 失败提示 | [窗口](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)按读取、设置保存和删除分别提示。模拟器窗口实测三种失败，中文、英文、阿拉伯语资源均已补齐。草稿恢复路径保留原提示。 |
 | B-03 失败遗留新图 | 修复前，旧图与记录已回滚，但新文件仍存在。现在[账号环境](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift)共享新图登记。[设置仓储](../Demo/Demo/Features/Chat/Repositories/ChatSettingsRepository.swift)在数据库写队列确认没有引用后，仅由最后一个失败的使用者回收新图。已有图、无关文件及仍在排队的共享图均受保护。 |
-| B-04 多窗口断开后立即退出 | 保留待验证。两个目录共享壁纸的用例未模拟系统销毁 Scene 和账号退出交叠。默认场景配置未变化。 |
+| B-04 多窗口断开后立即退出 | 当时待验证，后续见 [P4-J](#p4-j-维护分支阶段验收)。两个目录共享壁纸的用例未模拟系统销毁 Scene 和账号退出交叠。默认场景配置未变化。 |
 
 清理范围见[媒体与退出](ChatDatabaseGuide.md#媒体与退出)。不扫描历史文件，不对进程中断前的未提交文件作回收保证。以后若只修改上述某一条路径，优先运行对应方法，按改动范围增补验证。

@@ -29,9 +29,13 @@ struct ChatSceneTests {
         application.activateSceneSession(for: .init(options: options)) { error in
             Issue.record("无法创建第二个场景 \(error)")
         }
+        // 新场景挂载根视图时，系统可能还在执行窗口出现转场。进入前台后再切换标签和列。
         func added() -> UIWindowScene? {
             application.connectedScenes.subtracting(existing).compactMap { $0 as? UIWindowScene }
-                .first { root($0)?.viewIfLoaded?.window != nil }
+                .first { scene in
+                    guard scene.activationState == .foregroundActive, let host = root(scene) else { return false }
+                    return host.viewIfLoaded?.window != nil && host.transitionCoordinator == nil
+                }
         }
         let connected = try await waitUntil { added() != nil }
         try #require(connected)
@@ -233,22 +237,39 @@ struct ChatSceneTests {
 
         // 重新创建的是独立场景。手动进入同一会话后，从主库恢复已提交的消息与草稿。
         let third = try await openWindow(from: first)
-        defer { application.requestSceneSessionDestruction(third.session, options: nil) }
+        defer {
+            if application.openSessions.contains(third.session) {
+                application.requestSceneSessionDestruction(third.session, options: nil)
+            }
+        }
         #expect(third.session.persistentIdentifier != second.session.persistentIdentifier)
         let reopened = try #require(root(third))
         #expect(reopened.tabs.selectedFeature == .examples)
         #expect(primary.tabs.selectedFeature == .chat)
+        let previousTab = try #require(reopened.tabs.selectedViewController)
         reopened.tabs.select(.chat)
         let restored = try #require(reopened.tabs.sections[.chat] as? ChatSection)
         #expect(restored.environment === account)
-        let inboxReady = try await waitUntil { restored.directory.entries[.alex] != nil }
+        // 目录和草稿数据可能先于 UIKit 的列切换完成。等当前页面真正显示后再发起下一次导航。
+        func hasFinishedTransition(_ page: UIViewController?) -> Bool {
+            guard let page else { return false }
+            return page.viewIfLoaded?.window != nil && page.transitionCoordinator == nil &&
+                reopened.tabs.transitionCoordinator == nil &&
+                restored.host?.transitionCoordinator == nil && restored.list.transitionCoordinator == nil &&
+                restored.detail.transitionCoordinator == nil
+        }
+        let inboxReady = try await waitUntil {
+            // 标签页交叉淡入时新列表已挂载，旧页仍在窗口中，等旧页离开后再打开详情。
+            previousTab.viewIfLoaded?.window == nil && restored.directory.entries[.alex] != nil &&
+                hasFinishedTransition(restored.list.topViewController)
+        }
         try #require(inboxReady)
         #expect(restored.directory.entries[.lin] == nil)
         restored.select(.alex)
         let c = try #require(restored.selectedChat)
         #expect(c !== b)
         let recovered = try await waitUntil {
-            c.isViewLoaded && !c.isRestoringDraft && c.makeDraftSnapshot().segments == finalDraft.segments
+            hasFinishedTransition(c) && !c.isRestoringDraft && c.makeDraftSnapshot().segments == finalDraft.segments
                 && c.viewModel.messages.map(\.id) == a.viewModel.messages.map(\.id)
         }
         try #require(recovered)
@@ -290,14 +311,13 @@ struct ChatSceneTests {
         try #require(empty)
         // 重开的场景位于前台，原场景此时可能已被系统移到后台。
         let listShown = try await waitUntil {
-            restored.list.topViewController?.viewIfLoaded?.window != nil && restored.list.transitionCoordinator == nil &&
-                restored.host?.transitionCoordinator == nil && restored.detail.transitionCoordinator == nil
+            hasFinishedTransition(restored.list.topViewController)
         }
         try #require(listShown, "列表窗口 \(restored.list.viewIfLoaded?.window != nil)，折叠 \(restored.isCollapsed)，场景 \(third.activationState.rawValue)")
         restored.select(.alex)
         let otherPage = try #require(restored.selectedChat)
         let otherReady = try await waitUntil {
-            otherPage.viewIfLoaded?.window != nil && !otherPage.isRestoringDraft
+            hasFinishedTransition(otherPage) && !otherPage.isRestoringDraft
         }
         try #require(otherReady, "折叠状态 \(restored.isCollapsed)，详情在窗口内 \(otherPage.viewIfLoaded?.window != nil)，草稿恢复中 \(otherPage.isRestoringDraft)")
         #expect(otherPage.makeDraftSnapshot().isEmpty)
@@ -317,17 +337,32 @@ struct ChatSceneTests {
         }
         try #require(back)
         let returnedList = try await waitUntil {
-            restored.list.topViewController?.viewIfLoaded?.window != nil && restored.host?.transitionCoordinator == nil
+            hasFinishedTransition(restored.list.topViewController)
         }
         try #require(returnedList)
         restored.select(.alex)
         let finalPage = try #require(restored.selectedChat)
         let editable = try await waitUntil {
-            finalPage.viewIfLoaded?.window != nil && !finalPage.isRestoringDraft &&
+            hasFinishedTransition(finalPage) && !finalPage.isRestoringDraft &&
                 finalPage.makeDraftSnapshot().segments == previous.segments &&
                 finalPage.viewModel.messages.filter { $0.content == .userText(text) }.count == 1
         }
-        #expect(editable)
+        try #require(editable)
+
+        // 断开后直接退出，不在测试里代替账号等待页面的保存任务。
+        finalPage.composerView.insertContents([.text("断开后立即退出")])
+        let pendingDraft = finalPage.makeDraftSnapshot()
+        try #require(pendingDraft.segments != previous.segments)
+        application.requestSceneSessionDestruction(third.session, options: nil) { error in
+            Issue.record("无法关闭重建的场景 \(error)")
+        }
+        try #require(await waitUntil { finalPage.hasCleanedUpChat && restored.environment == nil })
+        await session.logout()
+        let next = try await session.login(account: account.account)
+        let row = try await next.service.value.repository.inboxRow(id)
+        #expect(row?.draft?.segments == pendingDraft.segments)
+        #expect(restored.environment == nil)
+        #expect(left.environment === next)
     }
 }
 #endif

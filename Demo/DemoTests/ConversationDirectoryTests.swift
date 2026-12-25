@@ -192,8 +192,64 @@ struct ConversationDirectoryTests {
         await session.logout()
     }
 
+    /// 窗口断开后立刻退出，不能在草稿队列放行之前关闭原账号数据库。
+    @Test func disconnectedWindowFlushesDraftBeforeLogout() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let environment = try await session.login(account: "first")
+        let service = try await environment.service.value
+        let section = ChatSection(accountSession: session)
+        try #require(await waitForCondition { section.directory.entries[.lin] != nil })
+        section.select(.lin)
+        let page = try #require(section.selectedChat)
+        page.loadViewIfNeeded()
+        try #require(await waitForCondition { !page.isRestoringDraft })
+        let drafts = try #require(page.databaseTimeline?.drafts)
+        let id = ChatContact.lin.rawValue
+        // 只暂停这个页面的队列，数据库写队列保持畅通。取消占位操作，不推进草稿修订号。
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        let blocker = drafts.submit(in: id) { _ in
+            for await _ in gate.stream {}
+            throw CancellationError()
+        }
+        page.composerView.textView.insertText("断开前的草稿")
+        let expected = page.makeDraftSnapshot()
+        try #require(!expected.isEmpty)
+        section.disconnectWindow()
+        var finished = false
+        let logout = Task {
+            await session.logout()
+            finished = true
+        }
+        for _ in 0..<200 {
+            if await service.connection == .stopped { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(await service.connection == .stopped)
+        #expect(await waitForCondition(attempts: 25) { finished } == false)
+        gate.continuation.finish()
+        _ = await blocker.result
+        await logout.value
+        let reopened = try await session.login(account: "first")
+        let row = try await reopened.service.value.repository.inboxRow(id)
+        #expect(row?.draft?.segments == expected.segments)
+        await session.logout()
+    }
+
     /// 让第一笔备注停在真实写事务内，确保第二笔在服务停止时仍排在窗口队列中。
     @Test func queuedSettingsSurviveLogout() async throws {
+        try await checkQueuedSettings(disconnect: false)
+    }
+
+    /// 已断开的窗口不再收到退出回调，原账号仍需等待整条设置队列。
+    @Test func disconnectedWindowFlushesSettingsBeforeLogout() async throws {
+        try await checkQueuedSettings(disconnect: true)
+    }
+
+    private func checkQueuedSettings(disconnect: Bool) async throws {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -220,6 +276,7 @@ struct ConversationDirectoryTests {
         directory.update(.lin) { $0.preferences.alias = "第一笔" }
         try #require(await waitForCondition { entered.withLock { $0 } })
         directory.update(.lin) { $0.preferences.alias = "第二笔" }
+        if disconnect { section.disconnectWindow() }
         let logout = Task { await session.logout() }
         for _ in 0..<200 {
             if await service.connection == .stopped { break }
@@ -234,6 +291,7 @@ struct ConversationDirectoryTests {
         }
         for (account, expected) in [("second", ""), ("first", "第二笔")] {
             let next = try await session.login(account: account)
+            if disconnect { #expect(section.environment == nil) }
             let repo = try await next.service.value.repository
             let alias = try await repo.database.pool.read { db in
                 try repo.loadInbox(db, conversations: [ChatContact.lin.rawValue]).first?.preferences.alias

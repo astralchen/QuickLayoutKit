@@ -17,6 +17,8 @@ final class ChatEnvironment {
     let wallpapers: URL
     /// 同一账号的所有窗口共同保护刚写入、尚未提交的自选壁纸。
     let wallpaperImports = ChatWallpaperImports()
+    /// 已断开的窗口不再参加账号退出回调。只保留它们最后一批本地写入的等待任务。
+    private var disconnectedWrites: Task<Void, Never>?
 
     /// 正常入口和测试账号都使用新目录，避免打开开发阶段的数据库、媒体或偏好。
     static func localDemo(support: URL, failFirst: Bool = false) -> ChatEnvironment {
@@ -126,6 +128,16 @@ final class ChatEnvironment {
         }
     }
 
+    /// 原操作已在各自队列执行，串接的只是等待任务，不阻塞其他窗口的收发。
+    func trackDisconnectedWrites(_ writes: [Task<Void, Never>]) {
+        guard !writes.isEmpty else { return }
+        let previous = disconnectedWrites
+        disconnectedWrites = Task {
+            await previous?.value
+            for write in writes { await write.value }
+        }
+    }
+
     /// 开库与连接分开等待。网络确认可能迟到，切换账号不必等它返回。
     /// 先停止网络活动，再等待退出前排队的本地设置和草稿任务结束，最后关闭原账号连接池。
     func close(after saves: [Task<Void, Never>]) async {
@@ -133,6 +145,8 @@ final class ChatEnvironment {
         guard let instance = try? await prepared.value else { return }
         await instance.stop()
         for save in saves { await save.value }
+        await disconnectedWrites?.value
+        disconnectedWrites = nil
         await instance.index.close()
         await Task.detached {
             try? instance.repository.database.pool.close()
