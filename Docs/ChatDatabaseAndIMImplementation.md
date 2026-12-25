@@ -4,6 +4,39 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P5-C 消息接收与已读一致性
+
+2026-12-25，在 `codex/chat-reliability` 的 P5-B 提交 `264d745` 上继续。沿用 v5 账号库和 `MockIMProvider`。未调整界面、交互入口、传输协议、依赖或包结构，未合入 `main`。
+
+### C1 至 C5 审查
+
+| 阶段 | 审查结果 |
+|---|---|
+| C1 消息接收 | [账号服务](../Demo/Demo/Features/Chat/Services/ChatService.swift)统一消费事件，实时消息、增量页和历史页经相同的合并入口写库。媒体准备在写事务外完成，消息、摘要、未读数和增量游标在同一事务提交。 |
+| C2 去重与排序 | [消息仓库](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift)核对客户端 ID、会话内服务端 ID、序号、方向和请求摘要。已知序号优先，缺少序号时使用服务端时间或本地时间，同值按行号排序。发现 C-R1，补序号后同一行排序已更新，阅读状态未同步。 |
+| C3 增量和恢复 | 明确失效的消息游标允许一次从头补拉。检查重复游标、身份冲突回滚、独立历史补页和空尾页。发现 C-R2，[缺口检查](../Demo/Demo/Features/Chat/Repositories/ChatSequenceRecovery.swift)与合并时采用的清空边界不一致。 |
+| C4 阅读状态 | [阅读仓库](../Demo/Demo/Features/Chat/Repositories/ChatReadState.swift)区分本机阅读、其他客户端本人已读、对方回执和手动未读。发现 C-R3，尾条缺少序号会漏记已读过的有效位置。修复 C-R1、C-R3 时保留手动提醒和本机待上报任务。 |
+| C5 多窗口与切换 | 复核[时间线订阅](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)、详情可见性、[会话切换](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)和换号取消。窗口共享已提交内容，各自保留分页位置。详情按最新可见入站行号标读，旧账号重放页不能写入新账号。 |
+
+### C6 复现、修复与验收
+
+| 编号 | 修复前复现 | 处理与检查 |
+|---|---|---|
+| C-R1 [补序号后的已读状态](../Demo/DemoTests/ChatReceiptTests.swift) | 无序号入站消息补齐序号后，未读行落在已有阅读位置内仍计为未读。反向时序中，本机已读行得到序号后，较早的补拉历史又产生未读。 | 仅对首次补齐序号的可见入站行核对。已读行按序号推进位置并处理已入库的更早消息，未读行落在已有水位内只扣一次。检查本地行号、乱序重放、下一条真实未读、手动提醒和待补报任务。额外注入页尾身份冲突，核对整页回滚。 |
+| C-R2 [清空后的旧缺口](../Demo/DemoTests/ChatSynchronizationTests.swift) | 只收到第 1、3 条时清空记录或移除会话，重连仍为第 2 条请求历史。 | 检查未补齐序号时以连续水位和清空边界的较大值为准，无需迁移旧库。收到第 5 条后仍补第 4 条，历史页夹带的第 2 条保持隐藏，消息增量游标独立推进。 |
+| C-R3 [尾条暂缺序号](../Demo/DemoTests/ChatReceiptTests.swift) | 列表标读时，最新入站消息没有序号，较早的有效阅读位置没有保存，随后补拉旧消息多计未读。 | 仅在尾条无序号时查找本次已读的最大可见入站序号，排除发件和已删除行。上报仍指向原尾条的服务端 ID。所有入站消息都没有序号时不推测阅读位置。 |
+
+**验收结果**　iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执行。通过 `xcresulttool` 核对两份结果包。按测试方法计数，参数化方法只计一次。
+
+| 批次 | 通过 | 覆盖 |
+|---|---|---|
+| 修复前复现 | 0/3 | 三个新增方法共五组场景均复现。页尾冲突回滚断言在修复后加入。 |
+| 修复后收件与同步 | 7/7 | ChatSynchronizationTests 6 项、ChatProviderContractTests 1 项。事件流结束、失效游标、错误页、清空后的新旧缺口、跨会话补页、重放中换号、无序号重叠页排序。 |
+| 同次运行的已读及回执 | 6/6 | ChatReceiptTests 6 项。列表与详情上报、双客户端同步、补序号与冲突回滚、混合序号尾条、旧回执与迟到历史、本机已读后补拉。 |
+| 同次运行的窗口与切换 | 3/3 | ChatTimelineTests、ChatWindowTests、ConversationDirectoryTests 各 1 项。旧可见回调、分窗口订阅、切换与删除后的会话隔离。 |
+
+修复后 **16/16**，0 失败、0 跳过、0 运行时警告。仓库差异格式及文档链接检查通过。窗口验证覆盖独立订阅和控制器切换，未在系统中并排操作两个实体窗口。未运行全量 UI、真机、Release 性能或真实 IM。默认模拟端提供连续序号，暂缺序号的场景由隔离的仓库用例构造，未放宽连续序号后台的校验。未批量重算既有账号历史数据。
+
 ## P5-B 消息发送与迟到事件
 
 2026-12-25，在 `codex/chat-reliability` 的 P5-A 提交 `bbac879` 上继续。沿用 v5 账号库、`MockIMProvider` 和 Demo 目标。保留现有输入、发送、消息菜单和回执展示逻辑。未改动工程配置、依赖或包结构，未合入 `main`。
