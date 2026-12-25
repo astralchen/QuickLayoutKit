@@ -250,9 +250,7 @@ final class ConversationDirectory {
                 let photo = imports.reserve(preferences?.wallpaper, created: createdPhoto)
                 let baseline = PendingSettings(committed: previous.preferences, unread: previous.unread)
                 pendingSettings[contact, default: baseline].edits.append(change)
-                let previousTask = settingsTask
-                settingsTask = Task { [weak self] in
-                    await previousTask?.value
+                settingsTask = environment.enqueueSettings(for: contact, after: settingsTask) { [weak self] in
                     do {
                         try await environment.service.value.commitQueuedSettings(change)
                         if let photo { imports.committed(photo) }
@@ -292,11 +290,9 @@ final class ConversationDirectory {
         operationFailed?(.saveSettings)
     }
 
-    /// 删除排在同一窗口已提交的设置之后，防止旧的置顶或备注晚到。
+    /// 删除等待同账号所有窗口已接收的该会话设置，删除失败时仍可从主库恢复这些编辑。
     func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
-        let previous = settingsTask
-        settingsTask = Task { [weak self] in
-            await previous?.value
+        settingsTask = environment.enqueueSettings(for: contact, after: settingsTask) { [weak self] in
             do {
                 try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
             } catch {

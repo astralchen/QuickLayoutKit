@@ -181,9 +181,13 @@ struct ConversationDirectoryTests {
                 WHEN NEW.is_hidden=1 BEGIN SELECT RAISE(ABORT, '保留会话'); END
                 """)
         }
+        let peer = ChatSection(accountSession: session)
+        try #require(await waitForCondition { peer.directory.entries[.lin] != nil })
+        peer.directory.update(.lin) { $0.preferences.alias = "保留编辑" }
         split.remove(.lin)
         try await checkAlert("chats.deleteFailed")
-        try #require(await waitForCondition { directory.entries[.lin] != nil })
+        try #require(await waitForCondition { directory.entries[.lin]?.preferences.alias == "保留编辑" })
+        peer.disconnectWindow()
         try await repo.update(id, preferences: .init(wallpaper: .mist), manualUnread: nil)
         try await repo.database.pool.write { db in
             try db.execute(sql: "UPDATE chat_background SET color_value='invalid' WHERE conversation_id=?", arguments: [id])
@@ -259,6 +263,79 @@ struct ConversationDirectoryTests {
         let section = ChatSection(accountSession: session)
         let directory = section.directory
         try #require(await waitForCondition { directory.entries[.lin] != nil })
+        try await logoutWithPausedEdit(session, service: service, directory: directory) {
+            directory.update(.lin) { $0.preferences.alias = "第二笔" }
+            if disconnect { section.disconnectWindow() }
+        }
+        #expect(directory.entries.isEmpty)
+        await #expect(throws: CancellationError.self) {
+            try await service.update(ChatContact.lin.rawValue, preferences: .init(alias: "迟到"), manualUnread: nil)
+        }
+        for (account, expected) in [("second", ""), ("first", "第二笔")] {
+            let next = try await session.login(account: account)
+            if disconnect { #expect(section.environment == nil) }
+            let repo = try await next.service.value.repository
+            let alias = try await repo.database.pool.read { db in
+                try repo.loadInbox(db, conversations: [ChatContact.lin.rawValue]).first?.preferences.alias
+            }
+            #expect(alias == expected)
+        }
+        await session.logout()
+        withExtendedLifetime(section) {}
+    }
+
+    /// 同账号另一窗口删除后，即使原窗口断开并立即退出，重建的会话也不能带回旧设置。
+    @Test func queuedSettingsCannotSurvivePeerDeletion() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let environment = try await session.login(account: "first")
+        let service = try await environment.service.value
+        let left = ChatSection(accountSession: session)
+        let right = ChatSection(accountSession: session)
+        try #require(await waitForCondition {
+            left.directory.entries[.lin] != nil && right.directory.entries[.lin] != nil
+        })
+        let store = left.directory.preferencesStore
+        let wallpaper = try store.storePhoto(Data([1]))
+        let file = try #require(store.photoURL(wallpaper))
+        try await logoutWithPausedEdit(session, service: service, directory: left.directory) {
+            left.directory.update(.lin) {
+                $0.preferences = .init(alias: "删除前", muted: true, pinned: true, wallpaper: wallpaper)
+                $0.unread = 1
+            }
+            right.remove(.lin)
+            left.disconnectWindow()
+        }
+
+        let next = try await session.login(account: "first")
+        let repo = try await next.service.value.repository
+        let id = ChatContact.lin.rawValue
+        try #require(try await repo.inboxRow(id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        try await repo.enqueue([.text("重建会话")], to: id)
+        let row = try #require(try await repo.inboxRow(id))
+        #expect(row.preferences.alias.isEmpty)
+        #expect(!row.preferences.pinned)
+        #expect(!row.preferences.muted)
+        #expect(row.preferences.wallpaper == .system)
+        #expect(!row.manualUnread)
+
+        // 删除只清除旧设置，重建后的编辑仍然可以保存，清空记录也应保留这些设置。
+        try #require(await waitForCondition { right.directory.entries[.lin] != nil })
+        right.directory.update(.lin) { $0.preferences.alias = "重建后" }
+        await right.directory.resetForLogout()?.value
+        try await repo.delete(in: id)
+        let cleared = try #require(try await repo.inboxRow(id))
+        #expect(cleared.preferences.alias == "重建后")
+        #expect(cleared.last == nil)
+        await session.logout()
+    }
+
+    /// 让首笔备注停留在真实写事务内。后续操作入队并停服后才放行，以稳定覆盖关库前的等待顺序。
+    private func logoutWithPausedEdit(_ session: ChatAccountSession, service: ChatService,
+                                      directory: ConversationDirectory, enqueue: () -> Void) async throws {
         let entered = OSAllocatedUnfairLock(initialState: false)
         let release = DispatchSemaphore(value: 0)
         defer { release.signal() }
@@ -275,8 +352,7 @@ struct ConversationDirectoryTests {
         }
         directory.update(.lin) { $0.preferences.alias = "第一笔" }
         try #require(await waitForCondition { entered.withLock { $0 } })
-        directory.update(.lin) { $0.preferences.alias = "第二笔" }
-        if disconnect { section.disconnectWindow() }
+        enqueue()
         let logout = Task { await session.logout() }
         for _ in 0..<200 {
             if await service.connection == .stopped { break }
@@ -285,21 +361,6 @@ struct ConversationDirectoryTests {
         try #require(await service.connection == .stopped)
         release.signal()
         await logout.value
-        #expect(directory.entries.isEmpty)
-        await #expect(throws: CancellationError.self) {
-            try await service.update(ChatContact.lin.rawValue, preferences: .init(alias: "迟到"), manualUnread: nil)
-        }
-        for (account, expected) in [("second", ""), ("first", "第二笔")] {
-            let next = try await session.login(account: account)
-            if disconnect { #expect(section.environment == nil) }
-            let repo = try await next.service.value.repository
-            let alias = try await repo.database.pool.read { db in
-                try repo.loadInbox(db, conversations: [ChatContact.lin.rawValue]).first?.preferences.alias
-            }
-            #expect(alias == expected)
-        }
-        await session.logout()
-        withExtendedLifetime(section) {}
     }
 
     /// 覆盖两个阈值的两侧，并验证辅助字号可独立触发单栏。

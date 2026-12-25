@@ -17,6 +17,8 @@ final class ChatEnvironment {
     let wallpapers: URL
     /// 同一账号的所有窗口共同保护刚写入、尚未提交的自选壁纸。
     let wallpaperImports = ChatWallpaperImports()
+    /// 同一会话的设置和删除按所有窗口接收操作的顺序提交。每个本地联系人只保留最后一个任务。
+    private var settingsTails: [ChatContact: Task<Void, Never>] = [:]
     /// 已断开的窗口不再参加账号退出回调。只保留它们最后一批本地写入的等待任务。
     private var disconnectedWrites: Task<Void, Never>?
 
@@ -126,6 +128,20 @@ final class ChatEnvironment {
             try await service.start(reclaimMedia: transport == nil)
             return service
         }
+    }
+
+    /// 在主线程同步登记前序任务，避免切换到数据库队列时删除越过另一窗口已接收的设置。
+    /// 同时保留窗口内的提交顺序，退出时等待该窗口最后一个任务即可覆盖之前的所有编辑。
+    func enqueueSettings(for contact: ChatContact, after windowTail: Task<Void, Never>?,
+                         _ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let contactTail = settingsTails[contact]
+        let task = Task {
+            await windowTail?.value
+            await contactTail?.value
+            await operation()
+        }
+        settingsTails[contact] = task
+        return task
     }
 
     /// 原操作已在各自队列执行，串接的只是等待任务，不阻塞其他窗口的收发。
