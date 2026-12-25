@@ -52,8 +52,13 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             inbox.directoryDidChange(deferUntilVisible: isCollapsed && compactDetail)
             if let chat = selectedChat { chat.refreshSettings() }
         }
-        directory.observationFailed = { [weak self] in
-            let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.restoreFailed"), preferredStyle: .alert)
+        directory.operationFailed = { [weak self] failure in
+            let message = switch failure {
+            case .load: Localization.text("chats.loadFailed")
+            case .saveSettings: Localization.text("chats.settings.saveFailed")
+            case .deleteConversation: Localization.text("chats.deleteFailed")
+            }
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
             self?.host?.present(alert, animated: true)
         }
@@ -88,17 +93,15 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         chat.checkVisibleMessages()
     }
 
-    /// 场景断开时只释放本窗口的订阅和页面，其他窗口仍需接收该账号的发送回执。
+    /// 断开窗口不触发导航转场。主线程同步移交已入队的写入，其他窗口继续使用原服务。
     func disconnectWindow() {
         accountSession.detach(self)
-        guard environment != nil else { return }
-        directory.stopObserving()
-        for chat in sessions.values { chat.endConversation() }
-        sessions.removeAll()
+        guard let environment else { return }
+        environment.trackDisconnectedWrites(finishWindowWrites())
     }
 
-    /// 切换账号前撤下详情、搜索、设置及弹窗。草稿在旧连接池关闭前提交。
-    func leaveAccount() -> [Task<Void, Never>] {
+    /// 断开场景和退出账号都要停止旧回调，并收集本窗口的设置与各会话的最后一次草稿操作。
+    private func finishWindowWrites() -> [Task<Void, Never>] {
         inbox.choose = nil
         inbox.compose = nil
         inbox.delete = nil
@@ -115,6 +118,12 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         compactDetail = false
         focusDetail = false
         environment = nil
+        return writes
+    }
+
+    /// 切换账号前撤下详情、搜索、设置及弹窗。草稿在旧连接池关闭前提交。
+    func leaveAccount() -> [Task<Void, Never>] {
+        let writes = finishWindowWrites()
         if inbox.appTabs?.selectedFeature == .chat {
             inbox.appTabs?.setTabBarHidden(false, animated: false)
             host?.dismiss(animated: false)
@@ -245,8 +254,13 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             inbox.render()
         }
         if let chat = selectedChat {
-            if isCollapsed { chat.setBarButtonItems(for: .topBarLeading) {} }
-            else {
+            if isCollapsed {
+                // 窄屏返回由系统导航栈管理。只在宽栏收起时撤下自己的按钮，
+                // 避免在首次入栈和显示完成时反复改写原生返回区域。
+                if chat.navigationItem.leftBarButtonItem?.accessibilityIdentifier == "chats.sidebar" {
+                    chat.setBarButtonItems(for: .topBarLeading) {}
+                }
+            } else {
                 let button = UIBarButtonItem(image: UIImage(systemName: "sidebar.leading"), primaryAction: UIAction { [weak self] _ in
                     guard let self else { return }
                     focusDetail.toggle()

@@ -63,7 +63,9 @@ extension ChatViewController {
                 guard let self else { return }
                 attachmentPreviewController = nil
                 attachmentPreviewSource = nil
-                guard !hasCleanedUpChat else { return }
+                // 切换会话、移除草稿或退出时也会关闭预览。此时只清理引用，
+                // 不能把旧选区和键盘焦点重新交给正在离开的页面。
+                guard generation == attachmentPreviewGeneration, !hasCleanedUpChat else { return }
                 if composerView.textView.attributedText.isEqual(to: document), NSMaxRange(selection) <= composerView.textView.textStorage.length {
                     composerView.textView.selectedRange = selection
                 }

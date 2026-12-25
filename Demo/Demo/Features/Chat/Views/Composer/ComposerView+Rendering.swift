@@ -187,7 +187,18 @@ extension ComposerView {
     }
 
     /// 根据当前输入与媒体状态同步控件显示、交互、辅助功能标签及波形。
-    func updateComposerState() {
+    /// - Parameter textOnly: 仅编辑文字时，附件、录音等布局模式未切换。
+    func updateComposerState(textOnly: Bool = false) {
+        if textOnly, composerState == .idle, mediaDraft == nil, !isShowingRecordingUnavailableHint {
+            // 麦克风与发送按钮共用固定操作区。输入状态不变时沿用现有按钮和玻璃布局，
+            // 换行由高度测量处理，避免每次续写都重建听写按钮配置。
+            let wasSendable = sendButton.isUserInteractionEnabled
+            updateTextControls()
+            if wasSendable != sendButton.isUserInteractionEnabled {
+                textActionContainer.setNeedsLayout()
+            }
+            return
+        }
         let placeholder = mediaDraft == nil ? strings.placeholder : strings.mediaPlaceholder
         placeholderLabel.text = placeholder
         textView.accessibilityLabel = placeholder
@@ -209,24 +220,7 @@ extension ComposerView {
         textView.isInputSuspended = isShowingRecordingUnavailableHint
         textView.accessibilityElementsHidden = isShowingRecordingUnavailableHint
         textView.isAccessibilityElement = !isShowingRecordingUnavailableHint
-        let showsPlaceholder = !isShowingRecordingUnavailableHint && (textView.text ?? "").isEmpty
-        // 先解除隐藏再修改 alpha，UIKit 才能捕获原来的透明起点。
-        placeholderLabel.isHidden = !isAnimatingPresentation && !showsPlaceholder
-        recordingUnavailableLabel.isHidden = !isAnimatingPresentation && !isShowingRecordingUnavailableHint
-        placeholderLabel.alpha = showsPlaceholder ? 1 : 0
-        recordingUnavailableLabel.alpha = isShowingRecordingUnavailableHint ? 1 : 0
-        recordingUnavailableLabel.accessibilityElementsHidden = !isShowingRecordingUnavailableHint
-        let canSend = !isShowingRecordingUnavailableHint && hasSendableContent
-        // 导入进度只改变发送权限，不切换系统玻璃按钮的灰色/蓝色外观。
-        // 隐藏期间也保留蓝色，首次出现与追加媒体都不会先闪过禁用色。
-        sendButton.isEnabled = !isShowingRecordingUnavailableHint
-        sendButton.isUserInteractionEnabled = canSend
-        if canSend {
-            sendButton.accessibilityTraits.remove(.notEnabled)
-        } else {
-            sendButton.accessibilityTraits.insert(.notEnabled)
-        }
-        sendButton.accessibilityHint = nil
+        updateTextControls()
         audioSendButton.isEnabled = canSendAudioDraft
         attachmentButton.isEnabled = !isShowingRecordingUnavailableHint
             && (composerState == .idle || !textAttachments.isEmpty)
@@ -257,5 +251,27 @@ extension ComposerView {
         }
         textActionContainer.setNeedsLayout()
         inputGlassView.setNeedsLayout()
+    }
+
+    /// 占位符是否可见和能否发送分别判断，保留纯空白输入时的原有交互。
+    private func updateTextControls() {
+        let showsPlaceholder = !isShowingRecordingUnavailableHint && (textView.text ?? "").isEmpty
+        // 先解除隐藏再修改 alpha，UIKit 才能捕获原来的透明起点。
+        placeholderLabel.isHidden = !isAnimatingPresentation && !showsPlaceholder
+        recordingUnavailableLabel.isHidden = !isAnimatingPresentation && !isShowingRecordingUnavailableHint
+        placeholderLabel.alpha = showsPlaceholder ? 1 : 0
+        recordingUnavailableLabel.alpha = isShowingRecordingUnavailableHint ? 1 : 0
+        recordingUnavailableLabel.accessibilityElementsHidden = !isShowingRecordingUnavailableHint
+        let canSend = !isShowingRecordingUnavailableHint && hasSendableContent
+        // 导入进度只改变发送权限，不切换系统玻璃按钮的灰色/蓝色外观。
+        // 隐藏期间也保留蓝色，首次出现与追加媒体都不会先闪过禁用色。
+        sendButton.isEnabled = !isShowingRecordingUnavailableHint
+        sendButton.isUserInteractionEnabled = canSend
+        if canSend {
+            sendButton.accessibilityTraits.remove(.notEnabled)
+        } else {
+            sendButton.accessibilityTraits.insert(.notEnabled)
+        }
+        sendButton.accessibilityHint = nil
     }
 }

@@ -6,6 +6,43 @@ import QuickLayoutKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatComposerFocusTests {
+    /// 输入权限和占位符是独立状态。键盘续写、删回空白和清空都应保留当前焦点。
+    @Test func typingSwitchesActionsWithoutLosingFocus() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let controller = UIViewController()
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 390, height: 60))
+        composer.configure(strings: ConversationPreviewData.composerStrings)
+        controller.view.addSubview(composer)
+        window.layoutIfNeeded()
+        let editor = composer.textView
+        try #require(editor.becomeFirstResponder())
+        func check(_ text: String, canSend: Bool) {
+            #expect(editor.text == text)
+            #expect(editor.isFirstResponder)
+            #expect(composer.placeholderLabel.alpha == (text.isEmpty ? 1 : 0))
+            #expect(composer.sendButton.isUserInteractionEnabled == canSend)
+            #expect(composer.sendButton.accessibilityTraits.contains(.notEnabled) == !canSend)
+            let action = canSend ? composer.sendButton as UIButton : composer.dictationButton
+            #expect(action.isDescendant(of: composer.textActionContainer))
+        }
+        UIView.performWithoutAnimation {
+            editor.insertText(" ")
+            check(" ", canSend: false)
+            editor.insertText("你")
+            check(" 你", canSend: true)
+            editor.insertText("好")
+            check(" 你好", canSend: true)
+            editor.deleteBackward()
+            editor.deleteBackward()
+            check(" ", canSend: false)
+            editor.deleteBackward()
+            check("", canSend: false)
+        }
+    }
+
     @Test func singleLineCaretAndPlaceholderStayVerticallyCentered() async throws {
         guard #available(iOS 26.0, *) else { return }
         let scene = try #require(
@@ -49,6 +86,39 @@ struct ChatComposerFocusTests {
                 #expect(abs(placeholder.midY - editor.bounds.midY) < 1)
             }
         }
+    }
+
+    /// 同行插入只更新发送权限和草稿。实际换行及收回时才通知聊天页调整消息区。
+    @Test func batchTextOnlyNotifiesWhenHeightChanges() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let controller = UIViewController()
+        let window = try await makeAppearedChatWindow(rootViewController: controller)
+        defer { window.isHidden = true }
+        let composer = ComposerView(frame: CGRect(x: 0, y: 100, width: 390, height: 60))
+        composer.configure(strings: ConversationPreviewData.composerStrings)
+        controller.view.addSubview(composer)
+        window.layoutIfNeeded()
+        let singleLine = composer.intrinsicContentSize.height
+        var changes = 0
+        var drafts = 0
+        composer.heightDidChange = { _ in changes += 1 }
+        composer.draftDidChange = { drafts += 1 }
+
+        composer.insertContents([.text(" ")])
+        #expect(!composer.sendButton.isUserInteractionEnabled)
+        composer.insertContents([.text("你好"), .text("🙂")])
+        #expect(composer.sendButton.isUserInteractionEnabled)
+        #expect(composer.plainDraftText == " 你好🙂")
+        #expect(changes == 0)
+        composer.insertContents([.text("\n第二行")])
+        #expect(composer.intrinsicContentSize.height > singleLine)
+        #expect(changes == 1)
+        composer.textView.selectedRange = NSRange(location: 0, length: composer.textView.textStorage.length)
+        composer.insertContents([.text("abc")])
+        #expect(composer.intrinsicContentSize.height == singleLine)
+        #expect(changes == 2)
+        #expect(drafts == 4)
+        #expect(composer.textView.selectedRange == NSRange(location: 3, length: 0))
     }
 
     @Test func cappedComposerCanScrollToShowTheEntireLastLine() async throws {

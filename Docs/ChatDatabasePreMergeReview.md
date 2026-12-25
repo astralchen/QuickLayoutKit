@@ -1,5 +1,13 @@
 # 聊天数据库与模拟 IM 合并前审查
 
+## P4-A1 正式合并结果
+
+2026-12-23 18:41（北京时间），[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 通过 Squash and merge 合入 `main`。[正式提交 07f2bb6](https://github.com/astralchen/QuickLayoutKit/commit/07f2bb65c2c7ad85c123556f541fb02b6ceaa0b1) 的唯一父提交是 `8b9ba85`。原分支 `codex/chat-database-im` 保留 207 个开发提交，末端为 `1955e2c`。最终差异为 186 个文件，新增 22,640 行、删除 1,529 行。
+
+2026-12-24 复核本地和远端两个分支的指向。合并提交与候选提交的 Git 文件树均为 `95165ff18ef59730d9b45bea1646bd89a4f3711a`。相对最后验收源码 `33e8b27` 仅两份文档变化，沿用下方 P3-O 和 P3-P 的本地结果，合并后未重跑全量测试。默认使用 `MockIMProvider`，聊天模块留在 Demo 内。
+
+后续维护从合并后的 `main` 开始。若需要整体回退，针对 `07f2bb6` 单独提出撤销 PR，先评估后续提交和账号数据兼容性。保留数据库及媒体目录。下文记录各次审查当时的判断。
+
 ## P3-Q 最终合并决策
 
 2026-12-23 · [PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) · [三条讨论与验收证据](ChatDatabaseAndIMImplementation.md#p3-q--审查收尾) · [第四次正式审查](https://github.com/astralchen/QuickLayoutKit/pull/2#pullrequestreview-6477159576)

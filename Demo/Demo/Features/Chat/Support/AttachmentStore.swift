@@ -225,8 +225,7 @@ final class PageAttachmentStore: AttachmentStoring {
     func removeAll() {
         guard !removedAllFiles else { return }
         removedAllFiles = true
-        imageLoader?.cancelAll()
-        imageLoader?.clearCache()
+        imageLoader?.closeThumbnails()
         drafts.removeAll()
         committed.removeAll()
         if fileLeaseCount == 0 { try? fileManager.removeItem(at: directoryURL) }

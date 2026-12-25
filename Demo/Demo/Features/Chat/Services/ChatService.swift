@@ -580,6 +580,16 @@ actor ChatService {
     /// 列表和详情页共用同一上报队列，远端故障不回滚已经完成的本机阅读。
     func update(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?) async throws {
         try requireSession()
+        try await persistSettings(id, preferences: preferences, manualUnread: manualUnread)
+    }
+
+    /// 目录已在退出前接收的编辑可以在停服后落库。已读补报仍由 scheduleReads 检查登录状态。
+    func commitQueuedSettings(_ change: QueuedChatSettings) async throws {
+        try await persistSettings(change.conversation, preferences: change.preferences,
+                                  manualUnread: change.unread.map { $0 > 0 })
+    }
+
+    private func persistSettings(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?) async throws {
         try await repository.update(id, preferences: preferences, manualUnread: manualUnread,
                                     report: provider is any IMReceiptTransport)
         if manualUnread == false { scheduleReads() }

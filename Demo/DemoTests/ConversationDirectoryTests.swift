@@ -1,4 +1,5 @@
 import GRDB
+import os
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -7,6 +8,361 @@ import UniformTypeIdentifiers
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ConversationDirectoryTests {
+    /// 本地已显示的编辑落库后不应再次刷新。另一窗口的修改和删除仍需送达。
+    @Test func inboxPublishesOnlyChangedEntries() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "directory-updates", root: root)
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let peer = ConversationDirectory(photoDirectory: environment.wallpapers)
+        for window in [directory, peer] {
+            window.observe(environment)
+            try #require(await waitForCondition { window.entries[.lin] != nil && window.entries[.chen] != nil })
+        }
+        directory.open(.maya)
+        var updates = 0
+        var removed: [ChatContact] = []
+        directory.changed = { updates += 1 }
+        directory.contactRemoved = { removed.append($0) }
+
+        // 用另一窗口看到的提交作为进度标记，避免依赖固定的回调延时。
+        var draft = ChatDraftSnapshot(conversationID: ChatContact.maya.rawValue)
+        draft.segments = [.text("未发送")]
+        directory.update(.maya) { $0.draft = draft }
+        try await DatabaseDraftStore(environment: environment).save(draft).value
+        try #require(await waitForCondition { peer.entries[.maya]?.draft?.segments == draft.segments })
+        let pinned = try #require(directory.entries[.lin]).pinned
+        directory.update(.lin) { $0.pinned.toggle() }
+        try #require(await waitForCondition { peer.entries[.lin]?.pinned == !pinned })
+        peer.update(.chen) { $0.preferences.alias = "新备注" }
+        try #require(await waitForCondition { directory.entries[.chen]?.preferences.alias == "新备注" })
+        #expect(directory.entries[.maya]?.draft == draft)
+        #expect(updates == 3)
+
+        // 新会话首次入库时内容可能完全相同，仍要记住它，以便识别后续删除。
+        try await environment.service.value.repository.delete(in: draft.conversationID, removeConversation: true)
+        try #require(await waitForCondition { directory.entries[.maya] == nil })
+        #expect(removed == [.maya])
+        #expect(updates == 4)
+        directory.stopObserving()
+        peer.stopObserving()
+        await environment.close(after: [])
+    }
+
+    /// 两个目录在同一轮主线程操作中登记同一张图，两个事务都失败时由最后一笔回收。
+    @Test func twoRejectedWallpaperWritesReleaseSharedImport() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "two-windows", root: root)
+        let repo = try await environment.service.value.repository
+        let first = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let second = ConversationDirectory(photoDirectory: environment.wallpapers)
+        for window in [first, second] {
+            window.observe(environment)
+            try #require(await waitForCondition { window.entries[.lin] != nil && window.entries[.chen] != nil })
+        }
+        try await repo.database.pool.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER refuse_both BEFORE INSERT ON chat_background
+                BEGIN SELECT RAISE(ABORT, '拒绝两笔设置'); END
+                """)
+        }
+        try first.applyPhoto(Data([1]), to: .lin)
+        let photo = try #require(first.entries[.lin]?.preferences.wallpaper)
+        let file = try #require(first.preferencesStore.photoURL(photo))
+        second.update(.chen) { $0.preferences.wallpaper = photo }
+        let left = first.resetForLogout()
+        let right = second.resetForLogout()
+        await left?.value
+        await right?.value
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        let rows = try await repo.database.pool.read { try repo.loadInbox($0) }
+        #expect(rows.allSatisfy { $0.preferences.wallpaper == .system })
+        await environment.close(after: [])
+    }
+
+    /// 另一笔事务已先提交该原图时，即使本窗口没有排队使用者也必须保留文件。
+    @Test func failedImportPreservesCommittedWallpaper() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "shared", root: root)
+        let repo = try await environment.service.value.repository
+        let store = ChatWallpaperStore(photoDirectory: environment.wallpapers)
+        let photo = try store.storePhoto(Data([3]))
+        let file = try #require(store.photoURL(photo))
+        let imports = environment.wallpaperImports
+        let id = try #require(imports.reserve(photo, created: true))
+        try await repo.update(ChatContact.chen.rawValue, preferences: .init(wallpaper: photo), manualUnread: nil)
+        await imports.failed(id, repository: repo)
+        #expect(try Data(contentsOf: file) == Data([3]))
+        await environment.close(after: [])
+    }
+
+    /// 先写入有效的新图，再拒绝设置事务。排在后面的会话仍要能提交同一张图。
+    @Test(arguments: [false, true])
+    func rejectedPhotoOnlyReclaimsUnusedCreation(shared: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "photos", root: root)
+        let repo = try await environment.service.value.repository
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let store = directory.preferencesStore
+        let original = try store.storePhoto(Data([1]))
+        let unrelated = try store.storePhoto(Data([2]))
+        let id = ChatContact.lin.rawValue
+        try await repo.update(id, preferences: .init(wallpaper: original), manualUnread: nil)
+        directory.observe(environment)
+        try #require(await waitForCondition {
+            directory.entries[.lin]?.preferences.wallpaper == original && directory.entries[.chen] != nil
+        })
+        try await repo.database.pool.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER reject_wallpaper BEFORE UPDATE ON chat_background
+                WHEN NEW.conversation_id='chat.lin' BEGIN SELECT RAISE(ABORT, '拒绝换图'); END
+                """)
+        }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).jpegData(withCompressionQuality: 0.9) {
+            UIColor.blue.setFill()
+            $0.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        }
+        try directory.applyPhoto(image, to: .lin)
+        let fresh = try #require(directory.entries[.lin]?.preferences.wallpaper)
+        let file = try #require(store.photoURL(fresh))
+        #expect(try Data(contentsOf: file) == image)
+        if shared { directory.update(.chen) { $0.preferences.wallpaper = fresh } }
+        await directory.resetForLogout()?.value
+        let rows = try await repo.database.pool.read { try repo.loadInbox($0) }
+        #expect(rows.first { $0.conversation == id }?.preferences.wallpaper == original)
+        #expect(rows.first { $0.conversation == ChatContact.chen.rawValue }?.preferences.wallpaper == (shared ? fresh : .system))
+        #expect(FileManager.default.fileExists(atPath: file.path) == shared)
+        let originalFile = try #require(store.photoURL(original))
+        let unrelatedFile = try #require(store.photoURL(unrelated))
+        #expect(try Data(contentsOf: originalFile) == Data([1]))
+        #expect(try Data(contentsOf: unrelatedFile) == Data([2]))
+        await environment.close(after: [])
+    }
+
+    /// 在真实窗口分别触发设置、删除和目录读取失败，检查提示与用户刚执行的操作一致。
+    @Test func directoryFailuresPresentMatchingAlerts() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let environment = try await session.login(account: "alerts")
+        let repo = try await environment.service.value.repository
+        let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        let window = try await makeAppearedChatWindow(rootViewController: split)
+        defer { window.isHidden = true }
+        let directory = split.directory
+        let id = ChatContact.lin.rawValue
+        try #require(await waitForCondition { directory.entries[.lin] != nil })
+
+        func checkAlert(_ key: String) async throws {
+            try #require(await waitForCondition {
+                guard let alert = split.presentedViewController as? UIAlertController else { return false }
+                return alert.viewIfLoaded?.window === window && !alert.isBeingPresented && alert.transitionCoordinator == nil
+            })
+            let alert = try #require(split.presentedViewController as? UIAlertController)
+            #expect(alert.message == Localization.text(key))
+            #expect(alert.message != Localization.text("imessage.draft.restoreFailed"))
+            split.dismiss(animated: false)
+            try #require(await waitForCondition { split.presentedViewController == nil })
+        }
+
+        directory.update(.lin) { $0.preferences.wallpaper = .photo(UUID()) }
+        try await checkAlert("chats.settings.saveFailed")
+        try await repo.database.pool.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER reject_delete BEFORE UPDATE OF is_hidden ON conversation
+                WHEN NEW.is_hidden=1 BEGIN SELECT RAISE(ABORT, '保留会话'); END
+                """)
+        }
+        let peer = ChatSection(accountSession: session)
+        try #require(await waitForCondition { peer.directory.entries[.lin] != nil })
+        peer.directory.update(.lin) { $0.preferences.alias = "保留编辑" }
+        split.remove(.lin)
+        try await checkAlert("chats.deleteFailed")
+        try #require(await waitForCondition { directory.entries[.lin]?.preferences.alias == "保留编辑" })
+        peer.disconnectWindow()
+        try await repo.update(id, preferences: .init(wallpaper: .mist), manualUnread: nil)
+        try await repo.database.pool.write { db in
+            try db.execute(sql: "UPDATE chat_background SET color_value='invalid' WHERE conversation_id=?", arguments: [id])
+        }
+        try await checkAlert("chats.loadFailed")
+        await session.logout()
+    }
+
+    /// 窗口断开后立刻退出，不能在草稿队列放行之前关闭原账号数据库。
+    @Test func disconnectedWindowFlushesDraftBeforeLogout() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let environment = try await session.login(account: "first")
+        let service = try await environment.service.value
+        let section = ChatSection(accountSession: session)
+        try #require(await waitForCondition { section.directory.entries[.lin] != nil })
+        section.select(.lin)
+        let page = try #require(section.selectedChat)
+        page.loadViewIfNeeded()
+        try #require(await waitForCondition { !page.isRestoringDraft })
+        let drafts = try #require(page.databaseTimeline?.drafts)
+        let id = ChatContact.lin.rawValue
+        // 只暂停这个页面的队列，数据库写队列保持畅通。取消占位操作，不推进草稿修订号。
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        let blocker = drafts.submit(in: id) { _ in
+            for await _ in gate.stream {}
+            throw CancellationError()
+        }
+        page.composerView.textView.insertText("断开前的草稿")
+        let expected = page.makeDraftSnapshot()
+        try #require(!expected.isEmpty)
+        section.disconnectWindow()
+        var finished = false
+        let logout = Task {
+            await session.logout()
+            finished = true
+        }
+        for _ in 0..<200 {
+            if await service.connection == .stopped { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(await service.connection == .stopped)
+        #expect(await waitForCondition(attempts: 25) { finished } == false)
+        gate.continuation.finish()
+        _ = await blocker.result
+        await logout.value
+        let reopened = try await session.login(account: "first")
+        let row = try await reopened.service.value.repository.inboxRow(id)
+        #expect(row?.draft?.segments == expected.segments)
+        await session.logout()
+    }
+
+    /// 让第一笔备注停在真实写事务内，确保第二笔在服务停止时仍排在窗口队列中。
+    @Test func queuedSettingsSurviveLogout() async throws {
+        try await checkQueuedSettings(disconnect: false)
+    }
+
+    /// 已断开的窗口不再收到退出回调，原账号仍需等待整条设置队列。
+    @Test func disconnectedWindowFlushesSettingsBeforeLogout() async throws {
+        try await checkQueuedSettings(disconnect: true)
+    }
+
+    private func checkQueuedSettings(disconnect: Bool) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let environment = try await session.login(account: "first")
+        let service = try await environment.service.value
+        let section = ChatSection(accountSession: session)
+        let directory = section.directory
+        try #require(await waitForCondition { directory.entries[.lin] != nil })
+        try await logoutWithPausedEdit(session, service: service, directory: directory) {
+            directory.update(.lin) { $0.preferences.alias = "第二笔" }
+            if disconnect { section.disconnectWindow() }
+        }
+        #expect(directory.entries.isEmpty)
+        await #expect(throws: CancellationError.self) {
+            try await service.update(ChatContact.lin.rawValue, preferences: .init(alias: "迟到"), manualUnread: nil)
+        }
+        for (account, expected) in [("second", ""), ("first", "第二笔")] {
+            let next = try await session.login(account: account)
+            if disconnect { #expect(section.environment == nil) }
+            let repo = try await next.service.value.repository
+            let alias = try await repo.database.pool.read { db in
+                try repo.loadInbox(db, conversations: [ChatContact.lin.rawValue]).first?.preferences.alias
+            }
+            #expect(alias == expected)
+        }
+        await session.logout()
+        withExtendedLifetime(section) {}
+    }
+
+    /// 同账号另一窗口删除后，即使原窗口断开并立即退出，重建的会话也不能带回旧设置。
+    @Test func queuedSettingsCannotSurvivePeerDeletion() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession(root: root)
+        let environment = try await session.login(account: "first")
+        let service = try await environment.service.value
+        let left = ChatSection(accountSession: session)
+        let right = ChatSection(accountSession: session)
+        try #require(await waitForCondition {
+            left.directory.entries[.lin] != nil && right.directory.entries[.lin] != nil
+        })
+        let store = left.directory.preferencesStore
+        let wallpaper = try store.storePhoto(Data([1]))
+        let file = try #require(store.photoURL(wallpaper))
+        try await logoutWithPausedEdit(session, service: service, directory: left.directory) {
+            left.directory.update(.lin) {
+                $0.preferences = .init(alias: "删除前", muted: true, pinned: true, wallpaper: wallpaper)
+                $0.unread = 1
+            }
+            right.remove(.lin)
+            left.disconnectWindow()
+        }
+
+        let next = try await session.login(account: "first")
+        let repo = try await next.service.value.repository
+        let id = ChatContact.lin.rawValue
+        try #require(try await repo.inboxRow(id) == nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        try await repo.enqueue([.text("重建会话")], to: id)
+        let row = try #require(try await repo.inboxRow(id))
+        #expect(row.preferences.alias.isEmpty)
+        #expect(!row.preferences.pinned)
+        #expect(!row.preferences.muted)
+        #expect(row.preferences.wallpaper == .system)
+        #expect(!row.manualUnread)
+
+        // 删除只清除旧设置，重建后的编辑仍然可以保存，清空记录也应保留这些设置。
+        try #require(await waitForCondition { right.directory.entries[.lin] != nil })
+        right.directory.update(.lin) { $0.preferences.alias = "重建后" }
+        await right.directory.resetForLogout()?.value
+        try await repo.delete(in: id)
+        let cleared = try #require(try await repo.inboxRow(id))
+        #expect(cleared.preferences.alias == "重建后")
+        #expect(cleared.last == nil)
+        await session.logout()
+    }
+
+    /// 让首笔备注停留在真实写事务内。后续操作入队并停服后才放行，以稳定覆盖关库前的等待顺序。
+    private func logoutWithPausedEdit(_ session: ChatAccountSession, service: ChatService,
+                                      directory: ConversationDirectory, enqueue: () -> Void) async throws {
+        let entered = OSAllocatedUnfairLock(initialState: false)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        try await service.repository.database.pool.write { db in
+            db.add(function: DatabaseFunction("pause_edit", argumentCount: 0) { _ in
+                entered.withLock { $0 = true }
+                guard release.wait(timeout: .now() + 10) == .success else { throw CancellationError() }
+                return 1
+            })
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER pause_first BEFORE INSERT ON conversation_setting
+                WHEN NEW.alias='第一笔' BEGIN SELECT pause_edit(); END
+                """)
+        }
+        directory.update(.lin) { $0.preferences.alias = "第一笔" }
+        try #require(await waitForCondition { entered.withLock { $0 } })
+        enqueue()
+        let logout = Task { await session.logout() }
+        for _ in 0..<200 {
+            if await service.connection == .stopped { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(await service.connection == .stopped)
+        release.signal()
+        await logout.value
+    }
+
     /// 覆盖两个阈值的两侧，并验证辅助字号可独立触发单栏。
     @Test func layoutHysteresisAndDynamicType() {
         guard #available(iOS 26.0, *) else { return }
@@ -64,6 +420,9 @@ struct ConversationDirectoryTests {
                 #expect(split.selectedChat?.composerView.plainDraftText == "Resize with draft")
                 #expect(split.selectedChat?.hasCleanedUpChat == false)
             }
+            // 设置页覆盖详情时也要同步栏位，返回详情后窄屏只保留系统返回按钮。
+            let leading = split.selectedChat?.navigationItem.leftBarButtonItem
+            #expect((leading?.accessibilityIdentifier == "chats.sidebar") == !collapsed)
         }
     }
 
@@ -394,7 +753,10 @@ extension ConversationDirectoryTests {
         try #require(await waitForCondition { directory.entries[.maya]?.preferences.wallpaper == previous })
         if missing { try FileManager.default.removeItem(at: file) }
         var rejected = false
-        directory.observationFailed = { rejected = true }
+        directory.operationFailed = { failure in
+            #expect(failure == .saveSettings)
+            rejected = true
+        }
         directory.update(.maya) { $0.preferences.wallpaper = new }
         if missing {
             try #require(await waitForCondition { rejected })
@@ -442,7 +804,8 @@ extension ConversationDirectoryTests {
         await right.resetForLogout()?.value
         let expected = action == "photo" ? valid : other
         var rejected = false
-        left.observationFailed = {
+        left.operationFailed = { failure in
+            #expect(failure == .saveSettings)
             rejected = true
             #expect(left.entries[.maya]?.preferences.wallpaper == expected)
             #expect(left.entries[.maya]?.preferences.alias == "新备注")

@@ -266,6 +266,29 @@ struct ChatFullscreenLayoutTests {
         }
     }
 
+    /// 分栏切换中安全区短暂消失时不提交零宽布局。下一次有效更新仍要恢复消息宽度。
+    @Test func emptySafeAreaKeepsLastUsableTimeline() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let fixture = try Fixture(messageCount: 1)
+        defer { fixture.close() }
+        let conversation = fixture.page.conversationView
+        let list = conversation.collectionView
+        try #require(await eventually { conversation.initialPresentation.isPresented })
+        let index = try #require(list.indexPathsForVisibleItems.first)
+        let frame = try #require(list.layoutAttributesForItem(at: index)?.frame)
+        let original = list.contentInset
+        conversation.prepareForViewportChange()
+        conversation.updateViewportInsets(.init(top: original.top + 10, left: 0, bottom: 0, right: list.bounds.width))
+        list.layoutIfNeeded()
+        #expect(list.contentInset == original)
+        #expect(list.layoutAttributesForItem(at: index)?.frame == frame)
+        conversation.updateViewportInsets(.init(top: original.top, left: 16, bottom: original.bottom, right: 32))
+        list.layoutIfNeeded()
+        let restored = try #require(list.layoutAttributesForItem(at: index)?.frame)
+        #expect(abs(restored.width - (list.bounds.width - 48)) < 1)
+        #expect(abs(list.contentOffset.x) < 1)
+    }
+
     /// 折叠、旋转及不对称安全区变化不能给纵向时间线增加横向滚动范围。
     @Test(arguments: [false, true], [0, 1, 60])
     func horizontalRangeRemainsEmptyAcrossViewportChanges(rtl: Bool, messageCount: Int) async throws {

@@ -9,6 +9,76 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
     weak var messageMenuCoordinator: MessageMenuCoordinator?
     private var amountInteraction: UIInteraction?
     private var amountMenu: UIMenu?
+    /// 同一次布局会交替询问可用宽度、最小宽度和气泡收窄后的宽度。
+    /// 只保存当前正文和环境的三组尺寸，宽度按原值匹配，避免换行边界被取整。
+    private var measurements: [(width: CGFloat, size: CGSize)] = []
+    private var measuredTraits: UITraitCollection?
+    private var measuredDirection: UIUserInterfaceLayoutDirection?
+
+    /// 列表重用单元格时只共享长文的边界宽度。视图仍按自己的 TextKit 状态拟合高度。
+    /// 缓存归当前会话尾部的一条消息所有，单元格复用或离开时间线都不会延长其生命周期。
+    weak var widthCache: WidthCache?
+
+    @MainActor
+    final class WidthCache {
+        /// 短文直接测量，超长正文不额外保留副本。范围按 UTF-16 长度判断。
+        static let lengths = 256...8192
+        /// 回执刷新时直接统计各段长度，避免为筛选长文反复拼接富文本。
+        static func accepts(_ content: MessagePresentationContent) -> Bool {
+            switch content {
+            case .text(let text):
+                return lengths.contains(text.utf16.count)
+            case .richText(let text):
+                var length = 0
+                for run in text.runs {
+                    length += run.text.utf16.count
+                    if length > lengths.upperBound { return false }
+                }
+                return lengths.contains(length)
+            case .attachment:
+                return false
+            }
+        }
+
+        private struct Variant {
+            let snapshot: NSAttributedString
+            var widths: [(proposal: CGFloat, fitted: CGFloat)] = []
+        }
+
+        private var variants: [Variant] = []
+        private var traits: UITraitCollection?
+        private var direction: UIUserInterfaceLayoutDirection?
+
+        /// 系统识别和动态字体都可能修改属性，不能只按消息编号或纯文字匹配。
+        func fittingWidth(for text: NSAttributedString, proposal: CGFloat, traits: UITraitCollection,
+                          direction: UIUserInterfaceLayoutDirection, measure: () -> CGFloat) -> CGFloat {
+            guard Self.lengths.contains(text.length) else { return measure() }
+            if self.traits != traits || self.direction != direction {
+                variants.removeAll(keepingCapacity: true)
+                self.traits = traits
+                self.direction = direction
+            }
+            // 新建气泡与已完成系统识别的气泡可能交替测量。只复用属性完全相同的版本，
+            // 两个版本共用原来的正文长度预算，文字改变时不再保留旧正文。
+            if let index = variants.firstIndex(where: { $0.snapshot.isEqual(to: text) }) {
+                if index != 0 { variants.swapAt(0, index) }
+            } else {
+                if let previous = variants.first,
+                   text.length <= Self.lengths.upperBound / 2,
+                   previous.snapshot.string.utf16.elementsEqual(text.string.utf16) {
+                    if variants.count == 2 { variants.removeLast() }
+                } else {
+                    variants.removeAll(keepingCapacity: true)
+                }
+                variants.insert(Variant(snapshot: NSAttributedString(attributedString: text)), at: 0)
+            }
+            if let entry = variants[0].widths.first(where: { $0.proposal == proposal }) { return entry.fitted }
+            let fitted = measure()
+            if variants[0].widths.count == 3 { variants[0].widths.removeFirst() }
+            variants[0].widths.append((proposal, fitted))
+            return fitted
+        }
+    }
 
     /// 当前正文正在等待展示或已经展示由系统换算操作组成的编辑菜单。
     var hasAmountMenu: Bool { amountInteraction != nil }
@@ -100,11 +170,20 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
         backgroundColor = .clear
         textContainerInset = .zero
         textContainer.lineFragmentPadding = 0
-        dataDetectorTypes = [.phoneNumber, .link, .address, .calendarEvent, .flightNumber, .shipmentTrackingNumber]
+        // 首屏会连续创建多个正文视图，一次提交完整识别类型，避免重复配置系统识别器。
+        var detectors: UIDataDetectorTypes = [.phoneNumber, .link, .address, .calendarEvent, .flightNumber, .shipmentTrackingNumber]
         if #available(iOS 16.0, *) {
-            dataDetectorTypes.formUnion([.money, .physicalValue])
+            detectors.formUnion([.money, .physicalValue])
         }
+        dataDetectorTypes = detectors
         accessibilityIdentifier = "imessage.message.text"
+        // 正文替换、富文本属性修改和系统识别都可能改变排版，按本视图的存储变更失效。
+        NotificationCenter.default.addObserver(self, selector: #selector(invalidateMeasurement(_:)),
+            name: NSTextStorage.didProcessEditingNotification, object: textStorage)
+    }
+
+    @objc private func invalidateMeasurement(_ notification: Notification) {
+        measurements.removeAll(keepingCapacity: true)
     }
 
     required init?(coder: NSCoder) {
@@ -113,14 +192,30 @@ final class MessageBodyTextView: UITextView, UITextViewDelegate {
 
     /// UITextView 默认占满建议宽度；正文按内容收窄，长文本才换行。
     override func sizeThatFits(_ size: CGSize) -> CGSize {
-        guard let attributedText, attributedText.length > 0 else { return .zero }
         let width = max(1, size.width)
-        let bounds = attributedText.boundingRect(
-            with: CGSize(width: width, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        let fittingWidth = min(width, ceil(bounds.width))
+        let direction = effectiveUserInterfaceLayoutDirection
+        if measuredTraits != traitCollection || measuredDirection != direction {
+            measurements.removeAll(keepingCapacity: true)
+            measuredTraits = traitCollection
+            measuredDirection = direction
+        }
+        if let cached = measurements.first(where: { $0.width == width }) {
+            return cached.size
+        }
+        guard let attributedText, attributedText.length > 0 else { return .zero }
+        func measureWidth() -> CGFloat {
+            let bounds = attributedText.boundingRect(
+                with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            return min(width, ceil(bounds.width))
+        }
+        let fittingWidth = widthCache?.fittingWidth(for: attributedText, proposal: width, traits: traitCollection,
+                                                    direction: direction, measure: measureWidth) ?? measureWidth()
         let fitting = super.sizeThatFits(CGSize(width: fittingWidth, height: .greatestFiniteMagnitude))
-        return CGSize(width: fittingWidth, height: ceil(fitting.height))
+        let measured = CGSize(width: fittingWidth, height: ceil(fitting.height))
+        if measurements.count == 3 { measurements.removeFirst() }
+        measurements.append((width, measured))
+        return measured
     }
 }
 

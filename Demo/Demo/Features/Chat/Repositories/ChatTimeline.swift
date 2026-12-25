@@ -151,6 +151,11 @@ extension ChatMessageRepository {
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 
+    /// 设置提交失败时从同一账号读取该联系人的已提交快照，不扩大目录的观察范围。
+    func inboxRow(_ conversation: String) async throws -> ChatInboxRow? {
+        try await database.pool.read { try self.loadInbox($0, conversations: [conversation]).first }
+    }
+
     /// 逐行转换，避免在千条会话快照之外再保留整批 GRDB 行副本。
     /// 未指定范围时读取完整目录。指定联系人时先按主键过滤，再连接正文、草稿和资源表。
     func loadInbox(_ db: Database, conversations: [String]? = nil) throws -> [ChatInboxRow] {

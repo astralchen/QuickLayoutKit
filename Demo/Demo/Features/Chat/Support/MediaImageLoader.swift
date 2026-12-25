@@ -63,6 +63,8 @@ final class MediaImageLoader {
     private var pending: [Key: Pending] = [:]
     /// 内存警告观察令牌。
     private var memoryObserver: NSObjectProtocol?
+    /// 页面结束后，仍挂在窗口中的旧卡片可能因键盘布局再次申请缩略图。
+    private var thumbnailsClosed = false
     /// 供规模与生命周期验证的请求数。
     var pendingCount: Int { pending.count }
     /// 供合并请求回归验证的实际解码次数。
@@ -79,6 +81,7 @@ final class MediaImageLoader {
 
     /// 请求已按目标像素准备的缩略图，缓存命中同步回填；其他结果回到主 actor。
     func load(url: URL, size: CGSize, mode: Mode = .fill, completion: @escaping (UIImage?) -> Void) -> Request? {
+        guard !thumbnailsClosed else { return nil }
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
         let key = Key(url: url, width: Int(ceil(min(size.width, 16384))), height: Int(ceil(min(size.height, 16384))), mode: mode)
         if let image = cache[key] {
@@ -117,10 +120,13 @@ final class MediaImageLoader {
         else { pending[request.key] = entry }
     }
 
-    /// 页面退出时停止全部缩略图请求，其他单个视图只能取消自己的句柄。
-    func cancelAll() {
+    /// 仅在会话结束时永久关闭缩略图加载。暂时离屏和内存警告仍允许重新加载。
+    func closeThumbnails() {
+        guard !thumbnailsClosed else { return }
+        thumbnailsClosed = true
         pending.values.forEach { $0.task.cancel() }
         pending.removeAll()
+        clearCache()
     }
 
     /// 文件删除后拒绝迟到结果并清除对应缓存。

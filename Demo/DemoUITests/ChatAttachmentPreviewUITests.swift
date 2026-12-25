@@ -861,9 +861,25 @@ final class ChatAttachmentPreviewUITests: XCTestCase {
             }
             XCTAssertTrue(app.buttons["imessage.media.preview.close"].waitForExistence(timeout: 10))
             capture(app, "草稿预览-\(fixture)")
-            app.buttons["imessage.media.preview.close"].tap()
+            // 图片走普通关闭，文档覆盖预览期间切后台再激活，不能把预览仍在场误判为键盘丢失。
+            if fixture == "preview-text" {
+                XCUIDevice.shared.press(.home)
+                XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+                app.activate()
+                XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+            }
+            let close = app.buttons["imessage.media.preview.close"]
+            // 系统先报告应用回到前台，预览窗口稍后才能响应点击。仍只点一次关闭，不重选输入框。
+            let ready = NSPredicate { _, _ in close.exists && close.isHittable }
+            expectation(for: ready, evaluatedWith: close)
+            waitForExpectations(timeout: 5)
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             XCTAssertTrue((text.value as? String)?.contains("Keep draft") == true)
+            // 不重新点输入框，验证光标确实回到原文末尾。
+            text.typeText(" next")
+            XCTAssertTrue((text.value as? String)?.contains("Keep draft next") == true)
             app.terminate()
         }
     }

@@ -607,6 +607,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         isLeavingChat = false
+        if !hasCleanedUpChat { databaseTimeline?.observeTyping() }
     }
 
     /// 页面完成显示后尝试展示恢复错误或此前保存失败的提示。
@@ -643,6 +644,8 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 临时被其他界面覆盖不触发整页资源清理。
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        // 等页面确实不可见再停止输入提示，避免返回手势取消时丢失订阅。
+        databaseTimeline?.stopObservingTyping()
         // 临时覆盖只停播放；交互式返回取消后仍需要这些附件和页面任务。
         guard isLeavingChat, transitionCoordinator?.isCancelled != true,
               !hasCleanedUpChat else { return }
@@ -688,8 +691,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         photoController.discardDraft()
         documentController.discardAll()
         bottomObstructionCoordinator.stop()
-        mediaImageLoader.cancelAll()
-        mediaImageLoader.clearCache()
+        mediaImageLoader.closeThumbnails()
         attachmentStore.removeAll()
     }
 

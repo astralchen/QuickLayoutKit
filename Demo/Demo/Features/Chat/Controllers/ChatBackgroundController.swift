@@ -137,7 +137,7 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
     func importPhoto(from provider: NSItemProvider) {
         let token = generation
         importProgress = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
-            // The provider owns the URL only for this callback. Decode to a bounded JPEG here.
+            // 提供器只保证回调期间能访问原图，在这里生成限制尺寸的 JPEG。
             let data = url.flatMap(Self.photoData)
             Task { @MainActor [weak self] in
                 guard let self, generation == token else { return }
@@ -179,9 +179,11 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
     @objc private func apply() {
         guard directory.entries[contact] != nil, importProgress == nil else { return }
         do {
-            var wallpaper = selection
-            if case .photo = selection, let pendingPhoto { wallpaper = try directory.preferencesStore.storePhoto(pendingPhoto) }
-            directory.update(contact) { $0.preferences.wallpaper = wallpaper }
+            if case .photo = selection, let pendingPhoto {
+                try directory.applyPhoto(pendingPhoto, to: contact)
+            } else {
+                directory.update(contact) { $0.preferences.wallpaper = selection }
+            }
             navigationController?.popViewController(animated: true)
         } catch {
             presentPhotoError()

@@ -57,6 +57,7 @@ struct ChatWallpaperStore {
         return photoDirectory?.appending(path: id.uuidString + ".jpg")
     }
 
+    /// 这里只写原图。目录随后提交数据库引用，若提交失败则核对所有窗口的使用情况再回收。
     func storePhoto(_ data: Data) throws -> ChatWallpaper {
         guard let photoDirectory else { throw IMFailure.invalidContent }
         let wallpaper = ChatWallpaper.photo(UUID())

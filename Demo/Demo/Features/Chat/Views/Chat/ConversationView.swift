@@ -161,6 +161,8 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     }
 
     private var lastState: ChatViewModel.State?
+    /// 连发时短文和时间戳会穿插在长文之间。尾部最多保留六条长文的宽度记录。
+    private var recentTextWidths: [Int: MessageBodyTextView.WidthCache] = [:]
     private struct ViewportPosition {
         let followsBottom: Bool
         let itemID: TimelineItemID?
@@ -245,6 +247,8 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     /// 列表 frame 始终全屏，只有内容及指示器避让覆盖在其上方的界面。
     func updateViewportInsets(_ insets: UIEdgeInsets) {
         guard !isUpdatingViewport else { return }
+        // 分栏转场中安全区可能暂时收缩至零宽。沿用上次有效布局，等容器恢复后再消费阅读锚点。
+        guard collectionView.bounds.width > insets.left + insets.right else { return }
         let verticalInsets = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
         if collectionView.verticalScrollIndicatorInsets != verticalInsets {
             collectionView.verticalScrollIndicatorInsets = verticalInsets
@@ -617,6 +621,15 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         let restoresHistoryAnchor = pendingHistoryAnchor != nil || preservesHistoryPosition
         let positionRevision = readingPositionRevision
         timelineCount = state.timeline.count
+        var retainedWidths: [Int: MessageBodyTextView.WidthCache] = [:]
+        // 在有界范围内倒序选择，避免一条短回复就挤掉仍在参与布局的长文。
+        for item in state.timeline.suffix(12).reversed() {
+            guard case .message(let message) = item.content,
+                  MessageBodyTextView.WidthCache.accepts(message.content) else { continue }
+            retainedWidths[message.id] = recentTextWidths[message.id] ?? MessageBodyTextView.WidthCache()
+            if retainedWidths.count == 6 { break }
+        }
+        recentTextWidths = retainedWidths
         let mediaMessageIDs = Set(state.timeline.compactMap { item -> Int? in
             guard case .message(let message) = item.content,
                   message.mediaGroup != nil else { return nil }
@@ -728,6 +741,7 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                                 model: message,
                                 cell: TextBubbleCell.self
                             ) { [weak self] cell, message, _ in
+                                cell.bubbleView.messageTextView.widthCache = self?.recentTextWidths[message.id]
                                 cell.deliveryStatusView.retryRequested = { [weak self] in self?.actionRequested?(.retryMessage(messageID: $0)) }
                                 cell.configure(message)
                                 self?.configureMessageMenu(cell, message: message, reconfiguring: true)

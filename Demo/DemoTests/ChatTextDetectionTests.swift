@@ -7,6 +7,116 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatTextDetectionTests {
+    /// 单元格重建时可能在原始属性和识别后的属性之间切换。只命中完全相同的版本。
+    @Test func longMessageVariantsShareALimitedTextBudget() {
+        let traits = UITraitCollection()
+        func exercise(length: Int) -> [Int] {
+            let cache = MessageBodyTextView.WidthCache()
+            let text = NSMutableAttributedString(string: String(repeating: "字", count: length))
+            var calls = 0
+            return [16, 24, 16, 32, 24].map { size in
+                text.addAttribute(.font, value: UIFont.systemFont(ofSize: CGFloat(size)),
+                                  range: NSRange(location: 0, length: text.length))
+                let measured = cache.fittingWidth(for: text, proposal: 240, traits: traits, direction: .leftToRight) {
+                    calls += 1
+                    return CGFloat(size)
+                }
+                #expect(measured == CGFloat(size))
+                return calls
+            }
+        }
+        #expect(exercise(length: 4096) == [1, 2, 2, 3, 4])
+        #expect(exercise(length: 4097) == [1, 2, 3, 4, 5])
+
+        // 富文本按各段 UTF-16 长度累加，表情占两个单元。
+        let prefix = MessageText.Run(String(repeating: "文", count: 254), style: .bold)
+        let rich = MessageText(runs: [prefix, .init("🙂", style: .italic)])
+        #expect(MessageBodyTextView.WidthCache.accepts(.richText(rich)))
+        #expect(!MessageBodyTextView.WidthCache.accepts(.richText(.init(runs: [prefix]))))
+    }
+
+    /// 长文可在不同单元格间复用边界宽度。属性、方向、字号和正文变化都必须重新测量。
+    @Test func longMessageWidthsRespectPresentationAndStorageEdits() {
+        guard #available(iOS 26.0, *) else { return }
+        let cache = MessageBodyTextView.WidthCache()
+        let text = NSMutableAttributedString(string: String(repeating: "中文 Hello 👋 ", count: 40))
+        var traits = UITraitCollection { $0.preferredContentSizeCategory = .large }
+        var calls = 0
+        func measure(_ width: CGFloat, direction: UIUserInterfaceLayoutDirection = .leftToRight) -> CGFloat {
+            cache.fittingWidth(for: text, proposal: width, traits: traits, direction: direction) {
+                calls += 1
+                return CGFloat(calls)
+            }
+        }
+        #expect(measure(240) == 1)
+        #expect(measure(240.5) == 2)
+        #expect(measure(1) == 3)
+        #expect(measure(240) == 1)
+        text.addAttribute(.font, value: UIFont.boldSystemFont(ofSize: 24),
+                          range: NSRange(location: 0, length: text.length))
+        #expect(measure(240) == 4)
+        #expect(measure(240.5) == 5)
+        text.replaceCharacters(in: NSRange(location: 0, length: 1), with: "新")
+        #expect(measure(240) == 6)
+        #expect(measure(240, direction: .rightToLeft) == 7)
+        traits = UITraitCollection { $0.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
+        #expect(measure(240, direction: .rightToLeft) == 8)
+        #expect(measure(240, direction: .rightToLeft) == 8)
+        // 短文和超出容量的正文即使连续提出相同宽度，也直接测量。
+        for length in [255, 8193] {
+            text.mutableString.setString(String(repeating: "字", count: length))
+            let previous = calls
+            #expect(measure(240) == CGFloat(previous + 1))
+            #expect(measure(240) == CGFloat(previous + 2))
+        }
+    }
+
+    /// 同一气泡在多个建议宽度间切换。只修改属性或替换正文时，所有旧尺寸都要失效。
+    @Test func alternatingWidthsFollowLongTextAndStyleChanges() {
+        let body = MessageBodyTextView()
+        let cache = MessageBodyTextView.WidthCache()
+        body.widthCache = cache
+        let value = String(repeating: "长消息 🙂 مرحبا https://example.com\n", count: 12)
+        body.attributedText = NSAttributedString(string: value, attributes: [.font: UIFont.systemFont(ofSize: 14)])
+        let widths: [CGFloat] = [268.5, 124, 239, 268.5, 90, 124]
+        func checkSizes() {
+            let reference = MessageBodyTextView()
+            reference.attributedText = body.attributedText
+            for width in widths {
+                let proposal = CGSize(width: width, height: 100)
+                #expect(body.sizeThatFits(proposal) == reference.sizeThatFits(proposal))
+            }
+        }
+        checkSizes()
+        body.textStorage.addAttribute(.font, value: UIFont.boldSystemFont(ofSize: 25),
+                                      range: NSRange(location: 0, length: body.textStorage.length))
+        checkSizes()
+        body.attributedText = NSAttributedString(string: value, attributes: [.font: UIFont.systemFont(ofSize: 14)])
+        checkSizes()
+        body.text = "短消息"
+        checkSizes()
+        #expect(body.widthCache === cache)
+    }
+
+    /// 回执刷新可复用正文尺寸，等宽下替换正文或只改字体也必须立即重新测量。
+    @Test func measurementTracksTextAndAttributeEditsAtSameWidth() {
+        let body = MessageBodyTextView()
+        let proposal = CGSize(width: 180, height: 80)
+        body.font = .systemFont(ofSize: 14)
+        body.text = "Hello"
+        let short = body.sizeThatFits(proposal)
+        #expect(short.height > 0)
+        #expect(body.sizeThatFits(proposal) == short)
+        body.textStorage.addAttribute(.font, value: UIFont.systemFont(ofSize: 32),
+                                      range: NSRange(location: 0, length: body.textStorage.length))
+        let large = body.sizeThatFits(proposal)
+        #expect(large.height > short.height)
+        body.text = "Hello\nHello\nHello"
+        #expect(body.sizeThatFits(proposal).height > large.height)
+        body.attributedText = nil
+        #expect(body.sizeThatFits(proposal) == .zero)
+    }
+
     /// 用临时属性观察原文本存储是否被覆盖，不依赖 UIKit 异步完成号码识别的时间。
     @Test func deliveryRefreshPreservesDetectedBodyUntilReuse() {
         let cell = TextBubbleCell(frame: .zero)

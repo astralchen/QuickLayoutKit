@@ -8,6 +8,42 @@ import UniformTypeIdentifiers
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatAttachmentPreviewTests {
+    /// 切走页面时会主动关闭附件，旧预览不能让已经结束编辑的输入框再次抢回焦点。
+    @Test func leavingChatWithPreviewDoesNotRestartEditing() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let chat = ChatViewController(viewModel: ChatViewModel())
+        let window = try await makeAppearedChatWindow(rootViewController: chat)
+        let previous = window.windowScene?.windows.first(where: \.isKeyWindow)
+        window.makeKeyAndVisible()
+        defer {
+            chat.endConversation(savingDraft: false)
+            window.isHidden = true
+            previous?.makeKey()
+        }
+        let url = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".txt")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("预览".utf8).write(to: url)
+        chat.documentController.importDocument(url)
+        try #require(await waitForCondition { chat.documentController.drafts.values.first?.status == .ready })
+        let draft = try #require(chat.documentController.drafts.values.first)
+        let editor = chat.composerView.textView
+        try #require(editor.becomeFirstResponder())
+        editor.insertText("Keep draft")
+        chat.openAttachmentPreview(.init(attachment: draft.attachment, source: .documentDraft(draft.id)))
+        try #require(await waitForCondition {
+            guard let preview = chat.attachmentPreviewController else { return false }
+            return preview.viewIfLoaded?.window != nil && !preview.isBeingPresented && !editor.isFirstResponder
+        })
+        var focusChanges = 0
+        chat.composerView.textInputDidBeginEditing = { focusChanges += 1 }
+        chat.resignActiveTab()
+        try #require(await waitForCondition { chat.presentedViewController == nil })
+        #expect(focusChanges == 0)
+        #expect(!editor.isFirstResponder)
+        #expect(chat.attachmentPreviewSource == nil)
+        #expect(editor.text.contains("Keep draft"))
+    }
+
     /// 拖动暂隐控制层但不改写沉浸偏好；取消必须恢复命中，且不改变主图布局和滑块身份。
     @Test func seekingPresentationRestoresControlsAfterCancellation() async throws {
         guard #available(iOS 26.0, *) else { return }

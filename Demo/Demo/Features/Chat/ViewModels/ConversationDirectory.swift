@@ -70,6 +70,28 @@ struct ConversationEntry: Equatable {
     }
 }
 
+/// 只有目录能生成已接收的本地编辑。退出后仍按入队顺序写回原账号，不能借此发起新的网络请求。
+struct QueuedChatSettings: Sendable {
+    fileprivate let id = UUID()
+    let conversation: String
+    let preferences: ChatPreferenceChanges?
+    let unread: Int?
+
+    fileprivate init(_ contact: ChatContact, preferences: ChatPreferenceChanges?, unread: Int?) {
+        conversation = contact.rawValue
+        self.preferences = preferences
+        self.unread = unread
+    }
+
+    fileprivate func apply(to entry: inout ConversationEntry) {
+        if let alias = preferences?.alias { entry.preferences.alias = alias }
+        if let muted = preferences?.muted { entry.preferences.muted = muted }
+        if let pinned = preferences?.pinned { entry.pinned = pinned }
+        if let wallpaper = preferences?.wallpaper { entry.preferences.wallpaper = wallpaper }
+        if let unread { entry.unread = unread }
+    }
+}
+
 /// 场景独享的会话目录，负责选择、排序与列表摘要。每个聊天详情单独持有消息模型及附件目录。
 @MainActor
 @available(iOS 16.0, *)
@@ -79,24 +101,10 @@ final class ConversationDirectory {
     private var settingsTask: Task<Void, Never>?
 
     /// 按提交顺序覆盖尚未落库的字段。编号用于隔离重新观察、删除后重建和账号退出。
-    private struct Edit {
-        let id = UUID()
-        let preferences: ChatPreferenceChanges?
-        let unread: Int?
-
-        func apply(to entry: inout ConversationEntry) {
-            if let alias = preferences?.alias { entry.preferences.alias = alias }
-            if let muted = preferences?.muted { entry.preferences.muted = muted }
-            if let pinned = preferences?.pinned { entry.pinned = pinned }
-            if let wallpaper = preferences?.wallpaper { entry.preferences.wallpaper = wallpaper }
-            if let unread { entry.unread = unread }
-        }
-    }
-
     private struct PendingSettings {
         var committed: ChatPreferences
         var unread: Int
-        var edits: [Edit] = []
+        var edits: [QueuedChatSettings] = []
     }
     private var pendingSettings: [ChatContact: PendingSettings] = [:]
 
@@ -107,9 +115,10 @@ final class ConversationDirectory {
     @discardableResult
     func resetForLogout() -> Task<Void, Never>? {
         stopObserving()
+        environment = nil
         changed = nil
         contactRemoved = nil
-        observationFailed = nil
+        operationFailed = nil
         selected = nil
         pendingSettings.removeAll()
         entries.removeAll()
@@ -160,20 +169,25 @@ final class ConversationDirectory {
                     if let selected = self.selected, next[selected] == nil, !removed.contains(selected) {
                         next[selected] = self.entries[selected]
                     }
+                    // 草稿和排队设置已在本窗口生效。数据库回传相同内容时，仍要更新
+                    // 已入库联系人和回滚基线，并处理删除，只省去重复的界面通知。
+                    let entriesChanged = self.entries != next
                     self.entries = next
                     for contact in removed {
                         self.pendingSettings[contact] = nil
                         self.contactRemoved?(contact)
                     }
-                    self.changed?()
+                    if entriesChanged { self.changed?() }
                 }
             } catch {
-                if !Task.isCancelled { self?.observationFailed?() }
+                if !Task.isCancelled { self?.operationFailed?(.load) }
             }
         }
     }
     var contactRemoved: ((ChatContact) -> Void)?
-    var observationFailed: (() -> Void)?
+    /// 回滚和重新观察由目录负责，窗口根据失败的操作选择提示。
+    enum Failure { case load, saveSettings, deleteConversation }
+    var operationFailed: ((Failure) -> Void)?
     var selected: ChatContact?
     var changed: (() -> Void)?
 
@@ -208,8 +222,19 @@ final class ConversationDirectory {
         changed?()
     }
 
+    /// 页面只交付本次选取的图像，目录负责创建文件并提交设置。
+    func applyPhoto(_ data: Data, to contact: ChatContact) throws {
+        guard entries[contact] != nil else { return }
+        let wallpaper = try preferencesStore.storePhoto(data)
+        update(contact, createdPhoto: true) { $0.preferences.wallpaper = wallpaper }
+    }
+
     /// 仅对仍存在的记录提交变化并通知列表。相同状态不会重复应用 ListKit 快照。
     func update(_ contact: ChatContact, _ edit: (inout ConversationEntry) -> Void) {
+        update(contact, createdPhoto: false, edit)
+    }
+
+    private func update(_ contact: ChatContact, createdPhoto: Bool, _ edit: (inout ConversationEntry) -> Void) {
         guard var entry = entries[contact] else { return }
         let previous = entry
         edit(&entry)
@@ -217,26 +242,26 @@ final class ConversationDirectory {
         entries[contact] = entry
         if let environment {
             let preferences = ChatPreferenceChanges(from: previous.preferences, to: entry.preferences)
-            let unread = previous.unread == entry.unread ? nil : entry.unread > 0
+            let unread = previous.unread == entry.unread ? nil : entry.unread
             if preferences != nil || unread != nil {
-                let change = Edit(preferences: preferences, unread: unread == nil ? nil : entry.unread)
+                let change = QueuedChatSettings(contact, preferences: preferences, unread: unread)
+                // 在等待上一笔之前登记，避免其他窗口回滚时删掉排队编辑仍需使用的新图。
+                let imports = environment.wallpaperImports
+                let photo = imports.reserve(preferences?.wallpaper, created: createdPhoto)
                 let baseline = PendingSettings(committed: previous.preferences, unread: previous.unread)
                 pendingSettings[contact, default: baseline].edits.append(change)
-                let previousTask = settingsTask
-                settingsTask = Task { [weak self] in
-                    await previousTask?.value
+                settingsTask = environment.enqueueSettings(for: contact, after: settingsTask) { [weak self] in
                     do {
-                        try await environment.service.value.update(contact.rawValue, preferences: preferences, manualUnread: unread)
+                        try await environment.service.value.commitQueuedSettings(change)
+                        if let photo { imports.committed(photo) }
                         self?.finish(change, for: contact, failed: false)
                     } catch {
+                        // 窗口已退出也要完成本次文件清理。不能依赖已被清空的页面快照。
+                        let repository = try? await environment.service.value.repository
+                        if let photo { await imports.failed(photo, repository: repository) }
                         // 其他窗口可能已提交新照片并回收原图。优先读主库，读取也失败时使用最近的快照。
                         guard self?.pendingSettings[contact]?.edits.first?.id == change.id else { return }
-                        var row: ChatInboxRow?
-                        if let repository = try? await environment.service.value.repository {
-                            row = try? await repository.database.pool.read { db in
-                                try repository.loadInbox(db, conversations: [contact.rawValue]).first
-                            }
-                        }
+                        let row = try? await repository?.inboxRow(contact.rawValue)
                         self?.finish(change, for: contact, failed: true, latest: row)
                     }
                 }
@@ -246,7 +271,7 @@ final class ConversationDirectory {
     }
 
     /// 只撤销失败的写入。保留后续选择、草稿和最新消息，避免迟到回调恢复已删除的会话。
-    private func finish(_ change: Edit, for contact: ChatContact, failed: Bool, latest: ChatInboxRow? = nil) {
+    private func finish(_ change: QueuedChatSettings, for contact: ChatContact, failed: Bool, latest: ChatInboxRow? = nil) {
         guard var pending = pendingSettings[contact], pending.edits.first?.id == change.id,
               var entry = entries[contact] else { return }
         pending.edits.removeFirst()
@@ -262,20 +287,18 @@ final class ConversationDirectory {
             entries[contact] = entry
             changed?()
         }
-        observationFailed?()
+        operationFailed?(.saveSettings)
     }
 
-    /// 删除排在同一窗口已提交的设置之后，防止旧的置顶或备注晚到。
+    /// 删除等待同账号所有窗口已接收的该会话设置，删除失败时仍可从主库恢复这些编辑。
     func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
-        let previous = settingsTask
-        settingsTask = Task { [weak self] in
-            await previous?.value
+        settingsTask = environment.enqueueSettings(for: contact, after: settingsTask) { [weak self] in
             do {
                 try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
             } catch {
                 guard self?.observation != nil else { return }
                 self?.observe(environment)
-                self?.observationFailed?()
+                self?.operationFailed?(.deleteConversation)
             }
         }
     }
