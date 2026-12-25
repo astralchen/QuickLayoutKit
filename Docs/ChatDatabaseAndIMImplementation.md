@@ -11,7 +11,13 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | [N1 版本](ChatMaintenanceAcceptance.md#n1-远端版本与差异) | `main` 为 `316df36`，维护分支为 `cab29a8`。领先 15 个提交、落后 0 个。40 个变更文件与 GitHub 一致。 |
 | [N2 条件](ChatMaintenanceAcceptance.md#n2-合并条件与验收依据) | PR 可合并，L-R1 已解决。无正式批准和远端检查结果。验收后只变更文档，复用 P4-M 的 9/9 定向结果。 |
 | [N3 决策](ChatMaintenanceAcceptance.md#n3-squash-提交说明) | 建议授权后采用 Squash and merge。已准备中文提交标题、正文、执行核对和回退说明。本轮止于记录。 |
-| N4 执行 | 已获授权使用上述标题及正文压缩合并。以 [PR #3 的合并记录](https://github.com/astralchen/QuickLayoutKit/pull/3) 为正式提交依据。同步本地 `main` 后核对唯一父提交与执行前基线一致、文件树与包含决策文档的最终候选一致，并核实维护分支保留。 |
+| [N4 执行](#n4-合并结果) | [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 于 2026-12-25 14:47（北京时间）通过 Squash and merge 合入 `main`。正式提交为 [dc73da4](https://github.com/astralchen/QuickLayoutKit/commit/dc73da4b7ed14d4aab5a6dfd1bb3c8e84a09bde1)。 |
+
+### N4 合并结果
+
+- **最终候选**　从 N1 核对的 `cab29a8` 到 [652a3df](https://github.com/astralchen/QuickLayoutKit/commit/652a3df2eba8ef3368e68502e02de2099c7a0447) 仅增加三份文档的更新。合并前维护分支领先 16 个提交、落后 0 个。GitHub 显示可合并，无未解决讨论。执行时锁定最终候选，使用 N3 的中文标题与正文。
+- **合并核验**　主分支只新增一个提交，唯一父提交为 `316df36`。[最终差异](https://github.com/astralchen/QuickLayoutKit/compare/316df361a459ef77106dd356623547578a3b7daf...dc73da4b7ed14d4aab5a6dfd1bb3c8e84a09bde1) 共 40 个文件，新增 2,370 行、删除 128 行。GitHub 试合并、最终候选与正式提交的文件树均为 `2be92286fa93422f5c61ef4087afcf64378e918e`。本地 `main` 已快进至远端的 `dc73da4`，本地与远端 `codex/chat-maintenance` 均保留在 `652a3df`。
+- **验证范围**　从 `fc44cec` 到正式提交，除文档外无文件差异。沿用 [P4-M 定向验证](ChatMaintenanceAcceptance.md#m4-列表与系统场景) 的 9/9 结果，本轮未重复构建或运行模拟器。相对原主分支，框架源码、包声明、依赖锁定及工程配置未变。继续使用 v5 主库和 `MockIMProvider`，聊天模块保留在 Demo 内。
 
 ## P4-M 跨窗口删除与第二次审查
 
