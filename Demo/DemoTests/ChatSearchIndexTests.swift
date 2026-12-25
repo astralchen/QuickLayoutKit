@@ -4,6 +4,60 @@ import Testing
 @testable import Demo
 
 struct ChatSearchIndexTests {
+    /// 预建、首次检索和同一批增量只能由一个消费者写入。等待中的请求不能在关库后重新打开连接。
+    @Test func concurrentFirstSearchAndPreparation() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("共同关键词")], to: "a")
+        try await repo.enqueue([.text("共同关键词")], to: "b")
+        let index = ChatSearchIndex(database: db)
+        let build = index.prepareInBackground()
+        async let first = index.matching("关键词", conversation: "a")
+        async let second = index.matching("关键词", conversation: "b")
+        let results = try await (first, second, build.value)
+        #expect(results.0 == [1])
+        #expect(results.1 == [2])
+        try await repo.delete(in: "a")
+        async let refresh = index.matching("关键词", conversation: "a")
+        async let retained = index.matching("关键词", conversation: "b")
+        let updated = try await (refresh, retained)
+        #expect(updated.0.isEmpty)
+        #expect(updated.1 == [2])
+        await index.close()
+        await #expect(throws: CancellationError.self) {
+            try await index.matching("关键词", conversation: "b")
+        }
+    }
+
+    /// 保留同一个主库连接池，从后台预建切回前台检索。分别覆盖增量消费和触发器丢失后的重建。
+    @Test(arguments: [false, true])
+    func foregroundSearchAfterBackgroundBuild(rebuild: Bool) async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("旧关键词"), .text("保留")], to: "a")
+        let initial = ChatSearchIndex(database: db)
+        try await initial.prepareInBackground().value
+        if rebuild { await initial.close() }
+        try await db.pool.write { db in
+            if rebuild { try db.execute(sql: "DROP TRIGGER chat_search_text") }
+            try db.execute(sql: "UPDATE message_text SET text='新关键词' WHERE text='旧关键词'")
+        }
+        let index = rebuild ? ChatSearchIndex(database: db) : initial
+        let hits = try await Task(priority: .userInitiated) {
+            try await index.matching("新关键词", conversation: "a")
+        }.value
+        #expect(hits == [1])
+        #expect(try await index.matching("旧关键词", conversation: "a").isEmpty)
+        #expect(try await index.matching("保留", conversation: "a") == [2])
+        await index.close()
+    }
+
     /// 模拟停机期间派生表、进度或主库索引触发器缺失。修复时不能确认发送任务。
     @Test(arguments: ["trigger", "visibility", "scope", "fts", "progress"])
     func recoverIncompleteIndex(damage: String) async throws {

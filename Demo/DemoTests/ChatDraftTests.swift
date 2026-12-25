@@ -11,6 +11,46 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ChatDraftTests {
+    /// 删除和重建发生在旧页收到通知之前。旧页无权确认覆盖，新页只保存草稿也应重新出现在目录。
+    @Test(arguments: [false, true])
+    func draftAfterConversationRemoval(reopenedByMessage: Bool) async throws {
+        guard #available(iOS 26, *) else { return }
+        let f = try Fixture()
+        defer { await f.clean() }
+        let environment = f.store.environment
+        let repo = try await environment.service.value.repository
+        let old = ChatDraftSnapshot(conversationID: "chat", segments: [.text("旧页编辑")])
+        try await f.store.save(old).value
+        _ = try await f.store.load(conversationID: "chat", into: f.output()).value
+        try await repo.delete(in: "chat", removeConversation: true)
+        if reopenedByMessage { try await repo.enqueue([.text("新会话")], to: "chat") }
+        let current = DatabaseDraftStore(environment: environment)
+        let loaded = try await current.load(conversationID: "chat", into: f.output()).value
+        #expect(loaded.snapshot == nil)
+        if !reopenedByMessage {
+            // 清空空草稿仍保持删除状态，旧窗口的迟到提交也不能恢复列表行。
+            try await current.remove(conversationID: "chat").value
+            await #expect(throws: IMFailure.identityConflict) { try await f.store.save(old).value }
+            #expect(try await repo.inboxRow("chat") == nil)
+        }
+        let fresh = ChatDraftSnapshot(conversationID: "chat", segments: [.text("新页草稿")])
+        try await current.save(fresh).value
+        let visible = try await repo.inboxRow("chat")?.draft
+        #expect(visible?.segments == fresh.segments)
+        await #expect(throws: IMFailure.identityConflict) { try await f.store.save(old).value }
+        #expect(f.store.conflictingRevision == nil)
+        if let revision = visible?.revision { #expect(!f.store.confirmReplacement(of: Int64(revision))) }
+        // 重建后打开的新窗口仍可处理同一会话内真正的编辑冲突。
+        let peer = DatabaseDraftStore(environment: environment)
+        _ = try await peer.load(conversationID: "chat", into: f.output()).value
+        try await current.save(.init(conversationID: "chat", segments: [.text("新页更新")])).value
+        await #expect(throws: IMFailure.identityConflict) { try await peer.save(fresh).value }
+        let conflict = try #require(peer.conflictingRevision)
+        #expect(peer.confirmReplacement(of: conflict))
+        try await peer.save(fresh).value
+        #expect(try await repo.inboxRow("chat")?.draft?.segments == fresh.segments)
+    }
+
     /// 连续提交甲、乙、甲。第一笔失败返回时，不能把同内容的第三笔误认为第一笔。
     @Test func supersededFailureDoesNotInvalidateRepeatedContent() async throws {
         guard #available(iOS 26, *) else { return }
