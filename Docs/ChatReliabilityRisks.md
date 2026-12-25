@@ -2,6 +2,16 @@
 
 2026-12-25 · `codex/chat-reliability` · [可靠性验收报告](ChatReliabilityAcceptance.md) · [实施记录](ChatDatabaseAndIMImplementation.md#p5-g-可靠性综合审查与验收)
 
+## P5-H 复核结论
+
+[合并前审查](ChatReliabilityAcceptance.md#p5-h-合并前审查)以本地候选 `b9c69ef` 和远端主线 `4f5754c` 为准。本轮没有待合入的主线变更。G-R1 至 G-R3 已有对应的复验结果。下方 G-01 至 G-06 继续按触发条件跟踪。未发现阻断默认单场景、模拟后台版本送审的问题。实际合并前再次核对远端版本及候选差异。
+
+### H-01 多窗口批量来信时的阅读位置
+
+- **触发条件**　[分栏控制器](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)只在支持多场景时提供阅读锚点。当前 Demo 的 [Info.plist](../Demo/Demo/Info.plist) 和留存的模拟器构建均关闭多场景。该项影响多窗口启用评估。
+- **审查依据**　[时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)发现正在阅读的消息离开窗口时，先扩展 20 条或移动窗口，再发布新快照。已有用例覆盖单条新增。按[仓储分页规则](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)在内存 SQLite 中推演连续序号的尾部批量追加。初始 38 条且阅读第 1 条时，一次追加 20 条，扩展后返回第 1 至 58 条。追加 21 条，扩展后返回第 2 至 59 条，原锚点可能丢失。初始 58 条也有相同边界。238 条满窗走移动上界分支，本次推演没有复现同样的首行缺失。
+- **验证边界和处理**　以上是查询范围推演，尚未在 iPad 双窗口复现可见跳动。本轮未调整交互或开启多场景。启用前应按 20、21、40 条同批收信复测 38、58、238 条窗口，核对锚点身份、实际纵向偏移、提醒和返回最新消息。若确认会跳动，按锚点的实际复合游标恢复窗口，继续限制最多 238 条。
+
 ## 需要继续跟踪
 
 | 编号 | 触发条件和影响 | 已有保护 | 后续验证时机和通过标准 |

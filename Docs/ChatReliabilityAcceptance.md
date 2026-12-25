@@ -1,6 +1,34 @@
 # 聊天可靠性验收报告
 
-2026-12-25 · P5-A 至 P5-G · `codex/chat-reliability` · [实施记录](ChatDatabaseAndIMImplementation.md#p5-g-可靠性综合审查与验收) · [剩余风险](ChatReliabilityRisks.md)
+2026-12-25 · P5-A 至 P5-H · `codex/chat-reliability` · [实施记录](ChatDatabaseAndIMImplementation.md#p5-h-版本整理与合并前审查) · [剩余风险](ChatReliabilityRisks.md)
+
+## P5-H 合并前审查
+
+2026-12-25 · [实施记录](ChatDatabaseAndIMImplementation.md#p5-h-版本整理与合并前审查) · [风险复核](ChatReliabilityRisks.md#p5-h-复核结论)
+
+**建议当前默认配置进入 PR 审查。** 可靠性分支已包含本次查询到的最新主线，没有需要引入的主线提交。H 阶段只整理文档。下列统计冻结在 H 文档提交之前，便于准确复查测试所对应的候选版本。
+
+### 版本与差异
+
+| 项目 | 证据 |
+|---|---|
+| 远端基线 | `origin` 指向 `astralchen/QuickLayoutKit`。通过 `git fetch` 和 `git ls-remote` 核对 `refs/heads/main` 为 `4f5754cbedfd20f92eb88927e1823684b89b3822`。未发现远端 `refs/heads/codex/chat-reliability`。 |
+| 代码候选 | `b9c69efd446e1fdc7ca5a3e78a4a31c0c89b66a0`。从共同祖先起共 7 个普通提交，无合并提交。按 A 至 G 顺序为 `bbac879`、`264d745`、`e093a91`、`86a7018`、`9f7acc8`、`c3fd0c1`、`b9c69ef`。 |
+| 合并预览 | `git merge-base --is-ancestor origin/main HEAD` 通过。`git merge-tree --write-tree origin/main HEAD` 返回 `e9f9551fca72015fb7ab7d19c28c4656368974e0`，与候选的树完全相同。没有移动本地或远端主分支。 |
+| 累计差异 | 35 个文件，其中修改 33 个、新增 2 份验收文档。共增加 1,452 行、删除 178 行。实现 19 个文件（+392 / −170），测试 11 个（+741 / −7），文档 5 份（+319 / −1）。 |
+| 交互边界 | 控制器改动集中于删除确认、清空历史、照片导入和附件引用。检查回执、未读、草稿、设置、媒体、索引与关库顺序的交叉影响。未变更视图布局、输入栏、键盘机制、权限、UI 测试、主库结构或正式后台选择。 |
+
+### 依赖与工作区
+
+- 逐字节比对工作区、Demo 工程、根包及视频转场实验的四份 `Package.resolved`，均与远端基线相同。工作区与 Demo 的 10 个包身份、版本或分支和修订号全部匹配。保留 GRDB 7.12.0、SwiftProtobuf 1.43.0、SwiftSyntax 602.0.0 和 ZIPFoundation 0.9.21。
+- QuickLayout 在工作区及 Demo 固定于 `77e1165`，根包固定于 `150570f`，视频实验固定于 `c0e7774`。这是主线已有的独立解析结果。本轮未重新解析或统一版本。公共库源码、包清单、工程和脚本均未改动。
+- 检查逐提交路径、最终差异、未跟踪文件和忽略项。仓库中原有的 `.build`、`xcuserdata`、`.DS_Store` 继续忽略，未删除。没有新增受跟踪的数据库、结果包、构建缓存、临时补丁或冲突文件。差异格式和文档链接检查通过。
+
+### 验证证据和范围
+
+- 对 19 个实现和 11 个测试文件分别运行 `swiftc -frontend -parse`。语法检查通过。逐个比对变更测试文件的类名、方法名和既有结果，20 个新增测试方法均有通过记录。
+- 通过 `xcresulttool` 复核下方 A 至 F 的 8 份通过包，另查 G 的 `gBase`、`gGate`、`gFinal`。A 至 F 去重 84 项，G 最终包 22 项包含 17 项重复覆盖。跨构建去重 **89 项**，包括 3 项 UI。仅 `gFinal` 的 **22/22** 属于 G 最终批次。历史基线警告仍保留，`gGate` 和 `gFinal` 均无结果包运行时警告。
+- H 没有主线新代码、依赖或运行配置变化。复用了 G 最终构建证据，未重新构建或运行模拟器。针对 H-01 只进行了代码审查和内存 SQLite 行范围推演。复查时未启用系统多窗口、真机、外部 IM 或大规模性能压测。
 
 ## 范围和审查依据
 
