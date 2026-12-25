@@ -135,6 +135,18 @@ struct ChatDraftTests {
         do { _ = try await f.store.load(conversationID: "chat", into: f.output()).value; Issue.record("Escaping path accepted") } catch {}
         try await f.replaceJSON(Data("broken".utf8))
         do { _ = try await f.store.load(conversationID: "chat", into: f.output()).value; Issue.record("Corrupt JSON accepted") } catch {}
+
+        // 详情恢复仍须报错，列表只隐藏损坏的草稿摘要，其他会话和原记录都要保留。
+        let repo = try await f.store.environment.service.value.repository
+        let healthy = ChatDraftSnapshot(conversationID: "other", segments: [.text("完好的草稿")])
+        _ = try await ChatDraftRepository(database: repo.database).save(healthy, expected: 0)
+        let rows = try await repo.database.pool.read { db in
+            try repo.loadInbox(db, conversations: ["chat", "other"])
+        }
+        let damaged = try #require(rows.first { $0.conversation == "chat" })
+        #expect(damaged.draft == nil)
+        #expect(rows.first { $0.conversation == "other" }?.draft?.segments == healthy.segments)
+        #expect(try await f.json() == "broken")
     }
 
     /// 验证文件租约延迟页面清理直至复制结束，且旧防抖任务不会覆盖后续清空操作。

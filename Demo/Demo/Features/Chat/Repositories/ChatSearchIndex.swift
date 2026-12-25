@@ -135,15 +135,15 @@ actor ChatSearchIndex {
         let conversation: String?
         let content: String?
 
-        init(_ source: Row) throws {
+        init(_ source: Row) {
             version = source["job_id"]
             id = source["ref_id"]
             row = source["local_id"]
             conversation = source["conversation_id"]
             var text: String? = source["text"] ?? source["file_name"] ?? source["transcript"]
+            // 单个链接无法还原时仍推进索引进度，其他消息保持可搜索。
             if let json: String = source["payload_json"],
-               case .link(let link) = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType,
-                                                                        version: 1, payload: Data(json.utf8))) {
+               case .link(let link) = ChatMediaStorage.storedAttachment(json) {
                 text = [link.title, link.url.absoluteString].compactMap { $0 }.joined(separator: " ")
             }
             content = text

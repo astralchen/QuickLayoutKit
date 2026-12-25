@@ -55,14 +55,18 @@ extension ChatMessageRepository {
         }
         let body: MessageContent
         if let payload: String = row["payload_json"] {
-            let media = ChatMediaStorage(database: database)
-            let stored = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8)))
-            var attachment = try stored.mappingDraftFiles(media.resolve)
-            if case .audio(var audio) = attachment, let transcript: String = row["transcript"] {
-                audio.transcript = transcript
-                attachment = .audio(audio)
+            if let stored = ChatMediaStorage.storedAttachment(payload) {
+                let media = ChatMediaStorage(database: database)
+                var attachment = try stored.mappingDraftFiles(media.resolve)
+                if case .audio(var audio) = attachment, let transcript: String = row["transcript"] {
+                    audio.transcript = transcript
+                    attachment = .audio(audio)
+                }
+                body = .attachment(attachment)
+            } else {
+                // 保留消息身份、顺序和回执，让目录摘要与详情页都能继续显示其余内容。
+                body = .localized(key: "imessage.preview.unavailable")
             }
-            body = .attachment(attachment)
         } else if let key: String = row["localization_key"] { body = .localized(key: key) }
         else if let json: String = row["rich_text_json"] {
             body = .richText(try JSONDecoder().decode(MessageText.self, from: Data(json.utf8)))
@@ -187,14 +191,16 @@ extension ChatMessageRepository {
             let id: String = row["conversation_id"]
             let background: String? = row["color_value"]
             let wallpaper = try background.map { try JSONDecoder().decode(ChatWallpaper.self, from: Data($0.utf8)) }
-            let draft: String? = row["content_json"]
+            // 列表只需要摘要。单条草稿损坏时保留原记录，进入详情仍由草稿仓储严格恢复并报告错误。
+            let draftJSON: String? = row["content_json"]
+            let draft = draftJSON.flatMap { try? ChatDraftRepository.decode($0, for: id) }
             let preferences = ChatPreferences(alias: row["alias"] ?? "", muted: row["is_muted"],
                                               pinned: row["is_pinned"], wallpaper: wallpaper ?? .system,
                                               historyCleared: (row["cleared_at"] as Int64?) != nil)
             items.append(ChatInboxRow(conversation: id,
                          last: (row["local_id"] as Int64?) == nil ? nil : try message(row, in: db),
                          unread: row["unread_count"], manualUnread: row["manual"],
-                         preferences: preferences, draft: try draft.map { try ChatDraftRepository.decode($0, for: id) }))
+                         preferences: preferences, draft: draft))
         }
         return items
     }

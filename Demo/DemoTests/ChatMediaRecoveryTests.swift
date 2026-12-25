@@ -4,6 +4,61 @@ import Testing
 @testable import Demo
 
 struct ChatMediaRecoveryTests {
+    /// 已入库的链接封面仅通过载荷引用。模拟单条记录损坏，重开时不能误删原件或阻断其他消息。
+    @MainActor @Test func damagedStoredLinkIsIsolatedOnReopen() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let id = ChatContact.lin.rawValue
+        let db = try ChatDatabase(account: "me", root: root)
+        let repo = ChatMessageRepository(database: db)
+        let storage = ChatMediaStorage(database: db)
+        try files.createDirectory(at: storage.root, withIntermediateDirectories: true)
+        let token = try #require(URL(string: UUID().uuidString + ".jpg"))
+        let cover = try storage.resolve(token)
+        let bytes = Data([1, 2, 3])
+        try bytes.write(to: cover)
+        let link = LinkAttachment(url: try #require(URL(string: "https://example.com")), imageURL: token)
+        let body = try ChatMediaStorage.encode(.link(link))
+        func incoming(_ body: IMBody, _ sequence: Int64) -> IMEnvelope {
+            let request = IMSendRequest(conversation: id, sender: id, clientID: "c\(sequence)", body: body, time: sequence)
+            return IMEnvelope(request: request, serverID: "s\(sequence)", sequence: sequence, time: sequence)
+        }
+        try await repo.merge([incoming(.text("正常消息"), 1), incoming(body, 2)])
+        let original = try await repo.page(id).messages
+        try #require(original.count == 2)
+        try await db.pool.write { db in
+            try db.execute(sql: "UPDATE message_payload SET payload_json='{' WHERE schema_version=2")
+            try #require(db.changesCount == 1)
+        }
+        try db.pool.close()
+
+        let environment = ChatEnvironment(account: "me", root: root)
+        let service = try await environment.service.value
+        let reopened = service.repository
+        let row = try #require(try await reopened.inboxRow(id))
+        #expect(row.unread == 2)
+        #expect(row.last?.content == .localized(key: "imessage.preview.unavailable"))
+        let messages = try await reopened.page(id).messages
+        #expect(messages.map(\.id) == original.map(\.id))
+        #expect(messages.first?.content == .userText("正常消息"))
+        #expect(messages.last?.content == row.last?.content)
+        let hits = try await service.index.matching("正常消息", conversation: id)
+        #expect(hits == [Int64(original[0].id)])
+        #expect(try Data(contentsOf: cover) == bytes)
+        let raw = try await reopened.database.pool.read { try String.fetchOne($0, sql: "SELECT payload_json FROM message_payload") }
+        #expect(raw == "{")
+        try await reopened.delete(in: id, localID: original[1].id)
+        await environment.close(after: [])
+
+        // 用户明确删除损坏的记录后，下一次启动恢复正常回收。
+        let next = ChatEnvironment(account: "me", root: root)
+        let restored = try await next.service.value.repository
+        #expect(try await restored.page(id).messages.map(\.id) == [original[0].id])
+        #expect(!files.fileExists(atPath: cover.path))
+        await next.close(after: [])
+    }
+
     enum FailurePoint: CaseIterable, Hashable, Sendable {
         case partialCopy, fullDisk, move, transaction
     }

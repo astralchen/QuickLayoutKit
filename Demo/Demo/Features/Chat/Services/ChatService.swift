@@ -768,12 +768,19 @@ actor ChatService {
             needsDrain = false
             while current == epoch, var attempt = try await repository.claimNextSend(requiresUpload: requiresUpload) {
                 guard current == epoch else { return }
-                // 不支持媒体的适配器仍可发送纯网页链接，不能把本机文件标识当成已上传的资源。
-                if !capabilities.contains(.localMedia), attempt.upload == nil, case .custom = attempt.request.body,
-                   try !ChatMediaStorage.decode(attempt.request.body).localFileURLs.isEmpty {
-                    try await repository.finishSend(attempt, as: .failed, issue: .unsupported)
-                    lastError = IMFailure.unsupported
-                    continue
+                // 上传路径会在读取资源前解码。直接发送也要重新校验，避免把入队后损坏的附件交给后台。
+                if attempt.upload == nil, case .custom = attempt.request.body {
+                    guard let attachment = try? ChatMediaStorage.decode(attempt.request.body) else {
+                        try await repository.finishSend(attempt, as: .failed, issue: .invalidContent)
+                        lastError = IMFailure.invalidContent
+                        continue
+                    }
+                    // 不支持媒体的适配器仍可发送纯网页链接，不能把本机文件标识当成已上传的资源。
+                    if !capabilities.contains(.localMedia), !attachment.localFileURLs.isEmpty {
+                        try await repository.finishSend(attempt, as: .failed, issue: .unsupported)
+                        lastError = IMFailure.unsupported
+                        continue
+                    }
                 }
                 let generation = recoveryGeneration
                 if let progress = attempt.upload {

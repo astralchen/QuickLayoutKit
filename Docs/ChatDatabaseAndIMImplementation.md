@@ -4,6 +4,45 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P5-A 数据可靠性与异常恢复
+
+2026-12-25，从最新 `origin/main` 的 [4f5754c](https://github.com/astralchen/QuickLayoutKit/commit/4f5754cbedfd20f92eb88927e1823684b89b3822) 创建 `codex/chat-reliability`。沿用 v5 账号库、`MockIMProvider` 和 Demo 目标，未调整依赖、包结构及默认场景。未合入主分支。
+
+### A1 至 A4 审查范围与既有覆盖
+
+以下为代码及用例审查，实际执行范围见 A6。
+
+| 阶段 | 核对结果 | 已有覆盖举例 |
+|---|---|---|
+| A1 开库与账号 | [开库](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift)在同一事务创建账号和版本，开启外键，拒绝意外版本或账号。主库、模拟服务日志、媒体、壁纸及派生索引按账号隔离。 | ChatDatabaseTests、ChatBootstrapTests、ChatAccountTests |
+| A2 重开恢复 | [服务启动](../Demo/Demo/Features/Chat/Services/ChatService.swift)先同步再回收媒体，之后核对中断发送并排空队列。检查任务令牌、未确认结果、增量游标和消息去重。 | ChatRecoveryTests 覆盖发送、收件补缺、重放与草稿替换中断。ChatProviderContractTests 覆盖查询失败后的重新核对。 |
+| A3 回滚 | [发送事务](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift)同时写入消息、任务、摘要并校验草稿版本。草稿替换失败仅撤销本批新增资源。检查目录设置回滚、删除与关库顺序。 | ChatStoredDraftTests、ChatServiceTests、ConversationDirectoryTests。混合附件故障用例覆盖复制中断、空间不足、移动失败和摘要事务回滚。 |
+| A4 媒体与文件 | 核对暂存、移动、提交、文件租约、草稿引用、链接封面、缩略图与实况配对资源。壁纸仍按具体导入及最后引用回收，不扫描历史壁纸。 | ChatMediaRecoveryTests、ChatLegacyMediaTests、ChatDraftTests 和 ChatRecoveryTests |
+
+### A5 已复现的问题与修复
+
+使用隔离账号先保存合法数据，再对该用例的单条记录注入损坏。未读取日常账号。这些测试只验证损坏后的行为，无法说明实际发生频率或损坏原因。
+
+| 问题 | 修复前证据 | 处理与验证 |
+|---|---|---|
+| A-R1 已存链接损坏 | [damagedStoredLinkIsIsolatedOnReopen](../Demo/DemoTests/ChatMediaRecoveryTests.swift) 将带封面链接的 JSON 截断后重开，启动清理抛出解码错误。 | [媒体存储](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift)在载荷引用不完整时放弃本轮回收。[时间线](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)保留原消息和未读数，使用已有不可用提示。[搜索](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift)跳过无法还原的链接内容。验证其他文字可读可搜、封面和原记录仍在，明确删除该消息后再重开可正常回收。 |
+| A-R2 损坏的待发附件 | [damagedQueuedAttachmentFailsWithoutBlockingNextSend](../Demo/DemoTests/ChatServiceTests.swift) 在入队后将链接改成空对象，模拟端仍查到请求，数据库缺少无效内容标记。 | 直接发送前重新校验附件。失败时通过原任务令牌将当前消息和任务置为失败，记录 `invalidContent`，不提交损坏内容，继续下一条。上传路径保留原校验。 |
+| A-R3 损坏草稿影响整个目录 | 扩展 [corruptVersionAndEscapingPathFailSafely](../Demo/DemoTests/ChatDraftTests.swift)，一条损坏草稿令同批正常会话也无法读取。 | 列表仅省略该条草稿摘要，其余草稿正常显示。详情恢复保持严格校验及原有提示，不改写损坏记录或修订号。 |
+
+**边界**　未放宽开库、入站批次或数据库事务校验。只要未删除的附件仍无法解析，启动时的媒体回收就会延后，可能暂时多占磁盘。不会自动删除损坏记录或推测文件归属。进程在自选壁纸写入后、数据库提交前被终止时仍可能遗留原图，沿用现有保护策略。
+
+### A6 定向验收
+
+iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行运行。通过 `xcresulttool` 核对五个结果包。按测试方法计数，参数化方法只算一次。
+
+| 批次 | 结果 | 范围 |
+|---|---|---|
+| 故障复现 | 3 个单项各 0/1 | A-R1 与 A-R2 在原实现复现，A-R3 在修复草稿摘要前复现。失败记录单列。 |
+| 附件与恢复 | 10/10 | A-R1、A-R2、损坏主库保护、中断发件与草稿替换、未提交文件回收、链接和资源搜索、后台能力限制、不支持的入站载荷。混合附件回滚另覆盖部分复制、空间不足、移动失败、事务拒绝四种参数。 |
+| 目录与草稿 | 5/5 | A-R3、正常目录通知、失败提示、重启后草稿修订及同一目录路径的 A-R1 复测。 |
+
+修复后两批去重 **14/14**，0 跳过，结果包无运行时警告。第二批原始日志有两条系统启动测量事件上报失败提示。仓库差异和文档链接检查通过。未重跑全量 UI、真机、Release 性能或外部 IM 联调，未对真实进程执行强制终止。
+
 ## P4-N 最终合并决策
 
 | 阶段 | 结果 |
