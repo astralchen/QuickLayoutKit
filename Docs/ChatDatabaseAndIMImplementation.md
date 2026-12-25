@@ -15,8 +15,13 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | [J3 决策](ChatReliabilityAcceptance.md#j3-squash-提交说明) | 建议获授权后对默认单场景版本采用 Squash and merge。已整理中文标题、正文、执行核对和回退说明。 |
 | [J4 讨论](ChatReliabilityAcceptance.md#j4-处理行内讨论) | 已在原 P2 讨论[回复修复与复验证据](https://github.com/astralchen/QuickLayoutKit/pull/4#discussion_r5053949851)，并确认唯一讨论已解决。J-01 单独保留，启用多场景前处理。 |
 | [J5 文档与版本](ChatReliabilityAcceptance.md#j5-决策文档与版本核对) | 本次提交仅更新实施记录、可靠性验收报告和剩余风险清单。相对修复提交 `4ebeee5` 无代码或配置变化，沿用原定向结果。 |
+| [J6 正式合并](#j6-合并结果) | [PR #4](https://github.com/astralchen/QuickLayoutKit/pull/4) 于 2026-12-25 17:05（北京时间）通过 Squash and merge 合入 `main`，正式提交为 [8d2d140](https://github.com/astralchen/QuickLayoutKit/commit/8d2d14069a21782dba5a85b0c9250f36718c931c)。 |
 
-本轮止于可靠性分支送审和版本核对，未合入 `main`。保留 `MockIMProvider`、默认单场景及现有包结构。
+### J6 合并结果
+
+- **合并前核对**　[最终候选 0c6609f](https://github.com/astralchen/QuickLayoutKit/commit/0c6609fcfc40d8b205387f0a10ec3ae4dd7b461e) 自 J1 核对的 `38b13f4` 起仅增加一笔决策文档提交。相对主线 `4f5754c` 领先 11 个提交、落后 0 个。GitHub 显示 `MERGEABLE`、`CLEAN`，唯一行内讨论已解决，无独立批准或远端自动检查结果。锁定候选提交并采用 [J3 中文标题和正文](ChatReliabilityAcceptance.md#j3-squash-提交说明)。
+- **合并后核验**　GitHub 返回 `MERGED`。主线只新增一个提交，唯一父提交为 `4f5754c`。[正式差异](https://github.com/astralchen/QuickLayoutKit/compare/4f5754cbedfd20f92eb88927e1823684b89b3822...8d2d14069a21782dba5a85b0c9250f36718c931c) 共 36 个文件，新增 1,750 行、删除 193 行。试合并对象 `6980105`、最终候选与正式提交的文件树均为 `6332d40ff6e56b9db3d94168434503d4b9fe0f21`。本地 `main` 已快进至远端的 `8d2d140`，本地及远端 `codex/chat-reliability` 均保留在 `0c6609f`。
+- **验证范围**　从 `4ebeee5` 到正式提交仅文档有差异。沿用 [P5-I 定向复验](ChatReliabilityAcceptance.md#p5-i-送审复验)的分页 12 组和 iPad 双窗口单独 1/1 结果，未重复构建或运行模拟器。保留 `MockIMProvider`、默认单场景及现有包结构。启用多场景前仍需处理并复验 [J-01 两次读取之间再次来信](ChatReliabilityRisks.md#j-01-两次读取之间再次来信)。
 
 ## P5-I 可靠性版本送审与多窗口阅读复核
 
