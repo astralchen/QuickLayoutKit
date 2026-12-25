@@ -2,7 +2,16 @@
 
 P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前状态（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。保留原开发分支。P4 从该提交新建 `codex/chat-maintenance`，已完成至 M6。[PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 已完成第二次代码审查，L-R1 已修复并验证。继续使用模拟后台，暂不拆包，维护分支未合入 `main`。下方各阶段的合并状态均按当时记录保留。
+**维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
+
+## P4-N 最终合并决策
+
+| 阶段 | 结果 |
+|---|---|
+| [N1 版本](ChatMaintenanceAcceptance.md#n1-远端版本与差异) | `main` 为 `316df36`，维护分支为 `cab29a8`。领先 15 个提交、落后 0 个。40 个变更文件与 GitHub 一致。 |
+| [N2 条件](ChatMaintenanceAcceptance.md#n2-合并条件与验收依据) | PR 可合并，L-R1 已解决。无正式批准和远端检查结果。验收后只变更文档，复用 P4-M 的 9/9 定向结果。 |
+| [N3 决策](ChatMaintenanceAcceptance.md#n3-squash-提交说明) | 建议授权后采用 Squash and merge。已准备中文提交标题、正文、执行核对和回退说明。本轮止于记录。 |
+| N4 执行 | 已获授权使用上述标题及正文压缩合并。以 [PR #3 的合并记录](https://github.com/astralchen/QuickLayoutKit/pull/3) 为正式提交依据。同步本地 `main` 后核对唯一父提交与执行前基线一致、文件树与包含决策文档的最终候选一致，并核实维护分支保留。 |
 
 ## P4-M 跨窗口删除与第二次审查
 

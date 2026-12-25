@@ -4,6 +4,10 @@
 
 当前使用账号隔离的 v5 数据库和 `MockIMProvider`，保留外部 IM 适配接口。聊天入口要求 iOS 26，代码仍在 Demo 目标内。维护时先找具体受影响的路径，再决定验证范围。
 
+## P4-N 最终合并决策
+
+2026-12-25，核对 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 的基线 `316df36` 和候选 `cab29a8`。L-R1 已解决，验收后源码未变。建议授权后压缩合并，当前仍保留独立维护分支。详见[决策依据](ChatMaintenanceAcceptance.md#p4-n-最终合并决策)及 [Squash 提交说明](ChatMaintenanceAcceptance.md#n3-squash-提交说明)。
+
 ## P4-M 跨窗口删除与第二次审查
 
 2026-12-25，[PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 的 L-R1 已解决。修复提交 `fc44cec`。详见[分阶段验收](ChatMaintenanceAcceptance.md#p4-m-跨窗口删除与第二次审查)、[风险清单](ChatMaintenanceAcceptance.md#m5-发布与剩余风险)和[第二次审查](ChatMaintenanceAcceptance.md#m6-第二次正式审查)。

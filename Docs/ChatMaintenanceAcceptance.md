@@ -1,6 +1,45 @@
 # 聊天维护分支阶段验收与剩余风险
 
-2026-12-25 · P4-J 至 P4-M · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+2026-12-25 · P4-J 至 P4-N · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+
+## P4-N 最终合并决策
+
+**建议接受 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 当前候选版本，获授权后采用 Squash and merge。** 这批变更集中在 Demo 聊天维护，压缩为一次提交便于追踪和整体回退。2026-12-25 北京时间核对时 PR 仍开放，未批准、未启用自动合并、未合入 `main`。以下统计以远端候选提交为准，不含本地决策记录。
+
+### N1 远端版本与差异
+
+| 核对项 | 结果 |
+|---|---|
+| 基线 | 本地及远端 `main`、PR 基线和共同祖先均为 [316df36](https://github.com/astralchen/QuickLayoutKit/commit/316df361a459ef77106dd356623547578a3b7daf)。 |
+| 候选 | 本地及远端 `codex/chat-maintenance`、PR 头提交均为 [cab29a8](https://github.com/astralchen/QuickLayoutKit/commit/cab29a8216f5391fea868648b05ce04357703ec7)。相对基线领先 15 个提交、落后 0 个。 |
+| [完整差异](https://github.com/astralchen/QuickLayoutKit/compare/316df361a459ef77106dd356623547578a3b7daf...cab29a8216f5391fea868648b05ce04357703ec7) | 40 个文件，新增 2,318 行、删除 128 行。含 21 个聊天源码文件、1 个本地化文件、10 个宿主测试文件、2 个 UI 测试文件、6 份文档。逐文件增删数一致，补丁分段不同的会话目录已核对全文。 |
+| 内容核验 | GitHub 试合并的两个父提交与上表一致，结果树与候选树相同，均为 `7044fe95d4f7293f532b060c28eed25513a6bed8`。该树可供后续合并结果比对。 |
+| 范围 | 框架源码与测试、包声明、锁文件、工程及场景配置无差异。工作区及 Demo 的 10 项依赖未变。沿用 v5 主库、默认 `MockIMProvider` 及外部 IM 注入点，聊天仍在 Demo 内。 |
+
+### N2 合并条件与验收依据
+
+- GitHub 返回 `OPEN`、非草稿、`MERGEABLE`、`CLEAN`。仓库允许 Squash，未设置合并后自动删除分支。未查到适用于 `main` 的强制审查或检查规则。
+- [首次审查](https://github.com/astralchen/QuickLayoutKit/pull/3#pullrequestreview-6504986766)发现的 [L-R1](https://github.com/astralchen/QuickLayoutKit/pull/3#discussion_r5053132535) 已修复并解决，未解决讨论 0/1。[第二次审查](https://github.com/astralchen/QuickLayoutKit/pull/3#pullrequestreview-6505097897)对应当前候选，结论为无新增合并阻断项。两次审查均为 `COMMENTED`，无 `APPROVED` 记录，候选提交无 GitHub 检查结果。
+- 复核 [M3](#m3-设置删除与关库) 和 [M4](#m4-列表与系统场景) 留存的结果摘要。旧版复现 0/1，修复后 iPhone 14 为 8/8、iPad 双场景为 1/1，0 跳过，结果包无运行时警告。自 [fc44cec](https://github.com/astralchen/QuickLayoutKit/commit/fc44cecced70953dc95473801f31b78ccefbb2cc) 至候选仅改动三份文档，本轮只核对差异、文档和已有证据，未重新构建或运行模拟器。
+- [现有剩余风险](#m5-发布与剩余风险)建议继续跟踪，涉及快速多窗口操作、异常中断、高负载连发、缓存成本和历史媒体警告。维持模拟后台及默认单场景。历史批次与本轮定向覆盖分别统计。
+
+### N3 Squash 提交说明
+
+仓库默认会汇总各次提交消息。执行时可直接使用以下标题和正文，避免重复列出阶段日志。
+
+```text
+修复聊天跨窗口设置写回与退出保存，优化输入和长文布局 (#3)
+
+- 按账号和联系人协调设置与会话删除，退出前等待已接收的设置和草稿写入。
+- 区分加载、保存和删除失败提示，保留仍被引用的壁纸并清理失败导入。
+- 修复首次进入聊天时的返回和附件预览关闭后的焦点恢复，结束会话时停止缩略图加载。
+- 减少目录重复刷新、输入栏布局和长消息测量，保留阅读位置与回执顺序。
+- 补充跨窗口、会话管理和输入交互回归测试，记录性能对照及验收边界。
+
+保留 v5 数据库、模拟后台和外部 IM 接口，沿用现有 Demo 目标及依赖版本。
+```
+
+**执行边界**　合并前重新核对基线、候选提交、讨论与检查状态。如版本变化，先核对增量，按影响补测。合并后应核对实际提交唯一父节点及文件树，并保留维护分支。若需回退，通过独立 PR 撤销实际的 Squash 提交，保留账号目录。代码回退不能恢复已经删除的数据库记录或媒体文件。
 
 ## P4-M 跨窗口删除与第二次审查
 
