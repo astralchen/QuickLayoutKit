@@ -4,11 +4,18 @@
 
 当前使用账号隔离的 v5 数据库和 `MockIMProvider`，保留外部 IM 适配接口。聊天入口要求 iOS 26，代码仍在 Demo 目标内。维护时先找具体受影响的路径，再决定验证范围。
 
+## P4-M 跨窗口删除与第二次审查
+
+2026-12-25，[PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 的 L-R1 已解决。修复提交 `fc44cec`。详见[分阶段验收](ChatMaintenanceAcceptance.md#p4-m-跨窗口删除与第二次审查)、[风险清单](ChatMaintenanceAcceptance.md#m5-发布与剩余风险)和[第二次审查](ChatMaintenanceAcceptance.md#m6-第二次正式审查)。
+
+- 同一账号环境的所有窗口按联系人共用设置和整会话删除的提交顺序。保留窗口内的原顺序和退出等待。新增目录入口应在主线程同步登记任务，再异步提交。
+- 删除成功清除旧设置，失败从主库恢复，清空记录保留设置。旧版复现 0/1，修正后 iPhone 14 模拟器 8/8、iPad 双场景 1/1。模拟后台、数据库版本、依赖及 Demo 场景配置不变。
+
 ## P4-L 维护版本与 PR 审查
 
 2026-12-25，业务和测试代码以 `a374ff4` 为准。本轮整理文档并核对 [PR 验收范围](ChatMaintenanceAcceptance.md#p4-l-维护版本与-pr-审查)。继续使用模拟后台，不拆包，不合入主分支。
 
-**待修正 L-R1**　同账号两个窗口交叉执行编辑与删除时，排队的设置可能越过另一个窗口的删除事务。重登后会话已隐藏，发新消息后旧备注及置顶重现。复现条件、临时测试及建议见[风险清单](ChatMaintenanceAcceptance.md#l3-验收证据与剩余风险)。本轮其他 5 项补测通过。
+**首次审查发现 L-R1，M 阶段已修正**　同账号两个窗口交叉执行编辑与删除时，排队的设置可能越过另一个窗口的删除事务。重登后会话已隐藏，发新消息后旧备注及置顶重现。复现条件、临时测试及建议见[风险清单](ChatMaintenanceAcceptance.md#l3-验收证据与剩余风险)。本轮其他 5 项补测通过。
 
 维护分支已推送并创建正式 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3)。本轮未变更产品和测试源码。[正式审查](ChatMaintenanceAcceptance.md#l6-正式审查结论)建议先解决 L-R1，继续保留模拟后台。
 

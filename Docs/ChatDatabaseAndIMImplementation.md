@@ -2,7 +2,20 @@
 
 P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页同时记录范围、验收标准和实测结果。下表中的目标只有通过对应验证后才算完成。补测要记录设备、系统、测试范围、失败和跳过项。
 
-**当前状态（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。保留原开发分支。P4 从该提交新建 `codex/chat-maintenance`，已完成至 L6。[PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 已进入正式审查，L-R1 待修正。继续使用模拟后台，暂不拆包，维护分支未合入 `main`。下方各阶段的合并状态均按当时记录保留。
+**当前状态（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。保留原开发分支。P4 从该提交新建 `codex/chat-maintenance`，已完成至 M6。[PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 已完成第二次代码审查，L-R1 已修复并验证。继续使用模拟后台，暂不拆包，维护分支未合入 `main`。下方各阶段的合并状态均按当时记录保留。
+
+## P4-M 跨窗口删除与第二次审查
+
+2026-12-25，维护分支 `codex/chat-maintenance`。详见[维护验收报告](ChatMaintenanceAcceptance.md#p4-m-跨窗口删除与第二次审查)及[剩余风险清单](ChatMaintenanceAcceptance.md#m5-发布与剩余风险)。
+
+| 阶段 | 结果 |
+|---|---|
+| M1 复现 | 在 `386d49b` 暂停首笔备注事务。重建会话时旧备注与置顶重现，1 个测试有 2 个断言失败。 |
+| M2 修复 | `ChatEnvironment` 按联系人登记同账号各窗口的前序任务。设置和整会话删除同时保留窗口内的顺序。 |
+| M3 数据 | iPhone 14 宿主 7/7。覆盖删除重建、编辑恢复、清空、退出、账号隔离、壁纸引用和失败提示。 |
+| M4 交互 | iPhone 14 列表 UI 1/1，隔离 iPad 双场景 1/1。与 M3 合计 9/9，0 跳过。 |
+| M5 发布 | 修复 `fc44cec` 已推送至 PR #3，L-R1 讨论已解决，附回归和剩余风险。 |
+| M6 审查 | [第二次正式审查](ChatMaintenanceAcceptance.md#m6-第二次正式审查)未发现新增合并阻断项，保留合并决策。 |
 
 ## P4-L 维护版本与 PR 审查
 

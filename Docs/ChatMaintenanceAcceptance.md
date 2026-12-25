@@ -1,6 +1,56 @@
 # 聊天维护分支阶段验收与剩余风险
 
-2026-12-25 · P4-J 至 P4-L · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+2026-12-25 · P4-J 至 P4-M · `codex/chat-maintenance` · [总实施方案](ChatDatabaseAndIMImplementation.md) · [维护记录](ChatMaintenance.md) · [数据库指南](ChatDatabaseGuide.md)
+
+## P4-M 跨窗口删除与第二次审查
+
+### M1 复现 L-R1
+
+2026-12-25，从 [386d49b](https://github.com/astralchen/QuickLayoutKit/commit/386d49b85a8af3e7bf15141aa83915af6d3a0202) 开始。先将 [L3 的复现步骤](#l3-验收证据与剩余风险)放进测试目标，产品代码保持原样。两个 `ChatSection` 共享同一账号。通过临时触发器暂停第一笔备注，在同一目录排入第二笔设置，另一窗口删除该会话，断开编辑窗口并立即退出。服务停止后再放行，重登时会话已隐藏。入队新消息后，断言读到旧备注“删除前”和置顶开启。**1 个测试失败，2 个断言失败**。
+
+### M2 写入顺序
+
+- [账号环境](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift)在主线程接收操作时记录同一联系人的上一笔任务。[会话目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)的设置与整会话删除同时等待本窗口、同账号同联系人的前序任务。每次只引用先前已登记的任务，两个窗口交叉操作也不会互相等待成环。
+- 删除成功由原事务清除设置、隐藏会话并按引用回收原图。删除失败仍从主库恢复已提交的设置。保留断开窗口移交任务、停服后完成已接收的本地写入、关库前等待的顺序。
+- 共享范围限于同一账号环境，当前只有五个本地联系人，每个联系人保留一个末尾任务。消息收发、回执和草稿沿用原路径。清空记录也会增加 `generation`，本次没有以它作为拒写条件。
+
+### M3 设置、删除与关库
+
+iPhone 14 模拟器，iOS 26.5，Debug，隔离账号。7 个宿主测试方法通过。参数化方法按 1 个方法计数。
+
+| 用例 | 实际核对 |
+|---|---|
+| [queuedSettingsCannotSurvivePeerDeletion](../Demo/DemoTests/ConversationDirectoryTests.swift) | 复用 M1 的触发器和停服顺序。删除后会话隐藏，独占壁纸文件已回收。新消息重建后无旧备注、置顶、免打扰、手动未读或照片壁纸。新备注写入成功，清空记录后备注保留且末条消息为空。 |
+| directoryFailuresPresentMatchingAlerts | 注入删除失败。删除窗口恢复另一窗口刚提交的备注，保存、删除、读取失败提示分别匹配。 |
+| queuedSettingsSurviveLogout、disconnectedWindowFlushesSettingsBeforeLogout | 普通退出和断开后退出均能保存第二笔编辑。另一个账号读不到旧备注，停服后新请求仍被拒绝。 |
+| concurrentPinAndWallpaper、twoRejectedWallpaperWritesReleaseSharedImport | 换图与置顶按两种顺序提交都保留字段。两个窗口共享的新图全部提交失败后才回收。 |
+| [removingConversationReclaimsOnlyUnreferencedWallpaper](../Demo/DemoTests/ChatRecoveryTests.swift) | 清空、共享和回滚保留原图，最后一个引用删除后回收，未关联文件保持不变。 |
+
+### M4 列表与系统场景
+
+- [iPhone 列表交互](../Demo/DemoUITests/ConversationNavigationUITests.swift)通过。长按置顶、未读筛选、标为已读、取消删除、确认删除和从联系人重新打开空会话均符合预期。与 M3 同批，结果包共 8/8。原始日志有两条 UI 测试进程启动测量事件上报失败提示。
+- [iPad Pro 13 英寸（M5）双场景](../Demo/DemoTests/ChatSceneTests.swift)通过 1/1。用 [隔离脚本](../Scripts/test-chat-scenes.sh)临时开启多场景，验证共享主库、独立导航、草稿冲突、消息与阅读位置同步、删除后另一窗口退出详情、场景销毁重建、切换账号和重登。此项验证系统场景生命周期，M1 的事务交错由 iPhone 的双目录测试控制。
+- 两台模拟器均为 26.5，Debug，锁定依赖。修正后共 **9/9**，0 跳过，结果包运行时警告均为空。iPad 原始日志另有启动测量、CoreText、RTI 和键盘快照提示，未见转场不配对或约束冲突。本轮未重跑全量 UI、真机、Release 性能或外部 IM 联调。
+
+### M5 发布与剩余风险
+
+[修复提交 fc44cec](https://github.com/astralchen/QuickLayoutKit/commit/fc44cecced70953dc95473801f31b78ccefbb2cc) 已推送到 `codex/chat-maintenance`。[L-R1 讨论](https://github.com/astralchen/QuickLayoutKit/pull/3#discussion_r5053192988)已回复验证结果并标记解决。
+
+| 项目 | 状态及后续 |
+|---|---|
+| L-R1 跨窗口删除 | 已解决。顺序以目录接收编辑的时间为准。将来新增绕过目录的设置或整会话删除入口时也要共享这一顺序。 |
+| 多窗口和关库 | 默认单场景。开启多场景前仍需覆盖快速连续导航、尚未收到删除通知时新发起的操作。强制终止进程、存储故障不在正常退出保证内。 |
+| 性能及历史提示 | 继续跟踪高负载连发、长文缓存总成本、预览前后台时序、缩略图释放、原生粘贴和实况照片解码警告。详见 [J6](#j6-剩余风险与合并建议) 和 [K5](#k5-分批验收与剩余风险)。 |
+
+### M6 第二次正式审查
+
+复核 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 相对 `main` 的 `316df36` 的全部差异。至修复提交，维护侧独有 14 次提交，40 个文件。远端与本地逐文件增删行数一致，补丁分段不同的会话目录已核对文件全文。后续提交只更新文档。
+
+1. 复查两个入队入口、断开与退出的等待关系、事务失败回滚、隐藏后重建及照片引用检查。两条前序依赖均在启动异步操作前确定，未发现循环等待。
+2. 复查首次返回、预览关闭代次、缩略图关闭、输入状态与长文缓存失效条件。相关实现相对首次审查未变化。既有 UI 测试仍要求一次返回、一次关闭后直接续写。历史结果不计入本轮 9 项。
+3. 对照框架源码、依赖锁、工程和应用清单。维持 v5 主库、`MockIMProvider`、外部适配入口及单场景配置。
+
+**结论**　L-R1 已验证关闭，未发现新增合并阻断项。可进入合并决策。本次为代码复核意见，未执行批准或合并。
 
 ## P4-L 维护版本与 PR 审查
 
@@ -35,7 +85,7 @@
 | [K5 集成验收](#k5-分批验收与剩余风险) | 历史分批去重 19/19 | 复核了四份测试结果的计数，保留中途失败和修正记录。覆盖键盘、Sheet、预览焦点及导航。 |
 | [J5 系统场景](#j5-验证记录) | 历史分批去重 20/20 | 当时覆盖系统场景断开和重登，未组合另一个窗口删除与旧窗口排队设置。 |
 
-**L-R1 · 合并前修正**　[目录设置队列](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L247-L263)只等待本窗口的前一笔操作。[另一窗口的删除](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L295-L308)可以先于旧编辑提交。[删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift#L63-L71)清除了设置并隐藏会话，迟到的编辑仍可通过 [commitQueuedSettings](../Demo/Demo/Features/Chat/Services/ChatService.swift#L586-L597) 写回。下一条新消息让同一会话重新可见时，旧备注和置顶也随之出现。验证使用两个共享账号的 `ChatSection`，未启用系统多场景。默认 Demo 为单场景。此次未复现已删除的消息正文恢复。
+**L-R1 · 首次审查发现，M 阶段已修正**　[目录设置队列](https://github.com/astralchen/QuickLayoutKit/blob/386d49b85a8af3e7bf15141aa83915af6d3a0202/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L247-L263)只等待本窗口的前一笔操作。[另一窗口的删除](https://github.com/astralchen/QuickLayoutKit/blob/386d49b85a8af3e7bf15141aa83915af6d3a0202/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L295-L308)可以先于旧编辑提交。[删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift#L63-L71)清除了设置并隐藏会话，迟到的编辑仍可通过 [commitQueuedSettings](../Demo/Demo/Features/Chat/Services/ChatService.swift#L586-L597) 写回。下一条新消息让同一会话重新可见时，旧备注和置顶也随之出现。验证使用两个共享账号的 `ChatSection`，未启用系统多场景。默认 Demo 为单场景。此次未复现已删除的消息正文恢复。
 
 1. 暂停窗口 A 的第一笔备注事务，在 A 排入第二笔备注“删除前”和置顶。
 2. 窗口 B 请求删除同一会话，断开 A 并立即退出。待服务停止后放行首笔写入。
@@ -44,65 +94,7 @@
 
 建议按账号和会话统一排序设置与整会话删除，或在写事务中核验专用于整会话删除的版本。保留清空记录时的有效设置和正常退出时已排队的写入。补测删除后重建、删除失败、普通退出及新编辑，兼顾待提交壁纸文件的归属。现有历史清空也会增加 `generation`，直接用它拒绝全部旧写入可能误丢有效设置。
 
-<details>
-<summary>展开临时复现代码，放入 ConversationDirectoryTests 运行</summary>
-
-本段保留本次诊断逻辑，未把已知失败的临时方法加入默认测试。它使用临时数据库触发器控制首笔写入，窗口之间的调度仍受运行环境影响。
-
-```swift
-    /// 专项验证同账号的另一个窗口删除会话后，旧窗口排队的编辑不能写回重建的会话。
-    @Test func queuedSettingsCannotSurvivePeerDeletion() async throws {
-        guard #available(iOS 26.0, *) else { return }
-        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let session = ChatAccountSession(root: root)
-        let environment = try await session.login(account: "first")
-        let service = try await environment.service.value
-        let left = ChatSection(accountSession: session)
-        let right = ChatSection(accountSession: session)
-        try #require(await waitForCondition {
-            left.directory.entries[.lin] != nil && right.directory.entries[.lin] != nil
-        })
-        let entered = OSAllocatedUnfairLock(initialState: false)
-        let release = DispatchSemaphore(value: 0)
-        defer { release.signal() }
-        try await service.repository.database.pool.write { db in
-            db.add(function: DatabaseFunction("pause_edit", argumentCount: 0) { _ in
-                entered.withLock { $0 = true }
-                guard release.wait(timeout: .now() + 10) == .success else { throw CancellationError() }
-                return 1
-            })
-            try db.execute(sql: """
-                CREATE TEMP TRIGGER pause_first BEFORE INSERT ON conversation_setting
-                WHEN NEW.alias='第一笔' BEGIN SELECT pause_edit(); END
-                """)
-        }
-        left.directory.update(.lin) { $0.preferences.alias = "第一笔" }
-        try #require(await waitForCondition { entered.withLock { $0 } })
-        left.directory.update(.lin) { $0.preferences.alias = "删除前"; $0.pinned = true }
-        right.remove(.lin)
-        left.disconnectWindow()
-        let logout = Task { await session.logout() }
-        for _ in 0..<200 {
-            if await service.connection == .stopped { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(await service.connection == .stopped)
-        release.signal()
-        await logout.value
-        let next = try await session.login(account: "first")
-        let repo = try await next.service.value.repository
-        let id = ChatContact.lin.rawValue
-        try #require(try await repo.inboxRow(id) == nil)
-        try await repo.enqueue([.text("重建会话")], to: id)
-        let row = try #require(try await repo.inboxRow(id))
-        #expect(row.preferences.alias.isEmpty)
-        #expect(!row.preferences.pinned)
-        await session.logout()
-    }
-```
-
-</details>
+[首次审查的临时复现代码](https://github.com/astralchen/QuickLayoutKit/blob/386d49b85a8af3e7bf15141aa83915af6d3a0202/Docs/ChatMaintenanceAcceptance.md#l3-验收证据与剩余风险)已整理为[正式回归测试](../Demo/DemoTests/ConversationDirectoryTests.swift)。修复与验证结果见 [M3](#m3-设置删除与关库)。
 
 **其余风险**　沿用 [J-R2 至 J-R7](#j6-剩余风险与合并建议) 的高负载连发、长文缓存成本、异常中断、粘贴和实况照片历史告警、验证范围及多窗口快速导航。J-R1 已完成本次主分支集成验证。K-R1 的缩略图释放和预览前后台时序继续观察。详细限制见 [K5](#k5-分批验收与剩余风险)。
 
