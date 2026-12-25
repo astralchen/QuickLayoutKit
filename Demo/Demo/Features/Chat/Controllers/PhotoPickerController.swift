@@ -152,7 +152,7 @@ final class PhotoPickerController: NSObject,
             entry.thumbnailURL = item.thumbnailFileURL
             return entry
         }
-        registerReadyDraftIfPossible()
+        updateRegisteredDraft()
         publishDraft()
     }
 
@@ -175,6 +175,16 @@ final class PhotoPickerController: NSObject,
     /// 当前可发送的媒体组；草稿为空或存在未完成导入时为 `nil`。
     var draftAttachment: MediaGroupAttachment? {
         draft?.attachment
+    }
+
+    /// 文件登记只包含已就绪的条目，发送仍要求整组就绪。移除条目前先让存储知道哪些文件仍在使用。
+    func updateRegisteredDraft() {
+        let ready = draft?.items.compactMap(\.mediaItem) ?? []
+        if ready.isEmpty {
+            attachmentStore.discardDraft(id: groupID)
+        } else {
+            attachmentStore.registerDraft(.mediaGroup(.init(id: groupID, items: ready)))
+        }
     }
 
     /// 从创建面板到关闭动画完成均视为已展示，覆盖动画期间的键盘通知窗口。
@@ -260,11 +270,11 @@ final class PhotoPickerController: NSObject,
     func removeItem(id: UUID) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         let entry = entries.remove(at: index)
+        updateRegisteredDraft()
         cancelImport(entry)
         if let assetIdentifier = entry.assetIdentifier {
             picker?.deselectAssets(withIdentifiers: [assetIdentifier])
         }
-        registerReadyDraftIfPossible()
         publishDraft()
     }
 
@@ -293,7 +303,7 @@ final class PhotoPickerController: NSObject,
     func discardDraft() {
         entries.forEach(cancelImport)
         pendingImports.removeAll()
-        if let draftAttachment { attachmentStore.discardDraft(id: draftAttachment.id) }
+        attachmentStore.discardDraft(id: groupID)
         entries.removeAll()
         groupID = UUID()
         generation &+= 1
@@ -354,12 +364,11 @@ final class PhotoPickerController: NSObject,
             pendingImports.append(PendingImport(provider: result.itemProvider, entry: entry, generation: currentGeneration))
         }
 
-        for entry in entries where !retainedIDs.contains(entry.id) {
-            cancelImport(entry)
-        }
+        let removed = entries.filter { !retainedIDs.contains($0.id) }
         entries = nextEntries
+        updateRegisteredDraft()
+        removed.forEach(cancelImport)
         drainImports()
-        registerReadyDraftIfPossible()
         publishDraft()
     }
 

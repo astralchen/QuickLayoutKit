@@ -10,11 +10,13 @@ private actor LimitedProvider: IMProvider {
     private let sendError: any Error
     private var confirmation: IMEnvelope?
     private var pauseSend = false
+    private var pauseLookup = false
     private var waiting: CheckedContinuation<Void, Never>?
 
     func pauseNextSend() { pauseSend = true }
+    func pauseNextLookup() { pauseLookup = true }
     var hasPaused: Bool { waiting != nil }
-    func releaseSend() { waiting?.resume(); waiting = nil }
+    func resume() { waiting?.resume(); waiting = nil }
 
     private var lookupFails = false
     private var lookupValue: IMEnvelope?
@@ -49,9 +51,13 @@ private actor LimitedProvider: IMProvider {
         throw sendError
     }
 
-    func lookup(clientID: String) throws -> IMEnvelope? {
+    func lookup(clientID: String) async throws -> IMEnvelope? {
         lookups += 1
         if capabilities.contains(.lookup) {
+            if pauseLookup {
+                pauseLookup = false
+                await withCheckedContinuation { waiting = $0 }
+            }
             if lookupFails { throw URLError(.timedOut) }
             return lookupValue
         }
@@ -255,15 +261,51 @@ struct ChatProviderContractTests {
         let timeout = Task {
             try await Task.sleep(for: .seconds(5))
             Issue.record("重叠重试没有及时返回")
-            await provider.releaseSend()
+            await provider.resume()
         }
         defer { timeout.cancel() }
         try await service.retry(id)
-        await provider.releaseSend()
+        await provider.resume()
         try await retry.value
         let sent = await provider.requests
         #expect(sent.count == 2)
         #expect(sent.first == sent.last)
+        await service.stop()
+    }
+
+    /// 手动重试等待查询时，另一条路径已确认或删除该消息。旧查询超时不能触发失败提示。
+    @Test(arguments: [false, true]) func retryIgnoresObsoleteLookup(deleted: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let provider = LimitedProvider(capabilities: [.lookup, .idempotentSend])
+        let service = ChatService(database: db, provider: provider)
+        try await service.start()
+        let repo = service.repository
+        try await repo.enqueue([.text("核对中")], to: "a")
+        try await service.drain()
+        let message = try #require(try await repo.page("a").messages.first)
+        #expect(message.deliveryState == .failed)
+        await provider.configureLookup(fails: true)
+        await provider.pauseNextLookup()
+        let retry = Task { try await service.retry(message.id, in: "a") }
+        defer { await provider.resume() }
+        for _ in 0..<200 where await !provider.hasPaused { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(await provider.hasPaused)
+        if deleted {
+            try await repo.delete(in: "a", localID: message.id)
+        } else {
+            await provider.publishConfirmation()
+            try await service.synchronize()
+        }
+        await provider.resume()
+        try await retry.value
+        #expect(await provider.requests.count == 1)
+        let messages = try await repo.page("a").messages
+        #expect(messages.map(\.id) == (deleted ? [] : [message.id]))
+        #expect(messages.first?.deliveryState == nil)
+        try await db.verifyRecoveryIntegrity()
         await service.stop()
     }
 

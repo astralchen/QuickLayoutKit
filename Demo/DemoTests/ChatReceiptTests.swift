@@ -300,6 +300,67 @@ struct ChatReceiptTests {
         try await b.verifyRecoveryIntegrity()
     }
 
+    /// 同一入站消息先以无序号推送到达，补拉才取得序号。两种顺序下只应留下真正较新的未读。
+    @Test(arguments: [false, true]) func lateSequenceReconcilesReadPosition(readBeforeSequence: Bool) async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            let target = item(readBeforeSequence ? 3 : 2)
+            let push = IMEnvelope(request: target.request, serverID: target.serverID, sequence: nil, time: target.time)
+            if !readBeforeSequence {
+                try await repo.merge([item(3)])
+                try await repo.applyReceipts([.init(conversation: "a", clientID: "a-3", serverID: "s3", kind: .ownRead)],
+                                             cursor: "read")
+            }
+            try await repo.merge([push, push])
+            let id = try #require(try await repo.page("a").messages.last?.id)
+            #expect(try await unread(db) == 1)
+            if readBeforeSequence { try await repo.markRead("a", through: id, report: true) }
+            try await repo.update("a", preferences: nil, manualUnread: true)
+            // 页尾出现身份冲突时，页内已补的序号、阅读位置和未读数都必须回滚。
+            let conflict = IMEnvelope(request: target.request, serverID: "wrong", sequence: target.sequence, time: target.time)
+            await #expect(throws: IMFailure.identityConflict) {
+                try await repo.merge([item(1), target, conflict], cursor: "bad")
+            }
+            #expect(try await repo.messageCursor() == nil)
+            #expect(try await unread(db) == (readBeforeSequence ? 0 : 1))
+            let restored = try await db.pool.read {
+                try Int.fetchOne($0, sql: "SELECT json_extract(extra_json,'$.readThroughSeq') FROM conversation")
+            }
+            #expect(restored == (readBeforeSequence ? nil : 3))
+            // 先插入较早历史，再给已有行补序号，验证页内顺序不会改变最终结果。
+            try await repo.merge([item(4), item(1), target, target, push], cursor: "page")
+            try await repo.merge([item(2), item(4)], cursor: "next")
+            let page = try await repo.page("a")
+            try #require(page.messages.count == 4)
+            #expect(page.messages.map(\.content) == (1...4).map { .userText("消息\($0)") })
+            #expect(page.messages[readBeforeSequence ? 2 : 1].id == id)
+            #expect(try await unread(db) == 1)
+            #expect(try await repo.inboxRow("a")?.manualUnread == true)
+            #expect(try await repo.pendingReads().map(\.serverID) == (readBeforeSequence ? ["s3"] : []))
+            #expect(try await repo.messageCursor() == "next")
+            let flags = try await db.pool.read { try Int.fetchAll($0, sql: "SELECT read_status FROM message ORDER BY seq") }
+            #expect(flags == [1, 1, 1, 0])
+        }
+    }
+
+    /// 尾条尚无序号时，列表标为已读仍应记住本次实际读过的最大有效入站序号。
+    @Test func localReadWithUnsequencedTailKeepsKnownPosition() async throws {
+        try await withDatabase { db async throws in
+            let repo = ChatMessageRepository(database: db)
+            let tail = item(5)
+            let push = IMEnvelope(request: tail.request, serverID: tail.serverID, sequence: nil, time: tail.time)
+            try await repo.merge([item(3), item(4, outgoing: true), push])
+            try await repo.update("a", preferences: nil, manualUnread: false, report: true)
+            try await repo.merge([item(2), item(6)])
+            #expect(try await unread(db) == 1)
+            #expect(try await repo.pendingReads().map(\.serverID) == ["s5"])
+            let through = try await db.pool.read {
+                try Int.fetchOne($0, sql: "SELECT json_extract(extra_json,'$.readThroughSeq') FROM conversation")
+            }
+            #expect(through == 3)
+        }
+    }
+
     @Test func earlierReadReplayAndLateHistoryKeepHighestWatermark() async throws {
         try await withDatabase { db async throws in
             let repo = ChatMessageRepository(database: db)

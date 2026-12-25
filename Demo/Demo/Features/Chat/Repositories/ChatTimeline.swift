@@ -24,6 +24,8 @@ struct ChatTimeline: Equatable, Sendable {
 
 struct ChatInboxRow: Equatable, Sendable {
     let conversation: String
+    let deletionRevision: Int64
+    let invalidWallpaper: Bool
     let last: Message?
     let unread: Int
     let manualUnread: Bool
@@ -39,7 +41,7 @@ extension ChatMessageRepository {
         EXISTS(SELECT 1 FROM message_receipt r WHERE r.message_id=m.message_id AND r.receipt_type=2) AS peer_read
         """
 
-    private func message(_ row: Row, in db: Database) throws -> Message {
+    private func message(_ row: Row, in db: Database, summaryTime: Int64? = nil) throws -> Message {
         let outgoing = row["direction"] as Int == 1
         let state: MessageDeliveryState?
         if !outgoing { state = nil }
@@ -55,14 +57,18 @@ extension ChatMessageRepository {
         }
         let body: MessageContent
         if let payload: String = row["payload_json"] {
-            let media = ChatMediaStorage(database: database)
-            let stored = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8)))
-            var attachment = try stored.mappingDraftFiles(media.resolve)
-            if case .audio(var audio) = attachment, let transcript: String = row["transcript"] {
-                audio.transcript = transcript
-                attachment = .audio(audio)
+            if let stored = ChatMediaStorage.storedAttachment(payload) {
+                let media = ChatMediaStorage(database: database)
+                var attachment = try stored.mappingDraftFiles(media.resolve)
+                if case .audio(var audio) = attachment, let transcript: String = row["transcript"] {
+                    audio.transcript = transcript
+                    attachment = .audio(audio)
+                }
+                body = .attachment(attachment)
+            } else {
+                // 保留消息身份、顺序和回执，让目录摘要与详情页都能继续显示其余内容。
+                body = .localized(key: "imessage.preview.unavailable")
             }
-            body = .attachment(attachment)
         } else if let key: String = row["localization_key"] { body = .localized(key: key) }
         else if let json: String = row["rich_text_json"] {
             body = .richText(try JSONDecoder().decode(MessageText.self, from: Data(json.utf8)))
@@ -74,19 +80,21 @@ extension ChatMessageRepository {
         } else if (2...5).contains(row["msg_type"] as Int) {
             body = .localized(key: "imessage.preview.unavailable")
         } else { throw IMFailure.unsupported }
+        // 目录沿用摘要事务确定的时间，防止发送端时钟偏差打乱排序。详情仍显示原消息时间。
+        let time: Int64 = summaryTime ?? row["local_time"]
         return Message(id: row["local_id"], direction: outgoing ? .outgoing : .incoming,
-                       content: body, sentAt: Date(timeIntervalSince1970: Double(row["local_time"] as Int64) / 1000),
+                       content: body, sentAt: Date(timeIntervalSince1970: Double(time) / 1000),
                        deliveryState: state)
     }
 
     /// 降序多读一行判断是否还有更早的记录，按界面需要的时间正序返回。
     private func page(_ db: Database, conversation: String, before: ChatTimeline.Cursor?,
-                      limit: Int, observing: Bool = false) throws -> ChatTimeline {
+                      limit: Int, observing: Bool = false, excludingRevoked: Bool = false) throws -> ChatTimeline {
         guard (1...10000).contains(limit) else { throw IMFailure.invalidContent }
-        var filter = ""
+        var filter = excludingRevoked ? "AND m.revoke_status=0 " : ""
         var arguments: StatementArguments = [conversation]
         if let before {
-            filter = "AND (m.sort_bucket,m.timeline_order,m.local_id)<(?,?,?)"
+            filter += "AND (m.sort_bucket,m.timeline_order,m.local_id)<(?,?,?)"
             arguments += [before.bucket, before.sequence, before.row]
         }
         arguments += [limit + 1]
@@ -105,7 +113,8 @@ extension ChatMessageRepository {
                                 older: cursor, newestClientID: rows.first?["client_msg_id"])
         guard observing else { return page }
         page.latestID = page.messages.last?.id
-        if rows.count > ChatTimeline.capacity {
+        // 刚好满窗时也保留边界，下一次收信可能首次把阅读锚点挤出窗口。
+        if rows.count >= ChatTimeline.capacity {
             // 下一窗口的上界不包含该行，恰好让出最新的 20 条。
             page.earlierBound = Self.cursor(rows[ChatTimeline.step - 1])
         }
@@ -122,13 +131,30 @@ extension ChatMessageRepository {
         page.upperBound = before
         page.latestID = latestID
         page.newestClientID = latest?["client_msg_id"]
+        page.laterBound = try Self.boundary(db, in: conversation, from: before, offset: ChatTimeline.step)
+        return page
+    }
+
+    /// 从起点开始数，返回窗口外第一条可见记录的排他上界。序号相同时按本地行号区分。
+    private static func boundary(_ db: Database, in conversation: String, from start: ChatTimeline.Cursor,
+                                 offset: Int) throws -> ChatTimeline.Cursor? {
         let next = try Row.fetchOne(db, sql: """
             SELECT sort_bucket,timeline_order,local_id FROM message WHERE conversation_id=? AND is_deleted=0
               AND (sort_bucket,timeline_order,local_id)>=(?,?,?)
             ORDER BY sort_bucket,timeline_order,local_id LIMIT 1 OFFSET ?
-            """, arguments: [conversation, before.bucket, before.sequence, before.row, ChatTimeline.step])
-        page.laterBound = next.map(Self.cursor)
-        return page
+            """, arguments: [conversation, start.bucket, start.sequence, start.row, offset])
+        return next.map(Self.cursor)
+    }
+
+    /// 仅在来信挤出阅读位置时定位一次。锚点已删除或扩容后能容纳全部来信时仍观察尾页。
+    func upperBound(in conversation: String, keeping anchor: Int, limit: Int) async throws -> ChatTimeline.Cursor? {
+        try await database.pool.read { db in
+            guard let row = try Row.fetchOne(db, sql: """
+                SELECT sort_bucket,timeline_order,local_id FROM message
+                WHERE conversation_id=? AND local_id=? AND is_deleted=0
+                """, arguments: [conversation, anchor]) else { return nil }
+            return try Self.boundary(db, in: conversation, from: Self.cursor(row), offset: limit)
+        }
     }
 
     private static func cursor(_ row: Row) -> ChatTimeline.Cursor {
@@ -168,7 +194,8 @@ extension ChatMessageRepository {
             filter = ""
         }
         let cursor = try Row.fetchCursor(db, sql: """
-            SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,
+            SELECT c.conversation_id,c.unread_count,c.is_pinned,c.is_muted,c.last_message_time,
+                   CASE WHEN json_valid(c.extra_json) THEN CAST(json_extract(c.extra_json,'$.deletionRevision') AS INTEGER) END AS deletion_revision,
                    coalesce(s.manual_unread,0) AS manual,s.cleared_at,cs.alias,b.color_value,d.content_json,\(Self.fields)
             FROM conversation c
             LEFT JOIN conversation_local_state s ON c.conversation_id=s.conversation_id
@@ -186,15 +213,19 @@ extension ChatMessageRepository {
         while let row = try cursor.next() {
             let id: String = row["conversation_id"]
             let background: String? = row["color_value"]
-            let wallpaper = try background.map { try JSONDecoder().decode(ChatWallpaper.self, from: Data($0.utf8)) }
-            let draft: String? = row["content_json"]
+            // 单条背景损坏时保留原始记录和提示，不能让其他会话的观察随解码错误一起终止。
+            let wallpaper = background.flatMap { try? JSONDecoder().decode(ChatWallpaper.self, from: Data($0.utf8)) }
+            // 列表只需要摘要。单条草稿损坏时保留原记录，进入详情仍由草稿仓储严格恢复并报告错误。
+            let draftJSON: String? = row["content_json"]
+            let draft = draftJSON.flatMap { try? ChatDraftRepository.decode($0, for: id) }
             let preferences = ChatPreferences(alias: row["alias"] ?? "", muted: row["is_muted"],
                                               pinned: row["is_pinned"], wallpaper: wallpaper ?? .system,
                                               historyCleared: (row["cleared_at"] as Int64?) != nil)
             items.append(ChatInboxRow(conversation: id,
-                         last: (row["local_id"] as Int64?) == nil ? nil : try message(row, in: db),
+                         deletionRevision: row["deletion_revision"] ?? 0, invalidWallpaper: background != nil && wallpaper == nil,
+                         last: (row["local_id"] as Int64?) == nil ? nil : try message(row, in: db, summaryTime: row["last_message_time"]),
                          unread: row["unread_count"], manualUnread: row["manual"],
-                         preferences: preferences, draft: try draft.map { try ChatDraftRepository.decode($0, for: id) }))
+                         preferences: preferences, draft: draft))
         }
         return items
     }
@@ -207,12 +238,15 @@ extension ChatMessageRepository {
                 SELECT sort_bucket,timeline_order FROM message WHERE local_id=? AND conversation_id=? AND is_deleted=0 AND revoke_status=0
                 """, arguments: [localID, conversation]) else { return [] }
             let cursor = ChatTimeline.Cursor(bucket: target["sort_bucket"], sequence: target["timeline_order"], row: localID)
-            let earlier = try self.page(db, conversation: conversation, before: cursor, limit: radius).messages
+            // 命中及两侧邻居使用相同的可见性条件，在限制条数前排除撤回项，避免泄露原文或占用半径。
+            let earlier = try self.page(db, conversation: conversation, before: cursor, limit: radius,
+                                        excludingRevoked: true).messages
             let newer = try Row.fetchAll(db, sql: """
                 SELECT \(Self.fields) FROM message m LEFT JOIN message_text t ON t.message_id=m.message_id
                 LEFT JOIN message_payload p ON p.message_id=m.message_id AND p.schema_version=2
                 LEFT JOIN message_voice v ON v.message_id=m.message_id
-                WHERE m.conversation_id=? AND m.is_deleted=0 AND (m.sort_bucket,m.timeline_order,m.local_id)>=(?,?,?)
+                WHERE m.conversation_id=? AND m.is_deleted=0 AND m.revoke_status=0
+                  AND (m.sort_bucket,m.timeline_order,m.local_id)>=(?,?,?)
                 ORDER BY m.sort_bucket,m.timeline_order,m.local_id LIMIT ?
                 """, arguments: [conversation, cursor.bucket, cursor.sequence, localID, radius + 1]).map { try self.message($0, in: db) }
             return earlier + newer

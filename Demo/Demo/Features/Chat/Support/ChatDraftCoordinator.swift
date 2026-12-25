@@ -18,6 +18,8 @@ final class ChatDraftCoordinator {
     private var submitted: ChatDraftSnapshot?
     /// 内容变更的本地代次，用于阻止旧防抖任务提交，独立于磁盘修订号。
     private var generation: UInt64 = 0
+    /// 仅在真正入队时递增。相同内容可能在不同轮次提交，不能仅凭快照判断失败归属。
+    private var submission: UInt64 = 0
     /// 最近一次提交的完成任务，供页面离开或进入后台时等待；尚未提交时为 `nil`。
     private(set) var operation: Task<Void, Never>?
     /// 提交前取得源文件租约的回调；返回的释放闭包在存储操作结束后于主 Actor 调用。
@@ -85,6 +87,8 @@ final class ChatDraftCoordinator {
         pending = nil
         guard let latest, latest != submitted else { return operation }
         submitted = latest
+        submission &+= 1
+        let current = submission
         let release = acquireFiles?()
         // 保存和清空在同一顺序链中提交，旧保存不能在删除之后把草稿重新写回。
         let task = latest.isEmpty ? store.remove(conversationID: conversationID) : store.save(latest)
@@ -92,7 +96,7 @@ final class ChatDraftCoordinator {
             defer { release?() }
             if case .failure = await task.result {
                 // 只让仍代表当前内容的失败重新进入可提交状态，保留较新提交的基线。
-                if submitted == latest {
+                if submission == current && submitted == latest {
                     submitted = nil
                     failed?()
                 }

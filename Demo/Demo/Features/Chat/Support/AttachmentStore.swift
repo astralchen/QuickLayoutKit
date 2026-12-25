@@ -7,8 +7,8 @@ import Foundation
 
 /// 管理单个聊天页面拥有的附件文件。
 ///
-/// 附件先以草稿身份注册；只有消息成功进入 ViewModel 后才提交。取消草稿会立即
-/// 删除其全部文件，已提交的音频、图片和视频附件则保留到页面销毁；资源选择器
+/// 附件先以草稿身份注册；只有消息成功进入 ViewModel 后才提交。取消草稿只清理
+/// 已无其他引用的文件，已提交的音频、图片和视频附件则保留到页面销毁；资源选择器
 /// 返回的临时 URL 永远不会直接保存到消息模型。
 @MainActor
 protocol AttachmentStoring: AnyObject {
@@ -53,7 +53,7 @@ protocol AttachmentStoring: AnyObject {
     /// - Returns: 找到并提交草稿时为 `true`；否则为 `false`。
     func commitDraft(id: UUID) -> Bool
 
-    /// 删除指定草稿及其拥有的全部本地文件。
+    /// 删除指定草稿，保留其他附件仍在使用的文件。
     func discardDraft(id: UUID)
 
     /// 删除尚未注册为附件的部分文件。
@@ -99,7 +99,10 @@ final class PageAttachmentStore: AttachmentStoring {
             if removedAllFiles {
                 try? fileManager.removeItem(at: directoryURL)
             } else {
-                deferredRemovals.forEach { try? fileManager.removeItem(at: $0) }
+                // 等待复制时，同一文件可能已经登记到另一份草稿或消息。
+                for url in deferredRemovals where !isReferenced(url) {
+                    try? fileManager.removeItem(at: url)
+                }
             }
             deferredRemovals.removeAll()
         }
@@ -188,7 +191,7 @@ final class PageAttachmentStore: AttachmentStoring {
         return true
     }
 
-    /// 移除指定草稿，并删除其登记的全部本地文件。
+    /// 先解除本草稿的登记，再判断共享文件是否还在使用。
     func discardDraft(id: UUID) {
         guard let attachment = drafts.removeValue(forKey: id) else { return }
         for url in attachment.localFileURLs {
@@ -196,10 +199,17 @@ final class PageAttachmentStore: AttachmentStoring {
         }
     }
 
-    /// 尝试删除指定本地文件；文件不存在或删除失败时不抛出错误。
+    /// 恢复草稿时同一个账号资源只复制一次，页面内多个附件可以共用该副本。
+    private func isReferenced(_ url: URL) -> Bool {
+        drafts.values.contains { $0.localFileURLs.contains(url) }
+            || committed.values.contains { $0.localFileURLs.contains(url) }
+    }
+
+    /// 尝试删除无引用的本地文件；文件不存在或删除失败时不抛出错误。
     ///
     /// 图片缓存立即失效；存在文件租约时，将磁盘删除延迟到最后一个租约释放。
     func removeFile(at url: URL) {
+        guard !isReferenced(url) else { return }
         imageLoader?.invalidate(url: url)
         if fileLeaseCount > 0 { deferredRemovals.insert(url) }
         else { try? fileManager.removeItem(at: url) }

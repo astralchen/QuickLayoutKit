@@ -119,8 +119,10 @@ extension ChatMessageRepository {
         }
     }
 
-    func update(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?, report: Bool = false) async throws {
+    func update(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?, report: Bool = false,
+                expectedDeletionRevision: Int64? = nil) async throws {
         try await writeReclaimingWallpaper(for: preferences?.wallpaper == nil ? nil : id) { db in
+            try Self.checkDeletionRevision(expectedDeletionRevision, in: id, db: db)
             if let preferences {
                 try writePreferences(preferences, conversation: id, db: db)
             }

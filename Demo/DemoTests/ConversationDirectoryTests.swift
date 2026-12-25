@@ -8,6 +8,81 @@ import UniformTypeIdentifiers
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ConversationDirectoryTests {
+    /// 发送方时钟存在偏差时，列表的时间与顺序都应采用已提交的会话末条时间。
+    @Test func summaryUsesCommittedTimeDespiteSenderClockSkew() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider())
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        defer { directory.stopObserving(); await environment.close(after: []) }
+        let repo = try await environment.service.value.repository
+        func incoming(_ contact: ChatContact, local: Int64, server: Int64) -> IMEnvelope {
+            let id = contact.rawValue
+            return .init(request: .init(conversation: id, sender: id, clientID: id, body: .text(id), time: local),
+                         serverID: id, sequence: 1, time: server)
+        }
+        try await repo.merge([incoming(.maya, local: 1000, server: 5000), incoming(.noor, local: 4000, server: 2000)])
+        directory.observe(environment)
+        try #require(await waitForCondition { directory.entries[.maya]?.lastMessage != nil && directory.entries[.noor]?.lastMessage != nil })
+        let order = directory.contacts(matching: "").filter { $0 == .maya || $0 == .noor }
+        #expect(order == [.maya, .noor])
+        #expect(directory.entries[.maya]?.lastMessage?.sentAt == Date(timeIntervalSince1970: 5))
+        directory.update(.noor) { $0.pinned = true }
+        #expect(directory.contacts(matching: "").first == .noor)
+        await directory.resetForLogout()?.value
+    }
+
+    /// 暂停另一个窗口的观察，让它在删除已提交后才发出旧编辑。只清空记录时仍应接受设置。
+    @Test(arguments: ["clear", "hidden", "reopened", "deleteAgain"])
+    func staleWindowAfterRemoval(action: String) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider())
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        defer { await environment.close(after: []) }
+        let repo = try await environment.service.value.repository
+        let id = ChatContact.maya.rawValue
+        try await repo.enqueue([.text("旧消息")], to: id)
+        directory.observe(environment)
+        try #require(await waitForCondition { directory.entries[.maya]?.lastMessage != nil })
+        directory.stopObserving()
+        let originalRevision = try #require(directory.deletionRevisions[.maya])
+        try await repo.delete(in: id, removeConversation: action != "clear")
+        if action == "reopened" || action == "deleteAgain" {
+            try await repo.enqueue([.text("新消息")], to: id)
+            try await repo.update(id, preferences: .init(alias: "新备注"), manualUnread: nil)
+            // 旧详情确认清空的回调也不能清掉重建后的新消息。
+            let service = try await environment.service.value
+            await #expect(throws: IMFailure.identityConflict) {
+                try await service.delete(in: id, localID: nil, expectedDeletionRevision: originalRevision)
+            }
+        }
+        if action == "deleteAgain" {
+            directory.removeFromDatabase(.maya, environment: environment)
+        } else {
+            directory.update(.maya) {
+                $0.preferences.alias = "迟到编辑"
+                $0.pinned = true
+                $0.preferences.muted = true
+                $0.unread = 1
+            }
+        }
+        await directory.resetForLogout()?.value
+        if action == "hidden" { try await repo.enqueue([.text("新消息")], to: id) }
+        let row = try #require(try await repo.inboxRow(id))
+        let clear = action == "clear"
+        let expectedAlias = clear ? "迟到编辑" : (action == "hidden" ? "" : "新备注")
+        #expect(row.preferences.alias == expectedAlias)
+        #expect(row.deletionRevision == originalRevision + (clear ? 0 : 1))
+        #expect(row.preferences.pinned == clear)
+        #expect(row.preferences.muted == clear)
+        #expect(row.manualUnread == clear)
+        #expect(row.last?.content == (clear ? nil : .userText("新消息")))
+        try await repo.database.verifyRecoveryIntegrity()
+    }
+
     /// 本地已显示的编辑落库后不应再次刷新。另一窗口的修改和删除仍需送达。
     @Test func inboxPublishesOnlyChangedEntries() async throws {
         guard #available(iOS 26.0, *) else { return }
@@ -193,6 +268,17 @@ struct ConversationDirectoryTests {
             try db.execute(sql: "UPDATE chat_background SET color_value='invalid' WHERE conversation_id=?", arguments: [id])
         }
         try await checkAlert("chats.loadFailed")
+        // 单个损坏的背景仍要提示，但不能结束整个目录的订阅。
+        try await repo.update(ChatContact.chen.rawValue, preferences: .init(alias: "其他会话更新"), manualUnread: nil)
+        try #require(await waitForCondition { directory.entries[.chen]?.preferences.alias == "其他会话更新" })
+        #expect(directory.entries[.lin]?.preferences.wallpaper == .system)
+        #expect(split.presentedViewController == nil)
+        let stored = try await repo.database.pool.read { db in
+            try String.fetchOne(db, sql: "SELECT color_value FROM chat_background WHERE conversation_id=?", arguments: [id])
+        }
+        #expect(stored == "invalid")
+        try await repo.update(id, preferences: .init(wallpaper: .sage), manualUnread: nil)
+        try #require(await waitForCondition { directory.entries[.lin]?.preferences.wallpaper == .sage })
         await session.logout()
     }
 

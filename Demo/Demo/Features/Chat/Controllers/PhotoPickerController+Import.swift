@@ -74,7 +74,7 @@ extension PhotoPickerController {
                             kind: metadata.kind, isAnimatedImage: metadata.isAnimatedImage))
                         entry.provider = nil
                         entry.task = nil
-                        self.registerReadyDraftIfPossible()
+                        self.updateRegisteredDraft()
                         self.publishDraft()
                         self.finishImport(id)
                     } catch {
@@ -142,7 +142,7 @@ extension PhotoPickerController {
                 entry.task = nil
                 entry.livePhotoRequest = nil
                 entry.provider = nil
-                self.registerReadyDraftIfPossible()
+                self.updateRegisteredDraft()
                 self.publishDraft()
                 self.finishImport(id)
             } catch {
@@ -205,11 +205,5 @@ extension PhotoPickerController {
         publishDraft()
         drainImports()
         return true
-    }
-
-    /// 整组就绪后登记草稿；未就绪的文件仍由各导入操作拥有。
-    func registerReadyDraftIfPossible() {
-        guard let attachment = draftAttachment else { return }
-        attachmentStore.registerDraft(.mediaGroup(attachment))
     }
 }

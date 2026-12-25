@@ -42,12 +42,91 @@ struct ChatSceneTests {
         return try #require(added())
     }
 
+    /// 同一事务推送两页。一个窗口跟随尾页，另一个窗口的阅读位置和提醒应当独立。
+    @available(iOS 26, *)
+    private func verifyBurst(_ repository: ChatMessageRepository, latest: ChatViewController,
+                             reader: ChatViewController, conversation: String) async throws {
+        let view = reader.conversationView
+        let list = view.collectionView
+        view.scrollToBottom(animated: false)
+        try #require(await waitUntil { view.isNearBottom && !reader.hasNewMessages })
+        list.scrollToItem(at: IndexPath(item: 10, section: 0), at: .top, animated: false)
+        list.layoutIfNeeded()
+        let anchor = try #require(view.readingMessageID)
+        func position() -> CGFloat? {
+            guard let index = reader.viewModel.state.timeline.firstIndex(where: { $0.id == .message(anchor) }),
+                  let item = list.layoutAttributesForItem(at: IndexPath(item: index, section: 0)) else { return nil }
+            return item.frame.minY - list.contentOffset.y
+        }
+        let original = try #require(position())
+        let time = Int64(Date().timeIntervalSince1970 * 1000)
+        let batch = (1...40).map { n -> IMEnvelope in
+            let request = IMSendRequest(conversation: conversation, sender: conversation, clientID: "burst-\(n)",
+                                        body: .text("批量来信\(n)"), time: time + Int64(n))
+            return .init(request: request, serverID: "burst-\(n)", sequence: nil, time: request.time)
+        }
+        try await repository.merge(batch)
+        let delivered = try await waitUntil {
+            latest.viewModel.messages.last?.content == .userText("批量来信40") && reader.hasNewMessages &&
+                reader.viewModel.historyState != .loading
+        }
+        try #require(delivered)
+        try #require(reader.databaseTimeline?.hasLaterMessages == true)
+        let restored = try await waitUntil {
+            view.readingMessageID == anchor && view.isMessageVisible(anchor) &&
+                position().map { abs($0 - original) <= 1 } == true
+        }
+        #expect(restored, "锚点 \(anchor)，偏移 \(original) → \(String(describing: position()))")
+        // 未满容量的历史窗口继续向上翻页时，保留现有上界和提醒。
+        let tail = reader.viewModel.messages.last?.id
+        let count = reader.viewModel.messages.count
+        reader.databaseTimeline?.observe(loadingEarlier: true)
+        try #require(await waitUntil { reader.viewModel.messages.count > count })
+        #expect(reader.viewModel.messages.last?.id == tail)
+        #expect(reader.hasNewMessages)
+        func reminder(in root: UIView) -> UIButton? {
+            if root.accessibilityIdentifier == "chats.newMessages" { return root as? UIButton }
+            for child in root.subviews {
+                if let button = reminder(in: child) { return button }
+            }
+            return nil
+        }
+        reader.view.layoutIfNeeded()
+        let button = try #require(reminder(in: reader.view))
+        button.sendActions(for: .touchUpInside)
+        try #require(await waitUntil {
+            reader.viewModel.messages.last?.content == .userText("批量来信40") &&
+                view.isNearBottom && !reader.hasNewMessages
+        })
+    }
+
     @Test func twoScenesHaveIndependentNavigation() async throws {
         guard #available(iOS 26, *) else { Issue.record("双窗口聊天需要 iPadOS 26 或以上版本"); return }
         try #require(application.supportsMultipleScenes)
         try #require(ChatEnvironment.current != nil)
-        let first = try #require(application.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let first = try #require(application.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
         let primary = try #require(root(first))
+        // 全屏模式下，打开第二个场景后首个场景可能已进后台。先让首个聊天页真正显示并开始观察。
+        func selectTab(_ tab: AppTab, in host: PadSplitViewController) async throws {
+            let previous = try #require(host.tabs.selectedViewController)
+            host.tabs.select(tab)
+            try #require(await waitUntil {
+                previous.viewIfLoaded?.window == nil && host.tabs.selectedViewController?.viewIfLoaded?.window != nil &&
+                    host.transitionCoordinator == nil && host.tabs.transitionCoordinator == nil &&
+                    host.section.detail.transitionCoordinator == nil && host.section.list.transitionCoordinator == nil
+            })
+        }
+        #expect(primary.tabs.selectedFeature == .examples)
+        let left = try #require(primary.tabs.sections[.chat] as? ChatSection)
+        try await selectTab(.chat, in: primary)
+        try #require(await waitUntil { left.directory.entries[.alex] != nil })
+        left.select(.alex)
+        let a = try #require(left.selectedChat)
+        try #require(await waitUntil {
+            a.viewIfLoaded?.window != nil && a.transitionCoordinator == nil &&
+                a.viewModel.messages.count == 38 && !a.isRestoringDraft
+        })
         let second = try await openWindow(from: first)
         defer {
             if application.openSessions.contains(second.session) {
@@ -57,14 +136,13 @@ struct ChatSceneTests {
         let secondary = try #require(root(second))
         #expect(first.session.persistentIdentifier != second.session.persistentIdentifier)
         #expect(primary !== secondary)
-        #expect(primary.tabs.selectedFeature == .examples)
-        secondary.tabs.select(.chat)
-        #expect(secondary.tabs.selectedFeature == .chat)
-        #expect(primary.tabs.selectedFeature == .examples)
-        secondary.tabs.select(.examples)
         #expect(secondary.tabs.selectedFeature == .examples)
+        try await selectTab(.chat, in: secondary)
+        #expect(secondary.tabs.selectedFeature == .chat)
+        try await selectTab(.examples, in: secondary)
+        #expect(secondary.tabs.selectedFeature == .examples)
+        #expect(primary.tabs.selectedFeature == .chat)
 
-        let left = try #require(primary.tabs.sections[.chat] as? ChatSection)
         let right = try #require(secondary.tabs.sections[.chat] as? ChatSection)
         let account = try #require(left.environment)
         let peer = try #require(right.environment)
@@ -78,18 +156,15 @@ struct ChatSceneTests {
             left.directory.entries[.alex] != nil && right.directory.entries[.alex] != nil
         }
         try #require(loaded)
-        primary.tabs.select(.chat)
-        secondary.tabs.select(.chat)
-        left.select(.alex)
+        try await selectTab(.chat, in: secondary)
         right.select(.alex)
-        let a = try #require(left.selectedChat)
         let b = try #require(right.selectedChat)
         #expect(a !== b)
         let ready = try await waitUntil {
             a.viewModel.messages.count == 38 && b.viewModel.messages.count == 38 &&
                 !a.isRestoringDraft && !b.isRestoringDraft
         }
-        try #require(ready)
+        try #require(ready, "两个窗口的消息数 \(a.viewModel.messages.count)、\(b.viewModel.messages.count)，草稿恢复中 \(a.isRestoringDraft)、\(b.isRestoringDraft)")
 
         // 一个窗口向前翻页，另一个窗口保持自己的首页和选中项。
         b.databaseTimeline?.observe(loadingEarlier: true)
@@ -185,6 +260,7 @@ struct ChatSceneTests {
             [a, b].allSatisfy { !$0.viewModel.messages.contains { $0.id == sent.id } }
         }
         try #require(deleted)
+        try await verifyBurst(service.repository, latest: a, reader: b, conversation: id)
         try await service.repository.delete(in: id)
         let cleared = try await waitUntil { a.viewModel.messages.isEmpty && b.viewModel.messages.isEmpty }
         try #require(cleared)

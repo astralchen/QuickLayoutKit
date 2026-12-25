@@ -5,6 +5,29 @@ import Testing
 
 /// 所有测试独占账号目录，模拟服务的日志与客户端数据库分别创建。
 struct ChatServiceTests {
+    /// 模拟待发链接在重启前损坏。不能把损坏载荷交给后台，也不能阻塞后续有效消息。
+    @Test func damagedQueuedAttachmentFailsWithoutBlockingNextSend() async throws {
+        try await run { db in
+            let mock = try MockIMProvider(autoReply: false, delay: { _ in })
+            let service = ChatService(database: db, provider: mock)
+            let repo = service.repository
+            let link = LinkAttachment(url: try #require(URL(string: "https://example.com")))
+            let body = try ChatMediaStorage.encode(.link(link))
+            let ids = try await repo.enqueue([body], to: "a", lastClientID: "broken")
+            let id = try #require(ids.first)
+            try await db.pool.write { db in
+                try db.execute(sql: "UPDATE message_payload SET payload_json='{}' WHERE message_id=?", arguments: [id])
+                try #require(db.changesCount == 1)
+            }
+            try await repo.enqueue([.text("下一条")], to: "a", lastClientID: "next")
+            try await service.start(reclaimMedia: true)
+            #expect(try await mock.lookup(clientID: "broken") == nil)
+            #expect(try await mock.lookup(clientID: "next")?.request.body == .text("下一条"))
+            #expect(try await repo.sendIssue(id) == .invalidContent)
+            await service.stop()
+        }
+    }
+
     /// 菜单打开后确认先到。旧点击应静默失效，仍须拒绝把同一行号交给其他会话。
     @Test func lateRetryAfterConfirmationDoesNothing() async throws {
         try await run { db in

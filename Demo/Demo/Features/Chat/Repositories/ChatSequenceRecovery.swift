@@ -28,13 +28,15 @@ extension ChatMessageRepository {
         return gap
     }
 
-    /// 上一次补页中断后，即使远端增量为空，也要从已提交水位继续检查。
+    /// 补页中断后即使增量为空也要检查缺口。清空可能晚于上次合并，与推进水位时使用同一边界。
     func incompleteSequences() async throws -> [String] {
         try await database.pool.read { db in
             try String.fetchAll(db, sql: """
                 SELECT s.conversation_id FROM conversation_sync_state s
+                JOIN conversation_local_state l USING(conversation_id)
                 WHERE EXISTS (SELECT 1 FROM message m
-                              WHERE m.conversation_id=s.conversation_id AND m.seq>s.last_contiguous_seq)
+                              WHERE m.conversation_id=s.conversation_id
+                              AND m.seq>max(s.last_contiguous_seq,coalesce(l.cleared_through_seq,0)))
                 ORDER BY s.conversation_id
                 """)
         }

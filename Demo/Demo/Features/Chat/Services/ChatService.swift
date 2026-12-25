@@ -566,9 +566,9 @@ actor ChatService {
         try await repository.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
     }
 
-    func delete(in conversation: String, localID: Int?) async throws {
+    func delete(in conversation: String, localID: Int?, expectedDeletionRevision: Int64? = nil) async throws {
         try requireSession()
-        try await repository.delete(in: conversation, localID: localID)
+        try await repository.delete(in: conversation, localID: localID, expectedDeletionRevision: expectedDeletionRevision)
     }
 
     func markRead(_ conversation: String, through latest: Int) async throws {
@@ -586,12 +586,13 @@ actor ChatService {
     /// 目录已在退出前接收的编辑可以在停服后落库。已读补报仍由 scheduleReads 检查登录状态。
     func commitQueuedSettings(_ change: QueuedChatSettings) async throws {
         try await persistSettings(change.conversation, preferences: change.preferences,
-                                  manualUnread: change.unread.map { $0 > 0 })
+                                  manualUnread: change.unread.map { $0 > 0 }, expectedDeletionRevision: change.deletionRevision)
     }
 
-    private func persistSettings(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?) async throws {
+    private func persistSettings(_ id: String, preferences: ChatPreferenceChanges?, manualUnread: Bool?,
+                                 expectedDeletionRevision: Int64? = nil) async throws {
         try await repository.update(id, preferences: preferences, manualUnread: manualUnread,
-                                    report: provider is any IMReceiptTransport)
+                                    report: provider is any IMReceiptTransport, expectedDeletionRevision: expectedDeletionRevision)
         if manualUnread == false { scheduleReads() }
     }
 
@@ -661,9 +662,8 @@ actor ChatService {
                 try await accept(item)
                 return
             case .unresolved(let state):
-                if let state, !current.conflict || state == .conflict {
-                    try await repository.recordLookup(state, for: current)
-                }
+                // 查询期间推送可能已经确认消息，其他窗口也可能已删除它。旧查询不能再提示失败或触发重发。
+                guard try await repository.recordLookup(state, for: current) else { return }
                 guard !current.conflict, state != .conflict else { throw IMFailure.identityConflict }
                 guard safe, state != .failed else { throw IMFailure.unknownResult }
             }
@@ -754,10 +754,10 @@ actor ChatService {
     }
 
     /// 旧连接明确未提交时先归还任务。若新连接已经完成补拉并在等本轮发送，继续按原顺序领取。
-    /// 同一代次的再次离线必须退出，结果未知的发送不进入此路径。
+    /// 同一代次只在任务确实归队时暂停。已确认或删除的旧任务不能截断在线队列。
     private func requeueOffline(_ attempt: ChatMessageRepository.SendAttempt, since generation: UInt64) async throws -> Bool {
-        try await repository.finishSend(attempt, as: .requeue, issue: .offline)
-        return shutdown == nil && connection == .online && recoveryGeneration != generation
+        let requeued = try await repository.finishSend(attempt, as: .requeue, issue: .offline)
+        return shutdown == nil && connection == .online && (!requeued || recoveryGeneration != generation)
     }
 
     private func sendPending() async throws {
@@ -768,12 +768,19 @@ actor ChatService {
             needsDrain = false
             while current == epoch, var attempt = try await repository.claimNextSend(requiresUpload: requiresUpload) {
                 guard current == epoch else { return }
-                // 不支持媒体的适配器仍可发送纯网页链接，不能把本机文件标识当成已上传的资源。
-                if !capabilities.contains(.localMedia), attempt.upload == nil, case .custom = attempt.request.body,
-                   try !ChatMediaStorage.decode(attempt.request.body).localFileURLs.isEmpty {
-                    try await repository.finishSend(attempt, as: .failed, issue: .unsupported)
-                    lastError = IMFailure.unsupported
-                    continue
+                // 上传路径会在读取资源前解码。直接发送也要重新校验，避免把入队后损坏的附件交给后台。
+                if attempt.upload == nil, case .custom = attempt.request.body {
+                    guard let attachment = try? ChatMediaStorage.decode(attempt.request.body) else {
+                        try await repository.finishSend(attempt, as: .failed, issue: .invalidContent)
+                        lastError = IMFailure.invalidContent
+                        continue
+                    }
+                    // 不支持媒体的适配器仍可发送纯网页链接，不能把本机文件标识当成已上传的资源。
+                    if !capabilities.contains(.localMedia), !attachment.localFileURLs.isEmpty {
+                        try await repository.finishSend(attempt, as: .failed, issue: .unsupported)
+                        lastError = IMFailure.unsupported
+                        continue
+                    }
                 }
                 let generation = recoveryGeneration
                 if let progress = attempt.upload {

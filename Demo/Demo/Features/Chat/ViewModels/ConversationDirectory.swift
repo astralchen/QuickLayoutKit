@@ -74,11 +74,13 @@ struct ConversationEntry: Equatable {
 struct QueuedChatSettings: Sendable {
     fileprivate let id = UUID()
     let conversation: String
+    let deletionRevision: Int64?
     let preferences: ChatPreferenceChanges?
     let unread: Int?
 
-    fileprivate init(_ contact: ChatContact, preferences: ChatPreferenceChanges?, unread: Int?) {
+    fileprivate init(_ contact: ChatContact, deletionRevision: Int64?, preferences: ChatPreferenceChanges?, unread: Int?) {
         conversation = contact.rawValue
+        self.deletionRevision = deletionRevision
         self.preferences = preferences
         self.unread = unread
     }
@@ -107,6 +109,8 @@ final class ConversationDirectory {
         var edits: [QueuedChatSettings] = []
     }
     private var pendingSettings: [ChatContact: PendingSettings] = [:]
+    /// 记录本窗口实际看到的会话版本。临时打开但尚未入库的联系人没有版本。
+    private(set) var deletionRevisions: [ChatContact: Int64] = [:]
 
     private var observation: Task<Void, Never>?
     deinit { observation?.cancel() }
@@ -120,6 +124,7 @@ final class ConversationDirectory {
         contactRemoved = nil
         operationFailed = nil
         selected = nil
+        deletionRevisions.removeAll()
         pendingSettings.removeAll()
         entries.removeAll()
         return settingsTask
@@ -134,21 +139,30 @@ final class ConversationDirectory {
     func observe(_ environment: ChatEnvironment) {
         observation?.cancel()
         self.environment = environment
+        deletionRevisions.removeAll()
         pendingSettings.removeAll()
         entries.removeAll()
         changed?()
         observation = Task { [weak self] in
             do {
                 let service = try await environment.service.value
-                // 仅比较数据库实际出现过的联系人，避免把刚打开的空会话当作已删除。
-                var observed = Set<ChatContact>()
+                var invalidWallpapers = Set<ChatContact>()
                 // 当前列表只能展示本地联系人，无需先解码其他会话的摘要和草稿。
                 let contacts = ChatContact.allCases.map(\.rawValue)
                 for try await rows in service.repository.inbox(conversations: contacts) {
                     guard !Task.isCancelled, let self else { return }
                     var next: [ChatContact: ConversationEntry] = [:]
+                    var revisions: [ChatContact: Int64] = [:]
+                    var invalid = Set<ChatContact>()
+                    var removed = Set(self.deletionRevisions.keys)
                     for row in rows {
                         guard let contact = ChatContact(rawValue: row.conversation) else { continue }
+                        revisions[contact] = row.deletionRevision
+                        if row.invalidWallpaper { invalid.insert(contact) }
+                        // 快速删除重建可能只收到最后一个快照。新会话不能复用旧编辑页、待写设置和草稿。
+                        let replaced = self.deletionRevisions[contact].map { $0 != row.deletionRevision } ?? false
+                        if replaced { self.pendingSettings[contact] = nil }
+                        else { removed.remove(contact) }
                         var entry = self.entries[contact] ?? ConversationEntry(contact: contact)
                         entry.lastMessage = row.last
                         entry.unread = max(row.unread, row.manualUnread ? 1 : 0)
@@ -159,11 +173,10 @@ final class ConversationDirectory {
                             self.pendingSettings[contact] = pending
                             for edit in pending.edits { edit.apply(to: &entry) }
                         }
-                        if self.selected != contact { entry.draft = row.draft }
+                        if replaced || self.selected != contact { entry.draft = row.draft }
                         next[contact] = entry
                     }
-                    let removed = observed.subtracting(next.keys)
-                    observed = Set(next.keys)
+                    self.deletionRevisions = revisions
                     // 新建会话从首次发送或保存草稿开始入库。在此之前，其他会话的更新
                     // 不能移除正在编辑的空会话。已入库后被删除的联系人仍按删除处理。
                     if let selected = self.selected, next[selected] == nil, !removed.contains(selected) {
@@ -178,6 +191,9 @@ final class ConversationDirectory {
                         self.contactRemoved?(contact)
                     }
                     if entriesChanged { self.changed?() }
+                    // 同一损坏背景只在首次发现时提示，修复后的后续变更仍由原订阅接收。
+                    if !invalid.isSubset(of: invalidWallpapers) { self.operationFailed?(.load) }
+                    invalidWallpapers = invalid
                 }
             } catch {
                 if !Task.isCancelled { self?.operationFailed?(.load) }
@@ -244,7 +260,8 @@ final class ConversationDirectory {
             let preferences = ChatPreferenceChanges(from: previous.preferences, to: entry.preferences)
             let unread = previous.unread == entry.unread ? nil : entry.unread
             if preferences != nil || unread != nil {
-                let change = QueuedChatSettings(contact, preferences: preferences, unread: unread)
+                let change = QueuedChatSettings(contact, deletionRevision: deletionRevisions[contact],
+                                                preferences: preferences, unread: unread)
                 // 在等待上一笔之前登记，避免其他窗口回滚时删掉排队编辑仍需使用的新图。
                 let imports = environment.wallpaperImports
                 let photo = imports.reserve(preferences?.wallpaper, created: createdPhoto)
@@ -292,9 +309,11 @@ final class ConversationDirectory {
 
     /// 删除等待同账号所有窗口已接收的该会话设置，删除失败时仍可从主库恢复这些编辑。
     func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
+        let revision = deletionRevisions[contact]
         settingsTask = environment.enqueueSettings(for: contact, after: settingsTask) { [weak self] in
             do {
-                try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true)
+                try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true,
+                                                                        expectedDeletionRevision: revision)
             } catch {
                 guard self?.observation != nil else { return }
                 self?.observe(environment)

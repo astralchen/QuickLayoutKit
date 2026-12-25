@@ -27,6 +27,11 @@ extension ChatMediaStorage {
         return value
     }
 
+    /// 仅用于读取已入库的附件。损坏或无法识别时交给读取方处理，收发与写入仍须严格校验。
+    static func storedAttachment(_ json: String) -> Attachment? {
+        try? decode(.custom(type: payloadType, version: 1, payload: Data(json.utf8)))
+    }
+
     /// 文件与数据库没有共用的事务。仅回滚本次新建的文件，不能删除其他消息正在使用的副本。
     func prepare(_ contents: [MessageContent], send: @Sendable ([IMBody]) async throws -> Void) async throws {
         var batch = Batch(storage: self)
@@ -55,15 +60,26 @@ extension ChatMediaStorage {
         // 空目录无需扫描附件 JSON 和关联表。账号启动阶段还没有其他窗口写入新文件。
         let candidates = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
         guard !candidates.isEmpty else { return }
-        let live = try await database.pool.read { db in
+        let live = try await database.pool.read { db -> Set<String>? in
             var keep = Set<String>()
             let payloads = try String.fetchCursor(db, sql: """
                 SELECT payload_json FROM message_payload JOIN message USING(message_id)
                 WHERE is_deleted=0 AND schema_version=2
                 """)
             while let json = try payloads.next() {
-                let attachment = try Self.decode(.custom(type: Self.payloadType, version: 1, payload: Data(json.utf8)))
+                // 链接封面等文件可能仅由载荷引用。引用不完整时放弃本轮回收，不能只跳过损坏的行。
+                guard let attachment = Self.storedAttachment(json) else { return nil }
                 keep.formUnion(attachment.localFileURLs.map(\.lastPathComponent))
+            }
+            // 恢复草稿以快照为准。关联行缺失时仍须保留原件，无法核实引用时推迟本轮回收。
+            let drafts = try Row.fetchCursor(db, sql: "SELECT conversation_id,content_json FROM draft")
+            while let row = try drafts.next() {
+                guard let json: String = row["content_json"],
+                      let snapshot = try? ChatDraftRepository.decode(json, for: row["conversation_id"]) else { return nil }
+                for token in snapshot.localFileURLs {
+                    guard (try? Self.validate(token)) != nil else { return nil }
+                    keep.insert(token.lastPathComponent)
+                }
             }
             // 图片、语音、视频、文档可仅通过关联表引用资源。资源 ID 不一定是文件名，缩略图也可能共享。
             let resources = try Row.fetchCursor(db, sql: """
@@ -86,6 +102,7 @@ extension ChatMediaStorage {
             }
             return keep
         }
+        guard let live else { return }
         for url in candidates {
             let token = url.pathExtension == "part" ? url.deletingPathExtension() : url
             // 只回收本模块生成的普通文件，不能递归删除恰好以 UUID 命名的旧资源子目录。

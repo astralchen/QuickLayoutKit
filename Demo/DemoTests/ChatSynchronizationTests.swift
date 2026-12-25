@@ -272,6 +272,35 @@ struct ChatSynchronizationTests {
         }
     }
 
+    /// 清空覆盖旧缺口后，重连无需反复请求那段历史。清空边界之后的新缺口仍要补齐。
+    @Test(arguments: [false, true]) func clearedGapStopsHistoryRequests(remove: Bool) async throws {
+        try await withService(sequenced: true) { service, provider async throws in
+            let repo = service.repository
+            await provider.enqueue(.success(.init(messages: [item(1), item(3)], cursor: "old")))
+            try await service.synchronize()
+            #expect(await provider.repairs == ["a"])
+            try await repo.delete(in: "a", removeConversation: remove)
+            await service.disconnect()
+            try await service.reconnect()
+            #expect(await provider.repairs == ["a"])
+            #expect(try await repo.incompleteSequences().isEmpty)
+            #expect(try await repo.messageCursor() == "old")
+            #expect(try await repo.page("a").messages.isEmpty)
+            let hidden = try await repo.inboxRow("a") == nil
+            #expect(hidden == remove)
+
+            await provider.enqueue(.success(.init(messages: [item(5)], cursor: "new")))
+            await provider.prepareHistory("a", .init(messages: [item(4), item(2)], cursor: nil))
+            try await service.synchronize()
+            #expect(await provider.repairs == ["a", "a"])
+            #expect(try await repo.incompleteSequences().isEmpty)
+            #expect(try await repo.messageCursor() == "new")
+            let page = try await repo.page("a")
+            #expect(page.messages.map(\.content) == [.userText("消息4"), .userText("消息5")])
+            #expect(try await repo.inboxRow("a")?.unread == 2)
+        }
+    }
+
     @Test func historyFailureDoesNotStarveOtherConversations() async throws {
         try await withService(sequenced: true) { service, provider async throws in
             let repo = service.repository

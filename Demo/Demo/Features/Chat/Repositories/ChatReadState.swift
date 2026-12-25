@@ -25,8 +25,8 @@ extension ChatMessageRepository {
             """, arguments: [sequence, conversation, sequence])
     }
 
-    /// 只消费水位以内的可见未读。保留本机手动提醒，也不向远端回发同一水位。
-    private static func applyOwnRead(_ db: Database, conversation: String, sequence: Int64) throws {
+    /// 只消费水位以内的可见未读。补齐本机已读消息的序号时，仍须保留待上报任务和手动提醒。
+    static func applyReadThrough(_ db: Database, conversation: String, sequence: Int64) throws {
         try rememberRead(db, conversation: conversation, sequence: sequence)
         try db.execute(sql: """
             UPDATE message SET read_status=1 WHERE conversation_id=? AND direction=2
@@ -37,6 +37,11 @@ extension ChatMessageRepository {
             try db.execute(sql: "UPDATE conversation SET unread_count=max(0,unread_count-?) WHERE conversation_id=?",
                            arguments: [changed, conversation])
         }
+    }
+
+    /// 只有远端已确认的本人阅读位置才能抵消本机待上报任务。
+    private static func applyOwnRead(_ db: Database, conversation: String, sequence: Int64) throws {
+        try applyReadThrough(db, conversation: conversation, sequence: sequence)
         try db.execute(sql: """
             DELETE FROM pending_job WHERE job_type=7 AND job_id=? AND ref_id IN (
                 SELECT message_id FROM message WHERE conversation_id=? AND direction=2 AND seq<=?)
@@ -97,7 +102,14 @@ extension ChatMessageRepository {
                        arguments: [conversation])
         // 本机阅读位置独立于上报能力，补拉较早的消息时不能再产生未读。
         guard let anchor else { return }
-        if let sequence: Int64 = anchor["seq"] {
+        // 尾条可能还没有序号。上报沿用尾条的服务端身份，本机只记住确实读过的最大入站序号。
+        var sequence: Int64? = anchor["seq"]
+        if sequence == nil {
+            sequence = try Int64.fetchOne(db, sql: """
+                SELECT max(seq) FROM message WHERE conversation_id=? AND direction=2 AND is_deleted=0 AND seq IS NOT NULL
+                """, arguments: [conversation])
+        }
+        if let sequence {
             try rememberRead(db, conversation: conversation, sequence: sequence)
         }
         guard changed, report, let serverID: String = anchor["server_msg_id"], !serverID.isEmpty else { return }

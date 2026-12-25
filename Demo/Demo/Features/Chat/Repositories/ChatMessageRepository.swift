@@ -211,6 +211,7 @@ struct ChatMessageRepository: Sendable {
             """, arguments: [request.clientID, c, item.serverID, c, item.sequence])
         let id: String
         var alreadyRead = false
+        var unreadDelta = 0
         if let row = rows.first {
             let remote: String? = row["server_msg_id"]
             let client: String? = row["client_msg_id"]
@@ -236,6 +237,16 @@ struct ChatMessageRepository: Sendable {
                 throw IMFailure.identityConflict
             }
             if ignoreReply { return }
+            // 先推送正文、后补序号时沿用原行号。已读行推进阅读位置，未读行只在落入已有水位时扣减一次。
+            if incoming, seq == nil, let sequence = item.sequence {
+                let through: Int64 = try Self.localState(db, conversation: c)?["read_through"] ?? 0
+                if row["read_status"] as Bool {
+                    if sequence > through { try Self.applyReadThrough(db, conversation: c, sequence: sequence) }
+                } else if sequence <= through {
+                    alreadyRead = true
+                    unreadDelta = -1
+                }
+            }
         } else {
             let state = try Self.localState(db, conversation: c)
             if ignoreReply || Self.wasCleared(item, state: state) {
@@ -248,6 +259,7 @@ struct ChatMessageRepository: Sendable {
             try Self.ensureConversation(db, account: database.account, id: c, time: item.time)
             try db.execute(sql: "UPDATE conversation SET is_hidden=0 WHERE conversation_id=?", arguments: [c])
             id = try Self.insert(db, request, incoming: incoming)
+            if incoming && !alreadyRead { unreadDelta = 1 }
         }
         // 同一序号同时决定排序和身份。具名参数防止与已读标记、服务端时间错位。
         try db.execute(sql: """
@@ -262,7 +274,7 @@ struct ChatMessageRepository: Sendable {
                              "digest": digest, "alreadyRead": alreadyRead, "time": item.time,
                              "delivery": incoming ? 0 : 1, "id": id])
         try db.execute(sql: "DELETE FROM pending_job WHERE job_type=1 AND ref_id=?", arguments: [id])
-        try Self.refresh(db, conversation: c, unreadDelta: incoming && rows.isEmpty && !alreadyRead ? 1 : 0)
+        try Self.refresh(db, conversation: c, unreadDelta: unreadDelta)
     }
 
     func receipt(conversation: String, clientID: String, read: Bool) async throws {

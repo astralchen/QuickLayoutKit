@@ -31,12 +31,13 @@ extension ChatViewController {
     }
 
     func clearChatHistory() {
-        guard canClearHistory else { return }
+        guard !hasCleanedUpChat, canClearHistory else { return }
         audioController.stopPlayback()
         audioTranscription.cancelPending()
         hasNewMessages = false
         if let databaseTimeline {
-            performDatabaseAction { try await databaseTimeline.delete(nil) }
+            let revision = directory?.deletionRevisions[contact]
+            performDatabaseAction { try await databaseTimeline.delete(nil, expectedDeletionRevision: revision) }
             return
         }
         // 独立渲染用例没有服务，清除当前快照即可。

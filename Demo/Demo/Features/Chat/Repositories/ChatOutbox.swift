@@ -63,13 +63,18 @@ extension ChatMessageRepository {
         }
     }
 
-    /// 手动核对的结果必须属于当前轮次，不能覆盖已完成或已被替换的任务。
-    func recordLookup(_ state: LookupState, for attempt: SendAttempt) async throws {
-        try await database.pool.write { db in
+    /// 返回查询结果是否仍属于当前尝试。没有查询能力或需要保留已有冲突时，只核对令牌。
+    @discardableResult
+    func recordLookup(_ state: LookupState?, for attempt: SendAttempt) async throws -> Bool {
+        guard let state, !attempt.conflict || state == .conflict else {
+            return try await uncertainSend(attempt.id)?.token == attempt.token
+        }
+        return try await database.pool.write { db in
             try db.execute(sql: """
                 UPDATE pending_job SET payload_json=json_set(coalesce(payload_json,'{}'),'$.lookup',?)
                 WHERE job_type=1 AND ref_id=? AND status=3 AND attempt_id=?
                 """, arguments: [state.rawValue, attempt.id, attempt.token])
+            return db.changesCount == 1
         }
     }
 
@@ -163,9 +168,10 @@ extension ChatMessageRepository {
         case unknown
     }
 
-    /// 删除或重试已经替换令牌时，旧结果不再改变消息状态。
+    /// 返回本次状态转换是否生效。确认、删除或重试使旧令牌失效后，旧回调也不能控制后续发送。
+    @discardableResult
     func finishSend(_ attempt: SendAttempt, as disposition: SendDisposition, issue: ChatSendIssue? = nil,
-                    lookup: LookupState? = nil) async throws {
+                    lookup: LookupState? = nil) async throws -> Bool {
         try await database.pool.write { db in
             let state = disposition == .requeue ? 0 : 3
             try db.execute(sql: """
@@ -174,9 +180,11 @@ extension ChatMessageRepository {
                 WHERE job_type=1 AND ref_id=? AND attempt_id=? AND status=1
                 """, arguments: [state, disposition == .unknown ? attempt.token : nil, issue?.rawValue,
                                   lookup?.rawValue, attempt.id, attempt.token])
-            guard db.changesCount == 1 else { return }
+            guard db.changesCount == 1 else { return false }
             try db.execute(sql: "UPDATE message SET send_status=? WHERE message_id=? AND send_status=1",
                            arguments: [state, attempt.id])
+            guard db.changesCount == 1 else { throw IMFailure.invalidContent }
+            return true
         }
     }
 }

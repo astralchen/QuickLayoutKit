@@ -13,7 +13,8 @@ final class ChatTimelineBinding {
     private var typingTask: Task<Void, Never>?
     private var previous: ChatTimeline?
     private var limit = 38
-    private enum Move { case initial, earlier, later, latest }
+    // 自动保留锚点失败时，重试仍需按新快照允许扩展，不能退回旧窗口的手动翻页判断。
+    private enum Move { case initial, earlier, preserveAnchor, later, latest }
     private var retry: Move = .initial
     var hasLaterMessages: Bool { previous?.upperBound != nil }
     var activityOutsideWindow: (() -> Void)?
@@ -21,7 +22,7 @@ final class ChatTimelineBinding {
     var readingAnchor: (() -> Int?)?
     private var pendingClientID: String?
     #if DEBUG
-    private var failNextPage = ProcessInfo.processInfo.arguments.contains("-imessage-history-fail-once")
+    var failNextPage = ProcessInfo.processInfo.arguments.contains("-imessage-history-fail-once")
     #endif
 
     init(model: ChatViewModel, environment: ChatEnvironment, conversation: String) {
@@ -76,18 +77,21 @@ final class ChatTimelineBinding {
 
     private func move(_ direction: Move) {
         guard let model else { return }
-        let expanding = direction == .earlier
+        let expanding = direction == .earlier || direction == .preserveAnchor
         let paging = expanding || direction == .later
         if paging && model.historyState == .loading { return }
-        if expanding && previous?.older == nil { return }
+        if direction == .earlier && previous?.older == nil { return }
         retry = direction
         let bound: ChatTimeline.Cursor?
         switch direction {
-        case .earlier: bound = previous?.earlierBound
+        // 保留锚点后可能尚未达到容量上限。向前翻页只扩容，不能因没有满窗游标而跳回尾页。
+        case .earlier, .preserveAnchor: bound = previous?.earlierBound ?? previous?.upperBound
         case .later: bound = previous?.laterBound
         case .initial, .latest: bound = nil
         }
         let requestedLimit = expanding ? min(limit + ChatTimeline.step, ChatTimeline.capacity) : limit
+        // 未满窗时一批来信也可能超过一次扩容。重试时重新获取当前阅读位置，满窗沿用已有的翻页边界。
+        let anchor = direction == .preserveAnchor && bound == nil ? readingAnchor?() : nil
         task?.cancel()
         model.historyState = .loading
         model.publish(reason: .historyStatus)
@@ -100,8 +104,13 @@ final class ChatTimelineBinding {
                     throw URLError(.networkConnectionLost)
                 }
                 #endif
+                var upperBound = bound
+                if let anchor {
+                    upperBound = try await service.repository.upperBound(in: conversation, keeping: anchor, limit: requestedLimit)
+                    try Task.checkCancellation()
+                }
                 var first = true
-                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit, before: bound) {
+                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit, before: upperBound) {
                     guard !Task.isCancelled, let self, let model = self.model else { return }
                     let reason: ChatViewModel.UpdateReason
                     let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID
@@ -117,15 +126,15 @@ final class ChatTimelineBinding {
                     }
                     if self.previous == nil { reason = .historyLoaded }
                     else if first && direction == .latest { reason = .sentMessage }
+                    else if first && direction == .preserveAnchor && snapshot.upperBound == nil { reason = .receivedMessage }
                     else if first && paging { reason = .olderHistoryLoaded }
                     else if snapshot.upperBound != nil {
                         reason = snapshot.messages.map(\.id) == model.messages.map(\.id) ? .messageStatus : .messageDeleted
                     } else if let newest = snapshot.messages.last, !model.messages.contains(where: { $0.id == newest.id }) {
                         if !local, let anchor = self.readingAnchor?() {
-                            // 新消息可能把正在阅读的第一条挤出查询范围。沿用翻页的锚点恢复逻辑。
-                            if snapshot.older != nil, self.previous?.older != nil,
-                               !snapshot.messages.contains(where: { $0.id == anchor }) {
-                                self.observe(loadingEarlier: true)
+                            // 原窗口恰好装满时，只有本次快照才有更早一页。先扩容或移动边界再发布，避免丢失阅读锚点。
+                            if snapshot.older != nil, !snapshot.messages.contains(where: { $0.id == anchor }) {
+                                self.move(.preserveAnchor)
                                 return
                             }
                             // 远端更新仍需通知用户，滚动锚点由视图按消息身份恢复。
@@ -177,8 +186,9 @@ final class ChatTimelineBinding {
         try await service.retry(localID, in: conversation)
     }
 
-    func delete(_ localID: Int?) async throws {
-        try await environment.service.value.delete(in: conversation, localID: localID)
+    func delete(_ localID: Int?, expectedDeletionRevision: Int64? = nil) async throws {
+        try await environment.service.value.delete(in: conversation, localID: localID,
+                                                   expectedDeletionRevision: expectedDeletionRevision)
     }
 
     func markRead(_ latest: Int) async throws {
