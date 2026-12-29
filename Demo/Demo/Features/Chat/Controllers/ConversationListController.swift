@@ -238,7 +238,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
 
     private func rowVersion(_ contact: ChatContact, query: String) -> String {
         let entry = directory.entries[contact]
-        return [entry?.displayName ?? contact.name, String(entry?.preferences.muted == true), query, entry?.summary ?? "", entry?.lastMessage?.sentAt.description ?? "",
+        return [entry?.instanceID.uuidString ?? "", entry?.displayName ?? contact.name, String(entry?.preferences.muted == true), query, entry?.summary ?? "", entry?.lastMessage?.sentAt.description ?? "",
                 String(entry?.unread ?? 0), String(entry?.pinned == true), String(highlighted == contact), String(wide),
                 traitCollection.preferredContentSizeCategory.rawValue].joined(separator: "|")
     }
@@ -288,15 +288,23 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
     /// 滑动、长按和 VoiceOver 共用同一组业务动作，删除统一进入确认流程。
     private func actions(for contact: ChatContact) -> [Action] {
         guard !picker, let entry = directory.entries[contact] else { return [] }
+        // 菜单可能仍在屏幕上。操作只属于生成菜单时的记录，包括弹出删除确认之前。
+        let instanceID = entry.instanceID
+        let unread = entry.unread == 0
         return [
             Action(title: Localization.text(entry.pinned ? "chats.unpin" : "chats.pin"), symbol: "pin", destructive: false) { [weak self] in
-                self?.directory.update(contact) { $0.pinned.toggle() }
+                guard let self, directory.entries[contact]?.instanceID == instanceID else { return }
+                directory.update(contact) { $0.pinned.toggle() }
             },
             Action(title: Localization.text(entry.unread == 0 ? "chats.markUnread" : "chats.markRead"), symbol: "envelope", destructive: false) { [weak self] in
-                if entry.unread == 0 { self?.didMarkUnread?(contact) }
-                self?.directory.update(contact) { $0.unread = entry.unread == 0 ? 1 : 0 }
+                guard let self, directory.entries[contact]?.instanceID == instanceID else { return }
+                if unread { didMarkUnread?(contact) }
+                directory.update(contact) { $0.unread = unread ? 1 : 0 }
             },
-            Action(title: Localization.text("imessage.menu.delete"), symbol: "trash", destructive: true) { [weak self] in self?.delete?(contact) }
+            Action(title: Localization.text("imessage.menu.delete"), symbol: "trash", destructive: true) { [weak self] in
+                guard let self, directory.entries[contact]?.instanceID == instanceID else { return }
+                delete?(contact)
+            }
         ]
     }
 

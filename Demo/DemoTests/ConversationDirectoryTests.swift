@@ -221,6 +221,48 @@ struct ConversationDirectoryTests {
         await environment.close(after: [])
     }
 
+    /// 删除一行失败时，另一行的未提交草稿和已打开的背景页仍应属于原会话。
+    @Test func deleteRollbackPreservesOtherEditor() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "rollback", root: root)
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        defer {
+            await directory.resetForLogout()?.value
+            await environment.close(after: [])
+        }
+        let repo = try await environment.service.value.repository
+        directory.observe(environment)
+        try #require(await waitForCondition { directory.entries[.lin] != nil && directory.entries[.chen] != nil })
+        directory.open(.chen)
+        let id = ChatContact.chen.rawValue
+        let draft = ChatDraftSnapshot(conversationID: id, segments: [.text("编辑中")])
+        directory.update(.chen) { $0.draft = draft }
+        let original = try #require(directory.entries[.chen])
+        let page = ChatBackgroundController(entry: original, directory: directory)
+        page.tableView(page.tableView, didSelectRowAt: IndexPath(row: 1, section: 2))
+        let apply = try #require(page.navigationItem.rightBarButtonItem)
+        let action = try #require(apply.action)
+        try await repo.database.pool.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER reject_delete BEFORE UPDATE OF is_hidden ON conversation
+                WHEN NEW.is_hidden=1 BEGIN SELECT RAISE(ABORT, '保留会话'); END
+                """)
+        }
+        var failed = false
+        directory.operationFailed = { if case .deleteConversation = $0 { failed = true } }
+        directory.removeFromDatabase(.lin, environment: environment)
+        directory.remove(.lin)
+        try #require(await waitForCondition { failed && directory.entries[.lin] != nil })
+        #expect(directory.entries[.chen]?.instanceID == original.instanceID)
+        #expect(directory.entries[.chen]?.draft == draft)
+        UIApplication.shared.sendAction(action, to: apply.target, from: apply, for: nil)
+        await environment.enqueueSettings(for: .chen, after: nil) {}.value
+        let row = try #require(try await repo.inboxRow(id))
+        #expect(row.preferences.wallpaper == .mist)
+    }
+
     /// 在真实窗口分别触发设置、删除和目录读取失败，检查提示与用户刚执行的操作一致。
     @Test func directoryFailuresPresentMatchingAlerts() async throws {
         guard #available(iOS 26.0, *) else { return }
@@ -546,13 +588,21 @@ struct ConversationDirectoryTests {
         let window = try makeVisibleTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         let page = ChatBackgroundController(entry: entry, directory: directory)
+        func transitionState(_ stage: String) -> String {
+            let scenes = UIApplication.shared.connectedScenes.map {
+                "\($0.session.persistentIdentifier.prefix(8))=\($0.activationState.rawValue)"
+            }
+            return "\(stage) 场景 \(scenes)，目标 \(window.windowScene?.session.persistentIdentifier.prefix(8) ?? "-")，挂载 \(page.viewIfLoaded?.window === window)，返回 \(root.viewIfLoaded?.window === window)，转场 \(nav.transitionCoordinator != nil)"
+        }
+        print(transitionState("壁纸入栈前"))
         nav.pushViewController(page, animated: false)
         let png = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
             .appending(path: "preview-image-03.jpg")
         // 控制器入栈后可能尚未挂到窗口，提示框出现和消失也各有独立转场。
-        try #require(await waitForCondition {
+        let mounted = await waitForCondition {
             page.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
-        })
+        }
+        try #require(mounted, "\(transitionState("壁纸入栈"))")
         page.importPhoto(from: NSItemProvider())
         try #require(await waitForCondition {
             guard let alert = page.presentedViewController as? UIAlertController else { return false }
@@ -574,9 +624,10 @@ struct ConversationDirectoryTests {
         let action = try #require(item.action)
         UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
         // 同时验证应用成功后确实返回上一页，避免只验证写入而漏掉导航失败。
-        try #require(await waitForCondition {
+        let returned = await waitForCondition {
             nav.topViewController === root && root.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
-        })
+        }
+        try #require(returned, "\(transitionState("壁纸返回"))")
         let applied = try #require(directory.entries[.chen]?.preferences.wallpaper)
         let photo = try #require(directory.preferencesStore.photoURL(applied))
         #expect(UIImage(contentsOfFile: photo.path) != nil)

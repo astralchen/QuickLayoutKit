@@ -4,6 +4,85 @@ import Testing
 @testable import Demo
 
 struct ChatTimelineTests {
+    private func incoming(_ number: Int) -> IMEnvelope {
+        let request = IMSendRequest(conversation: "a", sender: "a", clientID: "c-\(number)",
+                                    body: .text("消息\(number)"), time: Int64(number))
+        return .init(request: request, serverID: "s-\(number)", sequence: Int64(number), time: request.time)
+    }
+
+    #if DEBUG
+    /// 第一批恰好填满扩容空间，第二批在新订阅开始前提交。不能先发布丢失首行的快照。
+    @MainActor @Test(arguments: [38, 58])
+    func incomingDuringAnchorObservation(count: Int) async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        defer { await environment.close(after: []) }
+        let repo = try await environment.service.value.repository
+        try await repo.merge((1...count).map(incoming))
+        let model = ChatViewModel()
+        let binding = ChatTimelineBinding(model: model, environment: environment, conversation: "a")
+        defer { binding.stopObserving() }
+        binding.observe()
+        try #require(await waitForCondition { model.messages.count == 38 })
+        if count > 38 {
+            binding.observe(loadingEarlier: true)
+            try #require(await waitForCondition { model.messages.count == count })
+        }
+        let anchor = try #require(model.messages.first?.id)
+        binding.readingAnchor = { anchor }
+        var received = false
+        var lostAnchor = false
+        model.bind { state, reason in
+            if reason == .receivedMessage { received = true }
+            if !state.timeline.contains(where: { $0.id == .message(anchor) }) { lostAnchor = true }
+        }
+        let end = count + ChatTimeline.step
+        binding.beforeAnchorObservation = {
+            try await repo.merge([incoming(end + 1)])
+        }
+        try await repo.merge(((count + 1)...end).map(incoming))
+        let tail = MessageContent.userText("消息\(end + 1)")
+        try #require(await waitForCondition { model.messages.last?.content == tail || binding.hasLaterMessages })
+        #expect(binding.beforeAnchorObservation == nil)
+        #expect(!lostAnchor)
+        #expect(model.messages.first?.id == anchor)
+        #expect(received)
+        #expect(model.messages.count == end)
+        #expect(model.messages.last?.content == .userText("消息\(end)"))
+        try #require(binding.hasLaterMessages)
+        binding.readingAnchor = nil
+        binding.loadLater(jumpToLatest: true)
+        #expect(await waitForCondition { !binding.hasLaterMessages && model.messages.last?.content == tail })
+    }
+    #endif
+
+    /// 无序号的推送先在尾部。补序后按原身份定位，删除后不能再用旧锚点限制可见窗口。
+    @Test func anchorFollowsSequenceAndFallsBackAfterDeletion() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try ChatDatabase(account: "me", root: root)
+        defer { try? database.pool.close() }
+        let repo = ChatMessageRepository(database: database)
+        let target = incoming(1)
+        let push = IMEnvelope(request: target.request, serverID: target.serverID, sequence: nil, time: target.time)
+        try await repo.merge((2...59).map(incoming) + [push])
+        let anchor = try #require(try await repo.page("a").messages.last?.id)
+        try await repo.merge([target])
+        let restored = try await repo.page("a", keeping: anchor, limit: 58)
+        #expect(restored.messages.first?.id == anchor)
+        #expect(restored.messages.last?.content == .userText("消息58"))
+        #expect(restored.upperBound?.sequence == 59)
+        try await repo.delete(in: "a", localID: anchor)
+        try await repo.merge([target, incoming(60)])
+        let latest = try await repo.page("a", keeping: anchor, limit: 58)
+        #expect(latest.upperBound == nil)
+        #expect(latest.messages.first?.content == .userText("消息3"))
+        #expect(latest.messages.last?.content == .userText("消息60"))
+        #expect(!latest.messages.contains { $0.id == anchor })
+    }
+
     /// 恰好填满观察窗口时尚无上一页。同一事务的来信不能把正在阅读的首行挤出窗口。
     @MainActor @Test(arguments: [38, 58, ChatTimeline.capacity], [1, 20, 21, 40])
     func incomingAtExactPageBoundaryKeepsAnchor(count: Int, burst: Int) async throws {
@@ -13,11 +92,6 @@ struct ChatTimelineTests {
         let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
         defer { await environment.close(after: []) }
         let repo = try await environment.service.value.repository
-        func incoming(_ number: Int) -> IMEnvelope {
-            let request = IMSendRequest(conversation: "a", sender: "a", clientID: "c-\(number)",
-                                        body: .text("消息\(number)"), time: Int64(number))
-            return .init(request: request, serverID: "s-\(number)", sequence: Int64(number), time: request.time)
-        }
         try await repo.merge((1...count).map(incoming))
         let model = ChatViewModel()
         let binding = ChatTimelineBinding(model: model, environment: environment, conversation: "a")

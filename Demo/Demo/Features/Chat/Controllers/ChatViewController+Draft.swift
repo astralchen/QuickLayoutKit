@@ -72,6 +72,11 @@ extension ChatViewController {
             defer { release?() }
             // 页面真正退出后只释放文件，不再把迟到的恢复结果安装到控制器。
             guard let self, !hasCleanedUpChat else { return }
+            if case .failure(IMFailure.identityConflict) = result, let close = databaseTimeline?.conversationReplaced {
+                // 此页已失效，正常退出，避免把会话删除误报为草稿损坏。
+                close()
+                return
+            }
             defer {
                 isRestoringDraft = false
                 composerView.isUserInteractionEnabled = true

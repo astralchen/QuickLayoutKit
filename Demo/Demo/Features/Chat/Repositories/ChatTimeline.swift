@@ -20,6 +20,8 @@ struct ChatTimeline: Equatable, Sendable {
     var earlierBound: Cursor?
     var laterBound: Cursor?
     var latestID: Int?
+    /// 仅目录尚无版本的多窗口详情需要随消息快照交付版本。
+    var deletionRevision: Int64?
 }
 
 struct ChatInboxRow: Equatable, Sendable {
@@ -146,14 +148,17 @@ extension ChatMessageRepository {
         return next.map(Self.cursor)
     }
 
-    /// 仅在来信挤出阅读位置时定位一次。锚点已删除或扩容后能容纳全部来信时仍观察尾页。
-    func upperBound(in conversation: String, keeping anchor: Int, limit: Int) async throws -> ChatTimeline.Cursor? {
+    /// 在同一读快照中定位并取出扩容后的页面。锚点已删除或扩容后能容纳全部来信时返回尾页。
+    func page(_ conversation: String, keeping anchor: Int, limit: Int,
+              expectedDeletionRevision: Int64? = nil) async throws -> ChatTimeline {
         try await database.pool.read { db in
-            guard let row = try Row.fetchOne(db, sql: """
+            try Self.checkDeletionRevision(expectedDeletionRevision, in: conversation, db: db)
+            let row = try Row.fetchOne(db, sql: """
                 SELECT sort_bucket,timeline_order,local_id FROM message
                 WHERE conversation_id=? AND local_id=? AND is_deleted=0
-                """, arguments: [conversation, anchor]) else { return nil }
-            return try Self.boundary(db, in: conversation, from: Self.cursor(row), offset: limit)
+                """, arguments: [conversation, anchor])
+            let before = try row.flatMap { try Self.boundary(db, in: conversation, from: Self.cursor($0), offset: limit) }
+            return try self.page(db, conversation: conversation, before: before, limit: limit, observing: true)
         }
     }
 
@@ -165,9 +170,16 @@ extension ChatMessageRepository {
         try await database.pool.read { try self.page($0, conversation: conversation, before: before, limit: limit) }
     }
 
-    func timeline(_ conversation: String, limit: Int, before: ChatTimeline.Cursor? = nil) -> AsyncValueObservation<ChatTimeline> {
+    func timeline(_ conversation: String, limit: Int, before: ChatTimeline.Cursor? = nil,
+                  expectedDeletionRevision: Int64? = nil, bindsInitialRevision: Bool = false) -> AsyncValueObservation<ChatTimeline> {
         ValueObservation.tracking { db in
-            try self.page(db, conversation: conversation, before: before, limit: limit, observing: true)
+            // 目录和详情独立观察。详情先收到重建通知时，旧页也不能显示新消息或推进已读。
+            let revision = try Self.checkDeletionRevision(expectedDeletionRevision, in: conversation, db: db,
+                                                          bindsInitialRevision: bindsInitialRevision)
+            var page = try self.page(db, conversation: conversation, before: before, limit: limit, observing: true)
+            // 分页及锚点交接已有固定版本，在仓储内校验即可，保持两份页面的去重语义。
+            if expectedDeletionRevision == nil { page.deletionRevision = revision }
+            return page
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 

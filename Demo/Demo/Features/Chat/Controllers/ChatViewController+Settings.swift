@@ -36,7 +36,7 @@ extension ChatViewController {
         audioTranscription.cancelPending()
         hasNewMessages = false
         if let databaseTimeline {
-            let revision = directory?.deletionRevisions[contact]
+            let revision = databaseTimeline.drafts.expectedDeletionRevision ?? directory?.deletionRevisions[contact]
             performDatabaseAction { try await databaseTimeline.delete(nil, expectedDeletionRevision: revision) }
             return
         }
