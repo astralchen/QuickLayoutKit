@@ -1,5 +1,17 @@
 import Foundation
 
+/// 按 TextKit 文档位置排列的语义片段，供发送与草稿持久化共用，不携带文件所有权。
+///
+/// 附件只编码稳定身份，其元数据由快照另行保存；编辑器生成的排版分隔字符不进入片段。
+nonisolated enum DraftSegment: Codable, Equatable, Sendable {
+    /// 编辑器中保留原始空格与换行的文字段。
+    case text(String)
+    /// 保留原始空格、换行及局部文字格式的正文段。
+    case richText(MessageText)
+    /// 按稳定标识符引用的内联附件段。
+    case attachment(UUID)
+}
+
 /// 单个会话的可持久化草稿，保存正文语义、附件身份和已就绪资源。
 ///
 /// 不归档 UIKit 对象、编辑器临时属性、播放进度或导入状态。

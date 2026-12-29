@@ -1,4 +1,3 @@
-import AppLocalization
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
@@ -65,7 +64,7 @@ final class MessageMenuSaveCoordinator {
                 if case .saved = outcome, self?.active == true {
                     self?.states[target] = .completed
                     self?.changed?()
-                    UIAccessibility.post(notification: .announcement, argument: Localization.text("imessage.save.completed"))
+                    UIAccessibility.post(notification: .announcement, argument: ChatPresentation.strings.text("imessage.save.completed"))
                     try? await Task.sleep(nanoseconds: 3_000_000_000)
                 }
             } catch {

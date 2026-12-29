@@ -8,6 +8,17 @@ import UniformTypeIdentifiers
 @MainActor
 @Suite(.serialized, .enabled(if: ChatTestAvailability.isSupported))
 struct ConversationDirectoryTests {
+    /// 测试包没有宿主素材。指定其他资源包时不能偷偷回到主包，缺图沿用动态系统背景。
+    @Test func missingHostResourcesKeepWallpaperFallback() {
+        final class Marker {}
+        let resources = ChatResources(bundle: Bundle(for: Marker.self))
+        #expect(resources.attachmentDirectory == nil)
+        #expect(ChatArtwork.mountains.image(resources: resources) == nil)
+        #expect(ChatArtwork.mountains.image(thumbnail: true, resources: resources) == nil)
+        #expect(ChatWallpaper.artwork(.mountains).color == UIColor.systemBackground)
+        #expect(ChatResources.host.attachmentDirectory != nil)
+    }
+
     /// 发送方时钟存在偏差时，列表的时间与顺序都应采用已提交的会话末条时间。
     @Test func summaryUsesCommittedTimeDespiteSenderClockSkew() async throws {
         guard #available(iOS 26.0, *) else { return }
@@ -258,7 +269,7 @@ struct ConversationDirectoryTests {
         #expect(directory.entries[.chen]?.instanceID == original.instanceID)
         #expect(directory.entries[.chen]?.draft == draft)
         UIApplication.shared.sendAction(action, to: apply.target, from: apply, for: nil)
-        await environment.enqueueSettings(for: .chen, after: nil) {}.value
+        await environment.enqueueSettings(for: ChatContact.chen.rawValue, after: nil) {}.value
         let row = try #require(try await repo.inboxRow(id))
         #expect(row.preferences.wallpaper == .mist)
     }

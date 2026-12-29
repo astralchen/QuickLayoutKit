@@ -168,6 +168,23 @@ private actor UploadProvider: IMProvider, IMMediaTransport {
 }
 
 struct ChatProviderContractTests {
+    /// 默认装配与显式注入都通过账号环境创建服务，不能根据是否传入参数来判定本机权限。
+    @MainActor @Test func accountMediaAccessFollowsProvider() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let providers: [(String, (any IMProvider)?, Bool)] = [
+            ("default", nil, true),
+            ("injected", try MockIMProvider(autoReply: false), true),
+            ("external", LimitedProvider(capabilities: [.localMedia]), false)
+        ]
+        for (account, transport, expected) in providers {
+            let environment = ChatEnvironment(account: account, root: root, transport: transport)
+            defer { await environment.close(after: []) }
+            let service = try await environment.service.value
+            #expect(service.capabilities.contains(.localMedia) == expected)
+        }
+    }
+
     /// 在真实窗口重试失败消息，提示文案必须对应消息状态，不能清空正在输入的下一条草稿。
     @MainActor @Test(arguments: [IMFailure.unknownResult, .identityConflict, .rejected])
     func retryNoticePreservesDraft(failure: IMFailure) async throws {
@@ -438,7 +455,8 @@ struct ChatProviderContractTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try ChatDatabase(account: "me", root: root)
         defer { try? db.pool.close() }
-        let provider = LimitedProvider(capabilities: [.mediaTransfer, .history, .authentication, .receipts])
+        // 外部适配器即使同时声明本机和传输能力，也不能借用当前账号的文件。
+        let provider = LimitedProvider(capabilities: [.mediaTransfer, .history, .authentication, .receipts, .localMedia])
         let service = ChatService(database: db, provider: provider)
         #expect(service.capabilities == [.receipts])
         try await service.start()
@@ -455,7 +473,7 @@ struct ChatProviderContractTests {
         let requests = await provider.requests
         #expect(requests.map(\.clientID) == ["link"])
         let sent = try #require(requests.first)
-        let expected = try ChatMediaStorage.encode(.link(link))
+        let expected = try IMAttachmentCodec.encode(.link(link))
         #expect(sent.body == expected)
         #expect(sent.remoteResources == nil)
         let failure = await service.lastError as? IMFailure
@@ -782,6 +800,11 @@ struct ChatProviderContractTests {
         var second = await service.typingUpdates().makeAsyncIterator()
         let secondActive = await second.next()
         #expect(secondActive == active)
+        // 额外的窗口取消订阅，原有窗口仍能接收断线快照。
+        let cancelled = await service.typingUpdates()
+        let observer = Task { for await _ in cancelled {} }
+        observer.cancel()
+        await observer.value
         provider.output.yield(.connection(false))
         let cleared = await second.next()
         #expect(cleared == [])

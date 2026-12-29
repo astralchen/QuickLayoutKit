@@ -19,6 +19,11 @@ final class LivePhotoImportRequest {
     }
 
     private var cancelled = false
+    private let authorizeOriginal: @MainActor () async -> PHAuthorizationStatus
+
+    init(authorizeOriginal: @escaping @MainActor () async -> PHAuthorizationStatus = ChatMediaPermissions.readOriginal) {
+        self.authorizeOriginal = authorizeOriginal
+    }
 
     func cancel() {
         cancelled = true
@@ -109,8 +114,7 @@ final class LivePhotoImportRequest {
     /// 标识仅用于定位所选资源，必须由 PhotoKit 确认 photoLive 才导出实况。
     func loadOriginalIfAvailable(assetIdentifier: String, makeURL: (String) -> URL) async throws -> Resources? {
         try checkCancellation()
-        var status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        if status == .notDetermined { status = await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+        let status = await authorizeOriginal()
         try checkCancellation()
         guard status == .authorized || status == .limited,
               let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetIdentifier], options: nil).firstObject,

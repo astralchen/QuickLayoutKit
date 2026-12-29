@@ -3,7 +3,6 @@
 //  Demo
 //
 
-import AppLocalization
 import Foundation
 
 /// 独立页面可注入同步操作，用于验证输入栏和时间线。正式会话的写操作由账号服务提交。
@@ -108,7 +107,7 @@ class ChatViewModel {
 
     var immediateActions: (any ChatImmediateActions)? { self as? any ChatImmediateActions }
 
-    init(localizer: Localizer = .live, clock: @escaping Clock = Date.init) {
+    init(localizer: Localizer = ChatPresentation.strings, clock: @escaping Clock = Date.init) {
         messages = []
         self.localizer = localizer
         self.clock = clock

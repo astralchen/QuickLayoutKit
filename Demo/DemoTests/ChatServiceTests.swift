@@ -5,6 +5,33 @@ import Testing
 
 /// 所有测试独占账号目录，模拟服务的日志与客户端数据库分别创建。
 struct ChatServiceTests {
+    /// 上传进度与远端资源映射必须一起提交，资源冲突或过期尝试都不能污染下一次重试。
+    @Test func uploadProgressRollsBackWithResourceConflict() async throws {
+        try await run { db in
+            let repo = ChatMessageRepository(database: db)
+            let name = UUID().uuidString + ".m4a"
+            let audio = AudioAttachment(fileURL: try #require(URL(string: name)), duration: 1, waveform: [])
+            try await repo.enqueue([IMAttachmentCodec.encode(.audio(audio))], to: "a")
+            let first = try #require(try await repo.claimNextSend(requiresUpload: true))
+            let progress = ChatUploadProgress(resources: [name: "remote"])
+            try await db.pool.write { db in
+                try db.execute(sql: "UPDATE media_resource SET local_path='other' WHERE media_id=?", arguments: [name])
+            }
+            await #expect(throws: IMFailure.identityConflict) {
+                try await repo.saveUploadProgress(progress, for: first, resource: name)
+            }
+            #expect(try await repo.interruptedSends().first?.upload?.resources.isEmpty == true)
+            try await repo.finishSend(first, as: .requeue)
+            let next = try #require(try await repo.claimNextSend(requiresUpload: true))
+            await #expect(throws: CancellationError.self) {
+                try await repo.saveUploadProgress(progress, for: first, resource: name)
+            }
+            let pending = try #require(try await repo.interruptedSends().first)
+            #expect(pending.token == next.token)
+            #expect(pending.upload?.resources.isEmpty == true)
+        }
+    }
+
     /// 模拟待发链接在重启前损坏。不能把损坏载荷交给后台，也不能阻塞后续有效消息。
     @Test func damagedQueuedAttachmentFailsWithoutBlockingNextSend() async throws {
         try await run { db in
@@ -12,7 +39,7 @@ struct ChatServiceTests {
             let service = ChatService(database: db, provider: mock)
             let repo = service.repository
             let link = LinkAttachment(url: try #require(URL(string: "https://example.com")))
-            let body = try ChatMediaStorage.encode(.link(link))
+            let body = try IMAttachmentCodec.encode(.link(link))
             let ids = try await repo.enqueue([body], to: "a", lastClientID: "broken")
             let id = try #require(ids.first)
             try await db.pool.write { db in

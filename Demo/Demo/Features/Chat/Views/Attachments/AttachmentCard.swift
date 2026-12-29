@@ -225,7 +225,7 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
             titleLabel.text = file.displayName
             let type = UTType(file.typeIdentifier)
             let typeName = type?.conforms(to: .audio) == true
-                ? Localization.text("imessage.audio.attachment.recording")
+                ? ChatPresentation.strings.text("imessage.audio.attachment.recording")
                 : file.fileURL.pathExtension.uppercased()
             detailLabel.text = "\(typeName) · \(ByteCountFormatter.string(fromByteCount: file.byteCount, countStyle: .file))"
             let symbol = type?.conforms(to: .audio) == true ? "music.note"
@@ -248,7 +248,7 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
                 isVideo = media.kind.isVideo
                 icon.contentMode = .scaleAspectFill
                 icon.setThumbnail(media.thumbnailFileURL)
-                titleLabel.text = Localization.text(isVideo ? "imessage.media.video"
+                titleLabel.text = ChatPresentation.strings.text(isVideo ? "imessage.media.video"
                     : media.showsAnimatedBadge ? "imessage.media.animatedImage" : "imessage.media.image")
                 if let duration = media.kind.duration {
                     detailLabel.text = AudioBubbleView.durationText(duration)
@@ -256,18 +256,18 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
                     detailLabel.text = "\(Int(media.pixelSize.width)) × \(Int(media.pixelSize.height))"
                 }
             } else {
-                titleLabel.text = Localization.text("imessage.media.image")
+                titleLabel.text = ChatPresentation.strings.text("imessage.media.image")
                 icon.image = UIImage(systemName: "photo")
             }
         case .audio(let audio):
-            titleLabel.text = Localization.text("imessage.audio.attachment.recording")
+            titleLabel.text = ChatPresentation.strings.text("imessage.audio.attachment.recording")
             detailLabel.text = AudioBubbleView.durationText(audio.duration)
             icon.image = UIImage(systemName: "waveform")
             accessibilityIdentifier = "imessage.attachment.audio.card"
         }
         configuredDraft = draft
         if draft.status != .ready {
-            detailLabel.text = Localization.text(draft.status == .importing
+            detailLabel.text = ChatPresentation.strings.text(draft.status == .importing
                 ? "imessage.media.importing" : "imessage.attachment.importFailed")
         }
         titleLabel.textAlignment = .natural
@@ -288,13 +288,13 @@ final class AttachmentCard: QuickLayoutView, UIGestureRecognizerDelegate {
         var actions: [UIAccessibilityCustomAction] = []
         if canOpen {
             actions.append(UIAccessibilityCustomAction(
-                name: Localization.text("imessage.media.openPreview"), target: self, selector: #selector(accessibleOpen)
+                name: ChatPresentation.strings.text("imessage.media.openPreview"), target: self, selector: #selector(accessibleOpen)
             ))
         }
-        removeButton.accessibilityLabel = Localization.text("imessage.media.remove")
+        removeButton.accessibilityLabel = ChatPresentation.strings.text("imessage.media.remove")
         if remove != nil {
             actions.append(UIAccessibilityCustomAction(
-                name: Localization.text("imessage.media.remove"), target: self, selector: #selector(accessibleRemove)
+                name: ChatPresentation.strings.text("imessage.media.remove"), target: self, selector: #selector(accessibleRemove)
             ))
         }
         accessibilityCustomActions = actions.isEmpty ? nil : actions

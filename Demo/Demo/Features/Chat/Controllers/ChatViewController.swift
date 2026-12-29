@@ -4,7 +4,6 @@
 //
 
 import Combine
-import AppLocalization
 import OSLog
 import QuickLayout
 import QuickLayoutKit
@@ -58,9 +57,11 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     private var resizeCoordinator: (any UIViewControllerTransitionCoordinator)?
     /// 导航栏中显示联系人头像和副标题的视图。
     let contactTitleView = ContactTitleView(frame: .zero)
-    /// 协调页面录音、音频播放和实时听写的控制器。
-    let roomComposerActivity = RoomFloatingWindowCoordinator.MediaActivity()
-    let roomMessagePlayback = RoomFloatingWindowCoordinator.MediaActivity()
+    /// 按页面所属的场景协调输入和媒体，首次使用时才创建独立的活动。
+    private(set) var windowHost = ChatWindowHost.demo
+    lazy var roomComposerActivity = windowHost.makeMediaActivity()
+    lazy var roomMessagePlayback = windowHost.makeMediaActivity()
+    /// 负责页面录音、音频播放和实时听写。
     let audioController: AudioController
     /// 负责内联文件、链接及混合粘贴草稿的控制器。
     let documentController: DocumentController
@@ -90,8 +91,10 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     }
 
     /// 正式会话在加载视图前绑定同一账号的消息和草稿，联系人标识只在账号库内使用。
-    convenience init(contact: ChatContact, environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil) {
+    convenience init(contact: ChatContact, environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil,
+                     windowHost: ChatWindowHost = .demo) {
         self.init()
+        self.windowHost = windowHost
         self.contact = contact
         conversationID = contact.rawValue
         viewModel.contact = contact
@@ -102,19 +105,14 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         draftStore = binding.drafts
     }
 
-    var isActiveChatTab: Bool {
-        if let tabs = appTabs { return tabs.selectedFeature == .chat }
-        guard let tabs = tabBarController else { return true }
-        return tabs.selectedViewController === splitViewController || tabs.selectedViewController === navigationController
-    }
+    var isActiveChatTab: Bool { windowHost.isActiveTab(self) }
 
-    /// 进程活跃不表示每个窗口都在前台。普通单窗口仍沿用应用的生命周期。
+    /// 仅账号详情按场景区分键盘、草稿和已读。独立演示页仍使用应用活跃状态。
+    var usesChatScenes: Bool { databaseTimeline != nil && windowHost.supportsMultipleScenes }
+
     var isChatWindowActive: Bool {
         guard let window = viewIfLoaded?.window else { return false }
-        if databaseTimeline != nil, UIApplication.shared.supportsMultipleScenes {
-            return window.windowScene?.activationState == .foregroundActive
-        }
-        return UIApplication.shared.applicationState == .active
+        return windowHost.isActiveWindow(window, usesChatScenes)
     }
 
     /// 只有活动 Tab 中实际露出最新收到的消息时推进已读；仅选中列表行不会消除未读。
@@ -408,7 +406,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
         attachmentSaveCoordinator.stateDidChange = { [weak self] key, state in
             self?.conversationView.updateSaveState(state, for: key)
             if state == .completed {
-                UIAccessibility.post(notification: .announcement, argument: Localization.text("imessage.save.completed"))
+                UIAccessibility.post(notification: .announcement, argument: ChatPresentation.strings.text("imessage.save.completed"))
             }
         }
         attachmentSaveCoordinator.failed = { [weak self] error in self?.presentAttachmentSaveFailure(error) }
@@ -596,7 +594,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 在页面即将出现时重置退出标记，使取消返回手势后仍可继续使用。
     override var keyCommands: [UIKeyCommand]? {
         let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendFromKeyboard))
-        send.discoverabilityTitle = Localization.text("imessage.composer.send")
+        send.discoverabilityTitle = ChatPresentation.strings.text("imessage.composer.send")
         return (super.keyCommands ?? []) + [send]
     }
 
@@ -699,42 +697,42 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     /// 刷新联系人、输入栏、媒体动作和时间线使用的本地化内容。
     override func reloadLocalizedContent() {
         super.reloadLocalizedContent()
-        newMessagesButton.configuration?.title = Localization.text("chats.newMessages")
-        settingsItem.title = Localization.text("chats.settings.title")
+        newMessagesButton.configuration?.title = ChatPresentation.strings.text("chats.newMessages")
+        settingsItem.title = ChatPresentation.strings.text("chats.settings.title")
         settingsItem.accessibilityLabel = settingsItem.title
         contactTitleView.configure(
-            name: viewModel.displayName, tint: contact.tint, subtitle: Localization.text("imessage.contact.subtitle")
+            name: viewModel.displayName, tint: contact.tint, subtitle: ChatPresentation.strings.text("imessage.contact.subtitle")
         )
         contactTitleView.sizeToFit()
         let mediaStrings = makeMediaStrings()
         composerView.configure(
             strings: ComposerStrings(
-                placeholder: Localization.text(
+                placeholder: ChatPresentation.strings.text(
                     "imessage.composer.placeholder"
                 ),
-                send: Localization.text("imessage.composer.send"),
-                addAttachment: Localization.text(
+                send: ChatPresentation.strings.text("imessage.composer.send"),
+                addAttachment: ChatPresentation.strings.text(
                     "imessage.attachment.add"
                 ),
-                audio: Localization.text("imessage.attachment.audio"),
-                dictate: Localization.text("imessage.dictation.start"),
-                stopDictation: Localization.text(
+                audio: ChatPresentation.strings.text("imessage.attachment.audio"),
+                dictate: ChatPresentation.strings.text("imessage.dictation.start"),
+                stopDictation: ChatPresentation.strings.text(
                     "imessage.dictation.stop"
                 ),
-                stopRecording: Localization.text(
+                stopRecording: ChatPresentation.strings.text(
                     "imessage.audio.record.stop"
                 ),
-                cancelAudio: Localization.text(
+                cancelAudio: ChatPresentation.strings.text(
                     "imessage.audio.cancel"
                 ),
-                playAudio: Localization.text("imessage.audio.play"),
-                pauseAudio: Localization.text("imessage.audio.pause"),
-                recordingRequiresEmptyDraft: Localization.text(
+                playAudio: ChatPresentation.strings.text("imessage.audio.play"),
+                pauseAudio: ChatPresentation.strings.text("imessage.audio.pause"),
+                recordingRequiresEmptyDraft: ChatPresentation.strings.text(
                     "imessage.audio.record.requiresEmptyDraft"
                 ),
-                file: Localization.text("imessage.attachment.file"),
-                link: Localization.text("imessage.attachment.link"),
-                mediaPlaceholder: Localization.text("imessage.composer.mediaPlaceholder")
+                file: ChatPresentation.strings.text("imessage.attachment.file"),
+                link: ChatPresentation.strings.text("imessage.attachment.link"),
+                mediaPlaceholder: ChatPresentation.strings.text("imessage.composer.mediaPlaceholder")
             ),
             mediaStrings: mediaStrings
         )

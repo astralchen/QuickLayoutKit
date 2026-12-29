@@ -10,15 +10,16 @@ protocol ChatAccountWindow: AnyObject {
 /// 宿主按账号切换，所有场景共享同一次登录。退出后保持未登录，不能退回旧 Demo 数据源。
 @MainActor
 final class ChatAccountSession {
-    private let root: URL
+    typealias Factory = @MainActor (String, (any IMProvider)?, Data?) -> ChatEnvironment
+    private let makeEnvironment: Factory
     private(set) var current: ChatEnvironment?
     private var opening: ChatEnvironment?
     private var closing: Task<Void, Never>?
     private var request = UUID()
     private let windows = NSHashTable<AnyObject>.weakObjects()
 
-    init(root: URL, initial: ChatEnvironment? = nil) {
-        self.root = root
+    init(initial: ChatEnvironment? = nil, makeEnvironment: @escaping Factory) {
+        self.makeEnvironment = makeEnvironment
         current = initial
         if let initial { observeExpiration(initial) }
     }
@@ -37,13 +38,10 @@ final class ChatAccountSession {
     /// 新的登录意图优先。先等旧库关闭，再打开新库，即使两次使用相同账号也不复用旧服务。
     @discardableResult
     func login(account: String, transport: (any IMProvider)? = nil, credential: Data? = nil) async throws -> ChatEnvironment {
-        guard !account.isEmpty else { throw ChatDatabase.Failure.wrongAccount }
         let binding = transport as? any IMAccountBinding
-        if let binding {
-            guard binding.boundAccount == account, !binding.storageScope.isEmpty else { throw IMFailure.rejected }
-        }
+        try ChatAccountBackend.validate(account: account, binding: binding)
         // 未指定新后台时继续复用当前登录。显式切换后台必须先退出，禁止复用旧库和检查点。
-        if let current, !current.isLocalDemo, current.account == account,
+        if let current, current.reusableForLogin, current.account == account,
            transport == nil || current.storageScope == binding?.storageScope {
             _ = try await current.service.value
             guard self.current === current else { throw CancellationError() }
@@ -54,7 +52,7 @@ final class ChatAccountSession {
         await leave()
         guard request == token else { throw CancellationError() }
         try Task.checkCancellation()
-        let next = ChatEnvironment(account: account, root: root, transport: transport, credential: credential)
+        let next = makeEnvironment(account, transport, credential)
         opening = next
         observeExpiration(next)
         do {

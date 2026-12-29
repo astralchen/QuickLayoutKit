@@ -5,8 +5,9 @@ actor ChatService {
     nonisolated let repository: ChatMessageRepository
     nonisolated let index: ChatSearchIndex
     let provider: any IMProvider
-    private var listener: Task<Void, Never>?
-    private var eventWorker: Task<Void, Never>?
+    private var subscription: ChatEventSubscription?
+    // 生命周期跟随本次登录，普通离线和重连不会中断本机观察。
+    private let snapshotSession = ChatSnapshotSession()
     private var epoch = UUID()
     private var shutdown: Task<Void, Never>?
     private let expiration: @Sendable () -> Void
@@ -87,11 +88,6 @@ actor ChatService {
         self.provider = provider
     }
 
-    deinit {
-        listener?.cancel()
-        eventWorker?.cancel()
-    }
-
     /// 适配器可能忽略任务取消，在登出后才完成建连。旧连接必须立即断开。
     private func connect() async throws {
         try requireSession()
@@ -109,33 +105,17 @@ actor ChatService {
             await provider.disconnect()
             throw CancellationError()
         }
-        if listener != nil { connection = .online }
+        if subscription != nil { connection = .online }
     }
 
     /// 只在旧流已经结束时重新取流，保留模拟端跨断线存活的订阅。
     private func subscribeIfNeeded() {
-        guard listener == nil else { return }
+        guard subscription == nil else { return }
         let current = epoch
-        let stream = provider.events
-        // 普通事件保持到达顺序。授权过期不能排在慢下载或历史补拉之后，否则旧账号仍可能提交。
-        let (events, input) = AsyncStream.makeStream(of: IMEvent.self)
-        eventWorker = Task { [weak self] in
-            for await event in events {
-                guard !Task.isCancelled, let self else { break }
-                await self.handle(event, epoch: current)
-            }
-            if !Task.isCancelled { await self?.streamEnded(epoch: current) }
-        }
-        listener = Task { [weak self] in
-            defer { input.finish() }
-            for await event in stream {
-                guard !Task.isCancelled else { break }
-                if case .authorizationExpired = event {
-                    await self?.handle(event, epoch: current)
-                    break
-                }
-                input.yield(event)
-            }
+        subscription = ChatEventSubscription(provider.events) { [weak self] event in
+            await self?.handle(event, epoch: current)
+        } ended: { [weak self] in
+            await self?.streamEnded(epoch: current)
         }
     }
 
@@ -167,8 +147,7 @@ actor ChatService {
     /// 自然结束时先处理完已入队事件，再释放订阅。断流不代表凭证过期。
     private func streamEnded(epoch current: UUID) {
         guard current == epoch else { return }
-        listener = nil
-        eventWorker = nil
+        subscription = nil
         connection = .offline
         typing.removeAll()
     }
@@ -176,10 +155,8 @@ actor ChatService {
     func stop() async {
         if let shutdown { await shutdown.value; return }
         epoch = UUID()
-        listener?.cancel()
-        listener = nil
-        eventWorker?.cancel()
-        eventWorker = nil
+        snapshotSession.stop()
+        subscription = nil
         syncState = .stopped
         reportingReads?.cancel()
         reconnecting?.cancel()
@@ -550,12 +527,41 @@ actor ChatService {
                 if let state, !attempt.conflict {
                     try await repository.recordLookup(state, for: attempt)
                 }
-            } else if state == .missing, capabilities.contains(.idempotentSend), !attempt.conflict {
+            } else if attempt.canReplayAutomatically(after: state, capabilities: capabilities) {
                 try await repository.finishSend(attempt, as: .requeue)
             } else {
                 try await repository.finishSend(attempt, as: .unknown, issue: .interrupted, lookup: state)
             }
         }
+    }
+
+    // MARK: - 窗口读取
+
+    /// 每个窗口独立消费可取消的值快照，关闭一个窗口不会影响同账号的其他订阅。
+    func observeInbox(conversations: [String]) throws -> ChatSnapshots<[ChatInboxRow]> {
+        try requireSession()
+        return repository.inbox(conversations: conversations, session: snapshotSession)
+    }
+
+    func inboxRow(_ conversation: String) async throws -> ChatInboxRow? {
+        try requireSession()
+        return try await repository.inboxRow(conversation)
+    }
+
+    /// 锚点定位和订阅分两步完成。窗口先发布定位页，再按同一上界处理交接期间的新消息。
+    func page(_ conversation: String, keeping anchor: Int, limit: Int,
+              expectedDeletionRevision: Int64?) async throws -> ChatTimeline {
+        try requireSession()
+        return try await repository.page(conversation, keeping: anchor, limit: limit,
+                                         expectedDeletionRevision: expectedDeletionRevision)
+    }
+
+    func observeTimeline(_ conversation: String, limit: Int, before: ChatTimeline.Cursor?,
+                         expectedDeletionRevision: Int64?, bindsInitialRevision: Bool) throws -> ChatSnapshots<ChatTimeline> {
+        try requireSession()
+        return repository.timeline(conversation, limit: limit, before: before,
+                                   expectedDeletionRevision: expectedDeletionRevision, bindsInitialRevision: bindsInitialRevision,
+                                   session: snapshotSession)
     }
 
     // MARK: - 详情页操作
@@ -664,8 +670,7 @@ actor ChatService {
             case .unresolved(let state):
                 // 查询期间推送可能已经确认消息，其他窗口也可能已删除它。旧查询不能再提示失败或触发重发。
                 guard try await repository.recordLookup(state, for: current) else { return }
-                guard !current.conflict, state != .conflict else { throw IMFailure.identityConflict }
-                guard safe, state != .failed else { throw IMFailure.unknownResult }
+                try current.validateManualRetry(after: state, capabilities: capabilities)
             }
         } else if !safe {
             try await synchronize()
@@ -693,13 +698,13 @@ actor ChatService {
     /// 同一条消息的原件、缩略图和配对视频都完成后，才允许进入可能产生未知结果的提交阶段。
     private func upload(_ attempt: ChatMessageRepository.SendAttempt, progress: ChatUploadProgress) async throws -> [String: String] {
         guard let transport = provider as? any IMMediaTransport else { throw IMFailure.unsupported }
-        let database = repository.database
-        let storage = ChatMediaStorage(database: database)
-        let attachment = try ChatMediaStorage.decode(attempt.request.body)
+        let repository = self.repository
+        let storage = ChatMediaStorage(database: repository.database)
+        let attachment = try IMAttachmentCodec.decode(attempt.request.body)
         let tokens = Set(attachment.localFileURLs)
         let names = Set(tokens.map(\.lastPathComponent))
         guard Set(progress.resources.keys).isSubset(of: names),
-              progress.resources.values.allSatisfy(ChatMediaStorage.validRemoteID),
+              progress.resources.values.allSatisfy(IMAttachmentCodec.validRemoteID),
               !progress.submitted || progress.resources.count == names.count else {
             throw IMFailure.invalidContent
         }
@@ -742,11 +747,11 @@ actor ChatService {
                 }
                 let remote = try await transport.upload(file: file, resourceID: name)
                 try Task.checkCancellation()
-                guard ChatMediaStorage.validRemoteID(remote) else {
+                guard IMAttachmentCodec.validRemoteID(remote) else {
                     throw IMFailure.invalidContent
                 }
                 state.resources[name] = remote
-                try await state.save(in: database, id: attempt.id, token: attempt.token, resource: name)
+                try await repository.saveUploadProgress(state, for: attempt, resource: name)
                 await report(state.resources.count)
             }
             return state.resources
@@ -770,7 +775,7 @@ actor ChatService {
                 guard current == epoch else { return }
                 // 上传路径会在读取资源前解码。直接发送也要重新校验，避免把入队后损坏的附件交给后台。
                 if attempt.upload == nil, case .custom = attempt.request.body {
-                    guard let attachment = try? ChatMediaStorage.decode(attempt.request.body) else {
+                    guard let attachment = try? IMAttachmentCodec.decode(attempt.request.body) else {
                         try await repository.finishSend(attempt, as: .failed, issue: .invalidContent)
                         lastError = IMFailure.invalidContent
                         continue
@@ -790,7 +795,7 @@ actor ChatService {
                         try requireSession()
                         // 取消只在传输阶段有效，持久化提交标识后必须按未知结果恢复。
                         state.submitted = true
-                        try await state.save(in: repository.database, id: attempt.id, token: attempt.token)
+                        try await repository.saveUploadProgress(state, for: attempt)
                         attempt.request.remoteResources = state.resources
                     } catch {
                         guard current == epoch else { return }
@@ -837,5 +842,20 @@ actor ChatService {
                 }
             }
         } while needsDrain && current == epoch
+    }
+}
+
+
+/// 重发策略由服务按后台能力决定。仓库只保存尝试、查询结果和任务状态。
+private extension ChatMessageRepository.SendAttempt {
+    /// 重启恢复只重放已明确查无记录的幂等请求。用户已看到的未知结果仍需手动确认。
+    func canReplayAutomatically(after state: ChatMessageRepository.LookupState?, capabilities: IMCapabilities) -> Bool {
+        !awaitingConfirmation && !conflict && state == .missing && capabilities.contains(.idempotentSend)
+    }
+
+    /// 手动重试允许仅支持幂等的后台，但不能越过查询错误或身份冲突。
+    func validateManualRetry(after state: ChatMessageRepository.LookupState?, capabilities: IMCapabilities) throws {
+        guard !conflict, state != .conflict else { throw IMFailure.identityConflict }
+        guard capabilities.contains(.idempotentSend), state != .failed else { throw IMFailure.unknownResult }
     }
 }

@@ -51,7 +51,7 @@ final class AttachmentThumbnailStripCell: UICollectionViewCell {
         pixels = max(1, Int(ceil(30 * scale)))
         didFinishLoading = false
         imageView.image = UIImage(systemName: item.kind == .video ? "video.fill" : "doc.fill")
-        accessibilityLabel = String(format: Localization.text("imessage.preview.position"), index + 1, count)
+        accessibilityLabel = String(format: ChatPresentation.strings.text("imessage.preview.position"), index + 1, count)
         accessibilityIdentifier = "imessage.preview.thumbnail.\(index)"
     }
     /// 可见或重新显示时恢复加载；同一配置只允许一个消费者。

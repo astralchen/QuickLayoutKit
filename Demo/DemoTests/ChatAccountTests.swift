@@ -72,6 +72,81 @@ private actor AccountProvider: IMProvider, IMAuthentication {
 }
 
 struct ChatAccountTests {
+    /// 不经过 Demo 联系人预填，任意合法会话均能首发，重开后仍从同一份独立日志核对。
+    @MainActor @Test func firstSendWithoutBootstrap() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let session = ChatAccountSession { account, _, _ in
+            ChatEnvironment(account: account, root: root, backend: .localMock(autoReply: false))
+        }
+        let environment = try await session.login(account: "empty")
+        let service = try await environment.service.value
+        let db = service.repository.database
+        let contacts = try await db.pool.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM contact") }
+        #expect(contacts == 0)
+        let ids = try await service.send([.text("空库首发")], to: "new-peer", lastClientID: "first")
+        try await service.drain()
+        #expect(ids.count == 1)
+        #expect(FileManager.default.fileExists(atPath: db.directory.appendingPathComponent("mock.db").path))
+        await session.logout()
+        let next = try await session.login(account: "empty")
+        let reopened = try await next.service.value
+        let item = try await reopened.provider.lookup(clientID: "first")
+        #expect(item?.sequence == 1)
+        #expect(item?.request.conversation == "new-peer")
+        let count = try await reopened.repository.database.pool.read {
+            try Int.fetchOne($0, sql: "SELECT count(*) FROM message WHERE server_msg_id IS NOT NULL")
+        }
+        #expect(count == 1)
+        await session.logout()
+    }
+
+    /// 用普通文件占住根路径，验证开库失败不会连接后台或占用下一次登录。
+    @MainActor @Test func failedOpenAllowsNextLogin() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data([1]).write(to: root)
+        let session = ChatAccountSession(root: root)
+        let provider = AccountProvider()
+        await #expect(throws: (any Error).self) {
+            try await session.login(account: "a", transport: provider, credential: Data([1]))
+        }
+        #expect(session.current == nil)
+        #expect(await provider.logins.isEmpty)
+        #expect(await provider.connections == 0)
+        try FileManager.default.removeItem(at: root)
+        let next = try await session.login(account: "a")
+        #expect(session.current === next)
+        await session.logout()
+    }
+
+    /// 第一位关闭者等窗口保存时，后来的关闭者不能抢先关闭连接池或提前返回。
+    @MainActor @Test func concurrentCloseWaitsForAcceptedWrites() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let provider = AccountProvider()
+        let environment = ChatEnvironment(account: "a", root: root, transport: provider, credential: Data([1]))
+        let service = try await environment.service.value
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        var saved = false
+        let save = Task {
+            for await _ in gate {}
+            let value = try? await service.repository.database.pool.read { try Int.fetchOne($0, sql: "SELECT 1") }
+            #expect(value == 1)
+            saved = true
+        }
+        let updates = await service.connectionUpdates()
+        let first = Task { await environment.close(after: [save]) }
+        for await state in updates where state == .stopped { break }
+        let second = Task { await environment.close(after: []) }
+        release.finish()
+        await second.value
+        #expect(saved)
+        #expect(await provider.logouts == 1)
+        #expect(await provider.disconnects == 1)
+        await first.value
+    }
+
     /// 同一账号并发续期只调用一次适配器。临时断网后仍可续期，明确拒绝才关闭账号。
     @MainActor @Test func refreshCoalescesAndDistinguishesRejection() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -161,6 +236,7 @@ struct ChatAccountTests {
         let service = try await a.service.value
         // 鉴权由实际协议推导，适配器只显式声明了幂等发送。
         #expect(service.capabilities == [.idempotentSend, .authentication])
+        let previousInbox = try await service.observeInbox(conversations: ["alex"])
         var typing = await service.typingUpdates().makeAsyncIterator()
         #expect(await typing.next() == [])
         provider.output.yield(.typing(conversation: "alex", active: true))
@@ -185,6 +261,11 @@ struct ChatAccountTests {
         provider.output.yield(.typing(conversation: "alex", active: true))
         #expect(session.current === fresh)
         #expect(await newService.typing.isEmpty)
+        // 同一账号重新登录后，旧序列不能重新打开已关闭的连接池。
+        var old = previousInbox.makeAsyncIterator()
+        #expect(try await old.next() == nil)
+        var current = try await newService.observeInbox(conversations: ["alex"]).makeAsyncIterator()
+        #expect(try await current.next() != nil)
         await session.logout()
     }
 

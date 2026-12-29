@@ -55,7 +55,7 @@ extension PhotoPickerController {
             view.addSubview(picker.view)
             picker.didMove(toParent: self)
             doneButton.configuration = .plain()
-            doneButton.setTitle(Localization.text("common.done"), for: .normal)
+            doneButton.setTitle(ChatPresentation.strings.text("common.done"), for: .normal)
             doneButton.accessibilityIdentifier = "imessage.picker.done"
             doneButton.addAction(UIAction { [weak self] _ in self?.finishSelection?() }, for: .touchUpInside)
             view.addSubview(doneButton)

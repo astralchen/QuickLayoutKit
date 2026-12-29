@@ -17,7 +17,7 @@ class ChatSettingsTableController: UITableViewController, UIKitLocalizationApply
 
     func applyLocalization(_ update: LocalizationUpdate) {
         guard isViewLoaded else { return }
-        Localization.applyBoundary(update.semanticContentAttribute, to: view)
+        ChatPresentation.applyBoundary(update.semanticContentAttribute, to: view)
         localize()
     }
 }
@@ -46,7 +46,7 @@ final class ChatSettingsController: ChatSettingsTableController {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func localize() {
-        title = Localization.text("chats.settings.title")
+        title = ChatPresentation.strings.text("chats.settings.title")
         tableView.reloadData()
     }
 
@@ -98,7 +98,7 @@ final class ChatSettingsController: ChatSettingsTableController {
                 cell.accessoryView = toggle
             }
             toggle.isOn = mute ? entry.preferences.muted : entry.pinned
-            toggle.accessibilityLabel = Localization.text("chats.settings." + key)
+            toggle.accessibilityLabel = ChatPresentation.strings.text("chats.settings." + key)
             toggle.accessibilityIdentifier = "chats.settings." + key + ".switch"
             cell.selectionStyle = .none
         case 2:
@@ -112,7 +112,7 @@ final class ChatSettingsController: ChatSettingsTableController {
             cell.isUserInteractionEnabled = enabled
             cell.accessibilityTraits = enabled ? .button : [.button, .notEnabled]
         }
-        content.text = Localization.text("chats.settings." + key)
+        content.text = ChatPresentation.strings.text("chats.settings." + key)
         cell.contentConfiguration = content
         cell.accessibilityIdentifier = "chats.settings." + key
     }
@@ -136,10 +136,10 @@ final class ChatSettingsController: ChatSettingsTableController {
             navigationController?.pushViewController(page, animated: true)
         default:
             guard chat?.canClearHistory == true else { return }
-            let alert = UIAlertController(title: Localization.text("chats.settings.confirmClear", entry.displayName),
-                                          message: Localization.text("chats.settings.clearBody"), preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
-            alert.addAction(UIAlertAction(title: Localization.text("chats.settings.clearAction"), style: .destructive) { [weak self] _ in
+            let alert = UIAlertController(title: ChatPresentation.strings.text("chats.settings.confirmClear", entry.displayName),
+                                          message: ChatPresentation.strings.text("chats.settings.clearBody"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("chats.settings.clearAction"), style: .destructive) { [weak self] _ in
                 guard let self, self.entry != nil else { return }
                 chat?.clearChatHistory()
             })
@@ -170,13 +170,13 @@ private final class ChatAliasController: ChatSettingsTableController, UITextFiel
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func localize() {
-        title = Localization.text("chats.settings.alias")
+        title = ChatPresentation.strings.text("chats.settings.alias")
         field.accessibilityLabel = title
         field.placeholder = contact.name
-        navigationItem.leftBarButtonItem = UIBarButtonItem(title: Localization.text("imessage.action.cancel"), primaryAction: UIAction { [weak self] _ in
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: ChatPresentation.strings.text("imessage.action.cancel"), primaryAction: UIAction { [weak self] _ in
             self?.navigationController?.popViewController(animated: true)
         })
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: Localization.text("common.done"), style: .done,
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: ChatPresentation.strings.text("common.done"), style: .done,
                                                              target: self, action: #selector(finish))
         navigationItem.rightBarButtonItem?.accessibilityIdentifier = "chats.settings.alias.done"
     }

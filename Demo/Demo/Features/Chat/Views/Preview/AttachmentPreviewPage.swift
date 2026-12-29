@@ -227,7 +227,7 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
 
     func showError() {
         loading.stopAnimating()
-        messageLabel.text = Localization.text("imessage.preview.unavailable")
+        messageLabel.text = ChatPresentation.strings.text("imessage.preview.unavailable")
         messageLabel.isHidden = false
     }
 
@@ -339,7 +339,7 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
         let active = isOriginalActive && livePhotoMode != .off && representedItem?.isLivePhoto == true
         livePress.isEnabled = active && livePhotoMode == .live
         imageScrollView.accessibilityCustomActions = livePress.isEnabled ? [UIAccessibilityCustomAction(
-            name: Localization.text("imessage.preview.live.play"), actionHandler: { [weak self] _ in
+            name: ChatPresentation.strings.text("imessage.preview.live.play"), actionHandler: { [weak self] _ in
                 self?.livePhotoPlayer?.play()
                 return self?.livePhotoPlayer?.isReady == true
             })] : nil
@@ -366,7 +366,7 @@ final class AttachmentPreviewPage: QuickLayoutCollectionViewCell, UIScrollViewDe
     }
 
     private func showLivePhotoError() {
-        messageLabel.text = Localization.text("imessage.preview.live.unavailable")
+        messageLabel.text = ChatPresentation.strings.text("imessage.preview.live.unavailable")
         messageLabel.isHidden = false
         UIAccessibility.post(notification: .announcement, argument: messageLabel.text)
     }

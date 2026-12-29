@@ -3,7 +3,6 @@
 //  Demo
 //
 
-import AppLocalization
 import QuickLayout
 import QuickLayoutKit
 import UIKit

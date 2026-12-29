@@ -1,4 +1,3 @@
-import AppLocalization
 import Combine
 import UIKit
 
@@ -9,10 +8,6 @@ extension ChatViewController {
     private var draftNoticeKey: String {
         guard let environment = databaseTimeline?.drafts.environment else { return conversationID }
         return environment.wallpapers.deletingLastPathComponent().path + "/" + conversationID
-    }
-
-    private var usesWindowDraftNotices: Bool {
-        databaseTimeline != nil && UIApplication.shared.supportsMultipleScenes
     }
 
     /// 确认只针对弹窗对应的版本；发送失败时，即使输入与上次保存相同也要重试持久化。
@@ -56,7 +51,7 @@ extension ChatViewController {
             (store as? PageAttachmentStore)?.acquireFileLease() ?? { _ = store }
         }
         // 数据库窗口只在发生错误的编辑页提示，不能让同一联系人的其他窗口消费。
-        let localNotice = usesWindowDraftNotices
+        let localNotice = usesChatScenes
         coordinator.failed = { [weak self, draftNoticeKey] in
             if !localNotice { ChatDraftCoordinator.pendingFailures.insert(draftNoticeKey) }
             self?.pendingDraftNotice = "imessage.draft.saveFailed"
@@ -152,23 +147,23 @@ extension ChatViewController {
         guard !hasCleanedUpChat, viewIfLoaded?.window != nil, !isRestoringDraft,
               isActiveChatTab,
               isChatWindowActive, presentedViewController == nil else { return }
-        if !usesWindowDraftNotices, pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(draftNoticeKey) {
+        if !usesChatScenes, pendingDraftNotice == nil, ChatDraftCoordinator.pendingFailures.contains(draftNoticeKey) {
             pendingDraftNotice = "imessage.draft.saveFailed"
         }
         guard let key = pendingDraftNotice else { return }
         pendingDraftNotice = nil
-        if !usesWindowDraftNotices { ChatDraftCoordinator.pendingFailures.remove(draftNoticeKey) }
+        if !usesChatScenes { ChatDraftCoordinator.pendingFailures.remove(draftNoticeKey) }
         if let store = databaseTimeline?.drafts, let expected = store.conflictingRevision {
-            let alert = UIAlertController(title: nil, message: Localization.text("imessage.draft.conflict"), preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
-            alert.addAction(UIAlertAction(title: Localization.text("imessage.draft.replace"), style: .destructive) { [weak self] _ in
+            let alert = UIAlertController(title: nil, message: ChatPresentation.strings.text("imessage.draft.conflict"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.draft.replace"), style: .destructive) { [weak self] _ in
                 self?.replaceConflictingDraft(expected: expected)
             })
             present(alert, animated: true)
             return
         }
-        let alert = UIAlertController(title: nil, message: Localization.text(key), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
+        let alert = UIAlertController(title: nil, message: ChatPresentation.strings.text(key), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.ok"), style: .default))
         present(alert, animated: true)
     }
 }

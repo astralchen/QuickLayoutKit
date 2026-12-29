@@ -1,4 +1,3 @@
-import AppLocalization
 import ListKit
 import QuickLayout
 import QuickLayoutKit
@@ -59,7 +58,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         navigationItem.largeTitleDisplayMode = picker || wide ? .never : .always
         navigationItem.hidesSearchBarWhenScrolling = false
         navigationItem.preferredSearchBarPlacement = .stacked
-        searchController.searchBar.placeholder = Localization.text(picker ? "chats.findContact" : "chats.find")
+        searchController.searchBar.placeholder = ChatPresentation.strings.text(picker ? "chats.findContact" : "chats.find")
         if navigationItem.searchController !== searchController { navigationItem.searchController = searchController }
         navigationItem.searchBarPlacementAllowsToolbarIntegration = false
         navigationItem.searchBarPlacementAllowsExternalIntegration = false
@@ -73,7 +72,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
             .compactMap { $0 }.first { $0.accessibilityIdentifier == "demo.language.menu" }
         composeItem.accessibilityIdentifier = "chats.compose"
         // 原生工具栏在矮窗口会把操作移入「更多」；菜单标题也必须随语言刷新。
-        composeItem.title = Localization.text("chats.newMessage")
+        composeItem.title = ChatPresentation.strings.text("chats.newMessage")
         composeItem.accessibilityLabel = composeItem.title
         // 矮窗口的系统栏可能把整个后缘组收入「更多」，将首要的撰写操作放到前缘。
         setBarButtonItems(for: .topBarTrailing) {
@@ -90,10 +89,10 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
     private func updateFilterMenu() {
         filterButton.image = UIImage(systemName: unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
         filterButton.accessibilityIdentifier = "chats.filter"
-        filterButton.title = Localization.text("chats.filter")
+        filterButton.title = ChatPresentation.strings.text("chats.filter")
         filterButton.accessibilityLabel = filterButton.title
         filterButton.menu = UIMenu(children: [false, true].map { onlyUnread in
-            UIAction(title: Localization.text(onlyUnread ? "chats.unread" : "chats.all"),
+            UIAction(title: ChatPresentation.strings.text(onlyUnread ? "chats.unread" : "chats.all"),
                      image: UIImage(systemName: onlyUnread ? "envelope.badge" : "bubble.left.and.bubble.right"),
                      state: unreadOnly == onlyUnread ? .on : .off) { [weak self] _ in
                 self?.unreadOnly = onlyUnread
@@ -198,8 +197,8 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         if contacts.isEmpty {
             var empty = UIContentUnavailableConfiguration.empty()
             empty.image = UIImage(systemName: query.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass")
-            empty.text = Localization.text(query.isEmpty ? (unreadOnly ? "chats.noUnread" : "chats.empty") : "chats.noResults")
-            empty.secondaryText = query.isEmpty ? nil : Localization.text("chats.tryName")
+            empty.text = ChatPresentation.strings.text(query.isEmpty ? (unreadOnly ? "chats.noUnread" : "chats.empty") : "chats.noResults")
+            empty.secondaryText = query.isEmpty ? nil : ChatPresentation.strings.text("chats.tryName")
             list.backgroundView = UIContentUnavailableView(configuration: empty)
         } else {
             list.backgroundView = nil
@@ -253,7 +252,7 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
             title.addAttribute(.foregroundColor, value: UIColor.tintColor, range: NSRange(range, in: displayName))
         }
         let time = picker ? "" : entry?.lastMessage.map { message in
-            let locale = Localization.localizationController.currentLocale.locale
+            let locale = ChatPresentation.locale
             return Calendar.current.isDateInToday(message.sentAt)
                 ? message.sentAt.formatted(.dateTime.hour().minute().locale(locale))
                 : message.sentAt.formatted(.dateTime.month().day().locale(locale))
@@ -270,8 +269,8 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         cell.accessibilityCustomActions = []
         cell.accessibilityLabel = displayName
         guard !picker, let entry else { return }
-        let unread = entry.unread > 0 ? Localization.text("chats.unreadCount", entry.unread) : ""
-        let muted = entry.preferences.muted ? Localization.text("chats.settings.mute") : ""
+        let unread = entry.unread > 0 ? ChatPresentation.strings.text("chats.unreadCount", entry.unread) : ""
+        let muted = entry.preferences.muted ? ChatPresentation.strings.text("chats.settings.mute") : ""
         cell.accessibilityLabel = [displayName, entry.summary, time, unread, muted].filter { !$0.isEmpty }.joined(separator: ", ")
         cell.accessibilityCustomActions = actions(for: contact).map { action in
             UIAccessibilityCustomAction(name: action.title) { _ in action.run(); return true }
@@ -292,16 +291,16 @@ final class ConversationListController: LocalizedQuickLayoutHostingController, U
         let instanceID = entry.instanceID
         let unread = entry.unread == 0
         return [
-            Action(title: Localization.text(entry.pinned ? "chats.unpin" : "chats.pin"), symbol: "pin", destructive: false) { [weak self] in
+            Action(title: ChatPresentation.strings.text(entry.pinned ? "chats.unpin" : "chats.pin"), symbol: "pin", destructive: false) { [weak self] in
                 guard let self, directory.entries[contact]?.instanceID == instanceID else { return }
                 directory.update(contact) { $0.pinned.toggle() }
             },
-            Action(title: Localization.text(entry.unread == 0 ? "chats.markUnread" : "chats.markRead"), symbol: "envelope", destructive: false) { [weak self] in
+            Action(title: ChatPresentation.strings.text(entry.unread == 0 ? "chats.markUnread" : "chats.markRead"), symbol: "envelope", destructive: false) { [weak self] in
                 guard let self, directory.entries[contact]?.instanceID == instanceID else { return }
                 if unread { didMarkUnread?(contact) }
                 directory.update(contact) { $0.unread = unread ? 1 : 0 }
             },
-            Action(title: Localization.text("imessage.menu.delete"), symbol: "trash", destructive: true) { [weak self] in
+            Action(title: ChatPresentation.strings.text("imessage.menu.delete"), symbol: "trash", destructive: true) { [weak self] in
                 guard let self, directory.entries[contact]?.instanceID == instanceID else { return }
                 delete?(contact)
             }

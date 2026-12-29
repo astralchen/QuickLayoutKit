@@ -4,7 +4,6 @@
 //
 
 import AVKit
-import AppLocalization
 import ImageIO
 import QuickLayout
 import QuickLayoutKit
@@ -476,7 +475,7 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
             case .failed:
                 imageView.setThumbnail(nil)
                 activityIndicator.stopAnimating()
-                retryButton.accessibilityLabel = Localization.text("chats.retryImport")
+                retryButton.accessibilityLabel = ChatPresentation.strings.text("chats.retryImport")
                 retryButton.accessibilityIdentifier = "chats.retryImport"
                 accessibilityLabel = retryButton.accessibilityLabel
             case .importing:
@@ -501,7 +500,7 @@ final class MediaDraftStripView: QuickLayoutView, MediaDraftCollectionViewLayout
                     livePhotoBadgeView.isHidden = !media.isLivePhoto
                     livePhotoBadgeImageView.isHidden = !media.isLivePhoto
                     let imageDescription = media.isLivePhoto
-                        ? Localization.text("imessage.media.livePhoto")
+                        ? ChatPresentation.strings.text("imessage.media.livePhoto")
                         : media.isAnimatedImage ? strings.animatedImage : strings.image
                     accessibilityLabel = "\(position), \(imageDescription)"
                 case .video(let duration):

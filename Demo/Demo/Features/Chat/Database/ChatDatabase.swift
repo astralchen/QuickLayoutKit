@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import GRDB
 
@@ -10,8 +9,7 @@ struct ChatDatabase: Sendable {
     let pool: DatabasePool
 
     static func directory(for account: String, root: URL) -> URL {
-        let key = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
-        return root.appendingPathComponent(key, isDirectory: true)
+        ChatAccountDirectory.url(for: account, root: root)
     }
 
     init(account: String, root: URL, configure: @Sendable (inout Configuration) throws -> Void = { _ in }) throws {

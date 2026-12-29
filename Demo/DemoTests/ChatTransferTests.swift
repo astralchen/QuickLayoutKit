@@ -43,7 +43,7 @@ struct ChatTransferTests {
         let thumbnail = try #require(URL(string: UUID().uuidString + ".jpg"))
         let file = FileAttachment(id: UUID(), fileURL: name, displayName: "示例.pdf",
                                   typeIdentifier: "com.adobe.pdf", byteCount: 3, thumbnailURL: thumbnail)
-        let body = try ChatMediaStorage.encode(.file(file))
+        let body = try IMAttachmentCodec.encode(.file(file))
         let request = IMSendRequest(conversation: "a", sender: "a", clientID: "received", body: body, time: 2,
                                     remoteResources: [name.lastPathComponent: remote, thumbnail.lastPathComponent: "thumb"])
         return .init(request: request, serverID: "server", sequence: nil, time: 2)

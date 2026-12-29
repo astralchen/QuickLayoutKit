@@ -12,7 +12,7 @@ extension ChatMessageRepository {
                 WHERE local_id=? AND conversation_id=? AND msg_type=3 AND is_deleted=0
                 """, arguments: [localID, conversation]) else { return }
             if let payload: String = row["payload_json"] {
-                let stored = try ChatMediaStorage.decode(.custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8)))
+                let stored = try IMAttachmentCodec.decode(IMAttachmentCodec.storedBody(payload))
                 guard stored.id == attachmentID else { return }
             } else {
                 guard ChatMediaStorage.legacyID(row["message_id"]) == attachmentID else { return }

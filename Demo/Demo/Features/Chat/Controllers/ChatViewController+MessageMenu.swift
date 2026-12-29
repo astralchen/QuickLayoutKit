@@ -1,4 +1,3 @@
-import AppLocalization
 import UIKit
 
 @available(iOS 26.0, *)
@@ -87,11 +86,11 @@ extension ChatViewController {
     private func confirmMessageDeletion(_ message: MessagePresentation, target: MessageMenuTarget) {
         guard presentedViewController == nil, view.window != nil else { return }
         let multiple = (message.mediaGroup?.items.count ?? 0) > 1
-        let alert = UIAlertController(title: Localization.text("imessage.menu.deleteTitle"),
-                                      message: Localization.text(multiple ? "imessage.menu.deleteGroupDetail" : "imessage.menu.deleteDetail"),
+        let alert = UIAlertController(title: ChatPresentation.strings.text("imessage.menu.deleteTitle"),
+                                      message: ChatPresentation.strings.text(multiple ? "imessage.menu.deleteGroupDetail" : "imessage.menu.deleteDetail"),
                                       preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.menu.delete"), style: .destructive) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.menu.delete"), style: .destructive) { [weak self] _ in
             self?.deleteMenuMessage(target)
         })
         present(alert, animated: true)

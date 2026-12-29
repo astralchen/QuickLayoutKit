@@ -250,7 +250,7 @@ final class MediaConcurrencyBenchmark {
 
     /// 在后台验证清单和 SHA-256；该读取不进入正式计时区间。
     @concurrent private static func checkedSources() async throws -> [URL] {
-        guard let directory = Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle") else { throw Failure.invalidManifest }
+        guard let directory = ChatResources.host.attachmentDirectory else { throw Failure.invalidManifest }
         let data = try Data(contentsOf: directory.appendingPathComponent("benchmark-manifest.json"))
         guard let entries = try JSONSerialization.jsonObject(with: data) as? [[String: Any]], entries.count == 20 else { throw Failure.invalidManifest }
         return try entries.enumerated().map { index, entry in

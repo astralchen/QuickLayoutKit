@@ -72,7 +72,7 @@ final class DeliveryStatusView: QuickLayoutButton {
         if isSending { progress.startAnimating() } else { progress.stopAnimating() }
         isUserInteractionEnabled = isFailed
         accessibilityLabel = message?.deliveryText
-        accessibilityHint = isFailed ? Localization.text("imessage.status.retry.hint") : nil
+        accessibilityHint = isFailed ? ChatPresentation.strings.text("imessage.status.retry.hint") : nil
         accessibilityTraits = isFailed ? .button : .staticText
         accessibilityIdentifier = isFailed ? "imessage.message.retry" : "imessage.message.status"
         invalidateIntrinsicContentSize()

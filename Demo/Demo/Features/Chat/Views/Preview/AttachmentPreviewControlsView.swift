@@ -236,7 +236,7 @@ final class AttachmentPreviewControlsView: QuickLayoutView {
         config.baseForegroundColor = .white
         config.cornerStyle = .capsule
         button.configuration = config
-        button.accessibilityLabel = Localization.text(key)
+        button.accessibilityLabel = ChatPresentation.strings.text(key)
         button.accessibilityIdentifier = identifier
     }
     /// 转发播放器快照，播放控件独立更新按钮、进度和时间文案。

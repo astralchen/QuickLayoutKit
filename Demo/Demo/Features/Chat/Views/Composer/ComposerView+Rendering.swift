@@ -3,7 +3,6 @@
 //  Demo
 //
 
-import AppLocalization
 import QuickLayout
 import QuickLayoutKit
 import UIKit
@@ -64,7 +63,7 @@ extension ComposerView {
         }
         mediaDraft = draft
         if draft == nil { expandedCompactMedia = false }
-        attachmentCountButton.setTitle(Localization.text("chats.attachments", draft?.items.count ?? 0), for: .normal)
+        attachmentCountButton.setTitle(ChatPresentation.strings.text("chats.attachments", draft?.items.count ?? 0), for: .normal)
         // 首张只随输入栏展开揭示，后续追加才使用 collection 的插入过渡。
         mediaDraftStripView.configure(draft, strings: mediaStrings,
                                       animated: shouldAnimate && !isFirstVisibleDraft)

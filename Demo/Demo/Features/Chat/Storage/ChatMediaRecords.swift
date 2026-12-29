@@ -3,35 +3,6 @@ import GRDB
 
 /// 媒体载荷中的 URL 仅表示不可变资源标识。预览、播放时才解析到当前账号路径。
 extension ChatMediaStorage {
-    static let payloadType = "demo.attachment"
-
-    static func encode(_ attachment: Attachment) throws -> IMBody {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return .custom(type: payloadType, version: 1, payload: try encoder.encode(attachment))
-    }
-
-    static func decode(_ body: IMBody) throws -> Attachment {
-        guard case .custom(payloadType, 1, let data) = body else { throw IMFailure.unsupported }
-        let value = try JSONDecoder().decode(Attachment.self, from: data)
-        for token in value.localFileURLs { try validate(token) }
-        switch value {
-        case .mediaGroup(let group):
-            guard (1...MediaGroupAttachment.selectionLimit).contains(group.items.count),
-                  group.items.allSatisfy({ $0.pixelSize.width > 0 && $0.pixelSize.height > 0 && ($0.kind.duration ?? 1) > 0 })
-            else { throw IMFailure.invalidContent }
-        case .link(let link): guard LinkAttachment.accepts(link.url) else { throw IMFailure.invalidContent }
-        case .file(let file): guard !file.displayName.isEmpty else { throw IMFailure.invalidContent }
-        case .audio(let audio): guard audio.duration > 0 else { throw IMFailure.invalidContent }
-        }
-        return value
-    }
-
-    /// 仅用于读取已入库的附件。损坏或无法识别时交给读取方处理，收发与写入仍须严格校验。
-    static func storedAttachment(_ json: String) -> Attachment? {
-        try? decode(.custom(type: payloadType, version: 1, payload: Data(json.utf8)))
-    }
-
     /// 文件与数据库没有共用的事务。仅回滚本次新建的文件，不能删除其他消息正在使用的副本。
     func prepare(_ contents: [MessageContent], send: @Sendable ([IMBody]) async throws -> Void) async throws {
         var batch = Batch(storage: self)
@@ -43,7 +14,7 @@ extension ChatMediaStorage {
                 case .localized(let key): return .localized(key)
                 case .attachment(let attachment):
                     let stored = try attachment.mappingDraftFiles { try batch.stage($0) }
-                    return try Self.encode(stored)
+                    return try IMAttachmentCodec.encode(stored)
                 }
             }
             try await send(bodies)
@@ -69,7 +40,7 @@ extension ChatMediaStorage {
             while let row = try payloads.next() {
                 // 其他版本也可能仅在载荷中引用封面。无法识别时推迟回收，避免把仍在使用的文件当成孤立副本。
                 guard row["schema_version"] as Int == 2, let json: String = row["payload_json"],
-                      let attachment = Self.storedAttachment(json) else { return nil }
+                      let attachment = IMAttachmentCodec.storedAttachment(json) else { return nil }
                 keep.formUnion(attachment.localFileURLs.map(\.lastPathComponent))
             }
             // 恢复草稿以快照为准。关联行缺失时仍须保留原件，无法核实引用时推迟本轮回收。
@@ -78,7 +49,7 @@ extension ChatMediaStorage {
                 guard let json: String = row["content_json"],
                       let snapshot = try? ChatDraftRepository.decode(json, for: row["conversation_id"]) else { return nil }
                 for token in snapshot.localFileURLs {
-                    guard (try? Self.validate(token)) != nil else { return nil }
+                    guard (try? IMAttachmentCodec.validate(token)) != nil else { return nil }
                     keep.insert(token.lastPathComponent)
                 }
             }

@@ -1,11 +1,11 @@
-import AppLocalization
 import QuickLayoutKit
 import UIKit
 
-/// 聊天 Tab 的原生双列容器。目录保存业务身份，控制器管理列、导航转场和活动页面。
+/// Demo 宿主的聊天导航适配。目录保存业务身份，控制器管理列、导航转场和活动页面。
 @available(iOS 26.0, *)
 final class ChatSection: NavigationSection, ChatAccountWindow {
     private let accountSession: ChatAccountSession
+    private let windowHost: ChatWindowHost
     /// 每个场景单独持有导航和会话页，账号服务由各窗口复用。
     private(set) var environment: ChatEnvironment?
     private(set) var directory: ConversationDirectory
@@ -19,7 +19,8 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
     private var manualUnread: ChatContact?
     var selectedChat: ChatViewController? { directory.selected.flatMap { sessions[$0] } }
 
-    init(accountSession: ChatAccountSession = ChatEnvironment.session) {
+    init(accountSession: ChatAccountSession = ChatEnvironment.session, windowHost: ChatWindowHost = .demo) {
+        self.windowHost = windowHost
         self.accountSession = accountSession
         environment = accountSession.current
         directory = ConversationDirectory(photoDirectory: environment?.wallpapers)
@@ -54,12 +55,12 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         }
         directory.operationFailed = { [weak self] failure in
             let message = switch failure {
-            case .load: Localization.text("chats.loadFailed")
-            case .saveSettings: Localization.text("chats.settings.saveFailed")
-            case .deleteConversation: Localization.text("chats.deleteFailed")
+            case .load: ChatPresentation.strings.text("chats.loadFailed")
+            case .saveSettings: ChatPresentation.strings.text("chats.settings.saveFailed")
+            case .deleteConversation: ChatPresentation.strings.text("chats.deleteFailed")
             }
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
+            alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.ok"), style: .default))
             self?.host?.present(alert, animated: true)
         }
         directory.contactRemoved = { [weak self] contact in
@@ -161,9 +162,10 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         if let existing = sessions[contact] {
             chat = existing
         } else {
-            let multipleScenes = UIApplication.shared.supportsMultipleScenes
+            let multipleScenes = windowHost.supportsMultipleScenes
             let revision = multipleScenes ? directory.deletionRevisions[contact] : nil
-            chat = ChatViewController(contact: contact, environment: environment, expectedDeletionRevision: revision)
+            chat = ChatViewController(contact: contact, environment: environment, expectedDeletionRevision: revision,
+                                      windowHost: windowHost)
             if multipleScenes {
                 // 目录尚无记录时，首次读取可能是新联系人，也可能是删除后重新打开的隐藏会话。
                 chat.databaseTimeline?.drafts.bindsInitialRevision = revision == nil
@@ -218,10 +220,10 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
 
     private func confirmDelete(_ contact: ChatContact) {
         let revision = directory.deletionRevisions[contact]
-        let alert = UIAlertController(title: Localization.text("chats.deleteTitle", directory.entries[contact]?.displayName ?? contact.name),
-                                      message: Localization.text("chats.deleteBody"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.menu.delete"), style: .destructive) { [weak self, weak directory] _ in
+        let alert = UIAlertController(title: ChatPresentation.strings.text("chats.deleteTitle", directory.entries[contact]?.displayName ?? contact.name),
+                                      message: ChatPresentation.strings.text("chats.deleteBody"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.menu.delete"), style: .destructive) { [weak self, weak directory] _ in
             guard let self, let directory, self.directory === directory,
                   directory.deletionRevisions[contact] == revision else { return }
             remove(contact)
@@ -279,7 +281,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
                     if focusDetail { host?.hide(.primary) } else { host?.show(.primary) }
                     updatePresentation()
                 })
-                button.accessibilityLabel = Localization.text(focusDetail ? "chats.showList" : "chats.hideList")
+                button.accessibilityLabel = ChatPresentation.strings.text(focusDetail ? "chats.showList" : "chats.hideList")
                 button.accessibilityIdentifier = "chats.sidebar"
                 chat.setBarButtonItems(for: .topBarLeading) { button }
             }

@@ -46,14 +46,14 @@ final class ChatWallpaperPreviewCell: QuickLayoutTableViewCell {
     func configure(_ wallpaper: ChatWallpaper, photo: UIImage?) {
         selectionStyle = .none
         isAccessibilityElement = true
-        accessibilityLabel = Localization.text("chats.background.preview")
+        accessibilityLabel = ChatPresentation.strings.text("chats.background.preview")
         accessibilityValue = wallpaper.title
         contentView.isUserInteractionEnabled = false
         let background = ChatWallpaperView()
         background.apply(wallpaper, photo: photo)
         backgroundView = background
-        incoming.configure(.init(id: 0, direction: .incoming, text: Localization.text("chats.meet"), deliveryText: nil))
-        outgoing.configure(.init(id: 1, direction: .outgoing, text: Localization.text("chats.arrived"), deliveryText: nil))
+        incoming.configure(.init(id: 0, direction: .incoming, text: ChatPresentation.strings.text("chats.meet"), deliveryText: nil))
+        outgoing.configure(.init(id: 1, direction: .outgoing, text: ChatPresentation.strings.text("chats.arrived"), deliveryText: nil))
         invalidateIntrinsicContentSize()
         setNeedsLayout()
     }

@@ -1,5 +1,4 @@
 import Foundation
-import struct GRDB.AsyncValueObservation
 
 /// 把数据库查询结果转换为现有时间线的更新原因。订阅随详情释放，发送队列由账号持有。
 @MainActor
@@ -103,6 +102,7 @@ final class ChatTimelineBinding {
         task = Task { [weak self, environment, conversation] in
             do {
                 let service = try await environment.service.value
+                try Task.checkCancellation()
                 #if DEBUG
                 if expanding, self?.failNextPage == true {
                     self?.failNextPage = false
@@ -111,8 +111,8 @@ final class ChatTimelineBinding {
                 #endif
                 var restored: ChatTimeline?
                 if let anchor {
-                    restored = try await service.repository.page(conversation, keeping: anchor, limit: requestedLimit,
-                                                                 expectedDeletionRevision: revision)
+                    restored = try await service.page(conversation, keeping: anchor, limit: requestedLimit,
+                                                      expectedDeletionRevision: revision)
                     try Task.checkCancellation()
                     #if DEBUG
                     if let action = self?.beforeAnchorObservation {
@@ -123,9 +123,12 @@ final class ChatTimelineBinding {
                     #endif
                 }
                 // 先交付定位时的完整页面。订阅首帧可能已经包含下一批来信，必须按后续变更重新检查阅读位置。
-                var updates = service.repository.timeline(conversation, limit: requestedLimit, before: restored?.upperBound ?? bound,
-                                                          expectedDeletionRevision: revision,
-                                                          bindsInitialRevision: bindsInitialRevision).makeAsyncIterator()
+                let snapshots = try await service.observeTimeline(
+                    conversation, limit: requestedLimit, before: restored?.upperBound ?? bound,
+                    expectedDeletionRevision: revision, bindsInitialRevision: bindsInitialRevision
+                )
+                try Task.checkCancellation()
+                var updates = snapshots.makeAsyncIterator()
                 var first = true
                 var compareInitialValue = restored != nil
                 while true {

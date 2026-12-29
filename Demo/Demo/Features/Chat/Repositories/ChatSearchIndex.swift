@@ -241,7 +241,7 @@ actor ChatSearchIndex {
             var text: String? = source["text"] ?? source["file_name"] ?? source["transcript"]
             // 单个链接无法还原时仍推进索引进度，其他消息保持可搜索。
             if let json: String = source["payload_json"],
-               case .link(let link) = ChatMediaStorage.storedAttachment(json) {
+               case .link(let link) = IMAttachmentCodec.storedAttachment(json) {
                 text = [link.title, link.url.absoluteString].compactMap { $0 }.joined(separator: " ")
             }
             content = text

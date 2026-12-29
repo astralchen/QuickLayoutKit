@@ -13,7 +13,7 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
     init(account: String, root: URL, autoReply: Bool = false) throws {
         guard !account.isEmpty else { throw IMFailure.invalidContent }
         self.account = account
-        let folder = ChatDatabase.directory(for: account, root: root).appendingPathComponent("Remote")
+        let folder = ChatAccountDirectory.url(for: account, root: root).appendingPathComponent("Remote")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         backend = try MockIMProvider(logURL: folder.appendingPathComponent("events.db"), autoReply: autoReply)
         media = try DatabaseQueue(path: folder.appendingPathComponent("media.db").path)
@@ -63,7 +63,7 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
         guard request.sender == account else { throw IMFailure.rejected }
         var resources = Set<String>()
         if case .custom = request.body {
-            resources = Set(try ChatMediaStorage.decode(request.body).localFileURLs.map(\.lastPathComponent))
+            resources = Set(try IMAttachmentCodec.decode(request.body).localFileURLs.map(\.lastPathComponent))
         }
         let references = request.remoteResources ?? [:]
         guard resources == Set(references.keys) else { throw IMFailure.invalidContent }
@@ -86,7 +86,7 @@ actor MockRemoteIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, 
         guard let token = URL(string: resourceID), file.isFileURL, file.lastPathComponent == resourceID else {
             throw IMFailure.invalidContent
         }
-        try ChatMediaStorage.validate(token)
+        try IMAttachmentCodec.validate(token)
         return try await media.write { db in
             let previous = try Row.fetchOne(db, sql: "SELECT remote,digest FROM asset WHERE resource=?", arguments: [resourceID])
             let remote = previous?["remote"] as String? ?? UUID().uuidString

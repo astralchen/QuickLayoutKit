@@ -1,4 +1,3 @@
-import AppLocalization
 import CoreGraphics
 import Foundation
 import OSLog
@@ -20,8 +19,8 @@ enum SampleChatHistory {
     /// 按进入页面时的语言准备普通文本、富文本与附件的收发样例；单项失败跳过，取消则回收本批全部文件。
     static func load(
         store: any AttachmentStoring,
-        localizer: Localizer = .live,
-        resourceDirectory: URL? = Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle")
+        localizer: Localizer = ChatPresentation.strings,
+        resourceDirectory: URL? = ChatResources.host.attachmentDirectory
     ) async throws -> [MessageHistoryEntry] {
         // 在首次挂起前解析文案，避免导入期间切换语言产生混合文案。
         let richText = MessageText(runs: [

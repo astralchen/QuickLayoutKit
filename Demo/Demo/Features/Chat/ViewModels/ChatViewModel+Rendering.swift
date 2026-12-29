@@ -3,7 +3,6 @@
 //  Demo
 //
 
-import AppLocalization
 import Foundation
 
 /// 更新界面内容与展示状态。
@@ -43,8 +42,7 @@ extension ChatViewModel {
                     sourceMessageID: message.id,
                     text: Self.timestampText(
                         for: message.sentAt,
-                        locale: Localization.localizationController
-                            .currentLocale.locale
+                        locale: ChatPresentation.locale
                     )
                 )
                 timeline.append(
@@ -108,7 +106,7 @@ extension ChatViewModel {
                     id: .typing,
                     content: .typing(
                         accessibilityLabel: contact == .alex && alias.isEmpty ? localizer.text("imessage.typing.accessibility")
-                            : Localization.text("chats.typing", displayName)
+                            : localizer.text("chats.typing", displayName)
                     )
                 )
             )

@@ -430,6 +430,39 @@ struct ChatFullscreenLayoutTests {
         #expect(target === list || target.isDescendant(of: list))
     }
 
+    /// 遮挡变化已捕获历史位置，提交前的新定位和随后的拖动应按操作顺序生效。
+    @Test func jumpAndDragBeforeViewportCommit() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let fixture = try Fixture(messageCount: 60)
+        defer { fixture.close() }
+        let view = fixture.page.conversationView
+        let list = view.collectionView
+        try #require(await eventually { view.initialPresentation.isPresented && view.isNearBottom })
+        var insets = list.contentInset
+        list.scrollToItem(at: IndexPath(item: 20, section: 0), at: .top, animated: false)
+        list.layoutIfNeeded()
+        try #require(!view.isNearBottom)
+        view.prepareForViewportChange()
+        view.scrollToBottom(animated: false)
+        try #require(view.isNearBottom)
+        insets.bottom += 64
+        view.updateViewportInsets(insets)
+        list.layoutIfNeeded()
+        #expect(view.isNearBottom)
+
+        // 新手势在下一次视口提交之前接管，不能再恢复刚才的贴底意图。
+        view.prepareForViewportChange()
+        view.scrollViewWillBeginDragging(list)
+        list.scrollToItem(at: IndexPath(item: 15, section: 0), at: .top, animated: false)
+        list.layoutIfNeeded()
+        let anchor = try #require(view.readingMessageID)
+        try #require(!view.isNearBottom)
+        insets.bottom -= 64
+        view.updateViewportInsets(insets)
+        #expect(view.readingMessageID == anchor)
+        #expect(!view.isNearBottom)
+    }
+
     @Test func containerResizePreservesBottomAndReadingPosition() async throws {
         guard #available(iOS 26.0, *) else { return }
         let fixture = try Fixture(messageCount: 60)

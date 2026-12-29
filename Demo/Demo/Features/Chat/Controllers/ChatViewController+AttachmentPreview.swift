@@ -4,7 +4,6 @@
 //
 
 import Combine
-import AppLocalization
 import QuickLayout
 import QuickLayoutKit
 import UIKit
@@ -18,11 +17,11 @@ extension ChatViewController {
     func presentAttachmentSaveFailure(_ error: Error) {
         guard !hasCleanedUpChat, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
         let denied = (error as? AttachmentSaveError) == .photoPermissionDenied
-        let alert = UIAlertController(title: Localization.text("imessage.error.title"),
-            message: Localization.text(denied ? "imessage.save.permissionDenied" : "imessage.save.failed"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .cancel))
+        let alert = UIAlertController(title: ChatPresentation.strings.text("imessage.error.title"),
+            message: ChatPresentation.strings.text(denied ? "imessage.save.permissionDenied" : "imessage.save.failed"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.ok"), style: .cancel))
         if denied {
-            alert.addAction(UIAlertAction(title: Localization.text("imessage.action.settings"), style: .default) { [weak self] _ in
+            alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.settings"), style: .default) { [weak self] _ in
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 self?.viewIfLoaded?.window?.windowScene?.open(url, options: nil, completionHandler: nil)
             })

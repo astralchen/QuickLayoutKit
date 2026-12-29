@@ -376,7 +376,7 @@ struct ChatRemoteMediaTests {
             let fileBody = FileAttachment(id: UUID(), fileURL: token, displayName: "示例.pdf",
                                           typeIdentifier: "com.adobe.pdf", byteCount: 3)
             let request = IMSendRequest(conversation: "peer", sender: "me", clientID: "bad",
-                                        body: try ChatMediaStorage.encode(.file(fileBody)), time: 1)
+                                        body: try IMAttachmentCodec.encode(.file(fileBody)), time: 1)
             await #expect(throws: IMFailure.invalidContent) { try await remote.send(request) }
             var wrong = request
             wrong.remoteResources = [key: value + "-other"]

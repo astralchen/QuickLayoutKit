@@ -1,4 +1,3 @@
-import AppLocalization
 import UIKit
 
 @available(iOS 26.0, *)
@@ -20,12 +19,12 @@ extension ComposerView {
             (.strikethrough, "strikethrough", "strikethrough"),
         ]
         let actions = formats.map { style, key, symbol in
-            UIAction(title: Localization.text("imessage.format.\(key)"), image: UIImage(systemName: symbol),
+            UIAction(title: ChatPresentation.strings.text("imessage.format.\(key)"), image: UIImage(systemName: symbol),
                      state: styles.allSatisfy { $0.contains(style) } ? .on : .off) { [weak self] _ in
                 self?.toggleFormatting(style, range: range)
             }
         }
-        return UIMenu(children: [UIMenu(title: Localization.text("imessage.format.title"), children: actions)] + suggestedActions)
+        return UIMenu(children: [UIMenu(title: ChatPresentation.strings.text("imessage.format.title"), children: actions)] + suggestedActions)
     }
 
     /// 混合选区统一添加格式；只有全部文字已设置该格式时才取消，附件保持原样。

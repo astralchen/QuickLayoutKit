@@ -162,7 +162,7 @@ extension MediaMessageView {
     func updateAccessibilityLabel() {
         guard let group, let strings, !group.items.isEmpty else { return }
         let item = group.items[frontMediaIndex]
-        let kind = item.isLivePhoto ? Localization.text("imessage.media.livePhoto") : (item.kind.isVideo ? strings.video : strings.image)
+        let kind = item.isLivePhoto ? ChatPresentation.strings.text("imessage.media.livePhoto") : (item.kind.isVideo ? strings.video : strings.image)
         if group.items.count == 1 {
             accessibilityLabel = kind
         } else {

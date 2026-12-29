@@ -17,17 +17,8 @@ struct ChatMediaStorage: Sendable {
         self.move = move
     }
 
-    /// 媒体引用只允许本模块生成的单段文件名，不能从消息载荷指定任意文件路径。
-    static func validate(_ name: URL) throws {
-        guard name.scheme == nil, name.baseURL == nil, name.relativeString == name.lastPathComponent,
-              UUID(uuidString: name.deletingPathExtension().lastPathComponent) != nil,
-              name.pathExtension.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else {
-            throw IMFailure.invalidContent
-        }
-    }
-
     func resolve(_ name: URL) throws -> URL {
-        try Self.validate(name)
+        try IMAttachmentCodec.validate(name)
         return root.appendingPathComponent(name.lastPathComponent)
     }
 

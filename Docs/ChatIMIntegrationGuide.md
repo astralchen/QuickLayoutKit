@@ -4,6 +4,8 @@
 
 ## 在账号入口注入
 
+日常入口由 [ChatDemoAssembly](../Demo/Demo/Features/Chat/Environment/ChatDemoAssembly.swift) 选择本机模拟后台、示例联系人及语音回复。[账号环境](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 先核对账号和存储范围，主库就绪后再装配服务。显式传入的适配器不经过本机日志工厂，不能从该入口取得客户端数据库连接。下方示例仍使用宿主登录入口。
+
 每次登录创建一个适配器实例。使用 [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) 串行切换，等待旧账号关闭。相同账号和相同后台范围复用当前环境。显式切换已声明 `IMAccountBinding` 的后台范围时关闭旧环境。未声明范围的适配器切换供应商前须先注销，并在账号 ID 中区分服务和租户，避免复用旧游标。
 
 ```swift
@@ -56,7 +58,7 @@ func openChat(account: String, provider: any IMProvider, credential: Data?) asyn
 
 ## 能力协商
 
-**能力来源（P3-E 更新）**　`ChatService.capabilities` 返回 `availableCapabilities`。后者去掉适配器自行声明的历史、鉴权和媒体传输三位，再按实际实现的协议补回。`localMedia` 仅在内置本机模拟端保留，其余四位由适配器声明。当前没有与远端自动协商版本的握手流程。
+**能力来源（P7-B 更新）**　`ChatService.capabilities` 返回 `availableCapabilities`。后者先移除自行声明的历史、鉴权、媒体传输及本机媒体四位，再按实际协议补回。`IMAccountMediaProvider` 只供模块内共用账号目录的模拟端遵循，当前唯一实现为 `MockIMProvider`。远端模拟端和注入适配器不能靠声明 `localMedia` 获权。其余四位由适配器声明。当前没有与远端自动协商版本的握手流程。
 
 | 能力 | 来源 | 默认模拟端 | 实际使用和降级 |
 |---|---|---|---|
