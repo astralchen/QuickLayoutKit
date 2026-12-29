@@ -114,6 +114,7 @@ final class ChatEnvironment {
             }
         }
         prepared = preparation
+        let imports = wallpaperImports
         service = Task.detached(priority: .userInitiated) {
             let service = try await preparation.value
             try Task.checkCancellation()
@@ -126,6 +127,9 @@ final class ChatEnvironment {
                 }
             }
             try await service.start(reclaimMedia: transport == nil)
+            if transport == nil {
+                await service.repository.recoverWallpaperImports(imports)
+            }
             return service
         }
     }

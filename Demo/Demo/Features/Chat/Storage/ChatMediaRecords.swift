@@ -62,13 +62,14 @@ extension ChatMediaStorage {
         guard !candidates.isEmpty else { return }
         let live = try await database.pool.read { db -> Set<String>? in
             var keep = Set<String>()
-            let payloads = try String.fetchCursor(db, sql: """
-                SELECT payload_json FROM message_payload JOIN message USING(message_id)
-                WHERE is_deleted=0 AND schema_version=2
+            let payloads = try Row.fetchCursor(db, sql: """
+                SELECT schema_version,payload_json FROM message_payload JOIN message USING(message_id)
+                WHERE is_deleted=0
                 """)
-            while let json = try payloads.next() {
-                // 链接封面等文件可能仅由载荷引用。引用不完整时放弃本轮回收，不能只跳过损坏的行。
-                guard let attachment = Self.storedAttachment(json) else { return nil }
+            while let row = try payloads.next() {
+                // 其他版本也可能仅在载荷中引用封面。无法识别时推迟回收，避免把仍在使用的文件当成孤立副本。
+                guard row["schema_version"] as Int == 2, let json: String = row["payload_json"],
+                      let attachment = Self.storedAttachment(json) else { return nil }
                 keep.formUnion(attachment.localFileURLs.map(\.lastPathComponent))
             }
             // 恢复草稿以快照为准。关联行缺失时仍须保留原件，无法核实引用时推迟本轮回收。

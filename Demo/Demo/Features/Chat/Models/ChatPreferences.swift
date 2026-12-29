@@ -57,12 +57,23 @@ struct ChatWallpaperStore {
         return photoDirectory?.appending(path: id.uuidString + ".jpg")
     }
 
-    /// 这里只写原图。目录随后提交数据库引用，若提交失败则核对所有窗口的使用情况再回收。
+    /// 先标记本次导入，再原子写入原图。进程中断后只检查有标记的文件，不按扩展名清扫历史壁纸。
     func storePhoto(_ data: Data) throws -> ChatWallpaper {
         guard let photoDirectory else { throw IMFailure.invalidContent }
-        let wallpaper = ChatWallpaper.photo(UUID())
-        try FileManager.default.createDirectory(at: photoDirectory, withIntermediateDirectories: true)
-        if let url = photoURL(wallpaper) { try data.write(to: url, options: .atomic) }
+        let files = FileManager.default
+        let id = UUID()
+        let wallpaper = ChatWallpaper.photo(id)
+        try files.createDirectory(at: photoDirectory, withIntermediateDirectories: true)
+        guard try files.attributesOfItem(atPath: photoDirectory.path)[.type] as? FileAttributeType == .typeDirectory,
+              let url = photoURL(wallpaper) else { throw IMFailure.invalidContent }
+        let marker = url.appendingPathExtension("pending")
+        try Data(id.uuidString.utf8).write(to: marker, options: .withoutOverwriting)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            try? files.removeItem(at: marker)
+            throw error
+        }
         return wallpaper
     }
 }

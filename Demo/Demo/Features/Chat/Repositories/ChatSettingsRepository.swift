@@ -20,6 +20,11 @@ final class ChatWallpaperImports: @unchecked Sendable {
         lock.withLock { pending[id] = nil }
     }
 
+    /// 目录在主线程连续完成落盘与登记。先枚举候选，再回主线程核对，避免误收正在等待开库的导入。
+    @MainActor func activeIDs() -> Set<UUID> {
+        lock.withLock { Set(pending.keys) }
+    }
+
     func failed(_ id: UUID, repository: ChatMessageRepository?) async {
         guard let repository else {
             release(id)
@@ -85,6 +90,10 @@ extension ChatMessageRepository {
                 throw IMFailure.invalidContent
             }
             filename = name
+            let folder = database.directory.appendingPathComponent("Wallpapers")
+            db.afterNextTransaction { _ in
+                Self.finishWallpaperImport(id, in: folder, removeImage: false)
+            }
         }
         let encoded = String(decoding: try JSONEncoder().encode(wallpaper), as: UTF8.self)
         try db.execute(sql: """
@@ -100,17 +109,76 @@ extension ChatMessageRepository {
             && (try? files.attributesOfItem(atPath: folder.appendingPathComponent(name).path)[.type] as? FileAttributeType) == .typeRegular
     }
 
+    /// 详情按设置快照展示图像。路径或快照任一处引用都要保留，无法解释的记录推迟本轮清理。
+    private static func wallpaperReferences(_ db: Database) throws -> Set<String>? {
+        var names = Set<String>()
+        let rows = try Row.fetchCursor(db, sql: "SELECT local_path,color_value FROM chat_background")
+        while let row = try rows.next() {
+            guard let json: String = row["color_value"],
+                  let value = try? JSONDecoder().decode(ChatWallpaper.self, from: Data(json.utf8)) else { return nil }
+            if case .photo(let id) = value { names.insert(id.uuidString + ".jpg") }
+            if let path: String = row["local_path"] {
+                guard let id = UUID(uuidString: String(path.dropLast(4))), path == id.uuidString + ".jpg" else { return nil }
+                names.insert(path)
+            }
+        }
+        return names
+    }
+
+    /// 标记必须来自本次导入。删除失败保留标记，下次启动可重试，绝不递归删除目录。
+    private static func finishWallpaperImport(_ id: UUID, in folder: URL, removeImage: Bool) {
+        let files = FileManager.default
+        let name = id.uuidString + ".jpg"
+        let image = folder.appendingPathComponent(name)
+        let marker = image.appendingPathExtension("pending")
+        guard isWallpaperFile(marker.lastPathComponent, in: folder),
+              (try? marker.resourceValues(forKeys: [.fileSizeKey]).fileSize) == id.uuidString.utf8.count,
+              (try? Data(contentsOf: marker)) == Data(id.uuidString.utf8) else { return }
+        if removeImage {
+            do {
+                let attributes = try files.attributesOfItem(atPath: image.path)
+                guard attributes[.type] as? FileAttributeType == .typeRegular else { return }
+                try files.removeItem(at: image)
+            } catch CocoaError.fileReadNoSuchFile {
+                // 可能只写出了标记，尚未生成原图。
+            } catch { return }
+        }
+        try? files.removeItem(at: marker)
+    }
+
+    /// 仅在模拟账号服务对页面可用之前核对未完成导入。回收失败不影响打开聊天。
+    func recoverWallpaperImports(_ imports: ChatWallpaperImports) async {
+        let folder = database.directory.appendingPathComponent("Wallpapers")
+        let files = FileManager.default
+        guard (try? files.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType) == .typeDirectory,
+              let names = try? files.contentsOfDirectory(atPath: folder.path) else { return }
+        let suffix = ".jpg.pending"
+        let candidates = names.compactMap { name -> UUID? in
+            guard name.hasSuffix(suffix), let id = UUID(uuidString: String(name.dropLast(suffix.count))),
+                  name == id.uuidString + suffix else { return nil }
+            return id
+        }
+        guard !candidates.isEmpty else { return }
+        let active = await imports.activeIDs()
+        try? await database.pool.writeWithoutTransaction { db in
+            guard let live = try Self.wallpaperReferences(db) else { return }
+            for id in candidates where !active.contains(id) {
+                guard !Task.isCancelled else { return }
+                Self.finishWallpaperImport(id, in: folder, removeImage: !live.contains(id.uuidString + ".jpg"))
+            }
+        }
+    }
+
     /// 失败事务已经回滚。只检查刚创建的 UUID 原图，引用不明或路径异常时保留文件。
     fileprivate func discardFailedWallpaper(_ id: UUID, imports: ChatWallpaperImports) async {
         let name = id.uuidString + ".jpg"
         let folder = database.directory.appendingPathComponent("Wallpapers")
         do {
             try await database.pool.writeWithoutTransaction { db in
-                let referenced = try Int.fetchOne(db, sql: "SELECT 1 FROM chat_background WHERE local_path=? LIMIT 1",
-                                                  arguments: [name]) != nil
+                let live = try Self.wallpaperReferences(db)
                 imports.release(id) {
-                    guard !referenced, Self.isWallpaperFile(name, in: folder) else { return }
-                    try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+                    guard let live else { return }
+                    Self.finishWallpaperImport(id, in: folder, removeImage: !live.contains(name))
                 }
             }
         } catch {
@@ -141,13 +209,14 @@ extension ChatMessageRepository {
     func writeReclaimingWallpaper(for conversation: String?, _ changes: @Sendable (Database) throws -> Void) async throws {
         try await database.pool.write { db in
             let previous = try conversation.flatMap { id in
-                try String.fetchOne(db, sql: "SELECT local_path FROM chat_background WHERE id=?", arguments: ["chat." + id])
+                try Row.fetchOne(db, sql: "SELECT local_path,color_value FROM chat_background WHERE id=?", arguments: ["chat." + id])
             }
             try changes(db)
-            guard let name = previous, let photo = UUID(uuidString: String(name.dropLast(4))),
-                  name == photo.uuidString + ".jpg",
-                  try Int.fetchOne(db, sql: "SELECT 1 FROM chat_background WHERE local_path=? LIMIT 1",
-                                   arguments: [name]) == nil else { return }
+            // 原记录的路径与快照必须指向同一张照片。剩余会话即使只保留其中一种引用也要保护。
+            guard let previous, let name: String = previous["local_path"], let json: String = previous["color_value"],
+                  case .photo(let photo) = try? JSONDecoder().decode(ChatWallpaper.self, from: Data(json.utf8)),
+                  name == photo.uuidString + ".jpg", let live = try Self.wallpaperReferences(db),
+                  !live.contains(name) else { return }
 
             // 在写队列上等事务提交后再删，回滚时保留原图。只处理账号壁纸目录下的普通文件。
             let folder = database.directory.appendingPathComponent("Wallpapers")

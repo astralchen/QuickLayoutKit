@@ -4,6 +4,116 @@ import Testing
 @testable import Demo
 
 struct ChatMediaRecoveryTests {
+    /// 展示读取设置快照，文件回收还要保护仅由快照引用、关联路径缺失的共享壁纸。
+    @MainActor @Test func wallpaperSnapshotSurvivesMissingPath() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root)
+        defer { await environment.close(after: []) }
+        let repo = try await environment.service.value.repository
+        let store = ChatWallpaperStore(photoDirectory: environment.wallpapers)
+        let photo = try store.storePhoto(Data([7]))
+        let image = try #require(store.photoURL(photo))
+        for id in ["a", "b"] { try await repo.update(id, preferences: .init(wallpaper: photo), manualUnread: nil) }
+        try await repo.database.pool.write { db in
+            try db.execute(sql: "UPDATE chat_background SET local_path=NULL WHERE conversation_id='b'")
+        }
+        try await repo.delete(in: "a", removeConversation: true)
+        #expect(try await repo.inboxRow("b")?.preferences.wallpaper == photo)
+        #expect(FileManager.default.fileExists(atPath: image.path))
+    }
+
+    /// 旧客户端不认识新载荷时不能判定封面无引用。恢复可识别版本后再区分原件和孤立副本。
+    @Test func unknownPayloadDefersSweep() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let storage = ChatMediaStorage(database: db)
+        let repo = ChatMessageRepository(database: db)
+        try files.createDirectory(at: storage.root, withIntermediateDirectories: true)
+        let token = try #require(URL(string: UUID().uuidString + ".jpg"))
+        let cover = try storage.resolve(token)
+        let extra = storage.root.appendingPathComponent(UUID().uuidString + ".jpg")
+        for file in [cover, extra] { try Data([1]).write(to: file) }
+        let link = LinkAttachment(url: try #require(URL(string: "https://example.com")), imageURL: token)
+        try await repo.enqueue([ChatMediaStorage.encode(.link(link))], to: "a")
+        try await db.pool.write { try $0.execute(sql: "UPDATE message_payload SET schema_version=99") }
+        try await storage.sweepBeforeOpening(db)
+        #expect(files.fileExists(atPath: cover.path))
+        #expect(files.fileExists(atPath: extra.path))
+        try await db.pool.write { try $0.execute(sql: "UPDATE message_payload SET schema_version=2") }
+        try await storage.sweepBeforeOpening(db)
+        #expect(files.fileExists(atPath: cover.path))
+        #expect(!files.fileExists(atPath: extra.path))
+    }
+
+    /// 模拟原图落盘后、设置事务开始前进程退出。重启只允许回收本账号已确认无引用的原图。
+    @MainActor @Test func interruptedWallpaperImportOnReopen() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let first = ChatEnvironment(account: "me", root: root)
+        let repo = try await first.service.value.repository
+        let store = ChatWallpaperStore(photoDirectory: first.wallpapers)
+        let shared = try store.storePhoto(Data([1]))
+        let image = try #require(store.photoURL(shared))
+        for id in ["a", "b"] {
+            try await repo.update(id, preferences: .init(wallpaper: shared), manualUnread: nil)
+        }
+        func marker(_ url: URL) -> URL { url.appendingPathExtension("pending") }
+        #expect(!files.fileExists(atPath: marker(image).path))
+        let orphan = try #require(store.photoURL(try store.storePhoto(Data([2]))))
+        let folder = first.wallpapers.appendingPathComponent(UUID().uuidString + ".jpg")
+        let foreign = first.wallpapers.appendingPathComponent(UUID().uuidString + ".jpg")
+        let link = first.wallpapers.appendingPathComponent(UUID().uuidString + ".jpg")
+        let missing = first.wallpapers.appendingPathComponent(UUID().uuidString + ".jpg")
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data([3]).write(to: foreign)
+        try files.createSymbolicLink(at: link, withDestinationURL: foreign)
+        // 模拟写入原图之前和提交设置之后的中断。即使标记存在也不能删除目录和符号链接。
+        for url in [folder, link, missing, image] {
+            try Data(url.deletingPathExtension().lastPathComponent.utf8).write(to: marker(url))
+        }
+        await first.close(after: [])
+        let reopened = ChatEnvironment(account: "me", root: root)
+        defer { await reopened.close(after: []) }
+        let current = try await reopened.service.value.repository
+        #expect(!files.fileExists(atPath: orphan.path))
+        for file in [orphan, missing, image] { #expect(!files.fileExists(atPath: marker(file).path)) }
+        #expect(try Data(contentsOf: image) == Data([1]))
+        #expect(files.fileExists(atPath: folder.path))
+        #expect(try Data(contentsOf: link) == Data([3]))
+        #expect(try await current.inboxRow("b")?.preferences.wallpaper == shared)
+    }
+
+    /// 无法读取设置快照时不回收。修好后仍需跳过本次启动中已经登记的窗口导入。
+    @MainActor @Test func pendingWallpaperWaitsForValidReferencesAndIdleImport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root)
+        defer { await environment.close(after: []) }
+        let repo = try await environment.service.value.repository
+        let store = ChatWallpaperStore(photoDirectory: environment.wallpapers)
+        let imports = environment.wallpaperImports
+        let photo = try store.storePhoto(Data([4]))
+        let active = try #require(store.photoURL(photo))
+        let stale = try #require(store.photoURL(try store.storePhoto(Data([5]))))
+        let id = try #require(imports.reserve(photo, created: true))
+        try await repo.update("a", preferences: .init(wallpaper: .system), manualUnread: nil)
+        try await repo.database.pool.write { try $0.execute(sql: "UPDATE chat_background SET color_value='{'") }
+        await repo.recoverWallpaperImports(imports)
+        #expect(try Data(contentsOf: stale) == Data([5]))
+        try await repo.update("a", preferences: .init(wallpaper: .mist), manualUnread: nil)
+        for _ in 0..<2 { await repo.recoverWallpaperImports(imports) }
+        #expect(!FileManager.default.fileExists(atPath: stale.path))
+        #expect(try Data(contentsOf: active) == Data([4]))
+        await imports.failed(id, repository: repo)
+        #expect(!FileManager.default.fileExists(atPath: active.path))
+        #expect(!FileManager.default.fileExists(atPath: active.appendingPathExtension("pending").path))
+    }
+
     /// 已入库的链接封面仅通过载荷引用。模拟单条记录损坏，重开时不能误删原件或阻断其他消息。
     @MainActor @Test func damagedStoredLinkIsIsolatedOnReopen() async throws {
         let files = FileManager.default

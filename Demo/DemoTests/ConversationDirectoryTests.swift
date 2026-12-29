@@ -546,13 +546,21 @@ struct ConversationDirectoryTests {
         let window = try makeVisibleTestWindow(rootViewController: nav)
         defer { window.isHidden = true }
         let page = ChatBackgroundController(entry: entry, directory: directory)
+        func transitionState(_ stage: String) -> String {
+            let scenes = UIApplication.shared.connectedScenes.map {
+                "\($0.session.persistentIdentifier.prefix(8))=\($0.activationState.rawValue)"
+            }
+            return "\(stage) 场景 \(scenes)，目标 \(window.windowScene?.session.persistentIdentifier.prefix(8) ?? "-")，挂载 \(page.viewIfLoaded?.window === window)，返回 \(root.viewIfLoaded?.window === window)，转场 \(nav.transitionCoordinator != nil)"
+        }
+        print(transitionState("壁纸入栈前"))
         nav.pushViewController(page, animated: false)
         let png = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
             .appending(path: "preview-image-03.jpg")
         // 控制器入栈后可能尚未挂到窗口，提示框出现和消失也各有独立转场。
-        try #require(await waitForCondition {
+        let mounted = await waitForCondition {
             page.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
-        })
+        }
+        try #require(mounted, "\(transitionState("壁纸入栈"))")
         page.importPhoto(from: NSItemProvider())
         try #require(await waitForCondition {
             guard let alert = page.presentedViewController as? UIAlertController else { return false }
@@ -574,9 +582,10 @@ struct ConversationDirectoryTests {
         let action = try #require(item.action)
         UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
         // 同时验证应用成功后确实返回上一页，避免只验证写入而漏掉导航失败。
-        try #require(await waitForCondition {
+        let returned = await waitForCondition {
             nav.topViewController === root && root.viewIfLoaded?.window === window && nav.transitionCoordinator == nil
-        })
+        }
+        try #require(returned, "\(transitionState("壁纸返回"))")
         let applied = try #require(directory.entries[.chen]?.preferences.wallpaper)
         let photo = try #require(directory.preferencesStore.photoURL(applied))
         #expect(UIImage(contentsOfFile: photo.path) != nil)
