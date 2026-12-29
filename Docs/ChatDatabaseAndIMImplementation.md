@@ -4,6 +4,16 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7 模块化分支首次正式审查
+
+2026-12-29 · [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · [验收报告](ChatModularizationAcceptance.md#pr-6-首次正式审查) · [剩余风险](ChatModularizationRisks.md#pr-6-待处理)
+
+1. 远端 `main` 与本地基线同为 `e60277f`。首次推送 `codex/chat-modularization` 至 `2ee82e8` 并创建正式 PR。核对 9 个提交、111 个变更文件，GitHub 路径集合与本地一致。此处为补记前快照。
+2. 复核示例序号、账号退出与关库、窗口取消、跨窗口阅读位置。E8-R1 的识别条件与模拟示例写入匹配。新发现旧视口可能覆盖主动跳转，停服前取得的序列也能在排队写入完成后继续交付。
+3. 仅运行两个针对新时序的临时诊断，分别复现了跳转回退和停服后快照交付。原 E12 六项通过记录保留，不能替代这两个场景。详见[验收清单](ChatModularizationChecklist.md#pr-6-审查与复验)。
+
+**建议暂缓合并**。优先修复 PR6-R1，并明确 PR6-R2 的停服契约。此次审查补记仅调整文档，保留自有数据库、模拟后台与 Demo 目标，未拆包、未合入 `main`。
+
 ## P7-E7 至 E12 累计审查与版本整理
 
 2026-12-29 · `codex/chat-modularization` · `e60277f` → `581c134`（代码） · [验收报告](ChatModularizationAcceptance.md) · [剩余风险](ChatModularizationRisks.md) · [验收清单](ChatModularizationChecklist.md#p7-e7-至-e12-累计验收)

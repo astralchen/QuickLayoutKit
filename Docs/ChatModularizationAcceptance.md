@@ -2,9 +2,26 @@
 
 2026-12-29 · `codex/chat-modularization` · 基线 `e60277f` · 代码版本 `581c134`
 
-**结论**　现有 Demo 目标内的 P7-A 至 E 累计变更可进入分支审查。E8 确认的启动序号问题已经修复。未发现其他阻塞本轮交付的问题。附件预览曾出现一次关闭超时，仍按[剩余风险](ChatModularizationRisks.md)追踪。暂缓独立消费试验、发布和合并。
+**E12 分支送审结论**　现有 Demo 目标内的 P7-A 至 E 累计变更可进入分支审查。E8 确认的启动序号问题已经修复。未发现其他阻塞本轮交付的问题。附件预览曾出现一次关闭超时，仍按[剩余风险](ChatModularizationRisks.md)追踪。暂缓独立消费试验、发布和合并。
 
 [实施记录](ChatDatabaseAndIMImplementation.md#p7-e7-至-e12-累计审查与版本整理) · [拆包方案](ChatModularizationPlan.md) · [验收清单](ChatModularizationChecklist.md#p7-e7-至-e12-累计验收) · [依赖清单](ChatPackageInventory.md)
+
+## PR #6 首次正式审查
+
+**当前结论为暂缓合并**。[送审版本](https://github.com/astralchen/QuickLayoutKit/pull/6) `2ee82e8` 的代码仍为 `581c134`。E12 的结果只涵盖当时选定的用例。下文两项时序问题均已复现，尚未修复，未对 `main` 做相同时序对照，不能据此判定首次引入版本。
+
+- **E8-R1**　逐项比对 `ChatSampleImport`、删除保留字段与模拟端续号。只有序号非空、双端标识一致且完整匹配会话及 `seq - 1` 的示例才抬高起点。前缀相似或无序号的普通来信不计入。沿用 E12 的相似前缀与重开续号证据。
+- **账号与取消**　登录请求代次、退出清理窗口及等待上次关闭的路径仍在。环境先停服务，等待窗口与设置等已接收的保存任务，再关闭索引和连接池。目录和时间线主动取消各自任务，迭代器在等待数据库前后检查任务取消。单窗口取消与服务整体停止的覆盖范围不同。
+- **阅读位置**　原 E5 双窗口删除与 E9 末条跳转覆盖历史锚点。此次另测视口已捕获而布局尚未提交的间隙。现有修复只清理历史锚点，视口仍有独立的恢复路径。
+
+### 新增时序诊断
+
+iPhone 17 模拟器，iOS 27.3，Debug。构建成功，0 个构建错误和警告。两个临时 Swift Testing 方法均失败，3 处断言失败，0 跳过。诊断源码与结果包仅在本机临时目录保存。此次没有重复全量回归、iPad 双窗口、真机或 Release 测试。
+
+| 诊断 | 复现步骤与实际结果 | 证据边界 |
+|---|---|---|
+| PR6-R1 · `jumpWhileResizing()` | 在模拟器 UIWindow 上展示 60 条消息，滚到索引 20。底部遮挡 70 pt 时调用 `prepareForViewportChange()`，无动画跳到末条并确认贴底，再把遮挡改为 134 pt。350 ms 后纵向偏移由 2395 跳至 5818 又退至 2395，目标底部为 5882 pt | [主动跳转](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L950)未作废[视口恢复](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L273)所用的位置。验证了单窗口组件时序，尚未测量实际键盘或多窗口触发频率 |
+| PR6-R2 · `snapshotAfterStop()` | 隔离账号停用自动回复，保留收件箱序列及已消费首帧的迭代器。先排队设置手动未读，等待 `stop()` 返回再放行写入。重新调用 [observeInbox](../Demo/Demo/Features/Chat/Services/ChatService.swift#L538) 如期被拒绝，但原迭代器和用旧序列新建的迭代器均收到手动未读 | [迭代器](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift#L12)只感知消费任务取消。验证范围为停服后、关库前，调用方未主动取消。时间线同构路径仅静态审查。未发现跨账号展示证据 |
 
 ## E7 范围和版本
 

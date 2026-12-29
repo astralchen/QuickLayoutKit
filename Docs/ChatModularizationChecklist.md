@@ -249,6 +249,12 @@ iPhone 17，iOS 27.3，Demo Debug，arm64，固定锁文件，串行运行。各
 - [x] **E11**　[按功能整理本地提交](ChatModularizationAcceptance.md#e11-本地提交)，104 个实现及测试路径与提交前快照一致，未推送或合并。
 - [x] **E12**　[6 个定向用例](ChatModularizationAcceptance.md#e12-本轮模拟器证据) 通过。前序结果单列，不累计复用项。已记录未覆盖范围及风险触发条件。
 
+## PR #6 审查与复验
+
+- [x] 推送模块化分支并创建 [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6)，核对文件范围，复核 E8-R1、账号生命周期、观察取消及阅读位置，记录[两项诊断失败](ChatModularizationAcceptance.md#新增时序诊断)。
+- [ ] PR6-R1 修复后复验跳转、被动保位与新手势，并复核双窗口原场景。
+- [ ] PR6-R2 明确停服边界并验证旧序列、独立取消与排队保存。按[风险清单](ChatModularizationRisks.md#pr-6-待处理)复审后再做合并决策。
+
 ## P7-F 独立消费试验
 
 **待单独确认试验范围。** 若仍要求不建包，保留本节未执行状态，不能用 Demo 内类型检查替代。
