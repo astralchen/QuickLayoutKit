@@ -2,7 +2,26 @@
 
 2026-12-29 · `codex/chat-stability` · 远端对照版本 `origin/main` / `441459c`
 
-[实施记录](ChatDatabaseAndIMImplementation.md#p6-f-版本整理与合并前准备) · [剩余风险](ChatReliabilityRisks.md#p6-f-检索优先级复核) · [上一轮可靠性验收](ChatReliabilityAcceptance.md)
+[实施记录](ChatDatabaseAndIMImplementation.md#p6-g-稳定性分支推送与首次正式审查) · [剩余风险](ChatReliabilityRisks.md#p6-g-首次审查发现) · [上一轮可靠性验收](ChatReliabilityAcceptance.md)
+
+## P6-G 首次正式审查
+
+**[PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) 建议修复后复审。** 对照 `441459c...9a28ab3` 核验全部 24 个文件。G 阶段仅补记文档，业务代码与 F 阶段一致。下文 F 及此前各阶段为当时的记录。
+
+### 定向复现
+
+使用 Demo Debug、iPad Pro 11 英寸（M5）模拟器、iPadOS 26.5、独立临时目录和多场景测试配置。仅运行两个临时用例，`gProbe.xcresult` 记录 **0 通过、2 失败、0 跳过、0 运行时警告**。Swift Testing 日志中共 3 处断言失败。临时用例和结果包未纳入分支，后续修复需保留对应回归用例。
+
+| 编号 | 触发步骤 | 实测与判定 |
+|---|---|---|
+| G-R1 · `firstInsertThenRecreate()` | 通过分栏打开尚未入库的 Maya。写入首条消息，等旧详情显示且目录版本为 0。暂停目录观察模拟通知滞后，删除整个会话并向同一联系人写入新消息。 | 旧详情仍未清理，消息模型末条变为“重建消息”，两项断言失败。受控复现的是目录与时间线的交付顺序，未测自然双窗口发生频率或跨账号写入。 |
+| G-R2 · `missingCheckpointRow()` | 先写入 first、second。在预建进度 2/2 时取消，关闭索引，确认检查点 2/2 仍在。仅从派生库删除 `fts_message.rowid=2`，保留映射。重开检索 second。 | 首查返回空数组，期望 `[2]`。版本已升为 2，主动重建后查询返回 `[2]`。需要额外注入缺行，正常取消本身未证明会丢失索引或主库消息。 |
+
+### 其余审查范围
+
+- **媒体与壁纸**　复核消息、草稿、共享原图、设置快照、活动导入及提交后回收，沿用 `cCheck` 17/17 和 `cPair` 2/2。默认模拟路径未发现新的误删证据。自动审查提出的注入后台启动遗漏与旧设置页风险，分别见[风险清单](ChatReliabilityRisks.md#p6-g-首次审查发现)。
+- **E-W1**　复核 `eFinal` 10/10 中的 1 条 GRDB 读连接池等待警告，以及 `ePool` 2/2、`fPool` 3/3 的无警告记录。两次专项未复现，仍需区分索引串行排队与线程优先级等待。此次用例没有覆盖原来的并发负载，不作为消警证据。
+- **交互与范围**　未修改产品交互、工程配置、依赖或默认单场景设置。未重复全量 UI、真机和 Release 压测。两项失败在修复前保持开放，不能据已有通过记录推断所有交互均正常。
 
 ## P6-F 候选版本复核
 

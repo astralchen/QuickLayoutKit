@@ -4,6 +4,19 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P6-G 稳定性分支推送与首次正式审查
+
+2026-12-29 · [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) · [审查与验收记录](ChatStabilityAcceptance.md#p6-g-首次正式审查) · [剩余风险](ChatReliabilityRisks.md#p6-g-首次审查发现)
+
+| 阶段 | 工作与验证 |
+|---|---|
+| P6-G1 远端核对 | 重新获取远端主线并查询分支。`main` 仍为 `441459c`，推送前工作区干净，稳定性分支独有 6 个提交，主线没有待合入提交。 |
+| P6-G2 发布分支 | 将 `codex/chat-stability` 推送至同名远端分支并建立跟踪。远端初始分支头为 `9a28ab3`。 |
+| P6-G3 创建 PR | 创建正式审查 PR #5，目标 `main`。说明附实施文档、稳定性验收报告、剩余风险清单及数据库指南。 |
+| P6-G4 正式审查 | 对照 GitHub 补丁及本地三点差异，初始 24 个文件的增删内容一致。审查 15 个业务源码、5 个测试、4 份文档，重点追踪首次入库后的详情订阅、媒体引用与文件释放、续建检查点及 E-W1。 |
+| P6-G5 定向验证 | iPadOS 26.5 模拟器上，2 个临时审查用例均失败，复现 G-R1 旧详情接收重建消息和 G-R2 续建索引漏搜。保留先前回归记录，不能据此判定当前候选已通过。 |
+| P6-G6 审查结论 | 建议修复后复审。另核对自动审查的两条讨论，确认注入后台时跳过壁纸恢复，旧设置页写回仍需验证。E-W1 继续跟踪。本次增量仅提交三份审查文档，保留模拟后台和包边界，未合入主线。 |
+
 ## P6-F 版本整理与合并前准备
 
 2026-12-29 · `codex/chat-stability` · [候选版本复核](ChatStabilityAcceptance.md#p6-f-候选版本复核) · [检索优先级风险](ChatReliabilityRisks.md#p6-f-检索优先级复核)
