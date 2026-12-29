@@ -50,11 +50,16 @@ struct ChatMediaRecoveryTests {
     }
 
     /// 模拟原图落盘后、设置事务开始前进程退出。重启只允许回收本账号已确认无引用的原图。
-    @MainActor @Test func interruptedWallpaperImportOnReopen() async throws {
+    @MainActor @Test(arguments: [false, true])
+    func interruptedWallpaperImportOnReopen(injected: Bool) async throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? files.removeItem(at: root) }
-        let first = ChatEnvironment(account: "me", root: root)
+        func openAccount() throws -> ChatEnvironment {
+            let provider = injected ? try MockIMProvider(autoReply: false) : nil
+            return ChatEnvironment(account: "me", root: root, transport: provider)
+        }
+        let first = try openAccount()
         let repo = try await first.service.value.repository
         let store = ChatWallpaperStore(photoDirectory: first.wallpapers)
         let shared = try store.storePhoto(Data([1]))
@@ -77,7 +82,7 @@ struct ChatMediaRecoveryTests {
             try Data(url.deletingPathExtension().lastPathComponent.utf8).write(to: marker(url))
         }
         await first.close(after: [])
-        let reopened = ChatEnvironment(account: "me", root: root)
+        let reopened = try openAccount()
         defer { await reopened.close(after: []) }
         let current = try await reopened.service.value.repository
         #expect(!files.fileExists(atPath: orphan.path))

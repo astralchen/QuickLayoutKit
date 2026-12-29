@@ -127,9 +127,8 @@ final class ChatEnvironment {
                 }
             }
             try await service.start(reclaimMedia: transport == nil)
-            if transport == nil {
-                await service.repository.recoverWallpaperImports(imports)
-            }
+            // 壁纸由本地设置管理，注入服务也要核对当前账号的中断导入。消息媒体仍按传输层能力回收。
+            await service.repository.recoverWallpaperImports(imports)
             return service
         }
     }

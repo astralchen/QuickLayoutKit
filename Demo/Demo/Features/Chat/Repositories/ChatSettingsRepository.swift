@@ -146,7 +146,7 @@ extension ChatMessageRepository {
         try? files.removeItem(at: marker)
     }
 
-    /// 仅在模拟账号服务对页面可用之前核对未完成导入。回收失败不影响打开聊天。
+    /// 在当前账号的服务对页面可用之前核对未完成导入。回收失败不影响打开聊天。
     func recoverWallpaperImports(_ imports: ChatWallpaperImports) async {
         let folder = database.directory.appendingPathComponent("Wallpapers")
         let files = FileManager.default
