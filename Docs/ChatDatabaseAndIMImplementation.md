@@ -4,6 +4,100 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-E7 至 E12 累计审查与版本整理
+
+2026-12-29 · `codex/chat-modularization` · `e60277f` → `581c134`（代码） · [验收报告](ChatModularizationAcceptance.md) · [剩余风险](ChatModularizationRisks.md) · [验收清单](ChatModularizationChecklist.md#p7-e7-至-e12-累计验收)
+
+| 阶段 | 核对结果 |
+|---|---|
+| E7 累计范围 | 远端 main 与起始 HEAD 一致。逐项核对 110 个初始路径及两处迁移，新增报告和风险清单。未改工程、锁、资源或数据库结构 |
+| E8 数据及生命周期 | 审查账号切换、停服排队、观察取消及媒体回收。原查询可能将普通来信当作示例，空序号会产生 NULL。收紧示例匹配并验证正常导入和非示例消息 |
+| E9 聊天交互 | 删除后主动定位、图片关闭、文档预览返回前台与直接续写通过。首次关闭超时本轮未复现，保留 E-R2。双窗口沿用 E5 修复后证据 |
+| E10 依赖 | 核对 174 份聊天编译输入和宿主边界。36 份运行时源码以 Swift 6、iOS 15 模拟器目标复编通过 |
+| E11 版本整理 | 8 个中文代码提交，分别整理契约、存储、资源、服务、装配、宿主、阅读位置和示例序号。核对实际提交与运行验证时的文件内容，文档单独提交 |
+| E12 定向验收 | iPhone 17，iOS 27.3，Debug，5 个 Swift Testing 方法和 1 个 UI 用例通过，0 失败、0 跳过、0 构建和结果包运行时警告 |
+
+继续使用自有数据库和本地模拟后台。本轮仅整理本地版本，P7-F、P7-G 未启动，未推送或合并。
+
+## P7-E 宿主与界面层解耦
+
+2026-12-29 · `codex/chat-modularization` · [宿主与界面边界](ChatModularizationPlan.md#p7-e-宿主与界面边界) · [验收及测试清单](ChatModularizationChecklist.md#p7-e-宿主与界面) · [逐文件依赖](ChatPackageInventory.md)
+
+| 阶段 | 实施及验证 |
+|---|---|
+| E1 观察与命令 | 目录与详情通过 ChatService 读取。ChatSnapshots 按迭代器独立订阅，沿用数据库去重和最新一帧缓冲。保留锚点交接、错误重试和删除代次。删除与设置按账号内会话顺序排队，关停前接收的操作随队列收尾 |
+| E2 展示 | ChatPresentation 在展示时解析当前语言、区域和方向。ChatResources 统一包内附件和壁纸查找。缺失素材走原回退，用户壁纸继续使用账号目录 |
+| E3 宿主 | ChatSection 注入窗口判断和媒体活动工厂。导航、场景断开、语音房互斥及系统授权仍归宿主，保留共享音频队列。验证录音、语音识别、保存、读取原件被拒及取消路径 |
+| E4 iPhone | iOS 27.3 覆盖 25 个方法，含参数组合共 29 项。深分页首轮跳过后定向通过，预览关闭首次超时，同构建复测通过。保留原始失败及复测记录 |
+| E5 iPad | 双窗口首轮 4/5，删除后跳到末条会被旧阅读位置覆盖。单窗口复现后，跳转时使旧锚点失效。iPhone 定向回归 4/4，iPad 原导航用例复测 1/1 |
+| E6 边界 | Debug 编译清单核对 413 份 Demo 输入，聊天占 174 份。运行时 36 份源码按 iOS 15 模拟器目标独立复编，聊天入口保留 iOS 26 判断。未新增公开接口 |
+
+**验收结果**　iPhone 17 和 iPad Pro 13 英寸（M5）均使用 27.3 模拟器。分轮共 34 个不同方法有通过记录，含参数展开共 38 项。保留首次失败、跳过及补测记录，修复后仅复测相关路径。附件预览首轮关闭超时原因未确认。
+
+**交付范围**　继续使用自有 SQLite/GRDB 和本地模拟后台。工程、依赖、数据库结构、资源及正式场景配置未变。UI 仍由 Demo 交付。累计审查见上方 E7 至 E12，暂缓独立消费试验、正式拆包和合并。
+
+## P7-D 聊天服务、账号生命周期及模拟后台装配解耦
+
+2026-12-29 · `codex/chat-modularization` · [账号与服务边界](ChatModularizationPlan.md#p7-d-账号与服务边界) · [阶段验收及测试清单](ChatModularizationChecklist.md#p7-d-服务与模拟端) · [依赖清单](ChatPackageInventory.md)
+
+| 阶段 | 实施及验证 |
+|---|---|
+| P7-D1 | 将日常入口、示例联系人、语音和模拟端工厂移到 ChatDemoAssembly。自有主库完成初始化后才创建本机日志。新增零联系人首发及重开核对，保留 Demo 示例顺序、账号目录和后台隔离 |
+| P7-D2 | 事件读取与分发共用一次订阅。验证断流排空、重订阅、慢下载时过期、断线与发送交错以及删除后的迟到确认 |
+| P7-D3 | 分开表达自动恢复与用户重试的条件。保持先入队后确认、补拉优先、查询失败不重放及旧登录不能提交迟到结果 |
+| P7-D4 | 设置命令移出会话目录。按会话 ID 排队，携带删除代次，排队前登记新壁纸引用。保留原有列表即时反馈及失败回滚，覆盖跨窗口的置顶、修改、删除和断开 |
+| P7-D5 | 账号会话通过宿主工厂创建环境。开库与登录分开等待，准备失败释放已开的池，并发关闭共用一次停服和收尾。验证失败后重登、观察取消、延迟连接及 A → B → A |
+| P7-D6 | 服务与账号环境 36 份、模拟端 14 份分别独立编译通过。工作树与 Demo 编译清单的 172 份聊天文件逐项一致。iPhone 17 模拟器通过 29/29 个测试方法，含参数组合共 34 项 |
+
+**双场景验收**　iPad Pro 13 英寸 M5 模拟器首轮 4/5。删除后从历史跳回末条时，UIKit 在多次自适应布局中校正内容偏移，原逻辑过早解除贴底。仅对跨视口无动画跳转延续底部跟随，区分布局期校正与外部定位。原双窗口导航用例复测 1/1，保留超时和断言。切回常规单场景后，iPhone 首屏逐帧、长历史发送、删除锚点和容器缩放补测 4/4。详见[诊断过程与复测](ChatModularizationChecklist.md#d6-双场景与滚动定位)。
+
+**交付边界**　继续使用自有 v5 和默认模拟后台，保留现有入口、工程目标与依赖锁。未增加公共 API、创建独立包、联调真实第三方或合并主线。后续建议在 [P7-E](ChatModularizationChecklist.md#p7-e-宿主与界面) 核对会话目录与时间线观察的取消、读取失败和锚点保留。
+
+## P7-C 自有数据库及存储层解耦
+
+2026-12-29 · `codex/chat-modularization` · [存储边界](ChatModularizationPlan.md#p7-c-存储边界) · [阶段清单](ChatModularizationChecklist.md#p7-c-自有存储) · [逐文件依赖](ChatPackageInventory.md)
+
+| 阶段 | 实施及验证 |
+|---|---|
+| P7-C1 | 保留自有 v5、账号目录规则及现有迁移策略。核对正常重开与错账号隔离，异常版本和损坏文件均保留现场 |
+| P7-C2 | 上传进度及保存事务归发件箱，服务按 SendAttempt 提交。资源映射冲突整笔回滚，重领后迟到写入被拒 |
+| P7-C3 | 编辑页草稿队列、示例联系人和素材准备上移。仓库持有冲突查询、联系人初始化及示例写入。修正示例准备期间新消息可能被标为已读的问题，新增交错回归 |
+| P7-C4 | 分离媒体下载编排、文件校验替换、壁纸存储与展示。覆盖取消重试、在途导入、清空保留和删除后的最后引用回收 |
+| P7-C5 | 复核历史分页、锚点交错、搜索检查点与重开恢复。查询顺序、分页容量与索引调度不变 |
+| P7-C6 | 29 份源码在无 Demo、无服务和无 UI 输入下独立生成临时 Swift 模块。iPhone 17 模拟器定向回归 22 个方法、34 个实例全通过。0 失败、0 跳过、结果包警告 0 条。[复核命令及覆盖范围](ChatModularizationChecklist.md#c6-独立编译和模拟器验收) |
+
+**下一步**　建议继续 [P7-D 服务与模拟端](ChatModularizationChecklist.md#p7-d-服务与模拟端)。本阶段只改现有 Demo 与测试及对应文档，继续使用自有数据库和模拟后台，未联调真实第三方、未创建独立包、未合并主线。
+
+## P7-B IM 契约及语义模型解耦
+
+2026-12-29 · `codex/chat-modularization` · [拆包实施方案](ChatModularizationPlan.md) · [阶段清单和模拟器证据](ChatModularizationChecklist.md#p7-b-契约与语义值) · [依赖清单](ChatPackageInventory.md)
+
+| 阶段 | 实施及结论 |
+|---|---|
+| P7-B1 | 先固定请求、富文本、草稿和附件 v1 的 JSON 及错误行为，扩展伪造本机媒体能力的负例。改造前 4/4 通过 |
+| P7-B2 | DraftSegment 从 ComposerModel 迁到 ChatDraftSnapshot，编辑器命令留在原位置。草稿值独立检查及控制器混合恢复通过 |
+| P7-B3 | IMAttachmentCodec 统一收发、仓库及模拟端的编解码和资源标识检查。ChatAccountDirectory 复用原哈希算法，保持根目录、文件归属及数据库 v5 不变 |
+| P7-B4 | IMProvider 改为根据内部协议恢复本机媒体能力。可选接口按真实实现推导，默认与显式注入的内置模拟端保留权限，伪造能力位无效 |
+| P7-B5 | 契约、语义、本机模拟、两种模拟适配器及建库五组通过独立类型检查。恢复、重试、增量游标及账号隔离按需回归 |
+| P7-B6 | iPhone 17 模拟器 iOS 27.3，最终 17 个方法、18 个实例通过，0 失败、0 跳过，结果包运行时警告 0 条。控制台提示与未覆盖范围见[验收证据](ChatModularizationChecklist.md#b6-模拟器证据) |
+
+**下一步**　建议在现有目标内继续 [P7-C 自有存储](ChatModularizationChecklist.md#p7-c-自有存储)，先核对账号目录、主库与恢复边界。继续模拟后台，不安排真实第三方联调。未新增公开接口、拆包或合并主线。
+
+## P7-A 拆包准备
+
+2026-12-29 · `codex/chat-modularization` · [拆包实施方案](ChatModularizationPlan.md) · [阶段验收清单](ChatModularizationChecklist.md)
+
+| 阶段 | 本次结果 |
+|---|---|
+| P7-A1 版本 | 核对远端 main，从 `e60277f` 创建本地分支，未改动主线 |
+| P7-A2 依赖 | [清单](ChatPackageInventory.md)逐项核对 163 份源码的路径及导入，复查依赖锁、资源与测试宿主 |
+| P7-A3 复用 | [评估](ChatPackageReview.md#p7-a3-复用价值)确认当前整套聊天仍只有 Demo 一个产品调用方。优先复用传输语义和自有存储客户端 |
+| P7-A4 边界 | [六组类型检查](ChatPackageReview.md#p7-a4-隔离检查与依赖方向)中两组通过，四组受限输入暴露跨层依赖。记录解除顺序及权限要求 |
+| P7-A5 接口 | [候选接口](ChatModularizationPlan.md#p7-a5-最小公共-api)聚焦打开、观察、发送、关闭与本机模拟装配。保留自建及第三方适配能力 |
+| P7-A6 验收 | [独立示例设计](ChatModularizationPlan.md#p7-a6-独立示例工程设计)覆盖空库首发、模拟回复、恢复与账号切换。区分设计验收、后续实现与外部消费试验 |
+
+**决策**　下一步建议在 Demo 内先做 [P7-B 契约与语义值](ChatModularizationChecklist.md#p7-b-契约与语义值)。继续自有数据库和模拟后台，真实第三方 IM 联调不作为拆包条件。本阶段仅更新文档，未新建 Swift Package、示例工程或公开 API，未运行模拟器交互测试，未合并到 main。
+
 ## P6-I 最终合并决策
 
 2026-12-29 · [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) · [最终合并决策记录](ChatStabilityAcceptance.md#p6-i-最终合并决策) · [剩余风险](ChatReliabilityRisks.md#p6-h-修复后的边界)
@@ -295,7 +389,7 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 | D1 保存与恢复 | [草稿协调器](../Demo/Demo/Features/Chat/Support/ChatDraftCoordinator.swift)保留 300 毫秒防抖、附件就绪时立即提交、离页刷新及恢复期间暂停保存。发现 D-R1，编辑后再次提交相同内容时，旧操作的失败可能让页面误报新提交失败。 |
 | D2 多窗口 | [数据库草稿存储](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift)由各编辑页独立排队，按读取时的修订号保存，发送在同一事务内核对并消费草稿。复核并发修改、冲突提示、按版本确认替换、断开窗口后等待写入及退出顺序。 |
 | D3 导入与发送 | 检查文档、链接、语音、照片、视频和 Live Photo 的就绪状态、文件租约与提交顺序。检查[照片导入](../Demo/Demo/Features/Chat/Controllers/PhotoPickerController+Import.swift)取消和迟到回调。媒体组按就绪项登记文件，保留整组就绪才能发送的规则。 |
-| D4 引用与回收 | [草稿恢复](../Demo/Demo/Features/Chat/Support/ChatDraftFiles.swift)会复用同一资源的页面副本。发现 D-R2，取消一个附件可能删除其他条目使用的副本。发现 D-R3，启动回收只查草稿关联行时可能漏掉快照中的原件。 |
+| D4 引用与回收 | [草稿恢复](../Demo/Demo/Features/Chat/Storage/ChatDraftFiles.swift)会复用同一资源的页面副本。发现 D-R2，取消一个附件可能删除其他条目使用的副本。发现 D-R3，启动回收只查草稿关联行时可能漏掉快照中的原件。 |
 | D5 中断与重试 | 核对暂存、同卷移动、消息与草稿事务、失败后回滚、缺失原件和配对视频的部分恢复。复用混合附件写入失败、重启恢复和发送重试测试，未增加后台轮询或运行中全目录清理。 |
 
 ### D6 复现、修复与验收
@@ -3685,7 +3779,7 @@ Scripts/test-chat-scenes.sh "$IPAD_ID"
 
 #### P1-G4 · 2026-12-15 附件上传中断和迟到回调
 
-从 G3 `a01eacd` 接入可选 IMMediaTransport。未实现该接口时保持本地模拟行为。上传适配器按账号和不可变资源名幂等处理文件，业务请求只携带资源名与远端标识的对应关系，不能把沙盒绝对路径作为远端标识。各资源完成后 [ChatUploadProgress](../Demo/Demo/Features/Chat/Services/ChatUploadProgress.swift) 在发送任务中持久化进度，同时核对消息身份及尝试标识。删除任务或切换账号后拒绝旧结果。
+从 G3 `a01eacd` 接入可选 IMMediaTransport。未实现该接口时保持本地模拟行为。上传适配器按账号和不可变资源名幂等处理文件，业务请求只携带资源名与远端标识的对应关系，不能把沙盒绝对路径作为远端标识。各资源完成后 [ChatUploadProgress](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift) 在发送任务中持久化进度，同时核对消息身份及尝试标识。删除任务或切换账号后拒绝旧结果。
 
 原件、缩略图、配对视频逐项处理。上传尚未完成和消息可能已提交分别恢复。前者可以继续未完成资源，后者按 G3 核对，受限服务不自动重发未知消息。重试使用原客户端身份，适配器还需负责将资源映射转换成远端允许的消息格式。
 

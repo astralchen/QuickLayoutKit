@@ -1,5 +1,62 @@
 # QuickLayoutKit 聊天模块独立 Swift Package 评估
 
+## P7 复审结论
+
+2026-12-29 · `e60277f` · [逐文件清单](ChatPackageInventory.md) · [拆包实施方案](ChatModularizationPlan.md) · [阶段验收清单](ChatModularizationChecklist.md)
+
+**P7-E12 复核**　[累计验收](ChatModularizationAcceptance.md)确认运行时 36 份源码可排除界面和具体模拟后台独立编译，Demo 内的真实界面仍由宿主负责。当前交付范围未变。保留[独立消费、跨系统和交互风险](ChatModularizationRisks.md)，待有明确复用目标再评估。
+
+**P7-E 复核**　目录和时间线经账号服务取值，界面和视图模型不再直接使用 GRDB 或访问消息仓库。36 份运行时输入按 Demo 的 Swift 6 隔离选项复编通过。新增的资源与窗口适配仍在 Demo 内，宿主保留导航、语言事务、场景、语音房和系统权限。UI 仍有宿主基类、控件与共享音频队列依赖，目前只有一个完整消费方，建议继续留在 Demo。见[宿主边界](ChatModularizationPlan.md#p7-e-宿主与界面边界)与[E 阶段验收](ChatModularizationChecklist.md#p7-e-宿主与界面)。没有验证独立产品或跨目标访问控制。
+
+**P7-D 复核**　以 P7-C 的 29 份存储输入为起点，加入当时的服务文件后，编译器在 `ChatService.commitQueuedSettings` 报告缺少 `QueuedChatSettings`。该类型原在会话目录中定义。迁移后，包含账号环境和登录生命周期的 36 份源码可以排除视图模型、具体模拟端、宿主装配和示例数据独立编译。另以 14 份输入验证模拟端，无客户端主库和服务。详见 [D 阶段验收](ChatModularizationChecklist.md#p7-d-服务与模拟端)。仍待复核 UI 直接观察仓库的边界，未检验跨目标访问控制。
+
+**P7-C 复核**　存储候选集已独立通过编译器检查。[C6 验收](ChatModularizationChecklist.md#c6-独立编译和模拟器验收)记录实际输入和边界。上传进度与事务归 ChatOutbox，页面草稿桥接和示例内容准备归 Environment。以下 A、B 及 G 阶段保留当时结果，历史行号仅适用于原基线。
+
+**P7-B 复核**　[定向验收](ChatModularizationChecklist.md#p7-b-契约与语义值)已解除契约对具体模拟端、草稿片段对编辑器和模拟收发对客户端媒体存储的依赖。下方 A3、A4 保留 `e60277f` 的检查结果和行号。当前 IMProvider.swift 内部顶层声明 18 个，按相同方法，其他聊天源码命中 28 份，DemoTests 命中 21 份。
+
+**P7-A 基线结论**　 发送身份、同步、错误恢复和账号隔离已有明确复用价值。当时仍有核心引用模拟端、存储引用服务和页面等反向依赖。独立示例应先证明只用公共接口就能收发和重开账号。真实第三方 IM 联调不在本轮范围，也不作为拆包前提。
+
+### P7-A3 复用价值
+
+重新核对下方 G1 的 App、视频及聊天入口。Tab、路由和多个 Scene 仍共用一个 Demo 产品。语音房媒体互斥与视频共用音频队列，不能各建一条。仓库内尚未找到另一个产品调用整套聊天能力。示例可检验独立集成成本，不能单凭示例推断产品需求。
+
+| 候选范围 | 直接收益 | 持续成本与选择 |
+|---|---|---|
+| 保持现有目标，先分清依赖方向 | 现有账号和聊天界面继续工作，先隔离容易反复出错的协议与持久化语义 | 改动可逐项回退，当前采用。通过受限输入类型检查发现反向依赖 |
+| 只抽值与 IM 契约 | 让模拟端、业务服务及将来的自建适配器共用身份、事件和错误规则 | 需要管理编码兼容、能力可信度和公开构造。优先验证，单独交付仍不能完成离线发送 |
+| 提供带自有存储的客户端和可选模拟端 | 外部 App 能复用落库、断线补拉、回执与失败恢复，收益最高 | 需要独立处理账号关闭、迁移、媒体占用和事件订阅。作为首个可运行示例目标 |
+| 整套 UI 与数据一并发布 | 同交互产品可以减少界面开发 | 牵涉平台、导航、媒体会话、资源和本地化。先保留 Demo UI，只有明确需要整套界面才评估可选 UI 产品 |
+
+按 `IMProvider.swift` 顶层协议、枚举和结构体的 17 个名称，去掉 `//` 行注释后按单词匹配。除定义文件外命中 27 个聊天文件和 20 个 DemoTests 文件，P3-G 当时记录 23 和 18。命中数只用于估计复核范围。当前源文件在同一模块中共享内部声明，直接将这些声明全部改成 `public` 会固定额外的维护成本。
+
+### P7-A4 隔离检查与依赖方向
+
+沿用下方 [G2 命令](#实测文件边界)，模块名 `ChatBoundaryAudit`，Swift 6.4.4 的 Swift 6 模式，arm64 iOS 15 模拟器 SDK 目标，沿用已构建的 GRDB 和 GRDBSQLite 搜索路径。对原文件做六组类型检查，未加替身。下表中“五值”均为 Models 下的 MessageText、Message、Attachment、AudioAttachment、MediaAttachment。
+
+| 输入组 | 退出码 | 直接证据与处理 |
+|---|---:|---|
+| 五值 | 0 | 可以共同类型检查。仅暴露跨边界的语义值，附件文件定位仍留在内部 |
+| Database/*.swift 两文件 | 0 | 在已有 GRDB 模块下可独立检查建库层。事务、迁移和多窗口运行仍需另验 |
+| MessageText + IMProvider | 1 | [IMProvider 第 94 行](../Demo/Demo/Features/Chat/Transport/IMProvider.swift#L94) 判断具体 MockIMProvider。将本机媒体授权移交可信装配入口 |
+| 五值 + ChatDraftSnapshot + ComposerModel | 1 | [ComposerModel 第 73 行](../Demo/Demo/Features/Chat/Models/ComposerModel.swift#L73) 的编辑器插入需要控制器中的 DocumentDraft。单独提取 DraftSegment，编辑器留在 UI |
+| 五值 + IMProvider + MockIMProvider | 1 | [MockIMProvider 第 231 行](../Demo/Demo/Features/Chat/Transport/MockIMProvider.swift#L231) 依赖 ChatMediaStorage。只下沉无文件访问的编码与校验 |
+| 五值 + IMProvider + Services/*.swift | 1 | [ChatMediaDownload](../Demo/Demo/Features/Chat/Services/ChatMediaDownload.swift#L4) 缺 ChatMediaStorage，[ChatService](../Demo/Demo/Features/Chat/Services/ChatService.swift#L5) 缺 ChatMessageRepository。保留服务对存储的正向依赖，反向引用见下表 |
+
+后四组有意限制输入，记录首批缺失符号。它们确认了文件不能照目录直接迁走，未对完整 Demo 构建作出判定。服务层后续应带声明的存储依赖验证，无需追求四组原命令全部通过。
+
+| 现存的跨层引用 | 若直接分目标会发生什么 | 先行处置 |
+|---|---|---|
+| [ChatOutbox](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift#L192) 扩展 ChatUploadProgress，ChatMessageRepository 依赖服务文件内的 validRemoteID | 仓库和服务互相需要 | 数据进度值与持久化扩展同层，纯标识校验下沉。拆开 ChatMediaDownload 的两个扩展 |
+| [ChatDraftRepository](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift#L120) 中 DatabaseDraftStore 持有环境，ChatDraftFiles 需要主线程草稿协议 | 数据层牵入账号装配和编辑器 | 环境桥接上移，存储只收草稿值、修订号与文件引用 |
+| [ConversationDirectory](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L76) 定义 QueuedChatSettings，服务接收该值并带入 ChatContact | 服务要求编译视图模型和示例联系人 | 存储命令改用会话 ID、变更集和删除代次，宿主保留排队顺序与联系人映射 |
+| ChatTimelineBinding、ConversationDirectory 直接观察 GRDB 和仓库 | UI 需要读连接及内部行类型 | 将观察放在存储侧，服务输出可取消、可报错的快照，保留锚点和删除代次 |
+| ChatEnvironment 负责建库、预填联系人、创建模拟端，ChatSampleImport 读取示例数据 | 通用客户端启动也依赖 Demo 的联系人和资源 | 先分离空库启动与一次性示例导入。保留现有 Demo 默认数据与启动顺序 |
+| ChatPreferences 用颜色、主包和本地化，MockVoiceReply 使用音频控制器与语音配置 | 数据和模拟端反向要求 UI | 拆出持久化值，渲染和可选语音回复由宿主提供，详见下方 G4 |
+
+## P3-G 历史评估
+
+下文保留当时的输入、验证及判断。当前执行范围和决策以本页 P7 复审及新方案为准。
+
 2026-12-21，基线 `codex/chat-database-im` 的 `4d4af0d`。本轮审查拆分的收益、边界与成本，保持 Demo 目标、v5 数据库、默认模拟后台和三个依赖锁不变。[逐阶段验收记录](ChatDatabaseAndIMImplementation.md#p3-g--依赖关系与复用价值审查)与[逐文件清单](ChatPackageInventory.md)配套使用。
 
 **结论**　当前保留 Demo 内的聊天模块，暂不拆分独立 Swift Package。仓库内没有第二个使用整套聊天能力的产品。可先复用发送、同步和错误处理的约定，待出现独立调用方时再评审最小公共接口。
