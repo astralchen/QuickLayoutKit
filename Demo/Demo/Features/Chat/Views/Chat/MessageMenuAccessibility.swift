@@ -1,4 +1,3 @@
-import AppLocalization
 import UIKit
 
 /// Cell 只保存辅助功能绑定；长按交互由 ListKit 所在的列表统一拥有。
@@ -73,7 +72,7 @@ final class MessageMenuAccessibility {
         removeActions()
         guard let source, let items else { return }
         actions = items(source.target).filter(\.isEnabled).map { item in
-            UIAccessibilityCustomAction(name: Localization.text(item.titleKey)) { [weak self] _ in
+            UIAccessibilityCustomAction(name: ChatPresentation.strings.text(item.titleKey)) { [weak self] _ in
                 // VoiceOver 可以延后执行已列出的动作；执行时重查来源和权限，避免沿用旧封面状态。
                 guard let self, let current = self.source, current.canPresent,
                       self.items?(current.target).contains(where: { $0.operation == item.operation && $0.isEnabled }) == true else { return false }
@@ -82,7 +81,7 @@ final class MessageMenuAccessibility {
             }
         }
         if canOpen?(source.target) == true {
-            actions.append(UIAccessibilityCustomAction(name: Localization.text("imessage.media.openPreview")) { [weak self] _ in
+            actions.append(UIAccessibilityCustomAction(name: ChatPresentation.strings.text("imessage.media.openPreview")) { [weak self] _ in
                 guard let self, let current = self.source, current.canPresent,
                       self.canOpen?(current.target) == true else { return false }
                 self.open?(current.target)

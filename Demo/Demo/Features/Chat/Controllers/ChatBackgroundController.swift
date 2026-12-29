@@ -29,8 +29,8 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func localize() {
-        title = Localization.text("chats.settings.background")
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: Localization.text("chats.background.apply"),
+        title = ChatPresentation.strings.text("chats.settings.background")
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: ChatPresentation.strings.text("chats.background.apply"),
                                                             style: .done, target: self, action: #selector(apply))
         navigationItem.rightBarButtonItem?.accessibilityIdentifier = "chats.background.apply"
         render()
@@ -51,12 +51,12 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
             cell.selectionStyle = .none
             cell.contentConfiguration = UIHostingConfiguration {
                 ChatArtworkGallery(selection: selection) { [weak self] art in self?.select(.artwork(art)) }
-                    .environment(\.layoutDirection, Localization.currentLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight)
+                    .environment(\.layoutDirection, ChatPresentation.layoutDirection == .rightToLeft ? .rightToLeft : .leftToRight)
             }.margins(.all, 12)
             return cell
         }
         if path.section == 3 {
-            let cell = row(Localization.text("chats.background.choosePhoto"))
+            let cell = row(ChatPresentation.strings.text("chats.background.choosePhoto"))
             cell.accessibilityIdentifier = "chats.background.choosePhoto"
             if importProgress != nil {
                 let spinner = UIActivityIndicatorView(style: .medium)
@@ -80,8 +80,8 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
 
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch section {
-        case 1: Localization.text("chats.background.gallery")
-        case 2: Localization.text("chats.background.colors")
+        case 1: ChatPresentation.strings.text("chats.background.gallery")
+        case 2: ChatPresentation.strings.text("chats.background.colors")
         default: nil
         }
     }
@@ -196,9 +196,9 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
     }
 
     private func presentPhotoError() {
-        let alert = UIAlertController(title: Localization.text("imessage.error.title"),
-                                      message: Localization.text("chats.background.error"), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
+        let alert = UIAlertController(title: ChatPresentation.strings.text("imessage.error.title"),
+                                      message: ChatPresentation.strings.text("chats.background.error"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.ok"), style: .default))
         present(alert, animated: true)
     }
 }

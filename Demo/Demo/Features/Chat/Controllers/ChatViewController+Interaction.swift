@@ -4,7 +4,6 @@
 //
 
 import Combine
-import AppLocalization
 import QuickLayout
 import QuickLayoutKit
 import UIKit
@@ -47,8 +46,8 @@ extension ChatViewController {
                     default: key = "imessage.status.retry.failed"
                     }
                     // 消息重试与草稿保存分别反馈，不消费其他窗口的草稿冲突。
-                    let alert = UIAlertController(title: nil, message: Localization.text(key), preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: Localization.text("imessage.action.ok"), style: .default))
+                    let alert = UIAlertController(title: nil, message: ChatPresentation.strings.text(key), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.ok"), style: .default))
                     present(alert, animated: true)
                 }
             }
@@ -316,8 +315,7 @@ extension ChatViewController {
 
         case .startDictation:
             audioController.startDictation(
-                locale: Localization.localizationController
-                    .currentLocale.locale
+                locale: ChatPresentation.locale
             )
             return true
 
@@ -417,17 +415,17 @@ extension ChatViewController {
 
     /// 展示网页地址输入框，并将有效 URL 交给文档草稿控制器。
     private func presentLinkEntry() {
-        let alert = UIAlertController(title: Localization.text("imessage.attachment.link"), message: nil, preferredStyle: .alert)
+        let alert = UIAlertController(title: ChatPresentation.strings.text("imessage.attachment.link"), message: nil, preferredStyle: .alert)
         alert.addTextField { field in
             field.placeholder = "https://example.com"
             field.keyboardType = .URL
             field.autocapitalizationType = .none
             field.autocorrectionType = .no
         }
-        alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel) { [weak self] _ in
+        alert.addAction(UIAlertAction(title: ChatPresentation.strings.text("imessage.action.cancel"), style: .cancel) { [weak self] _ in
             self?.documentMenuSelection = nil
         })
-        let add = UIAlertAction(title: Localization.text("imessage.attachment.add"), style: .default) { [weak self, weak alert] _ in
+        let add = UIAlertAction(title: ChatPresentation.strings.text("imessage.attachment.add"), style: .default) { [weak self, weak alert] _ in
             guard let self, let value = alert?.textFields?.first?.text,
                   let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
             _ = documentController.insertLink(url)

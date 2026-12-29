@@ -69,7 +69,10 @@ struct ChatLivePhotoTests {
     }
 
     @Test func cancelledOriginalLookupStopsBeforeRequestingLibraryAccess() async {
-        let request = LivePhotoImportRequest()
+        let request = LivePhotoImportRequest {
+            Issue.record("已取消的请求不能申请相册权限")
+            return .denied
+        }
         request.cancel()
         do {
             _ = try await request.loadOriginalIfAvailable(assetIdentifier: "cancelled-selection") { _ in
@@ -78,6 +81,21 @@ struct ChatLivePhotoTests {
             }
             Issue.record("Cancelled lookup must throw")
         } catch is CancellationError {} catch { Issue.record(error) }
+    }
+
+    /// 拒绝读取原件时交还普通媒体导入路径，不创建副本，也不访问系统相册。
+    @Test func deniedOriginalLookupSkipsExport() async throws {
+        var calls = 0
+        let request = LivePhotoImportRequest {
+            calls += 1
+            return .denied
+        }
+        let result = try await request.loadOriginalIfAvailable(assetIdentifier: "denied") { _ in
+            Issue.record("未授权不能创建配对文件")
+            return FileManager.default.temporaryDirectory
+        }
+        #expect(result == nil)
+        #expect(calls == 1)
     }
 
     /// 使用真实实况对象提供者验证类型分流、配对导入和草稿交付。

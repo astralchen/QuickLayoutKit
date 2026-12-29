@@ -1,4 +1,3 @@
-import AppLocalization
 import UIKit
 
 /// 非编辑、非滚动的消息正文，保留系统数据识别、文字选择和上下文菜单。
@@ -244,7 +243,7 @@ extension MessageBodyTextView: UIEditMenuInteractionDelegate {
         }
         guard !conversions.isEmpty else { return false }
         let original = String(text[indices])
-        let copy = UIAction(title: Localization.text("imessage.menu.copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
+        let copy = UIAction(title: ChatPresentation.strings.text("imessage.menu.copy"), image: UIImage(systemName: "doc.on.doc")) { _ in
             UIPasteboard.general.string = original
         }
         let interaction = UIEditMenuInteraction(delegate: self)

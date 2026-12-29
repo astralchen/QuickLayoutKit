@@ -147,7 +147,7 @@ final class SystemAttachmentSaver: AttachmentSaving {
     ///
     /// 未提供闭包时使用 Photos 的仅添加授权和批量资源创建接口。
     init(authorizePhotos: (() async -> PHAuthorizationStatus)? = nil, writePhotos: PhotoWriter? = nil) {
-        self.authorizePhotos = authorizePhotos ?? { await PHPhotoLibrary.requestAuthorization(for: .addOnly) }
+        self.authorizePhotos = authorizePhotos ?? { await ChatMediaPermissions.addPhotos() }
         self.writePhotos = writePhotos ?? { items, files, videos in
             try await PHPhotoLibrary.shared().performChanges(Self.photoChanges(items: items, files: files, videos: videos))
         }
@@ -420,6 +420,6 @@ final class AttachmentSaveButton: UIButton {
         case .saving: "imessage.save.saving"
         case .completed, .hidden: "imessage.save.completed"
         }
-        accessibilityLabel = Localization.text(key)
+        accessibilityLabel = ChatPresentation.strings.text(key)
     }
 }

@@ -5,6 +5,7 @@
 
 import AVFAudio
 import Foundation
+import Photos
 import Speech
 import UIKit
 
@@ -59,5 +60,23 @@ final class SystemPermissionProvider:
         @unknown default:
             return false
         }
+    }
+}
+
+
+/// 权限由宿主按操作选择。普通预览不申请相册权限，保存只需添加，定位所选实况原件时才请求读取。
+@MainActor
+enum ChatMediaPermissions {
+    @available(iOS 17, *)
+    static func audio() -> any MediaPermissionProviding { SystemPermissionProvider() }
+
+    static func addPhotos() async -> PHAuthorizationStatus {
+        await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+    }
+
+    static func readOriginal() async -> PHAuthorizationStatus {
+        let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        guard status == .notDetermined else { return status }
+        return await PHPhotoLibrary.requestAuthorization(for: .readWrite)
     }
 }

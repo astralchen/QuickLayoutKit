@@ -215,7 +215,7 @@ final class AttachmentPreviewController: QuickLayoutHostingController, UICollect
         page.toggleControls = { [weak self] in self?.toggleControls() }
         page.pageDidChange = { [weak self] number, count in
             guard let self, currentIndex == index else { return }
-            chrome.updatePosition(String(format: Localization.text("imessage.preview.pages"), number, count))
+            chrome.updatePosition(String(format: ChatPresentation.strings.text("imessage.preview.pages"), number, count))
         }
     }
     func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
@@ -355,7 +355,7 @@ final class AttachmentPreviewController: QuickLayoutHostingController, UICollect
     private func updateCurrentItem() {
         guard let item = currentItem else { return }
         chrome.updateItem(
-            title: item.title.isEmpty ? Localization.text(item.kind == .video ? "imessage.media.video" : "imessage.media.image") : item.title,
+            title: item.title.isEmpty ? ChatPresentation.strings.text(item.kind == .video ? "imessage.media.video" : "imessage.media.image") : item.title,
             position: positionText(index: currentIndex), isPlayable: item.kind == .audio || item.kind == .video)
         chrome.updateLivePhoto(isLivePhoto: item.isLivePhoto, mode: livePhotoModes[item.id] ?? .live)
         updateMoreMenu()
@@ -384,19 +384,19 @@ final class AttachmentPreviewController: QuickLayoutHostingController, UICollect
         guard !isThumbnailScrubbing else { return }
         currentPage?.bind(player: playback.player)
     }
-    private func positionText(index: Int) -> String { String(format: Localization.text("imessage.preview.position"), index + 1, items.count) }
+    private func positionText(index: Int) -> String { String(format: ChatPresentation.strings.text("imessage.preview.position"), index + 1, items.count) }
     /// 菜单边界跟随当前项目更新，RTL 下使用语义方向图标。
     private func updateMoreMenu() {
         var actions: [UIAction] = []
         if items.count > 1 {
-            actions.append(UIAction(title: Localization.text("imessage.preview.previous"), image: UIImage(systemName: "chevron.backward"), attributes: currentIndex == 0 ? .disabled : []) { [weak self] _ in
+            actions.append(UIAction(title: ChatPresentation.strings.text("imessage.preview.previous"), image: UIImage(systemName: "chevron.backward"), attributes: currentIndex == 0 ? .disabled : []) { [weak self] _ in
                 guard let self else { return }; select((pendingPageIndex ?? currentIndex) - 1, animated: true)
             })
-            actions.append(UIAction(title: Localization.text("imessage.preview.next"), image: UIImage(systemName: "chevron.forward"), attributes: currentIndex == items.count - 1 ? .disabled : []) { [weak self] _ in
+            actions.append(UIAction(title: ChatPresentation.strings.text("imessage.preview.next"), image: UIImage(systemName: "chevron.forward"), attributes: currentIndex == items.count - 1 ? .disabled : []) { [weak self] _ in
                 guard let self else { return }; select((pendingPageIndex ?? currentIndex) + 1, animated: true)
             })
         }
-        actions.append(UIAction(title: Localization.text("imessage.preview.hideControls"), image: UIImage(systemName: "rectangle"), attributes: UIAccessibility.isVoiceOverRunning ? .disabled : []) { [weak self] _ in self?.toggleControls() })
+        actions.append(UIAction(title: ChatPresentation.strings.text("imessage.preview.hideControls"), image: UIImage(systemName: "rectangle"), attributes: UIAccessibility.isVoiceOverRunning ? .disabled : []) { [weak self] _ in self?.toggleControls() })
         chrome.updateMenu(UIMenu(children: actions))
     }
     private func refreshPlayback() {

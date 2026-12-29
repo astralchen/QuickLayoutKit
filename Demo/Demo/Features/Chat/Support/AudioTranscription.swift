@@ -128,7 +128,7 @@ final class AudioFileTranscriber: AudioFileTranscribing {
         permissionProvider: (any MediaPermissionProviding)? = nil
     ) {
         requestedBackend = backend
-        self.permissionProvider = permissionProvider ?? SystemPermissionProvider()
+        self.permissionProvider = permissionProvider ?? ChatMediaPermissions.audio()
     }
 
     /// 选择识别后端并转写本地文件。

@@ -114,7 +114,7 @@ final class AudioController: NSObject, AVAudioRecorderDelegate, AVAudioPlayerDel
             audioSession: SystemAudioSessionController(),
             fileManager: .default,
             speechTranscriber: SpeechRecognitionService(),
-            permissionProvider: SystemPermissionProvider(),
+            permissionProvider: ChatMediaPermissions.audio(),
             attachmentStore: nil
         )
     }
@@ -125,7 +125,7 @@ final class AudioController: NSObject, AVAudioRecorderDelegate, AVAudioPlayerDel
             audioSession: SystemAudioSessionController(),
             fileManager: .default,
             speechTranscriber: SpeechRecognitionService(),
-            permissionProvider: SystemPermissionProvider(),
+            permissionProvider: ChatMediaPermissions.audio(),
             attachmentStore: attachmentStore
         )
     }

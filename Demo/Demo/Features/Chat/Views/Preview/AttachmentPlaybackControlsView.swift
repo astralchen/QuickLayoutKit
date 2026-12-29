@@ -39,13 +39,13 @@ final class AttachmentPlaybackControlsView: UIVisualEffectView {
         clipsToBounds = true
         cornerConfiguration = .uniformCorners(radius: .fixed(24))
         accessibilityIdentifier = "imessage.preview.playback"
-        playButton.accessibilityLabel = Localization.text("imessage.preview.play")
+        playButton.accessibilityLabel = ChatPresentation.strings.text("imessage.preview.play")
         playButton.accessibilityIdentifier = "imessage.preview.play"
-        muteButton.accessibilityLabel = Localization.text("imessage.preview.mute")
+        muteButton.accessibilityLabel = ChatPresentation.strings.text("imessage.preview.mute")
         muteButton.accessibilityIdentifier = "imessage.preview.mute"
         configurePlaybackButton(playButton, symbol: "play.fill")
         configurePlaybackButton(muteButton, symbol: "speaker.wave.2.fill")
-        slider.accessibilityLabel = Localization.text("imessage.preview.progress")
+        slider.accessibilityLabel = ChatPresentation.strings.text("imessage.preview.progress")
         slider.accessibilityIdentifier = "imessage.preview.progress"
         slider.semanticContentAttribute = .forceLeftToRight
         for label in [timeLabel, durationLabel] {
@@ -99,9 +99,9 @@ final class AttachmentPlaybackControlsView: UIVisualEffectView {
         playbackTime = time
         playbackDuration = duration
         playButton.configuration?.image = UIImage(systemName: isPlaying ? "pause.fill" : "play.fill")
-        playButton.accessibilityLabel = Localization.text(isPlaying ? "imessage.preview.pause" : "imessage.preview.play")
+        playButton.accessibilityLabel = ChatPresentation.strings.text(isPlaying ? "imessage.preview.pause" : "imessage.preview.play")
         muteButton.configuration?.image = UIImage(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-        muteButton.accessibilityLabel = Localization.text(isMuted ? "imessage.preview.unmute" : "imessage.preview.mute")
+        muteButton.accessibilityLabel = ChatPresentation.strings.text(isMuted ? "imessage.preview.unmute" : "imessage.preview.mute")
         if !isSeeking { slider.value = duration > 0 ? Float(time / duration) : 0 }
         slider.isEnabled = duration > 0
         updateSeekTime()

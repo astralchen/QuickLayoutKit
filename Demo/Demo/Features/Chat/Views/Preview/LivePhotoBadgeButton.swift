@@ -33,7 +33,7 @@ final class LivePhotoBadgeButton: UIButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(mode: LivePhotoPlaybackMode, didSelect: @escaping (LivePhotoPlaybackMode) -> Void) {
-        let title = Localization.text(mode == .off ? "imessage.preview.live.offState" : mode.titleKey)
+        let title = ChatPresentation.strings.text(mode == .off ? "imessage.preview.live.offState" : mode.titleKey)
         let font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12))
         var config = UIButton.Configuration.glass()
         config.cornerStyle = .capsule
@@ -54,10 +54,10 @@ final class LivePhotoBadgeButton: UIButton {
         chevron.preferredSymbolConfiguration = .init(pointSize: arrowSide, weight: .medium)
         config.contentInsets = NSDirectionalEdgeInsets(top: 2, leading: 5, bottom: 2, trailing: arrowSide + 10)
         configuration = config
-        accessibilityLabel = Localization.text("imessage.preview.live.on")
+        accessibilityLabel = ChatPresentation.strings.text("imessage.preview.live.on")
         accessibilityValue = title
         menu = UIMenu(children: LivePhotoPlaybackMode.allCases.map { option in
-            UIAction(title: Localization.text(option.titleKey), image: UIImage(systemName: option.symbol),
+            UIAction(title: ChatPresentation.strings.text(option.titleKey), image: UIImage(systemName: option.symbol),
                      state: mode == option ? .on : .off) { _ in didSelect(option) }
         })
         invalidateIntrinsicContentSize()

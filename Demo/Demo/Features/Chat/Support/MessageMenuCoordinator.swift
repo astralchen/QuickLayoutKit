@@ -1,4 +1,3 @@
-import AppLocalization
 import UIKit
 
 /// 一次列表菜单锁定一个内容身份，Cell 重配和历史前插不改变菜单的操作对象。
@@ -151,7 +150,7 @@ final class MessageMenuCoordinator {
         let actions = items(value.target).map { item in
             var attributes: UIMenuElement.Attributes = item.isEnabled ? [] : [.disabled]
             if item.operation == .delete { attributes.insert(.destructive) }
-            let action = UIAction(title: Localization.text(item.titleKey), image: UIImage(systemName: item.symbol),
+            let action = UIAction(title: ChatPresentation.strings.text(item.titleKey), image: UIImage(systemName: item.symbol),
                                   identifier: .init("imessage.menu.\(item.operation.rawValue)"), attributes: attributes) { [weak self, value] _ in
                 guard let self, self.latestSessionID == value.id, !value.isCancelled, !value.didPerformAction,
                       self.items(value.target).contains(where: { $0.operation == item.operation && $0.isEnabled }) else { return }

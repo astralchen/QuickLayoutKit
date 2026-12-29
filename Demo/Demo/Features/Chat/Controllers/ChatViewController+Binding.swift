@@ -4,7 +4,6 @@
 //
 
 import Combine
-import AppLocalization
 import QuickLayout
 import QuickLayoutKit
 import UIKit
@@ -30,7 +29,7 @@ extension ChatViewController {
             let preserveAnchor = receivedWhileReading && databaseTimeline?.readingAnchor != nil
             conversationView.render(state, reason: preserveAnchor ? .olderHistoryLoaded : reason)
             audioTranscription.enqueue(state, locale: SpeechConfiguration.recognitionLocale(
-                for: Localization.localizationController.currentLocale.locale
+                for: ChatPresentation.locale
             ))
         }
     }
@@ -43,7 +42,7 @@ extension ChatViewController {
                 guard let self, viewIfLoaded?.window != nil,
                       isActiveChatTab else { return }
                 // 键盘通知按进程广播。其他窗口编辑时不要让本页的输入栏和阅读位置跟随上移。
-                if databaseTimeline != nil, UIApplication.shared.supportsMultipleScenes, context.isVisible,
+                if usesChatScenes, context.isVisible,
                    !isChatWindowActive || !composerView.textView.isFirstResponder { return }
                 bottomObstructionCoordinator.updateKeyboard(context)
             }
@@ -80,24 +79,24 @@ extension ChatViewController {
     /// 按当前应用语言生成媒体界面共用的文字集合。
     func makeMediaStrings() -> MediaStrings {
         MediaStrings(
-            photo: Localization.text("imessage.attachment.photo"),
-            itemsFormat: Localization.text("imessage.media.items"),
-            image: Localization.text("imessage.media.image"),
-            animatedImage: Localization.text(
+            photo: ChatPresentation.strings.text("imessage.attachment.photo"),
+            itemsFormat: ChatPresentation.strings.text("imessage.media.items"),
+            image: ChatPresentation.strings.text("imessage.media.image"),
+            animatedImage: ChatPresentation.strings.text(
                 "imessage.media.animatedImage"
             ),
-            video: Localization.text("imessage.media.video"),
-            videoDurationFormat: Localization.text(
+            video: ChatPresentation.strings.text("imessage.media.video"),
+            videoDurationFormat: ChatPresentation.strings.text(
                 "imessage.media.videoDuration"
             ),
-            importing: Localization.text("imessage.media.importing"),
-            remove: Localization.text("imessage.media.remove"),
-            play: Localization.text("imessage.media.play"),
-            openPreview: Localization.text("imessage.media.openPreview"),
-            close: Localization.text("imessage.media.close"),
-            firstItem: Localization.text("imessage.media.first"),
-            lastItem: Localization.text("imessage.media.last"),
-            positionFormat: Localization.text("imessage.media.position")
+            importing: ChatPresentation.strings.text("imessage.media.importing"),
+            remove: ChatPresentation.strings.text("imessage.media.remove"),
+            play: ChatPresentation.strings.text("imessage.media.play"),
+            openPreview: ChatPresentation.strings.text("imessage.media.openPreview"),
+            close: ChatPresentation.strings.text("imessage.media.close"),
+            firstItem: ChatPresentation.strings.text("imessage.media.first"),
+            lastItem: ChatPresentation.strings.text("imessage.media.last"),
+            positionFormat: ChatPresentation.strings.text("imessage.media.position")
         )
     }
 
@@ -129,8 +128,8 @@ extension ChatViewController {
             "imessage.error.mediaInvalid"
         }
         let alert = UIAlertController(
-            title: Localization.text("imessage.error.title"),
-            message: Localization.text(messageKey),
+            title: ChatPresentation.strings.text("imessage.error.title"),
+            message: ChatPresentation.strings.text(messageKey),
             preferredStyle: .alert
         )
         let presenter = presentedViewController ?? self
@@ -138,7 +137,7 @@ extension ChatViewController {
               presenter.presentedViewController == nil else { return }
         alert.addAction(
             UIAlertAction(
-                title: Localization.text("imessage.action.ok"),
+                title: ChatPresentation.strings.text("imessage.action.ok"),
                 style: .cancel
             )
         )
@@ -146,7 +145,7 @@ extension ChatViewController {
             || failure == .speechPermissionDenied {
             alert.addAction(
                 UIAlertAction(
-                    title: Localization.text("imessage.action.settings"),
+                    title: ChatPresentation.strings.text("imessage.action.settings"),
                     style: .default
                 ) { [weak self] _ in
                     guard let url = URL(
