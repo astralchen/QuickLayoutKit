@@ -34,6 +34,50 @@ struct ChatTimelineTests {
         }
     }
 
+    /// 停服后不再交付数据库快照，但先前接受的设置仍须落盘。
+    @MainActor @Test func stopEndsExistingAndDeferredSnapshots() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, backend: .localMock(autoReply: false))
+        defer { await environment.close(after: []) }
+        let service = try await environment.service.value
+        try await service.repository.merge([incoming(1)])
+        let inbox = try await service.observeInbox(conversations: ["a"])
+        var current = inbox.makeAsyncIterator()
+        let row = try #require(try await current.next()?.first)
+        let timeline = try await service.observeTimeline("a", limit: 38, before: nil,
+                                                        expectedDeletionRevision: nil, bindsInitialRevision: false)
+        var waiting = false
+        var ended = false
+        let reader = Task {
+            var iterator = timeline.makeAsyncIterator()
+            try #require(try await iterator.next() != nil)
+            waiting = true
+            defer { ended = true }
+            #expect(try await iterator.next() == nil)
+        }
+        defer { reader.cancel() }
+        try #require(await waitForCondition { waiting })
+        let (gate, signal) = AsyncStream.makeStream(of: Void.self)
+        let blocker = Task { for await _ in gate {} }
+        let queued = environment.enqueueSettings(for: "a", after: blocker, deletionRevision: row.deletionRevision,
+            preferences: nil, unread: 1, createdPhoto: false) { _, failed in #expect(!failed) }
+        await service.stop()
+        // 无需新消息唤醒时间线，排队的设置也不能成为观察结束的前提。
+        let stopped = await waitForCondition { ended }
+        signal.finish()
+        await queued.task.value
+        #expect(stopped)
+        if stopped { try await reader.value }
+        #expect(try await service.repository.inboxRow("a")?.manualUnread == true)
+        await #expect(throws: CancellationError.self) { _ = try await service.observeInbox(conversations: ["a"]) }
+        var late = inbox.makeAsyncIterator()
+        #expect(try await late.next() == nil)
+        #expect(try await current.next() == nil)
+        var lateTimeline = timeline.makeAsyncIterator()
+        #expect(try await lateTimeline.next() == nil)
+    }
+
     private func incoming(_ number: Int) -> IMEnvelope {
         let request = IMSendRequest(conversation: "a", sender: "a", clientID: "c-\(number)",
                                     body: .text("消息\(number)"), time: Int64(number))

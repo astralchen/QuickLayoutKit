@@ -6,6 +6,8 @@ actor ChatService {
     nonisolated let index: ChatSearchIndex
     let provider: any IMProvider
     private var subscription: ChatEventSubscription?
+    // 生命周期跟随本次登录，普通离线和重连不会中断本机观察。
+    private let snapshotSession = ChatSnapshotSession()
     private var epoch = UUID()
     private var shutdown: Task<Void, Never>?
     private let expiration: @Sendable () -> Void
@@ -153,6 +155,7 @@ actor ChatService {
     func stop() async {
         if let shutdown { await shutdown.value; return }
         epoch = UUID()
+        snapshotSession.stop()
         subscription = nil
         syncState = .stopped
         reportingReads?.cancel()
@@ -537,7 +540,7 @@ actor ChatService {
     /// 每个窗口独立消费可取消的值快照，关闭一个窗口不会影响同账号的其他订阅。
     func observeInbox(conversations: [String]) throws -> ChatSnapshots<[ChatInboxRow]> {
         try requireSession()
-        return repository.inbox(conversations: conversations)
+        return repository.inbox(conversations: conversations, session: snapshotSession)
     }
 
     func inboxRow(_ conversation: String) async throws -> ChatInboxRow? {
@@ -557,7 +560,8 @@ actor ChatService {
                          expectedDeletionRevision: Int64?, bindsInitialRevision: Bool) throws -> ChatSnapshots<ChatTimeline> {
         try requireSession()
         return repository.timeline(conversation, limit: limit, before: before,
-                                   expectedDeletionRevision: expectedDeletionRevision, bindsInitialRevision: bindsInitialRevision)
+                                   expectedDeletionRevision: expectedDeletionRevision, bindsInitialRevision: bindsInitialRevision,
+                                   session: snapshotSession)
     }
 
     // MARK: - 详情页操作

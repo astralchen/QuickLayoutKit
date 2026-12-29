@@ -236,6 +236,7 @@ struct ChatAccountTests {
         let service = try await a.service.value
         // 鉴权由实际协议推导，适配器只显式声明了幂等发送。
         #expect(service.capabilities == [.idempotentSend, .authentication])
+        let previousInbox = try await service.observeInbox(conversations: ["alex"])
         var typing = await service.typingUpdates().makeAsyncIterator()
         #expect(await typing.next() == [])
         provider.output.yield(.typing(conversation: "alex", active: true))
@@ -260,6 +261,11 @@ struct ChatAccountTests {
         provider.output.yield(.typing(conversation: "alex", active: true))
         #expect(session.current === fresh)
         #expect(await newService.typing.isEmpty)
+        // 同一账号重新登录后，旧序列不能重新打开已关闭的连接池。
+        var old = previousInbox.makeAsyncIterator()
+        #expect(try await old.next() == nil)
+        var current = try await newService.observeInbox(conversations: ["alex"]).makeAsyncIterator()
+        #expect(try await current.next() != nil)
         await session.logout()
     }
 

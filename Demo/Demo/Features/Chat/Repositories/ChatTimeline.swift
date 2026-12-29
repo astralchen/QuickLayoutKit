@@ -1,24 +1,81 @@
 import Foundation
 import GRDB
 
-/// 每个迭代器独立持有一份数据库观察。直接转交取消、结束和错误，避免转发任务或第二层缓冲丢掉交接首帧。
+/// 每次登录对应一个观察作用域。锁只保护登记和停服状态，取消与唤醒都在锁外执行。
+final class ChatSnapshotSession: @unchecked Sendable {
+    private let lock = NSLock()
+    private var observers: [UUID: AnyDatabaseCancellable]? = [:]
+
+    fileprivate var isStopped: Bool { lock.withLock { observers == nil } }
+
+    /// 只允许异步调度的观察在此启动。和停服串行，避免旧序列在关库后重新订阅。
+    fileprivate func register(_ start: () -> AnyDatabaseCancellable) -> AnyDatabaseCancellable? {
+        let id = UUID()
+        let registered = lock.withLock {
+            guard observers != nil else { return false }
+            observers?[id] = start()
+            return true
+        }
+        guard registered else { return nil }
+        return AnyDatabaseCancellable { [weak self] in
+            guard let self else { return }
+            let observer = lock.withLock { observers?.removeValue(forKey: id) }
+            observer?.cancel()
+        }
+    }
+
+    func stop() {
+        let active = lock.withLock {
+            defer { observers = nil }
+            return observers
+        }
+        active?.values.forEach { $0.cancel() }
+    }
+}
+
+/// 每个迭代器直接持有一份 GRDB 观察，只缓冲最新一帧，避免多层转发丢掉分页交接首帧。
 struct ChatSnapshots<Value: Sendable>: AsyncSequence, Sendable {
-    fileprivate let source: AsyncValueObservation<Value>
+    fileprivate typealias Stream = AsyncThrowingStream<Value, Error>
+    private let session: ChatSnapshotSession
+    private let start: @Sendable (Stream.Continuation) -> AnyDatabaseCancellable
+
+    fileprivate init(in pool: DatabasePool, session: ChatSnapshotSession,
+                     fetch: @escaping @Sendable (Database) throws -> Value) where Value: Equatable {
+        self.session = session
+        let observation = ValueObservation.tracking(fetch).removeDuplicates()
+        start = { output in
+            observation.start(in: pool, scheduling: .task, onError: { output.finish(throwing: $0) },
+                              onChange: { output.yield($0) })
+        }
+    }
 
     struct Iterator: AsyncIteratorProtocol {
-        fileprivate var base: AsyncValueObservation<Value>.Iterator
+        fileprivate var base: Stream.Iterator
+        fileprivate let session: ChatSnapshotSession
+        fileprivate let registration: AnyDatabaseCancellable?
 
-        // 与 GRDB 的异步迭代器保持相同的执行隔离，实例只由当前消费任务顺序推进。
         @concurrent mutating func next() async throws -> Value? {
             try Task.checkCancellation()
+            guard registration != nil, !session.isStopped else { return nil }
             let snapshot = try await base.next()
             try Task.checkCancellation()
-            return snapshot
+            // finish 仍会排出已经缓冲的值，停服后不能把它交给旧窗口。
+            return session.isStopped ? nil : snapshot
         }
     }
 
     func makeAsyncIterator() -> Iterator {
-        Iterator(base: source.makeAsyncIterator())
+        let (stream, output) = Stream.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let registration = session.register {
+            let observer = start(output)
+            return AnyDatabaseCancellable {
+                output.finish()
+                observer.cancel()
+            }
+        }
+        // 释放迭代器、任务取消、查询失败都只撤销当前窗口的登记。
+        output.onTermination = { [weak registration] _ in registration?.cancel() }
+        return Iterator(base: stream.makeAsyncIterator(), session: session, registration: registration)
     }
 }
 
@@ -192,8 +249,9 @@ extension ChatMessageRepository {
     }
 
     func timeline(_ conversation: String, limit: Int, before: ChatTimeline.Cursor? = nil,
-                  expectedDeletionRevision: Int64? = nil, bindsInitialRevision: Bool = false) -> ChatSnapshots<ChatTimeline> {
-        let source = ValueObservation.tracking { db in
+                  expectedDeletionRevision: Int64? = nil, bindsInitialRevision: Bool = false,
+                  session: ChatSnapshotSession = .init()) -> ChatSnapshots<ChatTimeline> {
+        ChatSnapshots(in: database.pool, session: session) { db in
             // 目录和详情独立观察。详情先收到重建通知时，旧页也不能显示新消息或推进已读。
             let revision = try Self.checkDeletionRevision(expectedDeletionRevision, in: conversation, db: db,
                                                           bindsInitialRevision: bindsInitialRevision)
@@ -201,15 +259,13 @@ extension ChatMessageRepository {
             // 分页及锚点交接已有固定版本，在仓储内校验即可，保持两份页面的去重语义。
             if expectedDeletionRevision == nil { page.deletionRevision = revision }
             return page
-        }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
-        return ChatSnapshots(source: source)
+        }
     }
 
-    func inbox(conversations: [String]? = nil) -> ChatSnapshots<[ChatInboxRow]> {
-        let source = ValueObservation.tracking { db in
+    func inbox(conversations: [String]? = nil, session: ChatSnapshotSession = .init()) -> ChatSnapshots<[ChatInboxRow]> {
+        ChatSnapshots(in: database.pool, session: session) { db in
             try self.loadInbox(db, conversations: conversations)
-        }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
-        return ChatSnapshots(source: source)
+        }
     }
 
     /// 设置提交失败时从同一账号读取该联系人的已提交快照，不扩大目录的观察范围。
