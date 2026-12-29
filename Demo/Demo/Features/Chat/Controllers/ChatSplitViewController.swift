@@ -165,6 +165,8 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
             let revision = multipleScenes ? directory.deletionRevisions[contact] : nil
             chat = ChatViewController(contact: contact, environment: environment, expectedDeletionRevision: revision)
             if multipleScenes {
+                // 目录尚无记录时，首次读取可能是新联系人，也可能是删除后重新打开的隐藏会话。
+                chat.databaseTimeline?.drafts.bindsInitialRevision = revision == nil
                 // 只撤下发起读取的旧页，迟到回调不能关闭用户重新打开的同名会话。
                 chat.databaseTimeline?.conversationReplaced = { [weak self, weak chat] in
                     guard let self, let chat, sessions[contact] === chat else { return }

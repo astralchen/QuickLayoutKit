@@ -20,6 +20,8 @@ struct ChatTimeline: Equatable, Sendable {
     var earlierBound: Cursor?
     var laterBound: Cursor?
     var latestID: Int?
+    /// 仅目录尚无版本的多窗口详情需要随消息快照交付版本。
+    var deletionRevision: Int64?
 }
 
 struct ChatInboxRow: Equatable, Sendable {
@@ -169,11 +171,15 @@ extension ChatMessageRepository {
     }
 
     func timeline(_ conversation: String, limit: Int, before: ChatTimeline.Cursor? = nil,
-                  expectedDeletionRevision: Int64? = nil) -> AsyncValueObservation<ChatTimeline> {
+                  expectedDeletionRevision: Int64? = nil, bindsInitialRevision: Bool = false) -> AsyncValueObservation<ChatTimeline> {
         ValueObservation.tracking { db in
             // 目录和详情独立观察。详情先收到重建通知时，旧页也不能显示新消息或推进已读。
-            try Self.checkDeletionRevision(expectedDeletionRevision, in: conversation, db: db)
-            return try self.page(db, conversation: conversation, before: before, limit: limit, observing: true)
+            let revision = try Self.checkDeletionRevision(expectedDeletionRevision, in: conversation, db: db,
+                                                          bindsInitialRevision: bindsInitialRevision)
+            var page = try self.page(db, conversation: conversation, before: before, limit: limit, observing: true)
+            // 分页及锚点交接已有固定版本，在仓储内校验即可，保持两份页面的去重语义。
+            if expectedDeletionRevision == nil { page.deletionRevision = revision }
+            return page
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
     }
 

@@ -125,7 +125,15 @@ final class DatabaseDraftStore: ChatDraftStoring {
     /// 仅记录发生冲突时看到的版本。读取新版本不代表用户同意替换。
     private(set) var conflictingRevision: Int64?
 
-    let expectedDeletionRevision: Int64?
+    private(set) var expectedDeletionRevision: Int64?
+    var bindsInitialRevision = false
+
+    /// 草稿与时间线独立读取。第一个到达的快照确定详情所属版本，另一方只能接受同一版本。
+    func acceptDeletionRevision(_ value: Int64) throws {
+        guard bindsInitialRevision else { return }
+        if let expectedDeletionRevision, expectedDeletionRevision != value { throw IMFailure.identityConflict }
+        expectedDeletionRevision = value
+    }
 
     init(environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil) {
         self.environment = environment
@@ -167,6 +175,7 @@ final class DatabaseDraftStore: ChatDraftStoring {
         enqueue(for: conversationID) { [self] repo in
             let loaded = try await repo.loadForEditing(conversationID, into: directory,
                                                        expectedDeletionRevision: expectedDeletionRevision)
+            try acceptDeletionRevision(loaded.deletionRevision)
             revision = loaded.revision
             deletionRevision = loaded.deletionRevision
             files.removeAll()

@@ -130,6 +130,108 @@ struct ChatSceneTests {
         try #require(await waitUntil { bottomFrames >= 3 })
     }
 
+    /// 模拟目录比详情慢，先让空会话首次入库，再从另一个写入方删除并重建。
+    @Test func firstInsertThenRecreate() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        try #require(application.supportsMultipleScenes)
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let session = ChatAccountSession(root: root, initial: environment)
+        defer { await session.logout() }
+        let repo = try await environment.service.value.repository
+        let id = ChatContact.maya.rawValue
+        let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        try #require(await waitForCondition { split.directory.entries[.lin] != nil })
+        try #require(split.directory.entries[.maya] == nil)
+        split.select(.maya)
+        let old = try #require(split.selectedChat)
+        old.loadViewIfNeeded()
+        try #require(await waitForCondition { !old.isRestoringDraft && old.viewModel.historyState != .loading })
+        try await repo.enqueue([.text("初次入库")], to: id)
+        try #require(await waitForCondition {
+            split.directory.deletionRevisions[.maya] == 0 && old.viewModel.messages.last?.content == .userText("初次入库")
+        })
+        split.directory.stopObserving()
+        try await repo.delete(in: id, removeConversation: true)
+        try await repo.enqueue([.text("重建消息")], to: id)
+        try #require(await waitForCondition {
+            old.hasCleanedUpChat || old.viewModel.messages.last?.content == .userText("重建消息")
+        })
+        #expect(old.viewModel.messages.last?.content != .userText("重建消息"))
+        #expect(old.hasCleanedUpChat)
+    }
+
+    /// 删除后由联系人重新打开的会话保留非零版本。首次保存草稿、清空历史均不能让新详情失效。
+    @Test func hiddenConversationKeepsVersionOnFirstDraft() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        try #require(application.supportsMultipleScenes)
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let session = ChatAccountSession(root: root, initial: environment)
+        defer { await session.logout() }
+        let repo = try await environment.service.value.repository
+        let id = ChatContact.maya.rawValue
+        try await repo.enqueue([.text("旧会话")], to: id)
+        try await repo.delete(in: id, removeConversation: true)
+        let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        try #require(await waitForCondition { split.directory.entries[.lin] != nil })
+        try #require(split.directory.entries[.maya] == nil)
+        split.select(.maya)
+        let chat = try #require(split.selectedChat)
+        chat.loadViewIfNeeded()
+        try #require(await waitForCondition { !chat.isRestoringDraft && chat.viewModel.historyState != .loading })
+        let drafts = try #require(chat.databaseTimeline?.drafts)
+        try #require(drafts.expectedDeletionRevision == 1)
+        let settings = ChatSettingsController(chat: chat, directory: split.directory)
+        try await drafts.save(.init(conversationID: id, segments: [.text("新草稿")])).value
+        try #require(await waitForCondition { split.directory.deletionRevisions[.maya] == 1 })
+        settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row: 1, section: 1))
+        try #require(split.directory.entries[.maya]?.pinned == true)
+        try await repo.enqueue([.text("临时消息")], to: id)
+        try #require(await waitForCondition { !chat.viewModel.messages.isEmpty })
+        try await repo.delete(in: id, expectedDeletionRevision: 1)
+        try #require(await waitForCondition { chat.viewModel.messages.isEmpty })
+        #expect(!chat.hasCleanedUpChat && split.selectedChat === chat)
+        #expect(try await repo.inboxRow(id)?.draft?.segments == [.text("新草稿")])
+    }
+
+    /// 保持旧页面仍存活，只替换同名目录项，单独验证开关与已打开的备注编辑器。
+    @Test func settingsRejectReplacementEntry() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root)
+        defer { await environment.close(after: []) }
+        let directory = ConversationDirectory()
+        directory.open(.maya)
+        let chat = ChatViewController(contact: .maya, environment: environment)
+        let settings = ChatSettingsController(chat: chat, directory: directory)
+        let navigation = UINavigationController(rootViewController: settings)
+        settings.loadViewIfNeeded()
+        let cell = settings.tableView(settings.tableView, cellForRowAt: IndexPath(row: 0, section: 1))
+        let toggle = try #require(cell.accessoryView as? UISwitch)
+        toggle.isOn = true
+        toggle.sendActions(for: .valueChanged)
+        try #require(directory.entries[.maya]?.preferences.muted == true)
+        settings.tableView(settings.tableView, didSelectRowAt: IndexPath(row: 0, section: 0))
+        let editor = try #require(navigation.topViewController as? UITableViewController)
+        try #require(editor !== settings)
+        editor.loadViewIfNeeded()
+        let row = editor.tableView(editor.tableView, cellForRowAt: IndexPath(row: 0, section: 0))
+        let field = try #require(row.contentView.subviews.compactMap { $0 as? UITextField }.first)
+        field.text = "过期备注"
+        directory.remove(.maya)
+        directory.open(.maya)
+        let fresh = try #require(directory.entries[.maya])
+        try #require(!chat.hasCleanedUpChat)
+        toggle.sendActions(for: .valueChanged)
+        #expect(directory.entries[.maya]?.preferences.muted == fresh.preferences.muted)
+        _ = field.delegate?.textFieldShouldReturn?(field)
+        #expect(directory.entries[.maya]?.preferences.alias == fresh.preferences.alias)
+    }
+
     /// 一个目录暂停在旧版本，另一个正常跟随。分别模拟晚打开旧记录和旧控件在新记录出现后才回调。
     @Test func delayedActionsAfterRecreation() async throws {
         guard #available(iOS 26.0, *) else { return }

@@ -35,13 +35,17 @@ extension ChatMessageRepository {
     }
 
     /// 只在整会话删除时推进版本。清空历史也会改变 generation，不能用它拒绝仍有效的设置。
-    static func checkDeletionRevision(_ expected: Int64?, in conversation: String, db: Database) throws {
-        guard let expected else { return }
+    /// 首次打开的详情可在读取消息的快照内取得版本。只有查明确无记录的读取才使用初始值。
+    @discardableResult
+    static func checkDeletionRevision(_ expected: Int64?, in conversation: String, db: Database,
+                                      bindsInitialRevision: Bool = false) throws -> Int64? {
+        guard expected != nil || bindsInitialRevision else { return nil }
         let current = try Int64.fetchOne(db, sql: """
             SELECT coalesce(json_extract(extra_json,'$.deletionRevision'),0)
             FROM conversation WHERE conversation_id=?
-            """, arguments: [conversation])
-        guard current == expected else { throw IMFailure.identityConflict }
+            """, arguments: [conversation]) ?? (bindsInitialRevision ? 0 : nil)
+        if let expected, current != expected { throw IMFailure.identityConflict }
+        return current
     }
 
     /// 删除消息时保留去重身份，清理正文及任务。清空会话不会清除正在编辑的草稿。

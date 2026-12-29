@@ -27,15 +27,19 @@ final class ChatSettingsController: ChatSettingsTableController {
     private weak var chat: ChatViewController?
     private let directory: ConversationDirectory
     private let contact: ChatContact
+    private let instanceID: UUID?
     private var entry: ConversationEntry? {
-        guard chat?.hasCleanedUpChat == false else { return nil }
-        return directory.entries[contact]
+        // 开关和备注回调可能晚于目录替换。首次入库保留原身份，删除重建后旧页立即失效。
+        guard chat?.hasCleanedUpChat == false, let current = directory.entries[contact],
+              current.instanceID == instanceID else { return nil }
+        return current
     }
 
     init(chat: ChatViewController, directory: ConversationDirectory) {
         self.chat = chat
         self.directory = directory
         self.contact = chat.contact
+        self.instanceID = directory.entries[chat.contact]?.instanceID
         super.init()
     }
 
@@ -135,7 +139,8 @@ final class ChatSettingsController: ChatSettingsTableController {
             let alert = UIAlertController(title: Localization.text("chats.settings.confirmClear", entry.displayName),
                                           message: Localization.text("chats.settings.clearBody"), preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: Localization.text("imessage.action.cancel"), style: .cancel))
-            alert.addAction(UIAlertAction(title: Localization.text("chats.settings.clearAction"), style: .destructive) { [weak chat] _ in
+            alert.addAction(UIAlertAction(title: Localization.text("chats.settings.clearAction"), style: .destructive) { [weak self] _ in
+                guard let self, self.entry != nil else { return }
                 chat?.clearChatHistory()
             })
             present(alert, animated: true)

@@ -96,6 +96,7 @@ final class ChatTimelineBinding {
         // 未满窗时一批来信也可能超过一次扩容。重试时重新获取当前阅读位置，满窗沿用已有的翻页边界。
         let anchor = direction == .preserveAnchor && bound == nil ? readingAnchor?() : nil
         let revision = drafts.expectedDeletionRevision
+        let bindsInitialRevision = drafts.bindsInitialRevision
         task?.cancel()
         model.historyState = .loading
         model.publish(reason: .historyStatus)
@@ -123,7 +124,8 @@ final class ChatTimelineBinding {
                 }
                 // 先交付定位时的完整页面。订阅首帧可能已经包含下一批来信，必须按后续变更重新检查阅读位置。
                 var updates = service.repository.timeline(conversation, limit: requestedLimit, before: restored?.upperBound ?? bound,
-                                                          expectedDeletionRevision: revision).makeAsyncIterator()
+                                                          expectedDeletionRevision: revision,
+                                                          bindsInitialRevision: bindsInitialRevision).makeAsyncIterator()
                 var first = true
                 var compareInitialValue = restored != nil
                 while true {
@@ -141,6 +143,8 @@ final class ChatTimelineBinding {
                         snapshot = update
                     } else { return }
                     guard !Task.isCancelled, let self, let model = self.model else { return }
+                    // 在更新已读、处理本地发送和发布消息之前校验，覆盖同一订阅中的首次入库与后续重建。
+                    if let current = snapshot.deletionRevision { try self.drafts.acceptDeletionRevision(current) }
                     let reason: ChatViewModel.UpdateReason
                     let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID
                     if local { self.pendingClientID = nil }
@@ -183,7 +187,7 @@ final class ChatTimelineBinding {
                     model.messages = snapshot.messages
                     model.publish(reason: reason)
                 }
-            } catch IMFailure.identityConflict where revision != nil {
+            } catch IMFailure.identityConflict where revision != nil || bindsInitialRevision {
                 if !Task.isCancelled { self?.conversationReplaced?() }
             } catch {
                 guard !Task.isCancelled, let model = self?.model else { return }
