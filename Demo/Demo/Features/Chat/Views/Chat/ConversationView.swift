@@ -480,6 +480,8 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         debugLogScroll("drag.begin")
         readingPositionRevision &+= 1
         requestedHistoryDuringDrag = false
+        // 用户接管后，下一次布局应以新的阅读位置为准。
+        pendingViewportPosition = nil
         previousScrollOffset = scrollView.contentOffset.y
         pendingHistoryAnchor = nil
         endMessageSelection()
@@ -948,6 +950,8 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         // 跳到末条是新的定位请求。即使没有滚动动画，删除或分页的迟到回调也不能恢复旧锚点。
         readingPositionRevision &+= 1
         pendingHistoryAnchor = nil
+        // 键盘或容器变化可能已捕获历史位置。提交新视口时按跳转后的状态重新采样。
+        pendingViewportPosition = nil
         // 长历史中的滚动尚未抵达底部时，送达/已读刷新不得恢复中途的阅读锚点。
         pendingExplicitScroll = animated && !isNearBottom
         // 跨越整个视口时，末尾的自适应气泡可能要经过多轮布局才有实测高度。
