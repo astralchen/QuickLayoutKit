@@ -34,6 +34,8 @@ enum ChatContact: String, CaseIterable {
 /// 一行会话的内容。消息和草稿各有来源，编辑草稿时保留最后一条消息的时间。
 struct ConversationEntry: Equatable {
     let contact: ChatContact
+    /// 仅标识本窗口这一次会话。首次入库沿用，删除重建时更换，让旧控件的迟到操作失效。
+    let instanceID = UUID()
     var lastMessage: Message?
     var draft: ChatDraftSnapshot?
     var preferences = ChatPreferences()
@@ -163,7 +165,7 @@ final class ConversationDirectory {
                         let replaced = self.deletionRevisions[contact].map { $0 != row.deletionRevision } ?? false
                         if replaced { self.pendingSettings[contact] = nil }
                         else { removed.remove(contact) }
-                        var entry = self.entries[contact] ?? ConversationEntry(contact: contact)
+                        var entry = (replaced ? nil : self.entries[contact]) ?? ConversationEntry(contact: contact)
                         entry.lastMessage = row.last
                         entry.unread = max(row.unread, row.manualUnread ? 1 : 0)
                         entry.preferences = row.preferences

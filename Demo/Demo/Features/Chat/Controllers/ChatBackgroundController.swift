@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewControllerDelegate {
     private let directory: ConversationDirectory
     private let contact: ChatContact
+    private let instanceID: UUID
+    private var isCurrent: Bool { directory.entries[contact]?.instanceID == instanceID }
     private let presets: [ChatWallpaper] = [.system, .mist, .sage, .rose]
     private var selection: ChatWallpaper
     private var photo: UIImage?
@@ -18,6 +20,7 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
     init(entry: ConversationEntry, directory: ConversationDirectory) {
         self.directory = directory
         contact = entry.contact
+        instanceID = entry.instanceID
         selection = entry.preferences.wallpaper
         photo = directory.preferencesStore.photoURL(selection).flatMap { UIImage(contentsOfFile: $0.path) }
         super.init()
@@ -135,12 +138,13 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
     }
 
     func importPhoto(from provider: NSItemProvider) {
+        guard isCurrent else { return }
         let token = generation
         importProgress = provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
             // 提供器只保证回调期间能访问原图，在这里生成限制尺寸的 JPEG。
             let data = url.flatMap(Self.photoData)
             Task { @MainActor [weak self] in
-                guard let self, generation == token else { return }
+                guard let self, generation == token, isCurrent else { return }
                 importProgress = nil
                 if let data, let image = UIImage(data: data) {
                     pendingPhoto = data
@@ -177,7 +181,8 @@ final class ChatBackgroundController: ChatSettingsTableController, PHPickerViewC
     }
 
     @objc private func apply() {
-        guard directory.entries[contact] != nil, importProgress == nil else { return }
+        // 先核对原会话，再创建壁纸文件，避免旧选择器写入重建后的同名会话。
+        guard isCurrent, importProgress == nil else { return }
         do {
             if case .photo = selection, let pendingPhoto {
                 try directory.applyPhoto(pendingPhoto, to: contact)

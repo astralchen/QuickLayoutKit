@@ -27,7 +27,10 @@ final class ChatSettingsController: ChatSettingsTableController {
     private weak var chat: ChatViewController?
     private let directory: ConversationDirectory
     private let contact: ChatContact
-    private var entry: ConversationEntry? { directory.entries[contact] }
+    private var entry: ConversationEntry? {
+        guard chat?.hasCleanedUpChat == false else { return nil }
+        return directory.entries[contact]
+    }
 
     init(chat: ChatViewController, directory: ConversationDirectory) {
         self.chat = chat
@@ -83,7 +86,7 @@ final class ChatSettingsController: ChatSettingsTableController {
             let toggle = (cell.accessoryView as? UISwitch) ?? UISwitch()
             if cell.accessoryView == nil {
                 toggle.addAction(UIAction { [weak self, weak toggle] _ in
-                    guard let self, let toggle else { return }
+                    guard let self, let toggle, self.entry != nil else { return }
                     directory.update(contact) {
                         if mute { $0.preferences.muted = toggle.isOn } else { $0.pinned = toggle.isOn }
                     }
@@ -115,7 +118,8 @@ final class ChatSettingsController: ChatSettingsTableController {
         guard let entry else { return }
         switch indexPath.section {
         case 0:
-            let page = ChatAliasController(entry: entry) { [directory, contact] alias in
+            let page = ChatAliasController(entry: entry) { [weak self] alias in
+                guard let self, self.entry != nil else { return }
                 directory.update(contact) { $0.preferences.alias = alias }
             }
             navigationController?.pushViewController(page, animated: true)

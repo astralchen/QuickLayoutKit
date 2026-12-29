@@ -42,15 +42,23 @@ struct ChatSceneTests {
         return try #require(added())
     }
 
-    /// 同一事务推送两页。一个窗口跟随尾页，另一个窗口的阅读位置和提醒应当独立。
+    /// 两个窗口分别跟随尾页和阅读历史。覆盖单批两页及订阅交接时分批到达两种情况。
     @available(iOS 26, *)
     private func verifyBurst(_ repository: ChatMessageRepository, latest: ChatViewController,
-                             reader: ChatViewController, conversation: String) async throws {
+                             reader: ChatViewController, conversation: String, split: Bool = false) async throws {
         let view = reader.conversationView
         let list = view.collectionView
-        view.scrollToBottom(animated: false)
-        try #require(await waitUntil { view.isNearBottom && !reader.hasNewMessages })
-        list.scrollToItem(at: IndexPath(item: 10, section: 0), at: .top, animated: false)
+        // 删除先更新模型，列表快照随即提交。待项目数对齐再滚动，避免被旧快照的阅读位置覆盖。
+        try #require(await waitUntil {
+            list.numberOfSections > 0 && list.numberOfItems(inSection: 0) == reader.viewModel.state.timeline.count &&
+                !list.hasUncommittedUpdates && list.layer.animationKeys()?.isEmpty != false
+        })
+        if !view.isNearBottom { view.scrollToBottom(animated: false) }
+        let ready = try await waitUntil { view.isNearBottom && !reader.hasNewMessages && !list.isScrollAnimating }
+        try #require(ready, "分批 \(split)，底部 \(view.isNearBottom)，提醒 \(reader.hasNewMessages)，滚动 \(list.isScrollAnimating)")
+        // 上一轮提醒可能刚跳回尾页。与手动上拉一致，先取消待执行的底部跟随，再定位历史消息。
+        view.scrollViewWillBeginDragging(list)
+        list.scrollToItem(at: IndexPath(item: split ? 0 : 10, section: 0), at: .top, animated: false)
         list.layoutIfNeeded()
         let anchor = try #require(view.readingMessageID)
         func position() -> CGFloat? {
@@ -60,18 +68,30 @@ struct ChatSceneTests {
         }
         let original = try #require(position())
         let time = Int64(Date().timeIntervalSince1970 * 1000)
-        let batch = (1...40).map { n -> IMEnvelope in
-            let request = IMSendRequest(conversation: conversation, sender: conversation, clientID: "burst-\(n)",
+        let total = split ? 21 : 40
+        let batch = (1...total).map { n -> IMEnvelope in
+            let key = "burst-\(total)-\(n)"
+            let request = IMSendRequest(conversation: conversation, sender: conversation, clientID: key,
                                         body: .text("批量来信\(n)"), time: time + Int64(n))
-            return .init(request: request, serverID: "burst-\(n)", sequence: nil, time: request.time)
+            return .init(request: request, serverID: key, sequence: nil, time: request.time)
         }
-        try await repository.merge(batch)
+        #if DEBUG
+        if split {
+            try #require(reader.viewModel.messages.first?.id == anchor)
+            let binding = try #require(reader.databaseTimeline)
+            let last = try #require(batch.last)
+            binding.beforeAnchorObservation = { try await repository.merge([last]) }
+        }
+        #endif
+        try await repository.merge(split ? Array(batch.dropLast()) : batch)
+        let tailContent = MessageContent.userText("批量来信\(total)")
         let delivered = try await waitUntil {
-            latest.viewModel.messages.last?.content == .userText("批量来信40") && reader.hasNewMessages &&
+            latest.viewModel.messages.last?.content == tailContent && reader.hasNewMessages &&
+                (reader.databaseTimeline?.hasLaterMessages == true || reader.viewModel.messages.last?.content == tailContent) &&
                 reader.viewModel.historyState != .loading
         }
-        try #require(delivered)
-        try #require(reader.databaseTimeline?.hasLaterMessages == true)
+        try #require(delivered, "分批 \(split)，阅读页 \(reader.viewModel.messages.count) 条，锚点 \(String(describing: view.readingMessageID))，提醒 \(reader.hasNewMessages)")
+        if !split { try #require(reader.databaseTimeline?.hasLaterMessages == true) }
         let restored = try await waitUntil {
             view.readingMessageID == anchor && view.isMessageVisible(anchor) &&
                 position().map { abs($0 - original) <= 1 } == true
@@ -94,10 +114,160 @@ struct ChatSceneTests {
         reader.view.layoutIfNeeded()
         let button = try #require(reminder(in: reader.view))
         button.sendActions(for: .touchUpInside)
-        try #require(await waitUntil {
-            reader.viewModel.messages.last?.content == .userText("批量来信40") &&
-                view.isNearBottom && !reader.hasNewMessages
+        // 列表首帧可先于快照完成回调到达底部。末条实际连续可见后，才开始下一轮阅读。
+        var bottomFrames = 0
+        let probe = ChatInitialFrameProbe {
+            guard let last = reader.viewModel.messages.last, last.content == tailContent,
+                  view.isMessageVisible(last.id), view.isNearBottom, !reader.hasNewMessages,
+                  !list.isScrollAnimating, list.layer.animationKeys()?.isEmpty != false else {
+                bottomFrames = 0
+                return
+            }
+            bottomFrames += 1
+        }
+        probe.start()
+        defer { probe.stop() }
+        try #require(await waitUntil { bottomFrames >= 3 })
+    }
+
+    /// 一个目录暂停在旧版本，另一个正常跟随。分别模拟晚打开旧记录和旧控件在新记录出现后才回调。
+    @Test func delayedActionsAfterRecreation() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        try #require(application.supportsMultipleScenes)
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let session = ChatAccountSession(root: root, initial: environment)
+        defer { await session.logout() }
+        let repo = try await environment.service.value.repository
+        let id = ChatContact.maya.rawValue
+        try await repo.enqueue([.text("原消息")], to: id)
+        let delayed = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        let live = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        try #require(await waitForCondition {
+            delayed.directory.entries[.maya]?.lastMessage != nil && live.directory.entries[.maya]?.lastMessage != nil
         })
+        delayed.directory.stopObserving()
+        live.select(.maya)
+        let old = try #require(live.selectedChat)
+        let entry = try #require(live.directory.entries[.maya])
+        let settings = ChatSettingsController(chat: old, directory: live.directory)
+        let cell = settings.tableView(settings.tableView, cellForRowAt: IndexPath(row: 0, section: 1))
+        let mute = try #require(cell.accessoryView as? UISwitch)
+        let background = ChatBackgroundController(entry: entry, directory: live.directory)
+        background.tableView(background.tableView, didSelectRowAt: IndexPath(row: 1, section: 2))
+        let apply = try #require(background.navigationItem.rightBarButtonItem)
+        let action = try #require(apply.action)
+        // 保留旧行创建的辅助功能动作。滑动和长按菜单使用相同的操作。
+        let inbox = ConversationListController(directory: live.directory)
+        var requestedDelete = false
+        inbox.delete = { _ in requestedDelete = true }
+        let window = try makeVisibleTestWindow(rootViewController: inbox)
+        defer { window.isHidden = true }
+        func oldActions() -> [UIAccessibilityCustomAction]? {
+            inbox.view.allSubviews(of: UICollectionViewListCell.self)
+                .first { $0.accessibilityIdentifier == "chats.row." + id }?.accessibilityCustomActions
+        }
+        try #require(await waitUntil { oldActions()?.count == 3 })
+        let actions = try #require(oldActions())
+
+        try await repo.delete(in: id, removeConversation: true)
+        try await repo.enqueue([.text("新消息")], to: id)
+        let fresh = DatabaseDraftStore(environment: environment)
+        _ = try await fresh.load(conversationID: id, into: root).value
+        try await fresh.save(.init(conversationID: id, segments: [.text("新草稿")])).value
+        try #require(await waitForCondition {
+            old.hasCleanedUpChat && live.selectedChat == nil && live.directory.entries[.maya]?.draft != nil
+        })
+        live.select(.maya)
+        let current = try #require(live.selectedChat)
+        current.loadViewIfNeeded()
+        try #require(await waitForCondition { !current.isRestoringDraft && !current.viewModel.messages.isEmpty })
+        #expect(current !== old)
+        mute.isOn = true
+        mute.sendActions(for: .valueChanged)
+        UIApplication.shared.sendAction(action, to: apply.target, from: apply, for: nil)
+        for item in actions {
+            let perform = try #require(item.actionHandler)
+            _ = perform(item)
+        }
+        #expect(!requestedDelete)
+        #expect(live.directory.entries[.maya]?.pinned == false)
+        #expect(live.directory.entries[.maya]?.unread == 0)
+        #expect(live.directory.entries[.maya]?.preferences.muted == false)
+        #expect(live.directory.entries[.maya]?.preferences.wallpaper == .system)
+
+        delayed.select(.maya)
+        let stale = try #require(delayed.selectedChat)
+        stale.loadViewIfNeeded()
+        try #require(await waitForCondition {
+            stale.hasCleanedUpChat || (!stale.isRestoringDraft && stale.viewModel.historyState != .loading)
+        })
+        #expect(stale.viewModel.messages.isEmpty)
+        #expect(stale.composerView.plainDraftText.isEmpty)
+        #expect(stale.hasCleanedUpChat && delayed.selectedChat == nil)
+        let store = try #require(stale.databaseTimeline?.drafts)
+        await #expect(throws: IMFailure.identityConflict) {
+            try await store.save(.init(conversationID: id, segments: [.text("迟到编辑")])).value
+        }
+        #expect(store.conflictingRevision == nil)
+        #expect(current.composerView.plainDraftText == "新草稿")
+        #expect(live.selectedChat === current)
+        await environment.enqueueSettings(for: .maya, after: nil) {}.value
+        let row = try #require(try await repo.inboxRow(id))
+        #expect(row.preferences.muted == false)
+        #expect(!row.preferences.pinned && !row.manualUnread)
+        #expect(row.preferences.wallpaper == .system)
+        #expect(row.last?.content == .userText("新消息"))
+        #expect(row.draft?.segments == [.text("新草稿")])
+    }
+
+    /// 在上一页仍有输入焦点时从另一场景删除。只等删除事务完成，直接以新来信恢复同名会话。
+    @available(iOS 26, *)
+    private func verifyRecreation(left: ChatSection, right: ChatSection, old: ChatViewController,
+                                  repository: ChatMessageRepository) async throws {
+        let environment = try #require(left.environment)
+        let revision = try #require(right.directory.deletionRevisions[.lin])
+        let id = ChatContact.lin.rawValue
+        try #require(await waitUntil { old.isChatWindowActive && old.viewIfLoaded?.window != nil && old.transitionCoordinator == nil })
+        try #require(old.composerView.textView.becomeFirstResponder())
+        left.remove(.lin)
+        await environment.enqueueSettings(for: .lin, after: nil) {}.value
+        // 无序号消息按时间判定是否已清空，重建消息必须严格晚于删除事务。
+        let message = IMSendRequest(conversation: id, sender: id, clientID: "recreated",
+                                    body: .text("重建后的来信"), time: ChatMessageRepository.now + 1)
+        try await repository.merge([.init(request: message, serverID: "recreated", sequence: nil, time: message.time)])
+        let rebuilt = try #require(try await repository.inboxRow(id))
+        try #require(rebuilt.deletionRevision == revision + 1 && rebuilt.last?.content == .userText("重建后的来信"))
+        let released = try await waitUntil {
+            old.hasCleanedUpChat && !old.composerView.textView.isFirstResponder &&
+                [left, right].allSatisfy { $0.selectedChat == nil && $0.directory.deletionRevisions[.lin] == revision + 1 }
+        }
+        try #require(released, "旧页清理 \(old.hasCleanedUpChat)，旧输入焦点 \(old.composerView.textView.isFirstResponder)")
+        right.select(.lin)
+        let current = try #require(right.selectedChat)
+        try #require(current !== old)
+        try #require(await waitUntil {
+            current.viewIfLoaded?.window != nil && !current.isRestoringDraft && current.transitionCoordinator == nil &&
+                current.viewModel.messages.last?.content == .userText("重建后的来信")
+        })
+        #expect(current.makeDraftSnapshot().isEmpty)
+        #expect(!current.composerView.textView.isFirstResponder)
+        try #require(current.composerView.textView.becomeFirstResponder())
+        current.composerView.insertContents([.text("重建后的草稿")])
+        current.draftContentDidChange(immediately: true)
+        await current.draftCoordinator?.operation?.value
+        // 已失效的页面收到延迟生命周期回调时，不能显示旧提示、抢焦点、清空新消息或覆盖草稿。
+        old.pendingDraftNotice = "imessage.draft.saveFailed"
+        old.presentPendingDraftNotice()
+        old.flushDraftBeforeLeaving()
+        old.clearChatHistory()
+        right.windowDidActivate()
+        #expect(old.presentedViewController == nil && current.presentedViewController == nil)
+        #expect(current.composerView.textView.isFirstResponder)
+        let row = try #require(try await repository.inboxRow(id))
+        #expect(row.draft?.segments == [.text("重建后的草稿")])
+        #expect(row.last?.content == .userText("重建后的来信"))
     }
 
     @Test func twoScenesHaveIndependentNavigation() async throws {
@@ -106,6 +276,23 @@ struct ChatSceneTests {
         try #require(ChatEnvironment.current != nil)
         let first = try #require(application.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
+        let originalScenes = application.connectedScenes
+        do {
+            try await verifyWindows(from: first)
+        } catch {
+            // 中途断言失败也要交还原场景，避免失效的窗口继续承接后续测试。
+            if first.activationState != .foregroundActive {
+                application.activateSceneSession(for: .init(session: first.session))
+            }
+            _ = try? await waitUntil {
+                first.activationState == .foregroundActive && application.connectedScenes.isSubset(of: originalScenes)
+            }
+            throw error
+        }
+    }
+
+    @available(iOS 26, *)
+    private func verifyWindows(from first: UIWindowScene) async throws {
         let primary = try #require(root(first))
         // 全屏模式下，打开第二个场景后首个场景可能已进后台。先让首个聊天页真正显示并开始观察。
         func selectTab(_ tab: AppTab, in host: PadSplitViewController) async throws {
@@ -261,6 +448,9 @@ struct ChatSceneTests {
         }
         try #require(deleted)
         try await verifyBurst(service.repository, latest: a, reader: b, conversation: id)
+        #if DEBUG
+        try await verifyBurst(service.repository, latest: a, reader: b, conversation: id, split: true)
+        #endif
         try await service.repository.delete(in: id)
         let cleared = try await waitUntil { a.viewModel.messages.isEmpty && b.viewModel.messages.isEmpty }
         try #require(cleared)
@@ -276,9 +466,12 @@ struct ChatSceneTests {
         let linReady = try await waitUntil { lin.isViewLoaded && !lin.isRestoringDraft }
         try #require(linReady)
         lin.composerView.insertContents([.text("删除后不能复活")])
+        try await verifyRecreation(left: left, right: right, old: lin, repository: service.repository)
+        let recreatedLin = try #require(right.selectedChat)
+        left.select(.lin)
         left.remove(.lin)
         let removed = try await waitUntil {
-            right.directory.selected == nil && right.directory.entries[.lin] == nil && lin.hasCleanedUpChat
+            right.directory.selected == nil && right.directory.entries[.lin] == nil && recreatedLin.hasCleanedUpChat
         }
         try #require(removed)
         #expect(left.selectedChat == nil)
@@ -432,6 +625,10 @@ struct ChatSceneTests {
         application.requestSceneSessionDestruction(third.session, options: nil) { error in
             Issue.record("无法关闭重建的场景 \(error)")
         }
+        // 全屏下关闭最后一个前台窗口后，系统可能停在主屏幕。趁场景请求仍可提交，恢复原测试窗口。
+        application.activateSceneSession(for: .init(session: first.session)) { error in
+            Issue.record("无法恢复原测试场景 \(error)")
+        }
         try #require(await waitUntil { finalPage.hasCleanedUpChat && restored.environment == nil })
         await session.logout()
         let next = try await session.login(account: account.account)
@@ -439,6 +636,11 @@ struct ChatSceneTests {
         #expect(row?.draft?.segments == pendingDraft.segments)
         #expect(restored.environment == nil)
         #expect(left.environment === next)
+        // 等系统完成销毁和激活后再交还宿主，避免后续导航测试在后台场景上挂载。
+        try #require(await waitUntil {
+            !application.connectedScenes.contains(third) && !application.openSessions.contains(third.session) &&
+                first.activationState == .foregroundActive && primary.viewIfLoaded?.window?.windowScene === first
+        })
     }
 }
 #endif

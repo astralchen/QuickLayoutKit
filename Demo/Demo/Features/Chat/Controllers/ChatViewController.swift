@@ -90,13 +90,14 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     }
 
     /// 正式会话在加载视图前绑定同一账号的消息和草稿，联系人标识只在账号库内使用。
-    convenience init(contact: ChatContact, environment: ChatEnvironment) {
+    convenience init(contact: ChatContact, environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil) {
         self.init()
         self.contact = contact
         conversationID = contact.rawValue
         viewModel.contact = contact
         loadsInitialHistory = false
-        let binding = ChatTimelineBinding(model: viewModel, environment: environment, conversation: contact.rawValue)
+        let binding = ChatTimelineBinding(model: viewModel, environment: environment, conversation: contact.rawValue,
+                                          expectedDeletionRevision: expectedDeletionRevision)
         databaseTimeline = binding
         draftStore = binding.drafts
     }
