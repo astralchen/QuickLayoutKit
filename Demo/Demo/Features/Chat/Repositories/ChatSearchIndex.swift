@@ -120,8 +120,15 @@ actor ChatSearchIndex {
                 """) == 1
         }
         if usable {
-            if version != 2 { return version }
-            if try await recentRowsMatch(queue) { return version }
+            if version == 1 { return version }
+            // 检查点合法只能证明进度可读。续建前核对已提交的前缀，不能把尚未扫描的行当作缺失。
+            let through: Int64
+            if version == 0 {
+                through = try await queue.read { try Int64.fetchOne($0, sql: "SELECT last_id FROM build_progress") ?? 0 }
+            } else {
+                through = .max
+            }
+            if try await recentRowsMatch(queue, through: through) { return version }
         }
         // 先使旧进度失效，再补装触发器。两库之间即使再次退出，下次也不会信任旧快照。
         try await queue.write { db in
@@ -242,7 +249,7 @@ actor ChatSearchIndex {
     }
 
     /// 重开时只核对末尾 16 个主键及其派生行。保留删除占位，避免长段清空历史导致无界扫描。
-    private func recentRowsMatch(_ queue: DatabaseQueue) async throws -> Bool {
+    private func recentRowsMatch(_ queue: DatabaseQueue, through: Int64) async throws -> Bool {
         let sample = try await database.pool.read { db in
             try Row.fetchAll(db, sql: """
                 SELECT j.job_id,m.message_id AS ref_id,m.local_id,
@@ -251,8 +258,9 @@ actor ChatSearchIndex {
                 FROM message m
                 LEFT JOIN pending_job j ON j.job_type=6 AND j.ref_id=m.message_id
                 \(Self.contentJoins)
+                WHERE m.local_id<=?
                 ORDER BY m.local_id DESC LIMIT 16
-                """).map(Job.init)
+                """, arguments: [through]).map(Job.init)
         }
         return try await queue.read { db in
             let upper = sample.first?.row ?? 0

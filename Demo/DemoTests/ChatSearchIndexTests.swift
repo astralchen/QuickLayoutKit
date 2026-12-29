@@ -4,6 +4,36 @@ import Testing
 @testable import Demo
 
 struct ChatSearchIndexTests {
+    /// 正常取消最后一批之后，仅移除一条全文记录，保留合法检查点与会话映射。
+    @Test func missingCheckpointRow() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("first"), .text("second")], to: "a")
+        let first = ChatSearchIndex(database: db)
+        let task = first.prepareInBackground { progress in
+            if case .building(through: 2, upperBound: 2) = progress { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        do { try await task.value; Issue.record("应在清除检查点前取消") } catch is CancellationError {}
+        await first.close()
+        let path = db.directory.appendingPathComponent("Database/search.db").path
+        let queue = try DatabaseQueue(path: path)
+        let cursor = try await queue.read { try Int.fetchOne($0, sql: "SELECT last_id FROM build_progress WHERE upper_id=2") }
+        try #require(cursor == 2)
+        try await queue.write { try $0.execute(sql: "DELETE FROM fts_message WHERE rowid=2") }
+        let index = ChatSearchIndex(database: db)
+        let hits = try await index.matching("second", conversation: "a")
+        let version = try await queue.read { try Int.fetchOne($0, sql: "PRAGMA user_version") }
+        #expect(version == 2)
+        #expect(hits == [2])
+        try await index.prepareInBackground(rebuild: true).value
+        let repaired = try await index.matching("second", conversation: "a")
+        #expect(repaired == [2])
+        await index.close()
+    }
+
     /// 模拟连接复用期间丢失增量、派生正文漂移，以及旧副本挤占唯一的返回名额。
     @Test(arguments: ["missing", "content", "scope", "duplicate", "trigger", "replacement", "job"])
     func damagedSearchState(damage: String) async throws {
