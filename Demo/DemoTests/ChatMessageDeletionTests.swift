@@ -55,7 +55,15 @@ struct ChatMessageDeletionTests {
             .init(timeline: messages.map { .init(id: .message($0.id), content: .message($0)) }, isTyping: false)
         }
         conversation.render(state(), reason: .initial)
-        #expect(await eventually { conversation.collectionView.alpha == 1 && conversation.collectionView.numberOfItems(inSection: 0) == 50 && conversation.collectionView.indexPathsForVisibleItems.contains(IndexPath(item: 49, section: 0)) })
+        // 单独启动用例时窗口可能尚未完成首次布局，先让真实列表取得视口再检查首屏。
+        let list = conversation.collectionView
+        try #require(await eventually {
+            window.layoutIfNeeded()
+            conversation.layoutIfNeeded()
+            list.layoutIfNeeded()
+            return list.alpha == 1 && list.numberOfItems(inSection: 0) == 50
+                && list.indexPathsForVisibleItems.contains(IndexPath(item: 49, section: 0))
+        })
         conversation.collectionView.layoutIfNeeded()
         conversation.collectionView.scrollToItem(at: IndexPath(item: 20, section: 0), at: .top, animated: false)
         conversation.collectionView.layoutIfNeeded()
@@ -82,6 +90,24 @@ struct ChatMessageDeletionTests {
         let neighboring = try #require(conversation.collectionView.captureReadingAnchor())
         #expect(abs(messages[neighboring.indexPath.item].id - anchorID) <= 2)
         #expect(!conversation.isNearBottom)
+
+        // 列表已接收删除，但完成回调还未到达。此时主动跳到末条，旧锚点不能再拉回历史。
+        messages.removeLast()
+        let lastID = try #require(messages.last?.id)
+        conversation.render(state(), reason: .messageDeleted)
+        conversation.scrollToBottom(animated: false)
+        var frames = 0
+        let probe = ChatInitialFrameProbe {
+            if conversation.collectionView.numberOfItems(inSection: 0) == messages.count,
+               conversation.isNearBottom, conversation.isMessageVisible(lastID) {
+                frames += 1
+            } else {
+                frames = 0
+            }
+        }
+        probe.start()
+        defer { probe.stop() }
+        #expect(await eventually { frames >= 3 })
     }
 
     private func eventually(_ predicate: () -> Bool) async -> Bool {

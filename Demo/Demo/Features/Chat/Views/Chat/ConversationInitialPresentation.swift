@@ -2,37 +2,52 @@ import UIKit
 
 /// 在首个快照产生内容尺寸时就定位到底部，使自适应布局优先测量即将展示的消息。
 final class ConversationCollectionView: UICollectionView {
+    // 自适应测量可能嵌套多次尺寸和偏移写入，最外层布局结束后才恢复外部定位处理。
+    private var layoutDepth = 0
+
     override func layoutSubviews() {
+        layoutDepth += 1
+        defer { layoutDepth -= 1 }
         super.layoutSubviews()
-        if followsInitialBottom, bounds.height > 0 { alignToBottom() }
+        if followsBottom, bounds.height > 0 { alignToBottom() }
     }
 
     // UIKit 展示首帧后仍可能修正估算行高；收到新的滚动意图或快照后再交还定位。
-    private var followsInitialBottom = true
+    private var followsBottom = true
     var initialTimelineIsVisible = false
 
-    func releaseInitialBottom() {
-        if initialTimelineIsVisible { followsInitialBottom = false }
+    /// 无动画跳到远处末条后复用首屏的贴底机制。下一次拖动、辅助功能滚动、定位或快照立即接管。
+    func followBottomAfterJump() {
+        guard bounds.height > 0, !isDragging, !isTracking, !isDecelerating else { return }
+        followsBottom = true
+        alignToBottom()
+    }
+
+    func releaseBottomAlignment() {
+        if initialTimelineIsVisible { followsBottom = false }
     }
 
     override func scrollToItem(at indexPath: IndexPath, at scrollPosition: UICollectionView.ScrollPosition, animated: Bool) {
-        releaseInitialBottom()
+        releaseBottomAlignment()
         super.scrollToItem(at: indexPath, at: scrollPosition, animated: animated)
     }
 
     override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
-        releaseInitialBottom()
+        // UIKit 布局中会同步校正偏移。外部主动滚动才结束贴底，避免丢掉后续高度修正。
+        if layoutDepth == 0 { releaseBottomAlignment() }
         super.setContentOffset(contentOffset, animated: animated)
     }
 
     override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
-        releaseInitialBottom()
+        releaseBottomAlignment()
         return super.accessibilityScroll(direction)
     }
 
     override var contentSize: CGSize {
+        willSet { layoutDepth += 1 }
         didSet {
-            guard followsInitialBottom, contentSize.height != oldValue.height,
+            defer { layoutDepth -= 1 }
+            guard followsBottom, contentSize.height != oldValue.height,
                   bounds.height > 0 else { return }
             alignToBottom()
         }
@@ -97,7 +112,7 @@ final class ConversationInitialPresentation: NSObject {
 
     func willApplySnapshot() {
         guard !isPresented else {
-            collectionView?.releaseInitialBottom()
+            collectionView?.releaseBottomAlignment()
             return
         }
         hasAppliedSnapshot = false

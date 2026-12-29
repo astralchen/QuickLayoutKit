@@ -3,7 +3,6 @@
 //  Demo
 //
 
-import AppLocalization
 import ListKit
 import QuickLayout
 import QuickLayoutKit
@@ -468,13 +467,13 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-        collectionView.releaseInitialBottom()
+        collectionView.releaseBottomAlignment()
         return true
     }
 
     /// 开始新的用户滚动手势，重置本次分页额度，并使旧的阅读位置恢复请求失效。
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        collectionView.releaseInitialBottom()
+        collectionView.releaseBottomAlignment()
         #if DEBUG
         debugScrollGesture &+= 1
         #endif
@@ -792,10 +791,10 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                                     cell.configure(
                                         message,
                                         playback: playbackState,
-                                        playAccessibilityLabel: Localization.text(
+                                        playAccessibilityLabel: ChatPresentation.strings.text(
                                             "imessage.audio.play"
                                         ),
-                                        pauseAccessibilityLabel: Localization.text(
+                                        pauseAccessibilityLabel: ChatPresentation.strings.text(
                                             "imessage.audio.pause"
                                         )
                                     )
@@ -913,10 +912,10 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
                 in collectionView.visibleCells {
             cell.updatePlayback(
                 playback,
-                playAccessibilityLabel: Localization.text(
+                playAccessibilityLabel: ChatPresentation.strings.text(
                     "imessage.audio.play"
                 ),
-                pauseAccessibilityLabel: Localization.text(
+                pauseAccessibilityLabel: ChatPresentation.strings.text(
                     "imessage.audio.pause"
                 )
             )
@@ -946,13 +945,19 @@ final class ConversationView: QuickLayoutView, UICollectionViewDelegate, UIGestu
         let section = collectionView.numberOfSections - 1
         let itemCount = collectionView.numberOfItems(inSection: section)
         guard itemCount > 0 else { return }
+        // 跳到末条是新的定位请求。即使没有滚动动画，删除或分页的迟到回调也不能恢复旧锚点。
+        readingPositionRevision &+= 1
+        pendingHistoryAnchor = nil
         // 长历史中的滚动尚未抵达底部时，送达/已读刷新不得恢复中途的阅读锚点。
         pendingExplicitScroll = animated && !isNearBottom
+        // 跨越整个视口时，末尾的自适应气泡可能要经过多轮布局才有实测高度。
+        let jumpsFromHistory = !animated && collectionView.bottomOffset - collectionView.contentOffset.y > collectionView.bounds.height
         collectionView.scrollToItem(
             at: IndexPath(item: itemCount - 1, section: section),
             at: .bottom,
             animated: animated
         )
+        if jumpsFromHistory { collectionView.followBottomAfterJump() }
     }
 
     /// 指示当前滚动位置距离内容底部不超过 88 点的布尔值。
