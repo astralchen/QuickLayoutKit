@@ -2,6 +2,63 @@
 
 2026-12-29 · `codex/chat-modularization` · 基线 `e60277f` · E12 代码 `581c134` · E16 代码 `1a33e03`
 
+## P7-E19 至 E21 最终合并决策
+
+**建议接受 [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) 的当前代码，获授权后采用 Squash and merge。** 两项首次审查问题已修复，未发现新的阻塞项。范围限于现有 Demo、自有 SQLite / GRDB 和本地模拟后台。独立 Swift Package、真实 IM 及正式多场景发布均不在本次决策范围内。PR 仍开放，尚未合并。
+
+### E19 远端版本与累计差异
+
+2026-12-29 北京时间核对。以下是远端候选快照，不含 E19 至 E21 本地决策补记。
+
+| 项目 | 核对结果 |
+|---|---|
+| 基线 | 本地 `main`、`origin/main`、远端 `main`、PR 基线及共同祖先均为 [e60277f](https://github.com/astralchen/QuickLayoutKit/commit/e60277f61c24a755b16c00a46a8fdd9f12e3f761) |
+| 候选 | 本地和远端 `codex/chat-modularization`、上游跟踪引用及 PR 头均为 [c0402d8](https://github.com/astralchen/QuickLayoutKit/commit/c0402d893f91a8068d23e28922bb97c59e50b0ab)。领先 13 个提交，落后 0 个，无合并提交，无需同步主线增量 |
+| 试合并 | GitHub `refs/pull/6/merge` 为 `8126c62b8c97089f48e0737ec0607a8590f901ab`，父提交依次为上述基线与候选。结果树和候选树均为 `d02b7c34467d257a4108173d94d37b014a696542`，仅供当前快照核验 |
+| 合并设置 | `OPEN`、非草稿、`MERGEABLE`、`CLEAN`。仓库允许 Squash，未启用自动合并或合并后自动删除分支。`main` 未受保护，查询到的适用分支规则为空 |
+| 讨论与审批 | [首次审查](https://github.com/astralchen/QuickLayoutKit/pull/6#pullrequestreview-6542943479)和[第二次审查](https://github.com/astralchen/QuickLayoutKit/pull/6#pullrequestreview-6543172120)均为作者账号的 `COMMENTED`。2 条行内讨论均已回复并解决，未解决 0 条。无待审请求、外部批准或要求修改的审查 |
+| 自动检查 | 最新提交的检查运行、提交状态记录和 Actions 运行均为 0。空提交状态汇总显示 `pending`，没有 CI 通过证据。自动审查摘要仅对应 `2ee82e8`，不覆盖本次两项修复 |
+
+[累计变更](https://github.com/astralchen/QuickLayoutKit/compare/e60277f61c24a755b16c00a46a8fdd9f12e3f761...c0402d893f91a8068d23e28922bb97c59e50b0ab)按 Git 重命名识别口径统计。逐文件核对路径、状态、Git 对象及增删行数。7 份补丁的相邻分段与默认 Git 输出不同，使用 `git diff --inter-hunk-context=1 main...HEAD` 后全部 112 份补丁文本吻合。将远端补丁逐份应用于基线内容，所得文件也与候选一致。
+
+| 范围 | 文件 | 新增行 | 删除行 | 主要变化 |
+|---|---:|---:|---:|---|
+| 聊天实现 | 89 | 1,300 | 884 | IM 语义、存储、服务和账号生命周期、模拟端装配、宿主及界面适配 |
+| DemoTests | 15 | 406 | 14 | 契约、存储与模拟端、账号隔离、观察取消及阅读位置 |
+| 文档 | 8 | 973 | 55 | 实施记录、拆包设计、依赖、验收和风险 |
+| **总计** | **112** | **2,679** | **953** | 新增 17、修改 93、删除 1、重命名 1 |
+
+`ChatDraftFiles.swift` 从 Support 迁至 Storage，文件恢复主体保持一致。删除的 `ChatUploadProgress.swift` 已将上传进度模型移入 ChatOutbox，编码字段保留。未发现临时诊断、构建结果、日志、素材或无关工程文件混入候选。
+
+### E20 修复、依赖与剩余风险
+
+| 复核项 | 判断依据 |
+|---|---|
+| [PR6-R1](https://github.com/astralchen/QuickLayoutKit/pull/6#discussion_r5084428990) · `23537ee` | 跳到末条和用户开始拖动时作废旧视口记录，未主动操作时沿用原来的历史保位。复核删除回调、容器变化、拖动接管和 iPad 双窗口导航。iPhone 以滚动回调和真实窗口驱动，未覆盖所有物理手势组合 |
+| [PR6-R2](https://github.com/astralchen/QuickLayoutKit/pull/6#discussion_r5084429295) · `1a33e03` | 每次登录单独管理收件箱与时间线。观察登记与停服互斥，锁外取消并唤醒等待者，丢弃停服后的缓冲快照。窗口独立取消，重新登录不复用旧序列。已接收的保存任务完成后再关索引与主库。直接仓储订阅仍由调用方管理 |
+| 数据与宿主 | 账号目录命名、开库和迁移逻辑保持一致。E8-R1 仍按示例完整标识、双端 ID 与非空序号筛选。默认装配为 `localMock` 和 `MockIMProvider`。174 份聊天源码与既有 Debug 编译输入一致，225 个聊天本地化键及引用计数与基线一致 |
+| [依赖](ChatPackageInventory.md#p7-外部依赖与宿主资产) | 根包、框架、工程、场景和 4 份 `Package.resolved` 均无变更。Demo 与工作区的 10 条锁定记录一致，包含 GRDB 7.12.0 和 QuickLayout `77e1165`。根包、视频实验工程各有 2 条记录，QuickLayout 分别为 `150570f` 和 `c0e7774`，沿用各入口原有版本 |
+
+**复用验收证据**　重新读取 [E16](#e16-定向回归) 的结果包和日志。修复前 2 个方法共 6 处断言失败。修复后 iPhone 17 为 8/8，iPad Pro 13 英寸（M5）双窗口为 1/1，共 9 个方法、10 个实例，0 跳过，构建和运行时警告均为 0。[E12](#e12-本轮模拟器证据) 6/6 另作历史证据，不与 E16 累加。`1a33e03` 到 `c0402d8` 仅变更 5 份文档，Demo 子树同为 `9d7dbee6343ea538e0baa09bde7d2bfb80f7561e`。本阶段未重跑模拟器、真机或性能测试。
+
+**风险接受边界**　沿用[剩余风险清单](ChatModularizationRisks.md#继续跟踪)。E-R2 附件关闭曾超时，同构建复测和后续定向验收通过，根因尚未确认。复现时保留转场、窗口及焦点时间线。E-R4 系统键盘日志在出现应用告警或交互异常时再定位。E-R5 缺少第二个独立消费方，E-R6 仅有定向模拟器覆盖和低系统编译证据，独立发包、真机权限与性能需在对应范围另行验收。若出现账号串库、旧观察越界、写入丢失或可重复的阅读位置及焦点回退，暂停合并并重新评估。
+
+### E21 Squash 中文提交说明
+
+首行为标题，空行后为正文。
+
+```text
+解耦 Demo 聊天模块并修复阅读位置与账号观察生命周期问题 (#6)
+
+- 分离 IM 契约、消息语义、附件编解码、自有数据库和聊天服务，保留本地模拟后台。
+- 由宿主提供示例数据、资源、文案、媒体权限和窗口策略，保留现有包结构与数据库格式。
+- 修正模拟端示例消息续号，防止旧视口位置覆盖主动跳转与后续拖动。
+- 停服时结束本次登录的收件箱与时间线观察，保留独立窗口取消和已接受的写入。
+- 补充回归测试、模块化实施方案、验收报告及剩余风险记录。
+```
+
+**执行与回退**　获授权后先核对最终候选。若只补交决策文档，检查文档增量及 Demo 子树，重新取得 PR 头和试合并树。若基线、代码或依赖变化，先复核增量并按影响补测。合并前确认无新增阻塞意见或失败检查，锁定最新头提交。合并后核对 Squash 提交的唯一父提交为合并前主线，结果树匹配最新试合并树，再快进同步本地 `main`，保留开发分支。如需回退，通过独立 PR 撤销实际 Squash 提交，保留账号目录。代码回退无法恢复已删除的数据或文件。
+
 ## P7-E13 至 E18 修复与复审
 
 [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · [首次审查](https://github.com/astralchen/QuickLayoutKit/pull/6#pullrequestreview-6542943479) · [验收清单](ChatModularizationChecklist.md#pr-6-审查与复验) · [风险清单](ChatModularizationRisks.md#pr-6-修复与复核条件)

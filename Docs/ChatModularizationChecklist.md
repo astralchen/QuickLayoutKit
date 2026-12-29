@@ -259,6 +259,13 @@ iPhone 17，iOS 27.3，Demo Debug，arm64，固定锁文件，串行运行。各
 - [x] **E17**　按功能拆分修复，更新实施记录、验收证据、观察契约和[剩余风险](ChatModularizationRisks.md#pr-6-修复与复核条件)。远端版本及两条讨论的处理记录以 PR 为准。
 - [x] **E18**　完成[第二次代码复核](ChatModularizationAcceptance.md#第二次代码复核)。两项在已验证范围内通过，未发现新增阻塞项。正式审查见 [PR #6 的审查记录](https://github.com/astralchen/QuickLayoutKit/pull/6)。暂不合并。
 
+## P7-E19 至 E21 合并决策
+
+- [x] **E19**　核对本地、远端及 PR 版本，确认基线、候选、13 个提交、112 份补丁及试合并树。[远端核对记录](ChatModularizationAcceptance.md#e19-远端版本与累计差异)
+- [x] **E20**　复核 PR6-R1、PR6-R2、4 份锁文件及 E-R2、E-R4、E-R5、E-R6。确认 Demo 子树与验收版相同，重读已有结果包，未重复执行测试。[风险接受范围](ChatModularizationAcceptance.md#e20-修复依赖与剩余风险)
+- [x] **E21**　记录合并建议、执行前复核条件和回退方式，准备 [Squash 中文提交说明](ChatModularizationAcceptance.md#e21-squash-中文提交说明)。
+- [ ] **E22**　另行授权后核对最终 PR 头、主线和试合并树，执行合并、同步本地 `main` 并验证。保留模块化分支。
+
 ## P7-F 独立消费试验
 
 **待单独确认试验范围。** 若仍要求不建包，保留本节未执行状态，不能用 Demo 内类型检查替代。

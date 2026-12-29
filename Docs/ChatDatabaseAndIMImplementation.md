@@ -4,6 +4,18 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-E19 至 E21 最终合并决策
+
+2026-12-29 · [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · [最终决策记录](ChatModularizationAcceptance.md#p7-e19-至-e21-最终合并决策) · [阶段清单](ChatModularizationChecklist.md#p7-e19-至-e21-合并决策)
+
+| 阶段 | 结论 |
+|---|---|
+| E19 | [远端核对](ChatModularizationAcceptance.md#e19-远端版本与累计差异)确认 `main@e60277f` 是 `codex/chat-modularization@c0402d8` 的祖先。13 个提交、112 个文件，远端补丁和试合并树均与本地候选一致。PR 开放且无冲突，2 条讨论均已解决 |
+| E20 | [修复与风险](ChatModularizationAcceptance.md#e20-修复依赖与剩余风险)复核通过。4 份依赖锁未变。重读原始结果包，修复后 iPhone 和 iPad 共 9 个方法、10 个实例通过。已测 Demo 内容未变，未重复运行测试。最新提交没有 CI 运行或外部批准记录 |
+| E21 | 建议获授权后采用 Squash and merge，已准备 [Squash 中文提交说明](ChatModularizationAcceptance.md#e21-squash-中文提交说明)。决策限于现有 Demo、自有数据库及模拟后台。当前未合并、未拆包 |
+
+以上版本与统计对应决策补记前的远端快照。若追加文档提交，执行合并前须按新的 PR 头重新核对。
+
 ## P7-E13 至 E18 首次审查修复与第二次复核
 
 2026-12-29 · [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · `codex/chat-modularization` · [验收报告](ChatModularizationAcceptance.md#p7-e13-至-e18-修复与复审) · [风险清单](ChatModularizationRisks.md#pr-6-修复与复核条件) · [阶段清单](ChatModularizationChecklist.md#pr-6-审查与复验)
