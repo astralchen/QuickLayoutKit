@@ -4,6 +4,16 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P6-I 最终合并决策
+
+2026-12-29 · [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) · [最终合并决策记录](ChatStabilityAcceptance.md#p6-i-最终合并决策) · [剩余风险](ChatReliabilityRisks.md#p6-h-修复后的边界)
+
+| 阶段 | 结论 |
+|---|---|
+| [P6-I1 版本核对](ChatStabilityAcceptance.md#i1-远端版本与合并状态) | 主线 `441459c`，候选 `f781f15`。领先 11 个提交，落后 0 个，累计 26 个文件。试合并结果树与候选一致。PR 开放且无冲突，4 条讨论已解决，无 GitHub 检查记录或正式批准。 |
+| [P6-I2 修复与风险](ChatStabilityAcceptance.md#i2-修复与风险复核) | 复核 G-R1、G-R2、注入后台壁纸恢复和旧设置页回调。复用 H 阶段 15 个通过方法，保留 E-W1 及 G-01 至 G-06 的验证边界。 |
+| [P6-I3 决策与中文提交说明](ChatStabilityAcceptance.md#i3-squash-提交说明) | 建议在明确授权后采用 Squash and merge。已准备标题、正文、执行核对和回退说明。保留默认模拟后台和现有包结构，本阶段仅记录决策，未合入主线。 |
+
 ## P6-H 首轮问题修复与第二次审查
 
 2026-12-29 · [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) · [定向验收](ChatStabilityAcceptance.md#p6-h-定向验收与第二次审查) · [剩余风险](ChatReliabilityRisks.md#p6-h-修复后的边界)

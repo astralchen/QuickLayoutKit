@@ -2,7 +2,53 @@
 
 2026-12-29 · `codex/chat-stability` · 远端对照版本 `origin/main` / `441459c`
 
-[实施记录](ChatDatabaseAndIMImplementation.md#p6-h-首轮问题修复与第二次审查) · [剩余风险](ChatReliabilityRisks.md#p6-h-修复后的边界) · [上一轮可靠性验收](ChatReliabilityAcceptance.md)
+[实施记录](ChatDatabaseAndIMImplementation.md#p6-i-最终合并决策) · [剩余风险](ChatReliabilityRisks.md#p6-h-修复后的边界) · [上一轮可靠性验收](ChatReliabilityAcceptance.md)
+
+## P6-I 最终合并决策
+
+**建议接受 [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) 当前候选，获授权后采用 Squash and merge。** 适用范围为 Demo 默认单场景、`MockIMProvider` 和现有 Swift Package 结构。四条审查意见均已解决，未发现新的阻断问题。当前 PR 保持开放，尚未合入 `main`。
+
+### I1 远端版本与合并状态
+
+2026-12-29 北京时间核对。以下数据只对应远端候选，不含本地 P6-I 决策补记。
+
+| 项目 | 核对结果 |
+|---|---|
+| 基线 | 本地及远端 `main`、PR 基线及共同祖先均为 [441459c](https://github.com/astralchen/QuickLayoutKit/commit/441459ca748f550cc57e7b7236e3779b43938361)。 |
+| 候选 | 本地及远端 `codex/chat-stability` 与 PR 头均为 [f781f15](https://github.com/astralchen/QuickLayoutKit/commit/f781f1556e982d961d77f8715eb52a128c75c2c3)。领先 11 个提交，落后 0 个，无合并提交，无需同步主线增量。 |
+| [累计差异](https://github.com/astralchen/QuickLayoutKit/compare/441459ca748f550cc57e7b7236e3779b43938361...f781f1556e982d961d77f8715eb52a128c75c2c3) | 17 个 Demo 聊天源码文件、5 个测试文件、4 份文档，共 26 个文件，新增 1,426 行、删除 133 行。逐文件路径、Git 对象、增删数及补丁与 GitHub 一致。框架、工程、场景清单、包声明和 4 份依赖锁均未改动。 |
+| 试合并 | GitHub 试合并对象 `6eb89e1` 的两个父提交依次为上述基线和候选。结果树与候选树均为 `b106e9dcf251104c1816986d42188b229bd7afd5`。该对象仅供核验。 |
+| 平台条件 | `OPEN`、非草稿、`MERGEABLE`、`CLEAN`。仓库允许 Squash，未开启自动合并或合并后自动删除分支。`main` 未受保护，查询到的适用规则为空。GitHub 检查 0 项，未取得 CI 通过记录。 |
+| 审查 | [首次审查](https://github.com/astralchen/QuickLayoutKit/pull/5#pullrequestreview-6541007991)和[第二次审查](https://github.com/astralchen/QuickLayoutKit/pull/5#pullrequestreview-6541139562)均为 `COMMENTED`。4 条行内讨论均有修复回复且已解决，未解决 0 条。没有新增审查意见、待审请求、正式批准或要求修改的审查。 |
+
+### I2 修复与风险复核
+
+| 首次审查事项 | 候选中的保护与验收依据 |
+|---|---|
+| [G-R1 旧详情](https://github.com/astralchen/QuickLayoutKit/pull/5#discussion_r5082695308) · `8af35c7` | 从草稿或时间线首次有效快照绑定版本，原观察在发布前校验。延迟目录通知时旧页拒绝重建消息，隐藏会话重开后能保存草稿、置顶并清空历史。 |
+| [G-R2 断点缺行](https://github.com/astralchen/QuickLayoutKit/pull/5#discussion_r5082695314) · `b66bdd9` | 续建前核验已扫描范围的尾部和上界，保留待重放增量。注入末批缺行后首次查询即恢复。正常 3 万行样本仍从 2,000 处续建，未误消费发送任务。 |
+| [壁纸导入恢复](https://github.com/astralchen/QuickLayoutKit/pull/5#discussion_r5082674604) · `fb96ee0` | 默认和注入的模拟服务均在启动时核验本地标记与账号引用，保留共享原图和活动导入。普通消息媒体回收条件未扩大。 |
+| [设置页迟到操作](https://github.com/astralchen/QuickLayoutKit/pull/5#discussion_r5082674610) · `8af35c7` | 按原目录项身份保护开关、备注和清空确认。受控替换后旧开关与备注不再改写新记录，正常首次入库后编辑仍有效。 |
+
+**验收依据**　重读 [P6-H 原始结果包对应记录](#p6-h-定向验收与第二次审查)。`hRed` 复现 4 个失败方法、9 处断言。`hCheck` 14/14 和同构建系统双场景 `hWindows` 1/1 共 15 个不同方法通过，0 跳过，结果包运行时警告 0 条。控制台仍有键盘快照和输入会话提示。功能提交 `fb96ee0` 到候选仅更新文档，Demo 子树一致。I 阶段未重复运行模拟器、真机或性能测试。
+
+**风险接受范围**　[剩余风险清单](ChatReliabilityRisks.md#p6-h-修复后的边界)继续有效。G-01 的同账号排队及 E-W1 历史警告仍需跟踪，若出现可复现卡顿或开放全文检索界面，再测低负载 Release。G-02 的连续重建与场景断开交错在开放多场景前复验。G-03 对归属不明的文件保守保留，G-04 的 16 行抽查无法覆盖更早漂移，确认漏搜时按[指南](ChatDatabaseGuide.md#全文索引与历史定位)主动重建。G-05 真实 IM 接入和 G-06 真机资源压力留待相应接入或发布验证。
+
+### I3 Squash 提交说明
+
+以下首行为标题，空行后为正文。
+
+```text
+提升聊天多窗口会话隔离、媒体回收与搜索恢复的稳定性 (#5)
+
+- 在同一快照定位阅读锚点并取页，保持连续来信与分页交接时的阅读位置。
+- 按删除版本和目录项身份隔离旧详情及设置回调，删除回滚时保留其他会话的编辑状态。
+- 保护草稿和共享媒体引用，恢复默认及注入后台下中断的壁纸导入。
+- 核对全文索引触发器、消息身份和断点尾部，异常时重建，保留有效续建进度。
+- 补充多窗口、媒体及索引恢复回归用例和验收记录，保留默认模拟后台及现有包结构。
+```
+
+**执行与回退**　获授权后再次核对基线、最终头提交、检查和未解决讨论。仅补交文档时确认代码与测试未变，更新预期结果树。若基线或业务代码变化，先审查增量并按影响补测。合并时锁定最终头提交，保留稳定性分支。合并后核对正式提交的唯一父节点为合并前主线、文件树与最新试合并结果一致，再快进本地 `main`。如需回退，通过独立 PR 撤销实际 Squash 提交并保留账号目录。回退代码无法恢复已删除的数据或文件。
 
 ## P6-H 定向验收与第二次审查
 
