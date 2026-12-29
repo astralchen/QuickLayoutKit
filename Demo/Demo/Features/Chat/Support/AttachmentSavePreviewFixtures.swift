@@ -75,7 +75,7 @@ enum AttachmentSavePreviewFixtures {
         case "resources-draft", "resources-live", "resources-live-single", "resources-live-audio": kind = "mixed"
         default: throw CocoaError(.fileReadUnsupportedScheme)
         }
-        guard let directory = Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle") else {
+        guard let directory = ChatResources.host.attachmentDirectory else {
             throw CocoaError(.fileNoSuchFile)
         }
         let sources: [URL]
@@ -298,7 +298,7 @@ enum AttachmentSavePreviewFixtures {
             }
         case "preview-image-file", "preview-gif-file":
             let isGIF = arguments[index + 1] == "preview-gif-file"
-            guard let directory = Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle") else {
+            guard let directory = ChatResources.host.attachmentDirectory else {
                 throw CocoaError(.fileNoSuchFile)
             }
             let source = directory.appendingPathComponent(isGIF ? "preview-image-01.gif" : "live-photo.jpg")

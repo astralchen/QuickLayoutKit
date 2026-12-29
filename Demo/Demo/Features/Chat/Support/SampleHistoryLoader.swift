@@ -1,4 +1,3 @@
-import AppLocalization
 import Foundation
 
 /// 每次进入页面拥有独立来源；最新页保留完整附件样例，更早三页只包含文字。
@@ -27,7 +26,7 @@ final class SampleHistoryLoader: MessageHistoryLoading {
     ///   - localizer: 样例文字的本地化依赖，默认使用应用当前语言。
     ///   - referenceDate: 生成各页消息时间的固定基准，默认使用当前时间。
     ///   - sleeper: 接收模拟时长的可取消延时操作，仅请求更早页时传入 400 毫秒。
-    init(store: any AttachmentStoring, localizer: Localizer = .live, referenceDate: Date = Date(),
+    init(store: any AttachmentStoring, localizer: Localizer = ChatPresentation.strings, referenceDate: Date = Date(),
          sleeper: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.store = store
         self.localizer = localizer
@@ -39,7 +38,7 @@ final class SampleHistoryLoader: MessageHistoryLoading {
     }
 
     /// 独立分页测试与数据库示例导入使用同一批早期记录，保持时间分组、方向、富文本及语言一致。
-    static func earlier(_ range: Range<Int>, referenceDate: Date, localizer: Localizer = .live) -> [HistoryMessage] {
+    static func earlier(_ range: Range<Int>, referenceDate: Date, localizer: Localizer = ChatPresentation.strings) -> [HistoryMessage] {
         range.map { index in
             let text = localizer.text("imessage.history.sample", index + 1)
             let content: MessageContent = index.isMultiple(of: 5)
