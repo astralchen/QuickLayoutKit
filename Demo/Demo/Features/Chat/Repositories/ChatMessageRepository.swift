@@ -85,7 +85,7 @@ struct ChatMessageRepository: Sendable {
         case .text: break
         case .localized(let value): key = value
         case .rich(let value): rich = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
-        case .custom: attachment = try ChatMediaStorage.decode(request.body)
+        case .custom: attachment = try IMAttachmentCodec.decode(request.body)
         }
         try db.execute(sql: """
             INSERT INTO message(message_id,conversation_id,sender_id,client_msg_id,msg_type,direction,send_status,local_time)
@@ -98,7 +98,7 @@ struct ChatMessageRepository: Sendable {
                 // 已下载资源的映射与消息、未读和游标一起提交。缩略图原本只有路径，另存其远端身份。
                 for token in Set(attachment.localFileURLs) {
                     let name = token.lastPathComponent
-                    guard let remote = resources[name], ChatMediaStorage.validRemoteID(remote) else {
+                    guard let remote = resources[name], IMAttachmentCodec.validRemoteID(remote) else {
                         throw IMFailure.invalidContent
                     }
                     try db.execute(sql: """
@@ -293,7 +293,7 @@ struct ChatMessageRepository: Sendable {
     static func request(_ row: Row) throws -> IMSendRequest {
         let body: IMBody
         if let payload: String = row["payload_json"] {
-            body = .custom(type: ChatMediaStorage.payloadType, version: 1, payload: Data(payload.utf8))
+            body = IMAttachmentCodec.storedBody(payload)
         } else if let key: String = row["localization_key"] {
             body = .localized(key)
         } else if let json: String = row["rich_text_json"] {

@@ -1,6 +1,27 @@
 import Foundation
 import GRDB
 
+/// 每个迭代器独立持有一份数据库观察。直接转交取消、结束和错误，避免转发任务或第二层缓冲丢掉交接首帧。
+struct ChatSnapshots<Value: Sendable>: AsyncSequence, Sendable {
+    fileprivate let source: AsyncValueObservation<Value>
+
+    struct Iterator: AsyncIteratorProtocol {
+        fileprivate var base: AsyncValueObservation<Value>.Iterator
+
+        // 与 GRDB 的异步迭代器保持相同的执行隔离，实例只由当前消费任务顺序推进。
+        @concurrent mutating func next() async throws -> Value? {
+            try Task.checkCancellation()
+            let snapshot = try await base.next()
+            try Task.checkCancellation()
+            return snapshot
+        }
+    }
+
+    func makeAsyncIterator() -> Iterator {
+        Iterator(base: source.makeAsyncIterator())
+    }
+}
+
 /// 本地分页位置只在当前账号的会话中使用，不与远端同步游标互换。
 struct ChatTimeline: Equatable, Sendable {
     struct Cursor: Equatable, Sendable {
@@ -59,7 +80,7 @@ extension ChatMessageRepository {
         }
         let body: MessageContent
         if let payload: String = row["payload_json"] {
-            if let stored = ChatMediaStorage.storedAttachment(payload) {
+            if let stored = IMAttachmentCodec.storedAttachment(payload) {
                 let media = ChatMediaStorage(database: database)
                 var attachment = try stored.mappingDraftFiles(media.resolve)
                 if case .audio(var audio) = attachment, let transcript: String = row["transcript"] {
@@ -171,8 +192,8 @@ extension ChatMessageRepository {
     }
 
     func timeline(_ conversation: String, limit: Int, before: ChatTimeline.Cursor? = nil,
-                  expectedDeletionRevision: Int64? = nil, bindsInitialRevision: Bool = false) -> AsyncValueObservation<ChatTimeline> {
-        ValueObservation.tracking { db in
+                  expectedDeletionRevision: Int64? = nil, bindsInitialRevision: Bool = false) -> ChatSnapshots<ChatTimeline> {
+        let source = ValueObservation.tracking { db in
             // 目录和详情独立观察。详情先收到重建通知时，旧页也不能显示新消息或推进已读。
             let revision = try Self.checkDeletionRevision(expectedDeletionRevision, in: conversation, db: db,
                                                           bindsInitialRevision: bindsInitialRevision)
@@ -181,12 +202,14 @@ extension ChatMessageRepository {
             if expectedDeletionRevision == nil { page.deletionRevision = revision }
             return page
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
+        return ChatSnapshots(source: source)
     }
 
-    func inbox(conversations: [String]? = nil) -> AsyncValueObservation<[ChatInboxRow]> {
-        ValueObservation.tracking { db in
+    func inbox(conversations: [String]? = nil) -> ChatSnapshots<[ChatInboxRow]> {
+        let source = ValueObservation.tracking { db in
             try self.loadInbox(db, conversations: conversations)
         }.removeDuplicates().values(in: database.pool, bufferingPolicy: .bufferingNewest(1))
+        return ChatSnapshots(source: source)
     }
 
     /// 设置提交失败时从同一账号读取该联系人的已提交快照，不扩大目录的观察范围。
