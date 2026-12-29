@@ -139,12 +139,16 @@ final class ConversationDirectory {
 
     /// 同一账号的所有窗口订阅同一主库，选中位置和未提交的编辑仍归各自场景持有。
     func observe(_ environment: ChatEnvironment) {
-        observation?.cancel()
+        stopObserving()
         self.environment = environment
         deletionRevisions.removeAll()
         pendingSettings.removeAll()
         entries.removeAll()
         changed?()
+        subscribe(environment)
+    }
+
+    private func subscribe(_ environment: ChatEnvironment) {
         observation = Task { [weak self] in
             do {
                 let service = try await environment.service.value
@@ -317,9 +321,12 @@ final class ConversationDirectory {
                 try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true,
                                                                         expectedDeletionRevision: revision)
             } catch {
-                guard self?.observation != nil else { return }
-                self?.observe(environment)
-                self?.operationFailed?(.deleteConversation)
+                guard let self, self.environment === environment, observation != nil else { return }
+                // 回滚不会产生新的数据库快照。重新订阅以补回删除行，保留其他会话的身份、草稿和排队设置。
+                // 沿用删除版本，确保期间被其他窗口重建的会话仍会使旧详情失效。
+                stopObserving()
+                subscribe(environment)
+                operationFailed?(.deleteConversation)
             }
         }
     }

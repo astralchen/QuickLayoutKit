@@ -221,6 +221,48 @@ struct ConversationDirectoryTests {
         await environment.close(after: [])
     }
 
+    /// 删除一行失败时，另一行的未提交草稿和已打开的背景页仍应属于原会话。
+    @Test func deleteRollbackPreservesOtherEditor() async throws {
+        guard #available(iOS 26.0, *) else { return }
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "rollback", root: root)
+        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        defer {
+            await directory.resetForLogout()?.value
+            await environment.close(after: [])
+        }
+        let repo = try await environment.service.value.repository
+        directory.observe(environment)
+        try #require(await waitForCondition { directory.entries[.lin] != nil && directory.entries[.chen] != nil })
+        directory.open(.chen)
+        let id = ChatContact.chen.rawValue
+        let draft = ChatDraftSnapshot(conversationID: id, segments: [.text("编辑中")])
+        directory.update(.chen) { $0.draft = draft }
+        let original = try #require(directory.entries[.chen])
+        let page = ChatBackgroundController(entry: original, directory: directory)
+        page.tableView(page.tableView, didSelectRowAt: IndexPath(row: 1, section: 2))
+        let apply = try #require(page.navigationItem.rightBarButtonItem)
+        let action = try #require(apply.action)
+        try await repo.database.pool.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER reject_delete BEFORE UPDATE OF is_hidden ON conversation
+                WHEN NEW.is_hidden=1 BEGIN SELECT RAISE(ABORT, '保留会话'); END
+                """)
+        }
+        var failed = false
+        directory.operationFailed = { if case .deleteConversation = $0 { failed = true } }
+        directory.removeFromDatabase(.lin, environment: environment)
+        directory.remove(.lin)
+        try #require(await waitForCondition { failed && directory.entries[.lin] != nil })
+        #expect(directory.entries[.chen]?.instanceID == original.instanceID)
+        #expect(directory.entries[.chen]?.draft == draft)
+        UIApplication.shared.sendAction(action, to: apply.target, from: apply, for: nil)
+        await environment.enqueueSettings(for: .chen, after: nil) {}.value
+        let row = try #require(try await repo.inboxRow(id))
+        #expect(row.preferences.wallpaper == .mist)
+    }
+
     /// 在真实窗口分别触发设置、删除和目录读取失败，检查提示与用户刚执行的操作一致。
     @Test func directoryFailuresPresentMatchingAlerts() async throws {
         guard #available(iOS 26.0, *) else { return }
