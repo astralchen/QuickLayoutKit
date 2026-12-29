@@ -4,6 +4,25 @@ import Testing
 @testable import Demo
 
 struct ChatStoredDraftTests {
+    /// 模拟后台重开时只能使用真正的示例序号。相同前缀的普通来信可以没有序号。
+    @Test func sampleFloorIgnoresLookalikeMessages() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        try await repo.insertSamples([.init(direction: .incoming, body: .text("示例"), time: 1)],
+                                     in: "a", markRead: true)
+        let numbered = IMSendRequest(conversation: "a", sender: "a", clientID: "sample.v1.a.7",
+                                     body: .text("普通来信"), time: 2)
+        let unordered = IMSendRequest(conversation: "b", sender: "b", clientID: "sample.v1.b.pending",
+                                      body: .text("无序号来信"), time: 3)
+        try await repo.merge([.init(request: numbered, serverID: "server-a", sequence: 8, time: 2),
+                              .init(request: unordered, serverID: "server-b", sequence: nil, time: 3)])
+        #expect(try await repo.sampleSequenceFloor() == ["a": 1])
+        #expect(try await repo.inboxRow("b")?.unread == 1)
+    }
+
     /// 预筛选后新消息先到达。示例不能把它标为已读，准备好的副本也不能遗留在账号目录。
     @Test func incomingDuringSamplePreparationPreservesUnread() async throws {
         let files = FileManager.default

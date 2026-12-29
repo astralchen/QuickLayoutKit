@@ -68,9 +68,14 @@ extension ChatMessageRepository {
     /// 模拟服务只获得示例占用的序号范围，后续发送不会挤占历史身份。
     func sampleSequenceFloor() async throws -> [String: Int64] {
         try await database.pool.read { db in
+            // 普通消息也可能使用相同前缀，且序号允许为空。仅统计符合示例导入规则的记录，
+            // 避免重开时把空的聚合结果读成整数，或用其他消息的序号抬高模拟端起点。
             let rows = try Row.fetchAll(db, sql: """
                 SELECT conversation_id,max(seq) AS last FROM message
-                WHERE client_msg_id GLOB 'sample.v1.*' GROUP BY conversation_id
+                WHERE client_msg_id GLOB 'sample.v1.*' AND seq IS NOT NULL
+                  AND server_msg_id=client_msg_id
+                  AND client_msg_id='sample.v1.' || conversation_id || '.' || (seq - 1)
+                GROUP BY conversation_id
                 """)
             return Dictionary(uniqueKeysWithValues: rows.map { ($0["conversation_id"] as String, $0["last"] as Int64) })
         }
