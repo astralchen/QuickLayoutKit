@@ -75,7 +75,7 @@ flowchart TD
 
 [本轮验证](ChatModularizationChecklist.md#p7-d-服务与模拟端)覆盖单个宿主账号会话内的生命周期。账号工厂、后台策略和设置命令仍是内部实现。下文的公共客户端、不同客户端间的目录互斥及独立消费需另行验证。
 
-**窗口交互约束**　[D6 复测](ChatModularizationChecklist.md#d6-双场景与滚动定位)补充了跨视口跳回末条的校准。自适应行高变化时，布局内部校正与用户主动滚动须分开处理。相关代码继续归界面层，服务不接收几何或滚动状态。 [E5 复核](ChatModularizationChecklist.md#e5-ipad-双窗口)补充了删除提交与主动跳转交错的规则。跳到末条后，之前的删除或分页回调不得恢复旧阅读位置。没有新定位请求时，删除仍应保留当前阅读消息或相邻项。
+**窗口交互约束**　[D6 复测](ChatModularizationChecklist.md#d6-双场景与滚动定位)补充了跨视口跳回末条的校准。自适应行高变化时，布局内部校正与用户主动滚动须分开处理。相关代码继续归界面层，服务不接收几何或滚动状态。 [E5 复核](ChatModularizationChecklist.md#e5-ipad-双窗口)补充了删除提交与主动跳转交错的规则。跳到末条后，之前的删除或分页回调不得恢复旧阅读位置。没有新定位请求时，删除仍应保留当前阅读消息或相邻项。P7-E14 将这条规则扩展到尚未提交的视口。主动跳转和下一次拖动都使早先的视口记录失效，未发生新操作时沿用原恢复路径。
 
 ### P7-E 宿主与界面边界
 
@@ -84,7 +84,7 @@ flowchart TD
 | 入口 | 接口和所有权 | 保留的交互 |
 |---|---|---|
 | [会话目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift) | 通过 ChatService 订阅指定 ID 的收件箱和按需读取单行。账号环境按会话顺序登记设置、删除及失败处理 | 选中会话、未提交编辑和显示状态按窗口保存。读取失败仍提示，删除失败重新订阅 |
-| [时间线](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) | 服务提供锚点定位与订阅。[ChatSnapshots](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift) 只交付值，迭代器直接使用一份 GRDB 观察，保留去重与最新一帧缓冲 | 用户翻页、末条跳转、锚点交接、输入提示和删除代次仍分开处理。取消不误报失败，错误不能替代为空数组 |
+| [时间线](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) | 服务提供锚点定位与订阅。[ChatSnapshots](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift) 只交付值，迭代器直接使用一份 GRDB 观察，保留去重与最新一帧缓冲。P7-E15 由每次登录独有的 `ChatSnapshotSession` 统一结束收件箱和时间线观察，单个窗口仍独立取消 | 用户翻页、末条跳转、锚点交接、输入提示和删除代次仍分开处理。取消不误报失败，错误不能替代为空数组 |
 | [展示资源](../Demo/Demo/Features/Chat/Environment/ChatPresentation.swift) | 宿主提供语言解析器、当前区域、方向、附件和壁纸资源。展示时取当前语言，示例导入仍按开始时的语言准备，动态字体沿用原控件 | 资源缺失沿用原有回退，用户壁纸只从账号目录读取，数据层不持有 UIKit 资源 |
 | [窗口策略](../Demo/Demo/Features/Chat/Environment/ChatWindowHost.swift) | ChatSection 注入标签活跃判断、前台窗口判断和媒体活动工厂。AppTabActivity 适配留在宿主，详情不直接创建语音房协调对象 | 同一场景中的录音和消息播放各有自己的活动。语音房仍由所属窗口的协调器控制，视频和聊天共用原音频串行队列 |
 | [权限](../Demo/Demo/Features/Chat/Support/SystemPermissionProvider.swift) | 保留可注入的录音与转写权限，集中相册权限策略。保存请求添加权限，仅定位所选实况原件时才请求读取 | 取消后不触发权限申请，拒绝后不写相册或导出原件 |

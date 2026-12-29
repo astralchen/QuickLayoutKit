@@ -252,8 +252,12 @@ iPhone 17，iOS 27.3，Demo Debug，arm64，固定锁文件，串行运行。各
 ## PR #6 审查与复验
 
 - [x] 推送模块化分支并创建 [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6)，核对文件范围，复核 E8-R1、账号生命周期、观察取消及阅读位置，记录[两项诊断失败](ChatModularizationAcceptance.md#新增时序诊断)。
-- [ ] PR6-R1 修复后复验跳转、被动保位与新手势，并复核双窗口原场景。
-- [ ] PR6-R2 明确停服边界并验证旧序列、独立取消与排队保存。按[风险清单](ChatModularizationRisks.md#pr-6-待处理)复审后再做合并决策。
+- [x] **E13**　在首次送审代码上固化两项正式用例，验证两项失败及 6 处断言，详见[对照表](ChatModularizationAcceptance.md#修复前后对照)。
+- [x] **E14**　PR6-R1 在主动跳转及拖动时清理未提交的视口记录，保留无操作时的阅读位置。
+- [x] **E15**　PR6-R2 将两类观察绑定至本次登录，停服后唤醒等待者，禁止旧序列重新登记。独立取消和排队保存仍有效。
+- [x] **E16**　[定向复验](ChatModularizationAcceptance.md#e16-定向回归)覆盖 iPhone 17 上的 8 个方法和 iPad 双窗口的 1 个方法，共 10 个实例。36 份运行时源码独立编译通过。
+- [x] **E17**　按功能拆分修复，更新实施记录、验收证据、观察契约和[剩余风险](ChatModularizationRisks.md#pr-6-修复与复核条件)。远端版本及两条讨论的处理记录以 PR 为准。
+- [x] **E18**　完成[第二次代码复核](ChatModularizationAcceptance.md#第二次代码复核)。两项在已验证范围内通过，未发现新增阻塞项。正式审查见 [PR #6 的审查记录](https://github.com/astralchen/QuickLayoutKit/pull/6)。暂不合并。
 
 ## P7-F 独立消费试验
 

@@ -1,6 +1,45 @@
 # 聊天模块化验收报告
 
-2026-12-29 · `codex/chat-modularization` · 基线 `e60277f` · 代码版本 `581c134`
+2026-12-29 · `codex/chat-modularization` · 基线 `e60277f` · E12 代码 `581c134` · E16 代码 `1a33e03`
+
+## P7-E13 至 E18 修复与复审
+
+[PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · [首次审查](https://github.com/astralchen/QuickLayoutKit/pull/6#pullrequestreview-6542943479) · [验收清单](ChatModularizationChecklist.md#pr-6-审查与复验) · [风险清单](ChatModularizationRisks.md#pr-6-修复与复核条件)
+
+### 修复前后对照
+
+以 `f591222` 的运行时代码加两个正式测试为起点。iPhone 17 模拟器 iOS 27.3，Debug、arm64，固定锁文件、禁用并行测试。`red.xcresult` 中两个方法均失败，共 6 处断言失败。首次审查的临时诊断有 3 处失败，正式用例扩大了拖动接管和时间线检查范围，计数分开。
+
+| 问题 | 修复前 | 修复后 |
+|---|---|---|
+| [PR6-R1](https://github.com/astralchen/QuickLayoutKit/pull/6#discussion_r5084243374) · `23537ee` | 提交遮挡变化后未贴底，下一轮拖动后首条阅读消息也被替换 | [主动跳转](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L954)及[开始拖动](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L484)丢弃未提交的旧位置。原有视口逻辑在提交时重新采样。没有新操作时继续按消息身份和偏移保位 |
+| [PR6-R2](https://github.com/astralchen/QuickLayoutKit/pull/6#discussion_r5084243380) · `1a33e03` | 等待中的时间线未结束，收件箱旧迭代器及两个旧序列的新迭代器均返回了快照 | [停服](../Demo/Demo/Features/Chat/Services/ChatService.swift#L158)同步禁止登记、结束等待并取消观察。已排队的设置写入仍完成。重新登录同一账号时旧序列结束，新服务可以读取首帧 |
+
+### E16 定向回归
+
+`green.xcresult` 覆盖 iPhone 17 上的 8 个方法，全部通过。其中一个参数化方法包含两个实例，合计 9 个实例。
+
+| 套件 | 方法与覆盖 |
+|---|---|
+| [ChatFullscreenLayoutTests](../Demo/DemoTests/ChatFullscreenLayoutTests.swift) | `jumpAndDragBeforeViewportCommit()`、`containerResizePreservesBottomAndReadingPosition()`。真实窗口内驱动无动画跳转、拖动开始回调与列表滚动，另验容器横竖尺寸变化。未注入物理触摸 |
+| [ChatMessageDeletionTests](../Demo/DemoTests/ChatMessageDeletionTests.swift) | `deletionKeepsReadingAnchorWhenRowsAboveOrAnchorAreRemoved()`。删除上方、当前和末条消息，核对历史位置及跳转后连续三帧 |
+| [ChatTimelineTests](../Demo/DemoTests/ChatTimelineTests.swift) | `stopEndsExistingAndDeferredSnapshots()`、`independentSnapshotsAndReadFailure()`、`incomingDuringAnchorObservation(count:)`（38、58）。覆盖无消息唤醒、延迟迭代、独立取消、删除代次错误与来信交接 |
+| [ChatAccountTests](../Demo/DemoTests/ChatAccountTests.swift) | `concurrentCloseWaitsForAcceptedWrites()`、`expirationAndRelogin()`。覆盖并发关闭、排队写入及同账号重新登录 |
+
+`ipad.xcresult` 在 iPad Pro 13 英寸（M5）、iOS 27.3 上运行 [twoScenesHaveIndependentNavigation()](../Demo/DemoTests/ChatSceneTests.swift)，1/1 通过，24.418 秒。按 E5 方式临时启用双场景，使用独立应用后缀和 UUID 账号。覆盖两批来信、分页衔接、跳回末条、另一窗口保位、草稿冲突、删除重建、断开重开与换号。
+
+修复后两份结果包合计 9 个方法、10 个实例，0 失败、0 跳过、0 构建警告、0 运行时警告。控制台仍有系统键盘日志。修复前失败不计入通过数。本机证据目录为 `/private/tmp/qlk-pr6-e13/`。
+
+### 第二次代码复核
+
+**两项首次审查问题在已验证范围内均已修复，未发现新增阻塞项。** 本次只审查并更新 PR，暂不合并。附件预览曾偶发超时，继续按 E-R2 跟踪。
+
+- [观察登记](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift#L12)使用每次登录独有的实例。`@unchecked Sendable` 的共享可变状态只有观察登记表，由 `NSLock` 保护。异步调度的观察启动与停服互斥，锁外取消及唤醒。迭代器持有独立注销凭据，终止回调弱引用凭据，释放一个窗口不终止其他窗口。
+- 每个迭代器由 GRDB 直接产生去重后的值，只缓冲最新一帧。等待前后分别检查任务取消与停服，防止缓冲尾帧泄出。服务停止正常结束迭代，调用方主动取消仍抛出取消错误，活动会话读取失败向上传递。仓储直接观察有自己的生命周期，页面继续使用服务入口。
+- 复核 `ChatEnvironment.close` 先停服再等待保存、最后关库的顺序，以及离线重连、重新登录的不同边界。E8-R1 的示例筛选与续号代码未变。保留自有 SQLite / GRDB、模拟后台及宿主场景配置。
+- 36 份运行时源码按 E10 的 Swift 6、iOS 15 模拟器目标和警告视为错误条件重新生成模块。174 份聊天源码与 Debug 编译清单一致，225 个本地化键与 `main` 一致。本轮未跑全量 UI、真机、Release 性能或独立包消费，未重复附件预览专项。
+
+## 历史送审记录
 
 **E12 分支送审结论**　现有 Demo 目标内的 P7-A 至 E 累计变更可进入分支审查。E8 确认的启动序号问题已经修复。未发现其他阻塞本轮交付的问题。附件预览曾出现一次关闭超时，仍按[剩余风险](ChatModularizationRisks.md)追踪。暂缓独立消费试验、发布和合并。
 
@@ -8,7 +47,7 @@
 
 ## PR #6 首次正式审查
 
-**当前结论为暂缓合并**。[送审版本](https://github.com/astralchen/QuickLayoutKit/pull/6) `2ee82e8` 的代码仍为 `581c134`。E12 的结果只涵盖当时选定的用例。下文两项时序问题均已复现，尚未修复，未对 `main` 做相同时序对照，不能据此判定首次引入版本。
+**首次审查结论为暂缓合并**。[送审版本](https://github.com/astralchen/QuickLayoutKit/pull/6) `2ee82e8` 的代码仍为 `581c134`。E12 的结果只涵盖当时选定的用例。当时两项时序问题均已复现，未对 `main` 做相同时序对照，不能据此判定首次引入版本。
 
 - **E8-R1**　逐项比对 `ChatSampleImport`、删除保留字段与模拟端续号。只有序号非空、双端标识一致且完整匹配会话及 `seq - 1` 的示例才抬高起点。前缀相似或无序号的普通来信不计入。沿用 E12 的相似前缀与重开续号证据。
 - **账号与取消**　登录请求代次、退出清理窗口及等待上次关闭的路径仍在。环境先停服务，等待窗口与设置等已接收的保存任务，再关闭索引和连接池。目录和时间线主动取消各自任务，迭代器在等待数据库前后检查任务取消。单窗口取消与服务整体停止的覆盖范围不同。
@@ -20,8 +59,8 @@ iPhone 17 模拟器，iOS 27.3，Debug。构建成功，0 个构建错误和警�
 
 | 诊断 | 复现步骤与实际结果 | 证据边界 |
 |---|---|---|
-| PR6-R1 · `jumpWhileResizing()` | 在模拟器 UIWindow 上展示 60 条消息，滚到索引 20。底部遮挡 70 pt 时调用 `prepareForViewportChange()`，无动画跳到末条并确认贴底，再把遮挡改为 134 pt。350 ms 后纵向偏移由 2395 跳至 5818 又退至 2395，目标底部为 5882 pt | [主动跳转](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L950)未作废[视口恢复](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L273)所用的位置。验证了单窗口组件时序，尚未测量实际键盘或多窗口触发频率 |
-| PR6-R2 · `snapshotAfterStop()` | 隔离账号停用自动回复，保留收件箱序列及已消费首帧的迭代器。先排队设置手动未读，等待 `stop()` 返回再放行写入。重新调用 [observeInbox](../Demo/Demo/Features/Chat/Services/ChatService.swift#L538) 如期被拒绝，但原迭代器和用旧序列新建的迭代器均收到手动未读 | [迭代器](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift#L12)只感知消费任务取消。验证范围为停服后、关库前，调用方未主动取消。时间线同构路径仅静态审查。未发现跨账号展示证据 |
+| PR6-R1 · `jumpWhileResizing()` | 在模拟器 UIWindow 上展示 60 条消息，滚到索引 20。底部遮挡 70 pt 时调用 `prepareForViewportChange()`，无动画跳到末条并确认贴底，再把遮挡改为 134 pt。350 ms 后纵向偏移由 2395 跳至 5818 又退至 2395，目标底部为 5882 pt | [主动跳转](https://github.com/astralchen/QuickLayoutKit/blob/f591222e29390ddb53ba2f6f810f8b10ce0268ba/Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L950)未作废[视口恢复](https://github.com/astralchen/QuickLayoutKit/blob/f591222e29390ddb53ba2f6f810f8b10ce0268ba/Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L273)所用的位置。验证了单窗口组件时序，尚未测量实际键盘或多窗口触发频率 |
+| PR6-R2 · `snapshotAfterStop()` | 隔离账号停用自动回复，保留收件箱序列及已消费首帧的迭代器。先排队设置手动未读，等待 `stop()` 返回再放行写入。重新调用 [observeInbox](https://github.com/astralchen/QuickLayoutKit/blob/f591222e29390ddb53ba2f6f810f8b10ce0268ba/Demo/Demo/Features/Chat/Services/ChatService.swift#L538) 如期被拒绝，但原迭代器和用旧序列新建的迭代器均收到手动未读 | [迭代器](https://github.com/astralchen/QuickLayoutKit/blob/f591222e29390ddb53ba2f6f810f8b10ce0268ba/Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift#L12)只感知消费任务取消。验证范围为停服后、关库前，调用方未主动取消。时间线同构路径仅静态审查。未发现跨账号展示证据 |
 
 ## E7 范围和版本
 

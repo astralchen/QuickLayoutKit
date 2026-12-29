@@ -4,9 +4,24 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-E13 至 E18 首次审查修复与第二次复核
+
+2026-12-29 · [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · `codex/chat-modularization` · [验收报告](ChatModularizationAcceptance.md#p7-e13-至-e18-修复与复审) · [风险清单](ChatModularizationRisks.md#pr-6-修复与复核条件) · [阶段清单](ChatModularizationChecklist.md#pr-6-审查与复验)
+
+| 阶段 | 实施与验证 |
+|---|---|
+| E13 | 核对远端 `main@e60277f`、模块化分支 `f591222` 及两条行内讨论。两个回归方法在修复前均失败，覆盖视口与拖动、等待中的时间线及停服后延迟迭代 |
+| E14 | `23537ee` 修复 PR6-R1。跳到末条和开始拖动时丢弃未提交的旧视口，继续使用 UIKit 原有滚动与自适应布局 |
+| E15 | `1a33e03` 修复 PR6-R2。观察跟随登录生命周期，停服时结束旧消费，保留已接受的写入。普通离线、重连和单窗口取消不会使其他窗口失效 |
+| E16 | iPhone 17 上 8 个方法、iPad Pro 13 英寸上 1 个双窗口方法通过，共 10 个实例。36 份运行时源码以 Swift 6 独立编译通过。未扩大到全量 UI、真机或性能回归 |
+| E17 | 按问题分别提交实现和测试，文档单独提交。分支推送、说明与逐条复验记录见 [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) |
+| E18 | 复核视口定位、账号观察登记与终止、独立取消、关库等待、分页交接及多窗口。未发现新增阻塞问题。保留 E-R2 等历史风险，未进入合并或拆包阶段 |
+
+继续使用自有 SQLite / GRDB 及本地模拟后台。以下首次审查按当时的送审快照保留。
+
 ## P7 模块化分支首次正式审查
 
-2026-12-29 · [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · [验收报告](ChatModularizationAcceptance.md#pr-6-首次正式审查) · [剩余风险](ChatModularizationRisks.md#pr-6-待处理)
+2026-12-29 · [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · [验收报告](ChatModularizationAcceptance.md#pr-6-首次正式审查) · [剩余风险](ChatModularizationRisks.md#pr-6-修复与复核条件)
 
 1. 远端 `main` 与本地基线同为 `e60277f`。首次推送 `codex/chat-modularization` 至 `2ee82e8` 并创建正式 PR。核对 9 个提交、111 个变更文件，GitHub 路径集合与本地一致。此处为补记前快照。
 2. 复核示例序号、账号退出与关库、窗口取消、跨窗口阅读位置。E8-R1 的识别条件与模拟示例写入匹配。新发现旧视口可能覆盖主动跳转，停服前取得的序列也能在排队写入完成后继续交付。
