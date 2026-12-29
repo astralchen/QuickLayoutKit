@@ -17,7 +17,7 @@ struct ChatDraftRepository: Sendable {
     }
 
     /// 编辑页必须在同一快照读取两种版本。没有草稿时也要区分首次打开与删除后重建。
-    fileprivate func loadForEditing(_ id: String, into destination: URL, expectedDeletionRevision: Int64? = nil) async throws
+    func loadForEditing(_ id: String, into destination: URL, expectedDeletionRevision: Int64? = nil) async throws
         -> (result: ChatDraftLoadResult, revision: Int64, deletionRevision: Int64) {
         let (value, revision, deletion) = try await database.pool.read { db -> (ChatDraftSnapshot?, Int64, Int64) in
             let state = try Row.fetchOne(db, sql: """
@@ -111,104 +111,15 @@ struct ChatDraftRepository: Sendable {
             }
         }
     }
-}
 
-/// 一个编辑页独占一条有序任务链。多窗口分别保存读取时的修订号，过期写入明确报错。
-@available(iOS 26, *)
-@MainActor
-final class DatabaseDraftStore: ChatDraftStoring {
-    let environment: ChatEnvironment
-    private var tail: Task<Void, Never>?
-    private var revision: Int64 = 0
-    private var deletionRevision: Int64 = 0
-    private var files: [URL: URL] = [:]
-    /// 仅记录发生冲突时看到的版本。读取新版本不代表用户同意替换。
-    private(set) var conflictingRevision: Int64?
-
-    private(set) var expectedDeletionRevision: Int64?
-    var bindsInitialRevision = false
-
-    /// 草稿与时间线独立读取。第一个到达的快照确定详情所属版本，另一方只能接受同一版本。
-    func acceptDeletionRevision(_ value: Int64) throws {
-        guard bindsInitialRevision else { return }
-        if let expectedDeletionRevision, expectedDeletionRevision != value { throw IMFailure.identityConflict }
-        expectedDeletionRevision = value
-    }
-
-    init(environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil) {
-        self.environment = environment
-        self.expectedDeletionRevision = expectedDeletionRevision
-        deletionRevision = expectedDeletionRevision ?? 0
-    }
-
-    private func enqueue<Value: Sendable>(for id: String,
-                                         _ operation: @escaping @MainActor (ChatDraftRepository) async throws -> Value)
-        -> Task<Value, Error> {
-        let previous = tail
-        let task = Task { [self] in
-            await previous?.value
-            let service = try await environment.service.value
-            let database = service.repository.database
-            do {
-                let value = try await operation(ChatDraftRepository(database: database))
-                conflictingRevision = nil
-                return value
-            } catch IMFailure.identityConflict {
-                // 删除后即使同名会话已重新可见，旧编辑页也不能取得替换新草稿的权限。
-                let deletion = deletionRevision
-                conflictingRevision = nil
-                conflictingRevision = try await database.pool.read { db in
-                    try Int64.fetchOne(db, sql: """
-                        SELECT draft_revision FROM conversation_local_state JOIN conversation c USING(conversation_id)
-                        WHERE conversation_id=? AND is_hidden=0
-                          AND coalesce(json_extract(c.extra_json,'$.deletionRevision'),0)=?
-                        """, arguments: [id, deletion])
-                }
-                throw IMFailure.identityConflict
-            }
-        }
-        tail = Task { _ = await task.result }
-        return task
-    }
-
-    func load(conversationID: String, into directory: URL) -> Task<ChatDraftLoadResult, Error> {
-        enqueue(for: conversationID) { [self] repo in
-            let loaded = try await repo.loadForEditing(conversationID, into: directory,
-                                                       expectedDeletionRevision: expectedDeletionRevision)
-            try acceptDeletionRevision(loaded.deletionRevision)
-            revision = loaded.revision
-            deletionRevision = loaded.deletionRevision
-            files.removeAll()
-            return loaded.result
-        }
-    }
-
-    func save(_ snapshot: ChatDraftSnapshot) -> Task<Void, Error> {
-        enqueue(for: snapshot.conversationID) { [self] repo in
-            let saved = try await repo.persist(snapshot, expected: revision, reusing: files)
-            revision = saved.revision
-            files = saved.files
-        }
-    }
-
-    func remove(conversationID: String) -> Task<Void, Error> {
-        save(.init(conversationID: conversationID))
-    }
-
-    /// 只接受弹窗明确确认的版本。提示出现后若另一窗口继续编辑，下一笔事务仍会拒绝过期写入。
-    func confirmReplacement(of expected: Int64) -> Bool {
-        guard conflictingRevision == expected else { return false }
-        revision = expected
-        conflictingRevision = nil
-        return true
-    }
-
-    /// 将发送放入与保存相同的顺序链，阻止旧定时任务在发送后复活草稿。
-    func submit(in id: String, _ action: @escaping @MainActor (Int64) async throws -> Void) -> Task<Void, Error> {
-        enqueue(for: id) { [self] _ in
-            try await action(revision)
-            revision += 1
-            files.removeAll()
+    /// 冲突提示只允许覆盖同一代次的可见会话，旧页面不能借此写入重建后的草稿。
+    func replacementRevision(for id: String, deletion: Int64) async throws -> Int64? {
+        try await database.pool.read { db in
+            try Int64.fetchOne(db, sql: """
+                SELECT draft_revision FROM conversation_local_state JOIN conversation c USING(conversation_id)
+                WHERE conversation_id=? AND is_hidden=0
+                  AND coalesce(json_extract(c.extra_json,'$.deletionRevision'),0)=?
+                """, arguments: [id, deletion])
         }
     }
 }

@@ -4,6 +4,35 @@ import Testing
 @testable import Demo
 
 struct ChatStoredDraftTests {
+    /// 预筛选后新消息先到达。示例不能把它标为已读，准备好的副本也不能遗留在账号目录。
+    @Test func incomingDuringSamplePreparationPreservesUnread() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        let media = ChatMediaStorage(database: db)
+        try await repo.bootstrapContacts(["a"], visible: ["a"])
+        #expect(try await repo.conversationsNeedingSamples(["a"]) == ["a"])
+        let source = root.appendingPathComponent("sample.m4a")
+        try Data([1, 2, 3]).write(to: source)
+        let audio = AudioAttachment(fileURL: source, duration: 1, waveform: [])
+        await #expect(throws: ChatMessageRepository.SampleImportError.superseded) {
+            try await media.prepare([.attachment(.audio(audio))]) { bodies in
+                let request = IMSendRequest(conversation: "a", sender: "a", clientID: "live", body: .text("新消息"), time: 1)
+                try await repo.merge([.init(request: request, serverID: "live", sequence: 1, time: 1)])
+                try await repo.insertSamples([.init(direction: .incoming, body: try #require(bodies.first), time: 2)],
+                                             in: "a", markRead: true)
+            }
+        }
+        #expect(try await repo.inboxRow("a")?.unread == 1)
+        #expect(try await repo.page("a").messages.map(\.content) == [.userText("新消息")])
+        #expect(try await repo.sampleSequenceFloor().isEmpty)
+        #expect(try files.contentsOfDirectory(atPath: media.root.path).isEmpty)
+        #expect(files.fileExists(atPath: source.path))
+    }
+
     /// 模拟草稿关联行丢失。只要快照还引用原件，启动清理就不能把它当作孤立文件。
     @Test func sweepProtectsDraftManifestWithoutResourceRow() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
