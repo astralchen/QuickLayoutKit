@@ -4,6 +4,36 @@ import Testing
 @testable import Demo
 
 struct ChatTimelineTests {
+    /// 同一个快照来源可供两个窗口独立迭代。取消一个窗口不能中止另一个，也不能吞掉删除代次错误。
+    @MainActor @Test func independentSnapshotsAndReadFailure() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = ChatEnvironment(account: "me", root: root, backend: .localMock(autoReply: false))
+        defer { await environment.close(after: []) }
+        let service = try await environment.service.value
+        let snapshots = try await service.observeInbox(conversations: ["a"])
+        var peer = snapshots.makeAsyncIterator()
+        #expect(try await peer.next() == [])
+        let (ready, signal) = AsyncStream.makeStream(of: Void.self)
+        let first = Task {
+            defer { signal.finish() }
+            for try await _ in snapshots { signal.yield(()) }
+        }
+        var start = ready.makeAsyncIterator()
+        try #require(await start.next() != nil)
+        first.cancel()
+        await #expect(throws: CancellationError.self) { try await first.value }
+        try await service.repository.merge([incoming(1)])
+        let latest = try await peer.next()
+        #expect(latest?.first?.last?.content == .userText("消息1"))
+        let stale = try await service.observeTimeline("a", limit: 38, before: nil,
+                                                      expectedDeletionRevision: 1, bindsInitialRevision: false)
+        await #expect(throws: IMFailure.identityConflict) {
+            var iterator = stale.makeAsyncIterator()
+            _ = try await iterator.next()
+        }
+    }
+
     private func incoming(_ number: Int) -> IMEnvelope {
         let request = IMSendRequest(conversation: "a", sender: "a", clientID: "c-\(number)",
                                     body: .text("消息\(number)"), time: Int64(number))

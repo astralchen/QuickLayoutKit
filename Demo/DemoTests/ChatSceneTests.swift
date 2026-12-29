@@ -54,8 +54,9 @@ struct ChatSceneTests {
                 !list.hasUncommittedUpdates && list.layer.animationKeys()?.isEmpty != false
         })
         if !view.isNearBottom { view.scrollToBottom(animated: false) }
+        let positioned = list.bounds
         let ready = try await waitUntil { view.isNearBottom && !reader.hasNewMessages && !list.isScrollAnimating }
-        try #require(ready, "分批 \(split)，底部 \(view.isNearBottom)，提醒 \(reader.hasNewMessages)，滚动 \(list.isScrollAnimating)")
+        try #require(ready, "分批 \(split)，底部 \(view.isNearBottom)，提醒 \(reader.hasNewMessages)，滚动 \(list.isScrollAnimating)，定位 \(positioned) → \(list.bounds)，内容 \(list.contentSize)")
         // 上一轮提醒可能刚跳回尾页。与手动上拉一致，先取消待执行的底部跟随，再定位历史消息。
         view.scrollViewWillBeginDragging(list)
         list.scrollToItem(at: IndexPath(item: split ? 0 : 10, section: 0), at: .top, animated: false)
@@ -315,7 +316,7 @@ struct ChatSceneTests {
         #expect(store.conflictingRevision == nil)
         #expect(current.composerView.plainDraftText == "新草稿")
         #expect(live.selectedChat === current)
-        await environment.enqueueSettings(for: .maya, after: nil) {}.value
+        await environment.enqueueSettings(for: ChatContact.maya.rawValue, after: nil) {}.value
         let row = try #require(try await repo.inboxRow(id))
         #expect(row.preferences.muted == false)
         #expect(!row.preferences.pinned && !row.manualUnread)
@@ -334,7 +335,7 @@ struct ChatSceneTests {
         try #require(await waitUntil { old.isChatWindowActive && old.viewIfLoaded?.window != nil && old.transitionCoordinator == nil })
         try #require(old.composerView.textView.becomeFirstResponder())
         left.remove(.lin)
-        await environment.enqueueSettings(for: .lin, after: nil) {}.value
+        await environment.enqueueSettings(for: ChatContact.lin.rawValue, after: nil) {}.value
         // 无序号消息按时间判定是否已清空，重建消息必须严格晚于删除事务。
         let message = IMSendRequest(conversation: id, sender: id, clientID: "recreated",
                                     body: .text("重建后的来信"), time: ChatMessageRepository.now + 1)

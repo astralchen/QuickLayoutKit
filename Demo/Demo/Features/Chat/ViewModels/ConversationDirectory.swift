@@ -1,5 +1,4 @@
 import UIKit
-import struct GRDB.AsyncValueObservation
 
 /// 本地联系人使用稳定标识。切换界面语言只更新展示名，已保存的草稿仍能归到原会话。
 enum ChatContact: String, CaseIterable {
@@ -12,8 +11,8 @@ enum ChatContact: String, CaseIterable {
     @MainActor var name: String {
         switch self {
         case .alex: "Alex"
-        case .lin: Localization.text("chats.lin")
-        case .chen: Localization.text("chats.chen")
+        case .lin: ChatPresentation.strings.text("chats.lin")
+        case .chen: ChatPresentation.strings.text("chats.chen")
         case .maya: "Maya"
         case .noor: "Noor"
         }
@@ -56,38 +55,25 @@ struct ConversationEntry: Equatable {
                 }
             }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
             let count = draft.documents.count + (draft.media?.items.count ?? 0) + (draft.audio == nil ? 0 : 1)
-            let body = text.isEmpty && count > 0 ? Localization.text("chats.attachments", count) : text
-            return Localization.text("chats.draft", body)
+            let body = text.isEmpty && count > 0 ? ChatPresentation.strings.text("chats.attachments", count) : text
+            return ChatPresentation.strings.text("chats.draft", body)
         }
-        guard let message = lastMessage else { return Localization.text("chats.begin") }
+        guard let message = lastMessage else { return ChatPresentation.strings.text("chats.begin") }
         switch message.content {
         case .userText(let text): return text
         case .richText(let value): return value.text
-        case .localized(let key): return Localization.text(key)
-        case .attachment(.audio): return Localization.text("imessage.attachment.audio")
-        case .attachment(.mediaGroup(let media)): return Localization.text("chats.attachments", media.items.count)
+        case .localized(let key): return ChatPresentation.strings.text(key)
+        case .attachment(.audio): return ChatPresentation.strings.text("imessage.attachment.audio")
+        case .attachment(.mediaGroup(let media)): return ChatPresentation.strings.text("chats.attachments", media.items.count)
         case .attachment(.link(let link)): return link.title ?? link.url.absoluteString
         case .attachment(.file(let file)): return file.displayName
         }
     }
 }
 
-/// 只有目录能生成已接收的本地编辑。退出后仍按入队顺序写回原账号，不能借此发起新的网络请求。
-struct QueuedChatSettings: Sendable {
-    fileprivate let id = UUID()
-    let conversation: String
-    let deletionRevision: Int64?
-    let preferences: ChatPreferenceChanges?
-    let unread: Int?
-
-    fileprivate init(_ contact: ChatContact, deletionRevision: Int64?, preferences: ChatPreferenceChanges?, unread: Int?) {
-        conversation = contact.rawValue
-        self.deletionRevision = deletionRevision
-        self.preferences = preferences
-        self.unread = unread
-    }
-
-    fileprivate func apply(to entry: inout ConversationEntry) {
+/// 等待主库回写时，按原顺序把尚未提交的字段叠加到当前窗口快照。
+private extension QueuedChatSettings {
+    func apply(to entry: inout ConversationEntry) {
         if let alias = preferences?.alias { entry.preferences.alias = alias }
         if let muted = preferences?.muted { entry.preferences.muted = muted }
         if let pinned = preferences?.pinned { entry.pinned = pinned }
@@ -155,7 +141,9 @@ final class ConversationDirectory {
                 var invalidWallpapers = Set<ChatContact>()
                 // 当前列表只能展示本地联系人，无需先解码其他会话的摘要和草稿。
                 let contacts = ChatContact.allCases.map(\.rawValue)
-                for try await rows in service.repository.inbox(conversations: contacts) {
+                let snapshots = try await service.observeInbox(conversations: contacts)
+                try Task.checkCancellation()
+                for try await rows in snapshots {
                     guard !Task.isCancelled, let self else { return }
                     var next: [ChatContact: ConversationEntry] = [:]
                     var revisions: [ChatContact: Int64] = [:]
@@ -266,28 +254,18 @@ final class ConversationDirectory {
             let preferences = ChatPreferenceChanges(from: previous.preferences, to: entry.preferences)
             let unread = previous.unread == entry.unread ? nil : entry.unread
             if preferences != nil || unread != nil {
-                let change = QueuedChatSettings(contact, deletionRevision: deletionRevisions[contact],
-                                                preferences: preferences, unread: unread)
-                // 在等待上一笔之前登记，避免其他窗口回滚时删掉排队编辑仍需使用的新图。
-                let imports = environment.wallpaperImports
-                let photo = imports.reserve(preferences?.wallpaper, created: createdPhoto)
-                let baseline = PendingSettings(committed: previous.preferences, unread: previous.unread)
-                pendingSettings[contact, default: baseline].edits.append(change)
-                settingsTask = environment.enqueueSettings(for: contact, after: settingsTask) { [weak self] in
-                    do {
-                        try await environment.service.value.commitQueuedSettings(change)
-                        if let photo { imports.committed(photo) }
-                        self?.finish(change, for: contact, failed: false)
-                    } catch {
-                        // 窗口已退出也要完成本次文件清理。不能依赖已被清空的页面快照。
-                        let repository = try? await environment.service.value.repository
-                        if let photo { await imports.failed(photo, repository: repository) }
-                        // 其他窗口可能已提交新照片并回收原图。优先读主库，读取也失败时使用最近的快照。
-                        guard self?.pendingSettings[contact]?.edits.first?.id == change.id else { return }
-                        let row = try? await repository?.inboxRow(contact.rawValue)
-                        self?.finish(change, for: contact, failed: true, latest: row)
-                    }
+                let queued = environment.enqueueSettings(
+                    for: contact.rawValue, after: settingsTask, deletionRevision: deletionRevisions[contact],
+                    preferences: preferences, unread: unread, createdPhoto: createdPhoto
+                ) { [weak self] change, failed in
+                    guard self?.pendingSettings[contact]?.edits.first?.id == change.id else { return }
+                    // 其他窗口可能已提交新照片并回收原图。失败时优先读主库，读取也失败时使用最近的快照。
+                    let row = failed ? try? await environment.service.value.inboxRow(change.conversation) : nil
+                    self?.finish(change, for: contact, failed: failed, latest: row)
                 }
+                let baseline = PendingSettings(committed: previous.preferences, unread: previous.unread)
+                pendingSettings[contact, default: baseline].edits.append(queued.change)
+                settingsTask = queued.task
             }
         }
         changed?()
@@ -315,19 +293,15 @@ final class ConversationDirectory {
 
     /// 删除等待同账号所有窗口已接收的该会话设置，删除失败时仍可从主库恢复这些编辑。
     func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
-        let revision = deletionRevisions[contact]
-        settingsTask = environment.enqueueSettings(for: contact, after: settingsTask) { [weak self] in
-            do {
-                try await environment.service.value.repository.delete(in: contact.rawValue, removeConversation: true,
-                                                                        expectedDeletionRevision: revision)
-            } catch {
-                guard let self, self.environment === environment, observation != nil else { return }
-                // 回滚不会产生新的数据库快照。重新订阅以补回删除行，保留其他会话的身份、草稿和排队设置。
-                // 沿用删除版本，确保期间被其他窗口重建的会话仍会使旧详情失效。
-                stopObserving()
-                subscribe(environment)
-                operationFailed?(.deleteConversation)
-            }
+        settingsTask = environment.enqueueDeletion(
+            in: contact.rawValue, after: settingsTask, deletionRevision: deletionRevisions[contact]
+        ) { [weak self] in
+            guard let self, self.environment === environment, observation != nil else { return }
+            // 回滚不会产生新的数据库快照。重新订阅以补回删除行，保留其他会话的身份、草稿和排队设置。
+            // 沿用删除版本，确保期间被其他窗口重建的会话仍会使旧详情失效。
+            stopObserving()
+            subscribe(environment)
+            operationFailed?(.deleteConversation)
         }
     }
 
