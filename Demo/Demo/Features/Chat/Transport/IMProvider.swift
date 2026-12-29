@@ -86,12 +86,15 @@ protocol IMProvider: Sendable {
     func changes(after cursor: String?, limit: Int) async throws -> IMBatch
 }
 
+/// 仅限模块内与当前账号共用媒体目录的模拟端。此协议不随外部适配器接口公开。
+/// 远端模拟端即使复用本机日志，也不能继承本机文件的访问权限。
+protocol IMAccountMediaProvider: IMProvider, Actor {}
+
 /// 可选能力直接由协议实现推导，避免适配器声明的能力与实际可调用的接口不一致。
 extension IMProvider {
     var availableCapabilities: IMCapabilities {
-        var result = capabilities.subtracting([.mediaTransfer, .history, .authentication])
-        // 仅内置本机模拟端可以直接解释账号内文件名，其他适配器必须显式传输。
-        if !(self is MockIMProvider) { result.remove(.localMedia) }
+        var result = capabilities.subtracting([.localMedia, .mediaTransfer, .history, .authentication])
+        if self is any IMAccountMediaProvider { result.insert(.localMedia) }
         if self is any IMMediaTransport { result.insert(.mediaTransfer) }
         if self is any IMHistoryTransport { result.insert(.history) }
         if self is any IMAuthentication { result.insert(.authentication) }

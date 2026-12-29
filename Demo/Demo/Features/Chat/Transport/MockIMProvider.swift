@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// 模拟服务拥有独立日志。确认丢失时只能查询该日志，不能通过客户端主库猜测是否发送成功。
-actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMReceiptHistoryTransport {
+actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTransport, IMReceiptHistoryTransport {
     enum Fault { case reject, loseConfirmation }
     /// 合成器由本地演示环境提供。只接收已持久化的资源编号，不持有页面音频控制器。
     typealias AudioReply = @Sendable () async throws -> IMBody
@@ -228,7 +228,7 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMRece
             try await notifyRead(request, epoch: current)
             guard current == epoch else { return }
             let attachment: Attachment?
-            if case .custom = request.body { attachment = try ChatMediaStorage.decode(request.body) }
+            if case .custom = request.body { attachment = try IMAttachmentCodec.decode(request.body) }
             else { attachment = nil }
             if attachment == nil { output.yield(.typing(conversation: id, active: true)) }
             defer { if attachment == nil && current == epoch { output.yield(.typing(conversation: id, active: false)) } }
@@ -237,10 +237,10 @@ actor MockIMProvider: IMProvider, IMHistoryTransport, IMReceiptTransport, IMRece
             let body: IMBody
             if let attachment {
                 if case .audio = attachment, let audioReply, let generated = try? await audioReply(),
-                   let value = try? ChatMediaStorage.decode(generated), case .audio = value {
+                   let value = try? IMAttachmentCodec.decode(generated), case .audio = value {
                     body = generated
                 } else {
-                    body = try ChatMediaStorage.encode(attachment.simulatedReply())
+                    body = try IMAttachmentCodec.encode(attachment.simulatedReply())
                 }
             } else {
                 body = .localized("imessage.reply.1")

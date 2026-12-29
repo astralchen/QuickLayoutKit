@@ -38,7 +38,7 @@ struct ChatMediaRecoveryTests {
         let extra = storage.root.appendingPathComponent(UUID().uuidString + ".jpg")
         for file in [cover, extra] { try Data([1]).write(to: file) }
         let link = LinkAttachment(url: try #require(URL(string: "https://example.com")), imageURL: token)
-        try await repo.enqueue([ChatMediaStorage.encode(.link(link))], to: "a")
+        try await repo.enqueue([IMAttachmentCodec.encode(.link(link))], to: "a")
         try await db.pool.write { try $0.execute(sql: "UPDATE message_payload SET schema_version=99") }
         try await storage.sweepBeforeOpening(db)
         #expect(files.fileExists(atPath: cover.path))
@@ -134,7 +134,7 @@ struct ChatMediaRecoveryTests {
         let bytes = Data([1, 2, 3])
         try bytes.write(to: cover)
         let link = LinkAttachment(url: try #require(URL(string: "https://example.com")), imageURL: token)
-        let body = try ChatMediaStorage.encode(.link(link))
+        let body = try IMAttachmentCodec.encode(.link(link))
         func incoming(_ body: IMBody, _ sequence: Int64) -> IMEnvelope {
             let request = IMSendRequest(conversation: id, sender: id, clientID: "c\(sequence)", body: body, time: sequence)
             return IMEnvelope(request: request, serverID: "s\(sequence)", sequence: sequence, time: sequence)

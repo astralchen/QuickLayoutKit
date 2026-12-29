@@ -60,7 +60,7 @@ struct ChatStoredInteractionTests {
         try Data([1, 2]).write(to: source)
         var batch = ChatMediaStorage.Batch(storage: media)
         let token = try batch.stage(source)
-        let body = try ChatMediaStorage.encode(.audio(.init(fileURL: token, duration: 1, waveform: [0.3])))
+        let body = try IMAttachmentCodec.encode(.audio(.init(fileURL: token, duration: 1, waveform: [0.3])))
         let mock = try MockIMProvider(autoReply: false, delay: { _ in })
         await mock.connect()
         _ = try await mock.send(.init(conversation: "a", sender: "a", clientID: "voice", body: body, time: 1))
