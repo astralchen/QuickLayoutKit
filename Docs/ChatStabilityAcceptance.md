@@ -2,11 +2,34 @@
 
 2026-12-29 · `codex/chat-stability` · 远端对照版本 `origin/main` / `441459c`
 
-[实施记录](ChatDatabaseAndIMImplementation.md#p6-g-稳定性分支推送与首次正式审查) · [剩余风险](ChatReliabilityRisks.md#p6-g-首次审查发现) · [上一轮可靠性验收](ChatReliabilityAcceptance.md)
+[实施记录](ChatDatabaseAndIMImplementation.md#p6-h-首轮问题修复与第二次审查) · [剩余风险](ChatReliabilityRisks.md#p6-h-修复后的边界) · [上一轮可靠性验收](ChatReliabilityAcceptance.md)
+
+## P6-H 定向验收与第二次审查
+
+**环境**　2026-12-29，iPad Pro 11 英寸（M5）模拟器，iPadOS 26.5，Demo Debug。使用临时多场景清单和隔离账号。产品默认单场景清单未改。修复前后均按 Swift Testing 完整方法标识执行，并使用 `xcresulttool` 核对结果。
+
+| 批次 | 方法通过 | 跳过 | 结果包运行时警告 | 说明 |
+|---|---:|---:|---:|---|
+| `hRed` | 0/4 | 0 | 0 | 以 `658e00e` 的产品代码复现 9 处断言失败。壁纸默认路径参数通过，注入参数失败。 |
+| `hCheck` | 14/14 | 0 | 0 | 5 个测试套件，4 个参数化方法共 15 组参数全部通过。参数不重复计入方法总数。 |
+| `hWindows` | 1/1 | 0 | 0 | 复用 `hCheck` 构建，执行 `twoScenesHaveIndependentNavigation()`，由系统创建第二个场景，覆盖独立导航、分批来信、阅读位置、草稿、删除重建及焦点恢复。 |
+
+修复后两个批次共 **15 个不同方法通过**。双场景控制台仍有输入会话及两条系统键盘快照提示，未伴随断言失败或结果包运行时警告。执行期间主机负载较高，结果仅用于功能验证。
+
+### 修复验证
+
+| 提交与范围 | 修复前 | 修复后 |
+|---|---|---|
+| `8af35c7` · G-R1 | `firstInsertThenRecreate()` 延迟目录回调时，旧页显示重建消息且未清理。 | 绑定页面首次快照，在发布消息前拒绝版本变化。旧页清理，重建消息不进入原模型。另用 `hiddenConversationKeepsVersionOnFirstDraft()` 验证隐藏会话沿用版本 1，首次保存草稿后仍能置顶，清空保留草稿与详情。 |
+| `b66bdd9` · G-R2 | `missingCheckpointRow()` 在 2/2 取消后，仅删除第二个全文行，重开漏搜。 | 首次查询即返回 `[2]`。另测 3 万行样本从 2,000 处续建，检查中断期间修改、删除、续建来信及待发送任务。7 类结构与内容异常、未知版本保护和首次预建并发均通过。 |
+| `fb96ee0` · 壁纸 | `interruptedWallpaperImportOnReopen(injected:)` 在注入后台时残留 1 张无引用原图和 3 个标记。 | 默认和注入的模拟服务都保留共享原图、符号链接及目录，清理可核验的中断标记和无引用原图。另验损坏引用与活动导入保护。 |
+| `8af35c7` · 旧设置页 | `settingsRejectReplacementEntry()` 保留旧控制器，单独替换同名目录项，旧开关和备注都改变了新项。 | 控件与保存回调只接受创建时的目录项，旧操作均被拒绝。另验旧页面清理后的迟到操作、四种窗口交错及删除回滚不干扰其他编辑页。 |
+
+**审查范围**　逐项对照首次审查的四条讨论，检查已读与消息发布顺序、清空与删除的区别、阅读锚点和分页交接、增量任务、壁纸所有权及旧设置回调。没有改变原生导航、焦点策略、布局和手势。E-W1 本次在首查并发用例中未出现，继续跟踪。未运行完整 UI、真机、真实 IM 或 Release 性能测试。
 
 ## P6-G 首次正式审查
 
-**[PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) 建议修复后复审。** 对照 `441459c...9a28ab3` 核验全部 24 个文件。G 阶段仅补记文档，业务代码与 F 阶段一致。下文 F 及此前各阶段为当时的记录。
+**[PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) 首轮结论为修复后复审，后续结果见上方 P6-H。** 对照 `441459c...9a28ab3` 核验全部 24 个文件。G 阶段仅补记文档，业务代码与 F 阶段一致。下文 F 及此前各阶段为当时的记录。
 
 ### 定向复现
 

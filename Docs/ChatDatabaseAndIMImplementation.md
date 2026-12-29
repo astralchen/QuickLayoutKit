@@ -4,6 +4,19 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P6-H 首轮问题修复与第二次审查
+
+2026-12-29 · [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) · [定向验收](ChatStabilityAcceptance.md#p6-h-定向验收与第二次审查) · [剩余风险](ChatReliabilityRisks.md#p6-h-修复后的边界)
+
+| 阶段 | 处理与验证 |
+|---|---|
+| P6-H1 固化复现 | 从 `658e00e` 的产品代码开始，正式测试覆盖首次入库后重建、末批索引缺行、注入后台的中断壁纸和旧设置页。修复前 `hRed` 四个方法均失败，记录 9 处断言。 |
+| P6-H2 详情版本 | 目录未知时从消息或草稿的首次读快照绑定删除版本。原订阅每次交付前校验，分页沿用固定版本，清空优先核对原详情版本。保留单场景路径及原生分栏交互。 |
+| P6-H3 断点续建 | 核验 v0 已扫描前缀的最后至多 16 行和派生行上界，排除待重放任务。缺行时沿用原有重建路径，不递归重试，保留合法断点。 |
+| P6-H4 壁纸恢复 | 注入后台与默认后台均恢复当前账号的中断壁纸。消息媒体回收仍由原传输层条件控制。 |
+| P6-H5 设置身份 | 设置页持有原目录项身份，开关、备注和清空确认回调都需通过校验。模拟保留旧页并替换目录项，另验正常首次入库后的编辑。 |
+| P6-H6 定向验收与复审 | `hCheck` 14/14，同构建系统双场景 `hWindows` 1/1，均无跳过及结果包运行时警告。复核 `8af35c7`、`b66bdd9`、`fb96ee0` 及相关测试，未发现新的合并阻断问题。保留 E-W1、抽查范围和设备验证边界，不合入主线。 |
+
 ## P6-G 稳定性分支推送与首次正式审查
 
 2026-12-29 · [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) · [审查与验收记录](ChatStabilityAcceptance.md#p6-g-首次正式审查) · [剩余风险](ChatReliabilityRisks.md#p6-g-首次审查发现)
