@@ -18,17 +18,20 @@ final class ChatTimelineBinding {
     private var retry: Move = .initial
     var hasLaterMessages: Bool { previous?.upperBound != nil }
     var activityOutsideWindow: (() -> Void)?
+    var conversationReplaced: (() -> Void)?
     /// 仅多场景需要区分同账号下的发送窗口；普通聊天保留原滚动语义。
     var readingAnchor: (() -> Int?)?
     private var pendingClientID: String?
     #if DEBUG
     var failNextPage = ProcessInfo.processInfo.arguments.contains("-imessage-history-fail-once")
+    /// 仅供隔离测试在重建阅读窗口的订阅前提交第二批消息，避免依赖线程调度。
+    var beforeAnchorObservation: (@MainActor () async throws -> Void)?
     #endif
 
-    init(model: ChatViewModel, environment: ChatEnvironment, conversation: String) {
+    init(model: ChatViewModel, environment: ChatEnvironment, conversation: String, expectedDeletionRevision: Int64? = nil) {
         self.model = model
         self.environment = environment
-        drafts = DatabaseDraftStore(environment: environment)
+        drafts = DatabaseDraftStore(environment: environment, expectedDeletionRevision: expectedDeletionRevision)
         self.conversation = conversation
     }
 
@@ -75,7 +78,7 @@ final class ChatTimelineBinding {
         move(jumpToLatest ? .latest : .later)
     }
 
-    private func move(_ direction: Move) {
+    private func move(_ direction: Move, keepLimit: Bool = false) {
         guard let model else { return }
         let expanding = direction == .earlier || direction == .preserveAnchor
         let paging = expanding || direction == .later
@@ -89,9 +92,10 @@ final class ChatTimelineBinding {
         case .later: bound = previous?.laterBound
         case .initial, .latest: bound = nil
         }
-        let requestedLimit = expanding ? min(limit + ChatTimeline.step, ChatTimeline.capacity) : limit
+        let requestedLimit = expanding && !keepLimit ? min(limit + ChatTimeline.step, ChatTimeline.capacity) : limit
         // 未满窗时一批来信也可能超过一次扩容。重试时重新获取当前阅读位置，满窗沿用已有的翻页边界。
         let anchor = direction == .preserveAnchor && bound == nil ? readingAnchor?() : nil
+        let revision = drafts.expectedDeletionRevision
         task?.cancel()
         model.historyState = .loading
         model.publish(reason: .historyStatus)
@@ -104,13 +108,38 @@ final class ChatTimelineBinding {
                     throw URLError(.networkConnectionLost)
                 }
                 #endif
-                var upperBound = bound
+                var restored: ChatTimeline?
                 if let anchor {
-                    upperBound = try await service.repository.upperBound(in: conversation, keeping: anchor, limit: requestedLimit)
+                    restored = try await service.repository.page(conversation, keeping: anchor, limit: requestedLimit,
+                                                                 expectedDeletionRevision: revision)
                     try Task.checkCancellation()
+                    #if DEBUG
+                    if let action = self?.beforeAnchorObservation {
+                        self?.beforeAnchorObservation = nil
+                        try await action()
+                        try Task.checkCancellation()
+                    }
+                    #endif
                 }
+                // 先交付定位时的完整页面。订阅首帧可能已经包含下一批来信，必须按后续变更重新检查阅读位置。
+                var updates = service.repository.timeline(conversation, limit: requestedLimit, before: restored?.upperBound ?? bound,
+                                                          expectedDeletionRevision: revision).makeAsyncIterator()
                 var first = true
-                for try await snapshot in service.repository.timeline(conversation, limit: requestedLimit, before: upperBound) {
+                var compareInitialValue = restored != nil
+                while true {
+                    let snapshot: ChatTimeline
+                    let handingOff = !first && compareInitialValue
+                    if let page = restored {
+                        snapshot = page
+                        restored = nil
+                    } else if let update = try await updates.next() {
+                        // 只对订阅初值去重。后续变化沿用仓储的 removeDuplicates。
+                        if compareInitialValue {
+                            compareInitialValue = false
+                            if update == self?.previous { continue }
+                        }
+                        snapshot = update
+                    } else { return }
                     guard !Task.isCancelled, let self, let model = self.model else { return }
                     let reason: ChatViewModel.UpdateReason
                     let local = self.pendingClientID != nil && self.pendingClientID == snapshot.newestClientID
@@ -134,7 +163,8 @@ final class ChatTimelineBinding {
                         if !local, let anchor = self.readingAnchor?() {
                             // 原窗口恰好装满时，只有本次快照才有更早一页。先扩容或移动边界再发布，避免丢失阅读锚点。
                             if snapshot.older != nil, !snapshot.messages.contains(where: { $0.id == anchor }) {
-                                self.move(.preserveAnchor)
+                                // 订阅交接期间的来信只重新定位。再次扩容会把更早的消息插到原首行上方。
+                                self.move(.preserveAnchor, keepLimit: handingOff)
                                 return
                             }
                             // 远端更新仍需通知用户，滚动锚点由视图按消息身份恢复。
@@ -153,6 +183,8 @@ final class ChatTimelineBinding {
                     model.messages = snapshot.messages
                     model.publish(reason: reason)
                 }
+            } catch IMFailure.identityConflict where revision != nil {
+                if !Task.isCancelled { self?.conversationReplaced?() }
             } catch {
                 guard !Task.isCancelled, let model = self?.model else { return }
                 model.historyState = .failed

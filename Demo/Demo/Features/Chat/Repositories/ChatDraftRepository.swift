@@ -17,7 +17,7 @@ struct ChatDraftRepository: Sendable {
     }
 
     /// 编辑页必须在同一快照读取两种版本。没有草稿时也要区分首次打开与删除后重建。
-    fileprivate func loadForEditing(_ id: String, into destination: URL) async throws
+    fileprivate func loadForEditing(_ id: String, into destination: URL, expectedDeletionRevision: Int64? = nil) async throws
         -> (result: ChatDraftLoadResult, revision: Int64, deletionRevision: Int64) {
         let (value, revision, deletion) = try await database.pool.read { db -> (ChatDraftSnapshot?, Int64, Int64) in
             let state = try Row.fetchOne(db, sql: """
@@ -27,6 +27,8 @@ struct ChatDraftRepository: Sendable {
                 """, arguments: [id])
             let revision: Int64 = state?["draft_revision"] ?? 0
             let deletion: Int64 = state?["deletion_revision"] ?? 0
+            // 旧目录发起的首次恢复也要核对版本，避免把新会话的草稿和写入权限交给旧页。
+            if let expectedDeletionRevision, deletion != expectedDeletionRevision { throw IMFailure.identityConflict }
             guard let row = try Row.fetchOne(db, sql: "SELECT content_json FROM draft WHERE conversation_id=?",
                                              arguments: [id]) else { return (nil, revision, deletion) }
             guard let json: String = row["content_json"] else { throw IMFailure.invalidContent }
@@ -123,7 +125,13 @@ final class DatabaseDraftStore: ChatDraftStoring {
     /// 仅记录发生冲突时看到的版本。读取新版本不代表用户同意替换。
     private(set) var conflictingRevision: Int64?
 
-    init(environment: ChatEnvironment) { self.environment = environment }
+    let expectedDeletionRevision: Int64?
+
+    init(environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil) {
+        self.environment = environment
+        self.expectedDeletionRevision = expectedDeletionRevision
+        deletionRevision = expectedDeletionRevision ?? 0
+    }
 
     private func enqueue<Value: Sendable>(for id: String,
                                          _ operation: @escaping @MainActor (ChatDraftRepository) async throws -> Value)
@@ -157,7 +165,8 @@ final class DatabaseDraftStore: ChatDraftStoring {
 
     func load(conversationID: String, into directory: URL) -> Task<ChatDraftLoadResult, Error> {
         enqueue(for: conversationID) { [self] repo in
-            let loaded = try await repo.loadForEditing(conversationID, into: directory)
+            let loaded = try await repo.loadForEditing(conversationID, into: directory,
+                                                       expectedDeletionRevision: expectedDeletionRevision)
             revision = loaded.revision
             deletionRevision = loaded.deletionRevision
             files.removeAll()
