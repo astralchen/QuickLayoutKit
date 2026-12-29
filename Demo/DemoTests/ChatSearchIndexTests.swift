@@ -4,6 +4,54 @@ import Testing
 @testable import Demo
 
 struct ChatSearchIndexTests {
+    /// 模拟连接复用期间丢失增量、派生正文漂移，以及旧副本挤占唯一的返回名额。
+    @Test(arguments: ["missing", "content", "scope", "duplicate", "trigger", "replacement", "job"])
+    func damagedSearchState(damage: String) async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try ChatDatabase(account: "me", root: root)
+        defer { try? db.pool.close() }
+        let repo = ChatMessageRepository(database: db)
+        try await repo.enqueue([.text("original")], to: "a")
+        try await repo.enqueue([.text("untouched")], to: "b")
+        let index = ChatSearchIndex(database: db)
+        try await index.prepareInBackground().value
+        let path = db.directory.appendingPathComponent("Database/search.db").path
+        let edited = ["trigger", "replacement", "job"].contains(damage)
+        if edited {
+            try await db.pool.write { db in
+                if damage != "job" { try db.execute(sql: "DROP TRIGGER chat_search_text") }
+                if damage == "replacement" {
+                    try db.execute(sql: "CREATE TRIGGER chat_search_text AFTER UPDATE ON message_text BEGIN SELECT 1; END")
+                }
+                try db.execute(sql: "UPDATE message_text SET text='revised' WHERE text='original'")
+                if damage == "job" { try db.execute(sql: "UPDATE pending_job SET payload_json='2' WHERE job_type=6") }
+            }
+        } else {
+            try await DatabaseQueue(path: path).write { db in
+                switch damage {
+                case "missing": try db.execute(sql: "DELETE FROM fts_message WHERE rowid=1")
+                case "content": try db.execute(sql: "UPDATE fts_message SET content='stale' WHERE rowid=1")
+                case "scope": try db.execute(sql: "UPDATE message_scope SET conversation_id='b' WHERE local_id=1")
+                default:
+                    try db.execute(sql: """
+                        INSERT INTO fts_message(rowid,message_id,conversation_id,content)
+                        SELECT 99,message_id,conversation_id,content FROM fts_message WHERE rowid=1;
+                        INSERT INTO message_scope VALUES(99,'a');
+                        """)
+                }
+            }
+        }
+        let hits = try await index.matching(edited ? "revised" : "original", conversation: "a", limit: 1)
+        #expect(hits == [1])
+        let obsolete = try await index.matching(edited ? "original" : "stale", conversation: "a")
+        #expect(obsolete.isEmpty)
+        #expect(try await index.matching("untouched", conversation: "b") == [2])
+        let jobs = try await db.pool.read { try Int.fetchAll($0, sql: "SELECT job_type FROM pending_job") }
+        #expect(jobs == [1, 1])
+        await index.close()
+    }
+
     /// 预建、首次检索和同一批增量只能由一个消费者写入。等待中的请求不能在关库后重新打开连接。
     @Test func concurrentFirstSearchAndPreparation() async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -59,7 +107,7 @@ struct ChatSearchIndexTests {
     }
 
     /// 模拟停机期间派生表、进度或主库索引触发器缺失。修复时不能确认发送任务。
-    @Test(arguments: ["trigger", "visibility", "scope", "fts", "progress"])
+    @Test(arguments: ["trigger", "visibility", "scope", "fts", "progress", "content", "columns"])
     func recoverIncompleteIndex(damage: String) async throws {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -88,6 +136,8 @@ struct ChatSearchIndexTests {
                 switch damage {
                 case "scope": try db.execute(sql: "DROP TABLE message_scope")
                 case "fts": try db.execute(sql: "DROP TABLE fts_message")
+                case "content": try db.execute(sql: "UPDATE fts_message SET content='stale' WHERE rowid=2")
+                case "columns": try db.execute(sql: "ALTER TABLE message_scope RENAME COLUMN conversation_id TO obsolete")
                 default:
                     try db.execute(sql: """
                         PRAGMA user_version=0;
@@ -128,6 +178,9 @@ struct ChatSearchIndexTests {
         let index = ChatSearchIndex(database: db)
         await #expect(throws: ChatDatabase.Failure.unsupportedSchema) {
             try await index.prepareInBackground().value
+        }
+        await #expect(throws: ChatDatabase.Failure.unsupportedSchema) {
+            try await index.prepareInBackground(rebuild: true).value
         }
         let preserved = try await queue.read { db in
             try db.tableExists("future") && Int.fetchOne(db, sql: "PRAGMA user_version") == 99
@@ -250,6 +303,41 @@ struct ChatSearchIndexTests {
             try Int.fetchOne(db, sql: "SELECT count(*) FROM message_scope WHERE local_id IN (2,29999)")
         }
         #expect(deleted == 0)
+        await index.close()
+
+        // 沿用同一个样本，模拟停机期间旧记录漂移，超出重开时的尾部抽查范围。
+        try await DatabaseQueue(path: path).write { db in
+            try db.execute(sql: "DELETE FROM fts_message WHERE rowid=1")
+        }
+        let repair = ChatSearchIndex(database: reopened)
+        let (batches, reporter) = AsyncStream<ChatSearchIndex.Progress>.makeStream()
+        let build = repair.prepareInBackground(rebuild: true) { reporter.yield($0) }
+        let completion = Task {
+            defer { reporter.finish() }
+            try await build.value
+        }
+        var foreground: [Int64]?
+        for await progress in batches {
+            guard foreground == nil, case .building(let through, let upper) = progress,
+                  through > 0, through < upper else { continue }
+            try await repo.delete(in: "b")
+            try await repo.enqueue([.text("清空后新消息")], to: "b")
+            let start = ContinuousClock.now
+            foreground = try await Task(priority: .userInitiated) {
+                try await repair.matching("已更正", conversation: "a")
+            }.value
+            let ready = ContinuousClock.now
+            let repeated = try await repair.matching("已更正", conversation: "a") { event in
+                if case .building = event { Issue.record("预热后不应重复重建") }
+            }
+            print("前台查词含后台重建等待", start.duration(to: ready), "预热查词", ready.duration(to: .now))
+            #expect(repeated == foreground)
+        }
+        try await completion.value
+        #expect(foreground == [1])
+        #expect(try await repair.matching("待发送", conversation: "b").isEmpty)
+        #expect(try await repair.matching("新消息", conversation: "b").count == 1)
+        await repair.close()
     }
 
     /// 旧派生库补齐会话映射后必须继续处理升级前排队的新增、删除，不能让其他会话占用结果名额。
