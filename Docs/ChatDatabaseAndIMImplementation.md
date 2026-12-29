@@ -4,6 +4,20 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-E22 正式合并与结果核验
+
+2026-12-29 18:16:12（北京时间），[PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) 已通过 Squash and merge 合入 `main`，正式提交为 [12484d9](https://github.com/astralchen/QuickLayoutKit/commit/12484d9dccac8ff32a4d20d1f16b7e572a783c71)。提交标题和正文采用 [E21 中文说明](ChatModularizationAcceptance.md#e21-squash-中文提交说明)。下方决策和验收报告保留各自核对时的版本与状态。
+
+| 核对项 | 结果 |
+|---|---|
+| 最终候选 | [af6878f](https://github.com/astralchen/QuickLayoutKit/commit/af6878fefe374f2012517609901e3ae76b2e1c15) 相对 `c0402d8` 仅新增三份决策文档的 76 行。合并前共 14 个提交，112 个文件，新增 2,755 行、删除 953 行 |
+| 合并前复核 | 主线仍为 `e60277f`。PR 为 `MERGEABLE`、`CLEAN`，两条讨论均已解决，无未处理的修改要求。最终提交没有 CI 运行或独立审批记录。合并请求锁定上述候选提交 |
+| 合并结果 | GitHub 状态为 `MERGED`。正式提交的唯一父提交为 `e60277f61c24a755b16c00a46a8fdd9f12e3f761`。正式提交、试合并对象 `22fc518` 与开发分支的文件树均为 `4f2614f001248c2269c6897b34c39b2fad07f9c7` |
+| 同步及保留 | 本地 `main` 仅快进一个提交，与远端 `main` 一致。本地及远端 `codex/chat-modularization` 均保留在 `af6878f`。合并后补记单独记录，不计入上述统计 |
+| 验收依据 | 与 `1a33e03` 相比仅文档有差异。复用 [E16](ChatModularizationAcceptance.md#e16-定向回归) 的 iPhone 与 iPad 结果，9 个方法、10 个实例全部通过。本阶段检查版本、文件树及文档，未重复运行模拟器 |
+
+继续使用自有 SQLite / GRDB 和本地模拟后台，保留现有包结构。尚未启动 P7-F。附件预览关闭的历史超时及其他[剩余风险](ChatModularizationRisks.md#继续跟踪)继续跟踪。
+
 ## P7-E19 至 E21 最终合并决策
 
 2026-12-29 · [PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) · [最终决策记录](ChatModularizationAcceptance.md#p7-e19-至-e21-最终合并决策) · [阶段清单](ChatModularizationChecklist.md#p7-e19-至-e21-合并决策)

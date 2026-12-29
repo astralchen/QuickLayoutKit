@@ -264,7 +264,7 @@ iPhone 17，iOS 27.3，Demo Debug，arm64，固定锁文件，串行运行。各
 - [x] **E19**　核对本地、远端及 PR 版本，确认基线、候选、13 个提交、112 份补丁及试合并树。[远端核对记录](ChatModularizationAcceptance.md#e19-远端版本与累计差异)
 - [x] **E20**　复核 PR6-R1、PR6-R2、4 份锁文件及 E-R2、E-R4、E-R5、E-R6。确认 Demo 子树与验收版相同，重读已有结果包，未重复执行测试。[风险接受范围](ChatModularizationAcceptance.md#e20-修复依赖与剩余风险)
 - [x] **E21**　记录合并建议、执行前复核条件和回退方式，准备 [Squash 中文提交说明](ChatModularizationAcceptance.md#e21-squash-中文提交说明)。
-- [ ] **E22**　另行授权后核对最终 PR 头、主线和试合并树，执行合并、同步本地 `main` 并验证。保留模块化分支。
+- [x] **E22**　[PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) 已通过 Squash and merge 合入 `main`，正式提交 `12484d9`。本地主线已快进同步，文件树与最终候选一致，本地和远端模块化分支均保留。[合并结果核验](ChatDatabaseAndIMImplementation.md#p7-e22-正式合并与结果核验)
 
 ## P7-F 独立消费试验
 
