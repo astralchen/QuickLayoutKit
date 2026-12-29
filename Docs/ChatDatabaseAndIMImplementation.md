@@ -13,6 +13,15 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | [P6-I1 版本核对](ChatStabilityAcceptance.md#i1-远端版本与合并状态) | 主线 `441459c`，候选 `f781f15`。领先 11 个提交，落后 0 个，累计 26 个文件。试合并结果树与候选一致。PR 开放且无冲突，4 条讨论已解决，无 GitHub 检查记录或正式批准。 |
 | [P6-I2 修复与风险](ChatStabilityAcceptance.md#i2-修复与风险复核) | 复核 G-R1、G-R2、注入后台壁纸恢复和旧设置页回调。复用 H 阶段 15 个通过方法，保留 E-W1 及 G-01 至 G-06 的验证边界。 |
 | [P6-I3 决策与中文提交说明](ChatStabilityAcceptance.md#i3-squash-提交说明) | 建议在明确授权后采用 Squash and merge。已准备标题、正文、执行核对和回退说明。保留默认模拟后台和现有包结构，本阶段仅记录决策，未合入主线。 |
+| P6-I4 决策归档 | 将实施记录和稳定性验收报告单独提交至 [4c976f8](https://github.com/astralchen/QuickLayoutKit/commit/4c976f85a06668fc51438850f5e4004594ab1215)，推送到 `codex/chat-stability`。PR 正文已更新最终决策、验收范围及固定版本的文档链接。 |
+| P6-I5 合并前核对 | 远端 `main` 仍为 `441459c`。最终候选 `4c976f8` 领先 12 个提交、落后 0 个。PR 状态为 `MERGEABLE`、`CLEAN`。4 条讨论均已解决，无新增意见。GitHub 无 CI 检查记录或正式批准，主线未要求强制检查或批准。 |
+| [P6-I6 正式合并](#i6-合并结果) | [PR #5](https://github.com/astralchen/QuickLayoutKit/pull/5) 于 2026-12-29 14:59:25（北京时间）通过 Squash and merge 合入 `main`。正式提交为 [f74b351](https://github.com/astralchen/QuickLayoutKit/commit/f74b3515b83e4a46f5733f9edc9ed707041c5597)。 |
+
+### I6 合并结果
+
+- **版本核验**　锁定 `4c976f8`，使用 I3 记录的中文标题及正文。主线仅新增一个提交，唯一父提交为 `441459c`。[最终差异](https://github.com/astralchen/QuickLayoutKit/compare/441459ca748f550cc57e7b7236e3779b43938361...f74b3515b83e4a46f5733f9edc9ed707041c5597) 共 26 个文件，新增 1,482 行、删除 133 行。GitHub 试合并对象 `e08c939`、最终候选及正式提交的文件树均为 `cf2912b07504faedd231c8bd413d87c8afd2e489`。
+- **分支保留**　本地 `main` 已快进至远端的 `f74b351`。本地及远端 `codex/chat-stability` 均保留在 `4c976f8`。I1 至 I3 的统计及验收报告中的开放状态为决策时快照。
+- **验收范围**　从最后一个功能提交 `fb96ee0` 到正式提交仅有文档变化。复用 [P6-H 定向验收](ChatStabilityAcceptance.md#p6-h-定向验收与第二次审查) 的 14/14 和系统双场景 1/1，本轮未重复构建或运行模拟器。继续使用 `MockIMProvider`，保留默认单场景及现有包结构。E-W1 和 G-01 至 G-06 继续按[剩余风险清单](ChatReliabilityRisks.md#p6-h-修复后的边界)跟踪。
 
 ## P6-H 首轮问题修复与第二次审查
 
