@@ -4,7 +4,7 @@
 
 ## 开发入口
 
-自 P7-L 起，使用 [ChatKit 本地包](../../../../Packages/ChatKit/Package.swift)提供聊天模型、存储、账号服务和模拟端。请从 `QuickLayoutKit.xcworkspace` 打开 Demo。应用只链接 ChatCore、ChatRuntime、ChatMock 三个聊天产品。测试、兼容验证和旧版本回退见[迁移记录](../../../../Docs/ChatPackageMigrationAcceptance.md)。
+自 P7-L 起，使用 [ChatKit 本地包](../../../../Packages/ChatKit/Package.swift)提供聊天模型、存储、账号服务和模拟端。请从 `QuickLayoutKit.xcworkspace` 打开 Demo。应用只链接 ChatCore、ChatRuntime、ChatMock 三个聊天产品。独立文本接入见[示例工程](../../../../Examples/ChatStandalone/README.md)。测试、兼容验证和旧版本回退见[迁移记录](../../../../Docs/ChatPackageMigrationAcceptance.md)。
 
 | 需要了解 | 从这里开始 |
 |---|---|
@@ -41,7 +41,7 @@
 
 `ChatDraftTests` 覆盖存储往返、资源复用、会话隔离、故障、文件租约及控制器恢复；`ChatDraftUITests` 已加入 `ChatRegression`，覆盖返回和重启恢复、混合媒体预览与发送、取消返回及手动清空，并保留截图。
 
-Demo 应用、单元测试和 UI 测试目标的 deployment target 均为 iOS 15.0。`Chat` 页面入口要求 iOS 26.0 及以上，使用 iOS 26 原生玻璃 API。可用性按具体声明及其依赖标注：普通模型、协议和独立辅助逻辑不添加 iOS 26 限制；使用 iOS 16 / 17 API 的类型按实际最低版本标注；玻璃界面、现代语音识别及依赖它们的控制器、扩展和预览保留 iOS 26 限制。主菜单在旧系统隐藏聊天入口，路由也检查系统版本。媒体层保留旧版语音识别后端，用于现代识别服务不可用时回退；聊天页面不在 iOS 15–25 运行。聊天单元测试通过 Swift Testing 条件跳过，聊天 UI 测试和真实语音集成测试通过 `XCTSkip` 跳过旧系统。
+Demo 应用的最低部署版本为 iOS 15，DemoTests 和 DemoUITests 的最低部署版本均为 iOS 17。`Chat` 页面入口要求 iOS 26.0 及以上，使用 iOS 26 原生玻璃 API。可用性按具体声明及其依赖标注：普通模型、协议和独立辅助逻辑不添加 iOS 26 限制；使用 iOS 16 / 17 API 的类型按实际最低版本标注；玻璃界面、现代语音识别及依赖它们的控制器、扩展和预览保留 iOS 26 限制。主菜单在旧系统隐藏聊天入口，路由也检查系统版本。媒体层保留旧版语音识别后端，用于现代识别服务不可用时回退；聊天页面不在 iOS 15–25 运行。依赖 iOS 26 的单测按 Swift Testing 条件执行，相关 UI 和真实语音集成测试通过 `XCTSkip` 跳过不支持的系统。
 
 ## UI 布局约定
 

@@ -4,7 +4,7 @@ import Foundation
 @testable import ChatRuntime
 @testable import ChatMock
 
-// 仅由隔离测试目标编译。模拟账号用旧的注入协议驱动候选服务，不给应用开放凭证或仓储。
+// 由 MigrationTests 与 DemoTests 共用。仅测试通过旧协议注入模拟账号，应用不接触凭证或仓储。
 extension ChatAccountBackend {
     static func localMock(autoReply: Bool = true) -> Self {
         .local { directory, floor, _ in

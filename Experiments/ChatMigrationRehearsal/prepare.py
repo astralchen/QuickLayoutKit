@@ -21,7 +21,7 @@ ADAPTERS = [
 
 
 def original_sources():
-    """从指定提交读取 Demo 原件，避免用候选实现生成旧数据。"""
+    """从固定基线读取 Demo 原件，避免用当前包生成旧版数据。"""
     paths = subprocess.check_output(
         ["git", "ls-tree", "-r", "--name-only", BASE, "Demo/Demo/Features/Chat"],
         cwd=ROOT, text=True,
