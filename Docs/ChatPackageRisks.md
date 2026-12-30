@@ -1,8 +1,10 @@
-# P7-G 至 M6 聊天拆包剩余风险清单
+# P7-G 至 N6 聊天拆包剩余风险清单
 
 2026-12-30 · [决策报告](ChatPackageDecision.md) · [迁移阶段](ChatPackageMigrationPlan.md) · [F 阶段原始清单](ChatStandaloneRisks.md)
 
-**M6 当前状态**　[迁移后复核](ChatPackageMigrationAcceptance.md#p7-m-迁移后复核)已验证常规 Release 模拟器配置。K-R1 与 L-R1 在当前工具链通过，L-W1 与 L-W2 仍按下列条件跟踪。L-R2 的真实目录回退未执行。
+**N6 当前状态**　[合并前审查](ChatPackagePreMergeReview.md#n4-剩余风险与复核条件)未发现新增产品阻断项。沿用 K-R1、L-R1 的配置边界，保留 L-W1、L-W2 与 L-R2。六份既有结果按方法去重，未新增模拟器执行。
+
+**M6 复核**　[迁移后复核](ChatPackageMigrationAcceptance.md#p7-m-迁移后复核)已验证常规 Release 模拟器配置。K-R1 与 L-R1 在当前工具链通过，L-W1 与 L-W2 仍按下列条件跟踪。L-R2 的真实目录回退未执行。
 
 **L6 迁移状态**　[正式迁移验收](ChatPackageMigrationAcceptance.md)已覆盖工作区内的单一源码和现有模拟端。K-R1 的当前工程依赖已处理。保留 G-R4、G-R5、G-R6、G-R7 的范围限制。未承诺最低版本运行、对外发布、真机交互或真实服务接入。
 

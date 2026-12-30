@@ -2,6 +2,8 @@
 
 2026-12-30 · `codex/chat-standalone-trial` · [实施总记录](ChatDatabaseAndIMImplementation.md) · [阶段清单](ChatModularizationChecklist.md#p7-l-正式迁移) · [风险清单](ChatPackageRisks.md)
 
+[P7-N 合并前审查与验收摘要](ChatPackagePreMergeReview.md#n5-验收摘要)重新核对以下结果包。L 与 M 的重复方法只计一次。
+
 ## P7-M 迁移后复核
 
 2026-12-30 · [阶段清单](ChatModularizationChecklist.md#p7-m-迁移后复核) · [剩余风险](ChatPackageRisks.md)

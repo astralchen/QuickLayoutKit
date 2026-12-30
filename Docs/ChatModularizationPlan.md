@@ -1,6 +1,6 @@
 # QuickLayoutKit 聊天模块拆包实施方案
 
-2026-12-30 · P7-M6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
+2026-12-30 · P7-N6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
 
 [阶段验收清单](ChatModularizationChecklist.md) · [实施总记录](ChatDatabaseAndIMImplementation.md#p7-a-拆包准备) · [依赖清单](ChatPackageInventory.md) · [复用评估与隔离检查](ChatPackageReview.md#p7-复审结论)
 
@@ -310,4 +310,4 @@ func sendGreeting() async throws -> String {
 
 ## 何时进入下一步
 
-仓库内迁移和首轮 Release 模拟器复核已完成。准备 PR 前复查主线增量。涉及工程、运行代码或工具链变化时，按影响复核模块依赖、故障隔离和对应场景。合并、对外发布、真实第三方 IM 接入各自独立决策。
+仓库内迁移、Release 模拟器复核和[本地合并前审查](ChatPackagePreMergeReview.md)已完成。实际提交 PR 前再核对主线增量。涉及工程、运行代码或工具链变化时，按影响复核模块依赖、故障隔离和对应场景。合并、对外发布、真实第三方 IM 接入各自独立决策。
