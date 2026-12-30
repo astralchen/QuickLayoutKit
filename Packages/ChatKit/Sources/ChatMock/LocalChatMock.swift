@@ -8,11 +8,11 @@ public enum LocalChatMock {
         makeBackend(autoReply: autoReply, voice: voice, fault: nil)
     }
 
-    #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
-    /// 仅演练工程显式启用。宿主解释启动参数，包内不读取任何进程环境。
-    public enum FirstSendFault: Sendable { case reject, suspendBeforeCommit, skipReplyPush }
+    #if DEBUG && targetEnvironment(simulator)
+    /// 只供模拟器测试夹具显式启用。宿主解释启动参数，包内不读取任何进程环境。
+    @_spi(ChatSimulator) public enum FirstSendFault: Sendable { case reject, suspendBeforeCommit, skipReplyPush }
 
-    public static func testing(firstSend: FirstSendFault,
+    @_spi(ChatSimulator) public static func testing(firstSend: FirstSendFault,
                                voice: (@MainActor @Sendable () async throws -> ChatVoiceClip)? = nil) -> ChatBackend {
         let fault: MockIMProvider.Fault = switch firstSend {
         case .reject: .reject

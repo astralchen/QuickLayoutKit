@@ -6,7 +6,7 @@ import GRDB
 actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTransport, IMReceiptHistoryTransport {
     enum Fault {
         case reject, loseConfirmation
-        #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
+        #if DEBUG && targetEnvironment(simulator)
         case suspendBeforeCommit, skipReplyPush
         #endif
     }
@@ -188,7 +188,7 @@ actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTrans
         let current = epoch
         let fault = nextFault
         nextFault = nil
-        #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
+        #if DEBUG && targetEnvironment(simulator)
         // 客户端已持久化请求，模拟端尚未落库。只暂停本实例的第一笔请求。
         if fault == .suspendBeforeCommit { try await Task.sleep(nanoseconds: 120_000_000_000) }
         #endif
@@ -215,7 +215,7 @@ actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTrans
         do {
             try await delay(300)
             guard current == epoch else { return }
-            #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
+            #if DEBUG && targetEnvironment(simulator)
             // 对应请求独享漏推故障。日志已提交，重启后只能从增量历史补回。
             if fault == .skipReplyPush {
                 let reply = IMSendRequest(conversation: id, sender: id, clientID: "reply-" + request.clientID,

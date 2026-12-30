@@ -10,9 +10,9 @@ public struct ChatSeed: Sendable {
     let markRead: Bool
     let release: @MainActor @Sendable () -> Void
 
-    #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
+    #if DEBUG && targetEnvironment(simulator)
     /// 仅供隔离测试模拟首批文件丢失，不接受外部路径。
-    public var simulateMissingFile = false
+    @_spi(ChatSimulator) public var simulateMissingFile = false
     #endif
 
     public init(history: [MessageHistoryEntry], times: [Int64], markRead: Bool,
@@ -45,19 +45,25 @@ extension ChatSession {
             else { throw ChatClientError.invalidInput }
             try await repository.bootstrapContacts(contacts, visible: visible)
             guard let seed else { return }
-            let pending = try await repository.conversationsNeedingSamples(visible)
-            for id in visible where pending.contains(id) {
-                guard let value = try await seed(id) else { continue }
-                do {
-                    try await Self.insert(value, in: id, repository: repository)
-                } catch ChatMessageRepository.SampleImportError.superseded {
-                    // 准备期间收到了新消息，保留新消息及其未读数。
-                } catch {
-                    await value.release()
-                    throw error
-                }
+            try await Self.importSamples(visible, into: repository, seed: seed)
+        }
+    }
+
+    /// 宿主和样本恢复测试共用同一导入流程，保证冲突处理与临时文件释放顺序一致。
+    nonisolated static func importSamples(_ visible: [String], into repository: ChatMessageRepository,
+                                          seed: @MainActor @Sendable (String) async throws -> ChatSeed?) async throws {
+        let pending = try await repository.conversationsNeedingSamples(visible)
+        for id in visible where pending.contains(id) {
+            guard let value = try await seed(id) else { continue }
+            do {
+                try await Self.insert(value, in: id, repository: repository)
+            } catch ChatMessageRepository.SampleImportError.superseded {
+                // 准备期间收到了新消息，保留新消息及其未读数。
+            } catch {
                 await value.release()
+                throw error
             }
+            await value.release()
         }
     }
 
@@ -66,7 +72,7 @@ extension ChatSession {
         guard value.history.count == value.times.count else { throw ChatClientError.invalidInput }
         let storage = ChatMediaStorage(database: repository.database)
         try await storage.prepare(value.history.map(\.content)) { bodies in
-            #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
+            #if DEBUG && targetEnvironment(simulator)
             // 为本批文件模拟无效引用。原件和已入库媒体均不删除。
             let bodies = try bodies.map { body -> IMBody in
                 guard value.simulateMissingFile, case .custom = body,
