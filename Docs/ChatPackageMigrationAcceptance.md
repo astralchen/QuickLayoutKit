@@ -1,6 +1,44 @@
-# P7-L 至 P 仓库内 ChatKit 迁移与复核验收
+# P7-L 至 Q 仓库内 ChatKit 迁移与复核验收
 
 2026-12-30 · `codex/chat-standalone-trial` · [实施总记录](ChatDatabaseAndIMImplementation.md) · [阶段清单](ChatModularizationChecklist.md#p7-l-正式迁移) · [风险清单](ChatPackageRisks.md)
+
+## P7-Q 读池优先级专项
+
+2026-12-30 · [合并决策及 Squash 说明](ChatPackageMergeDecision.md) · [风险清单](ChatPackageRisks.md) · [测试入口](../Packages/ChatKit/Tests/MigrationTests/ChatRecoveryTests.swift#L293)
+
+**结论**　L-W1 在离线媒体测试中可复现。将这条模拟前台切换账号的测试任务与现有账号切换测试的优先级对齐后，带探针与原依赖两轮都未再报告警告。只修正测试入口，不改业务逻辑、依赖、连接池容量或生产队列。未把这项观察外推到生产并发性能。
+
+### Q2 对照条件
+
+- 从 `5384e3f` 和锁定的 GRDB 7.12.0（`92a554cd0d5e8d67cb18993c6054e73fe42c066c`）提取临时副本。诊断副本仅改依赖定位和 GRDB 的测量代码。正式仓库、原始依赖缓存及锁文件均不含探针。
+- 使用 Xcode 27.3、iPhone 18 Pro 模拟器、iOS 27.3（24C64）、arm64、Debug、ChatKit-Package，关闭用例并行，保留线程性能检查器。每轮仅选 `MigrationTests/ChatRecoveryTests/offlineMediaSurvivesSwitchRejectionAndLostConfirmation()` 与 `MigrationTests/ChatLegacyMediaTests` 下的旧媒体首次读取、重开及路径异常用例。
+- 在 GRDB 的 Pool.get 内用单调时钟记录原信号量等待前后、取得元素后及调用归还前的时间。获取和归还时记录线程 QoS，归还时记录任务优先级。按连接池和借用区间统计重叠，保留原有 wait 和 signal。探针在归还后输出，测量值包含诊断和调度开销。
+
+| 轮次 | 方法 / 实例 | 失败 / 跳过 | 运行时警告 | 离线媒体用例观测 |
+|---|---:|---:|---:|---|
+| 修正前临时副本 | 3 / 4 | 0 / 0 | 1 | 43 次获取全部为 User-initiated，17 次以该级别归还、26 次以 Default 归还 |
+| 修正后同一探针 | 3 / 4 | 0 / 0 | 0 | 43 次获取及归还均为 User-initiated |
+| 仓库原依赖复验 | 3 / 4 | 0 / 0 | 0 | 使用未修改的 GRDB 和实际工作区代码，不采集内部时间 |
+
+两组探针各记录 69 次成功借用。旧媒体组各占 26 次，获取和归还均为 User-initiated。下表仅列离线媒体用例，每列 43 次。时间单位为毫秒。
+
+| 测量项 | 修正前 | 修正后 |
+|---|---:|---:|
+| 同池同时借用峰值 / 默认上限 | 2 / 5 | 2 / 5 |
+| 信号量调用耗时中位数 | 0.002125 | 0.001416 |
+| 信号量调用耗时最大值 | 54.269250 | 0.006792 |
+| 从取得元素到调用归还的中位数 | 0.374542 | 0.170708 |
+| 从取得元素到调用归还的最大值 | 69.899083 | 1.805125 |
+
+**解释边界**　检查器在首次 Default 归还后的下一次获取附近输出等待栈。GRDB 的异步 read 在内部等待队列取连接，在异步读取结束后归还。本次样本支持测试任务和取连接队列存在优先级差异，没有观察到 5 个读连接全部借出。单次极值可能含线程检查器采样和线程调度，不能据此判定主线程阻塞 54 毫秒、断言读池已满或计算产品提速。P6 的后台检索预建涉及 Utility，不能与本次 Default 归还直接归为同一原因。
+
+### Q3 修正与结论
+
+原用例虽已标记 @MainActor，但部分异步读操作完成时的任务优先级仍为 Default。参照同套件的 [账号切换用例](../Packages/ChatKit/Tests/MigrationTests/ChatAccountTests.swift#L278)，在测试入口创建并等待 userInitiated 任务，保留主执行器隔离。原操作、故障注入和断言体逐字对比一致。3 轮共用相同标识，去重只计 **3 个方法、4 个实例**。诊断副本编译时出现 GRDB 的 Sendable 提示，正式复验有跳过 AppIntents 元数据提取的构建提示，与运行时警告分开记录。
+
+### Q4 至 Q5 审查收尾
+
+[最终决策记录](ChatPackageMergeDecision.md)列出已审查版本、累计差异、评审状态、保留风险、Squash 正文和执行条件。重核原测试归属、46 项选择器、8 份媒体及 5 份锁，回归脚本单测 20/20。本轮未改产品源码或 UI，未重复运行完整 Demo UI、Release、真机及真实目录回退。先前通过和失败记录均按当时版本保留。
 
 ## P7-P 修复与第二次审查
 

@@ -4,6 +4,16 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-Q1 至 Q5 最终合并决策
+
+2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [决策与 Squash 中文说明](ChatPackageMergeDecision.md) · [验收报告](ChatPackageMigrationAcceptance.md#p7-q-读池优先级专项) · [剩余风险](ChatPackageRisks.md)
+
+- **Q1**　远端 main 为 `f41b217`，聊天分支为 `5384e3f`，领先 22 个提交、落后 0 个。累计 249 份文件，试合并树与候选树一致。PR 开放可合并，3 条讨论均解决，未返回 CI 检查记录。
+- **Q2**　隔离提取锁定的 GRDB 7.12.0 与聊天包，复现离线媒体测试的 1 条优先级警告。43 次借用中 26 次以 Default 归还，取连接为 User-initiated。
+- **Q3**　只对齐该前台切换测试的任务优先级，原操作和断言不变。相同探针测得 43 次获取及归还优先级一致。iPhone 18 Pro 模拟器 iOS 27.3，Debug，仓库原依赖复验 3 方法、4 实例通过，失败、跳过和运行时警告均为 0。
+- **Q4**　复核三项历史修复、模块归属、依赖、故障隔离及剩余风险。L-W1 当前测试路径已处理，保留生产并发追踪、L-W2 和真实目录回退限制。
+- **Q5**　建议将本轮测试和文档纳入候选，复核最新头提交后采用 Squash。保持自有数据库与模拟端。本轮增量保留在本地，未推送、未发布、未合并。
+
 ## P7-P1 至 P6 账号恢复和关闭复审
 
 2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [验收报告](ChatPackageMigrationAcceptance.md#p7-p-修复与第二次审查) · [阶段清单](ChatModularizationChecklist.md#p7-p-修复与复审) · [剩余风险](ChatPackageRisks.md)
