@@ -4,13 +4,24 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-P1 至 P6 账号恢复和关闭复审
+
+2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [验收报告](ChatPackageMigrationAcceptance.md#p7-p-修复与第二次审查) · [阶段清单](ChatModularizationChecklist.md#p7-p-修复与复审) · [剩余风险](ChatPackageRisks.md)
+
+- **P1**　在 `4825ea6` 上先复现。3 个方法的 4 个实例均失败，分别覆盖异常空库误清理、两种设置回调关库和模拟日志未释放。
+- **P2**　`b6473b9` 在启用 WAL 前拦截已有账号的版本 0 空库。补测带标记和无标记但有媒体的旧目录，拒绝异常恢复且保留文件。
+- **P3**　`eafdbd9` 分开等待设置持久化和异步通知。离窗、退出、同会话删除保留写入顺序，回调内可关闭账号。
+- **P4**　`a1359cf` 在释放账号锁前结束本机会话拥有的模拟日志队列，断线重连仍保留原日志。注入端沿用宿主管理方式。
+- **P5**　`a9d4601` 新增关库回归。宿主首轮有 3 个参数实例因未等会话就绪而失败，`d50620b` 修正两处测试准备，5 个相关实例复测通过。iPhone 18 Pro 模拟器 iOS 27.3 共去重 29 个方法、39 个实例最终通过，失败和跳过均为 0。离线媒体恢复期间记录 1 条 GRDB 读池优先级警告。
+- **P6**　对照 `f41b217` 和首次审查后的 `4825ea6`，复核三项修复、依赖、故障入口隔离和测试归属。三项均满足复验条件，本次未发现新增合并阻断项。保留 L-W1、L-W2 和真实目录回退限制。PR #7 继续开放，不发布、不合并，沿用自有数据库和本地模拟端。
+
 ## P7-O1 至 O6 首次正式审查
 
 2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [首次正式审查](ChatPackageMigrationAcceptance.md#p7-o-首次正式审查) · [风险清单](ChatPackageRisks.md) · [阶段清单](ChatModularizationChecklist.md#p7-o-首次正式审查)
 
 - **O1 至 O3**　远端 main 为 `f41b217`。推送 `codex/chat-standalone-trial` 并设置跟踪，创建以 main 为目标的正式 PR。首版 `d40a7f7`，15 个提交、248 份文件。附实施文档、完整验收和剩余风险等六份材料。
 - **O4 至 O5**　核对账号关闭、数据库兼容、媒体回收、故障入口与 K-R1。隔离模拟器 2 个方法、3 个实例，正常关闭通过，异常空库恢复与回调内关闭各失败 1 个实例。另记录关闭后仍持有 mock.db 的风险。旧验收未覆盖这两条失败路径。
-- **O6**　[正式审查意见](https://github.com/astralchen/QuickLayoutKit/pull/7#pullrequestreview-6556270988)已提交，三条讨论待处理。**暂缓合并**，优先解决 O-R1、O-R2，一并处理 O-R3 后再复审。继续使用自有数据库与本机模拟端，未发布或合并。
+- **O6**　[正式审查意见](https://github.com/astralchen/QuickLayoutKit/pull/7#pullrequestreview-6556270988)已提交，当时三条讨论待处理。**暂缓合并**，优先解决 O-R1、O-R2，一并处理 O-R3 后再复审。继续使用自有数据库与本机模拟端，未发布或合并。
 
 ## P7-N1 至 N6 版本整理与合并前审查
 

@@ -1,14 +1,14 @@
-# P7-G 至 O6 聊天拆包剩余风险清单
+# P7-G 至 P6 聊天拆包剩余风险清单
 
 2026-12-30 · [决策报告](ChatPackageDecision.md) · [迁移阶段](ChatPackageMigrationPlan.md) · [F 阶段原始清单](ChatStandaloneRisks.md)
 
-**O6 当前状态**　[PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) 的[首次正式审查](ChatPackageMigrationAcceptance.md#p7-o-首次正式审查)发现两项合并阻断问题及一项资源风险。下表 G-R1、G-R4、G-R5 的既有验证仅覆盖原样本。请先修复以下问题再复审。
+**P6 复核**　[PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) 的三项首次审查问题已有[回归证据](ChatPackageMigrationAcceptance.md#p7-p-修复与第二次审查)。下表保留原严重度并说明验证范围。
 
-| 编号 | 复现结果 | 关闭条件 |
+| 编号 | 修复与验证 | 仍需注意 |
 |---|---|---|
-| [O-R1 高](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985664) | 已有规范账号恢复为有效空主库，重开时被初始化为 v5，原草稿媒体被回收 | 在建库与清理前拒绝异常恢复，验证媒体、主库及模拟日志保全和全新账号初始化 |
-| [O-R2 高](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985669) | 在设置完成回调内等待关闭形成循环等待，同账号无法重开 | 持久化等待与宿主回调解耦，复测成功与失败回调、保序及重开 |
-| [O-R3 中](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985674) | 持有已关闭会话时仍能观察到 mock.db 打开 | 区分最终关闭与断线，验证连接释放和重连能力 |
+| [O-R1 高](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985664) | 已修复。规范标记或旧媒体目录存在时，版本 0 的合法空库被拒绝，主库、录音和模拟日志字节保全 | 这是防止误初始化的保护，不自动修复残库。没有标记也没有 Media 的目录不具备这两项既有账号证据。异常恢复应保留整个目录并核对备份 |
+| [O-R2 高](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985669) | 已修复。写入及文件处理与完成通知各自保序，成功与失败回调都能等待关库，重开保留后续有效编辑 | 宿主若需要等待通知也完成，应等待返回的任务。外部自行创建的前序任务仍按原约定等待，不能反过来等待依赖它的关库 |
+| [O-R3 中](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985674) | 已修复。持有旧会话时最终关库释放 mock.db，普通断线重连及新会话均能查回原消息 | 只关闭会话创建的本地后台。注入端资源由宿主管理，未模拟 SQLite 底层关库失败 |
 
 **N6 审查前状态**　[合并前审查](ChatPackagePreMergeReview.md#n4-剩余风险与复核条件)未发现新增产品阻断项。沿用 K-R1、L-R1 的配置边界，保留 L-W1、L-W2 与 L-R2。六份既有结果按方法去重，未新增模拟器执行。
 
@@ -36,7 +36,7 @@
 | K-R1 当前工程已处理 | DemoTests 直接选择 GRDB 和三个聊天产品，通过 ChatRuntime 访问 ChatStorage。Debug 的五项测试导入通过，常规 Release 全部拒绝。包测试直接声明依赖，两个目标均实际执行 | 工具链升级后重查传递模块可见性。若收紧，优先下沉存储测试，保持 ChatStorage 为包内目标 |
 | K-R2 低 · 历史版本依赖 | 正式构建不再读取固定 Git 版本。旧库回退和原断言审计仍需完整基线对象 | 浅克隆执行兼容验证前核实 `f41b217` 可读。新增源码或调整模块时同步检查归属和旧库样本 |
 | L-R1 当前模拟器配置通过 | 普通导入 10 项越界均被拒绝。显式 SPI 的 3 项访问只在 Debug 模拟器可用。Release 的 11 项指定标记均未命中。内部 reject 和 loseConfirmation 名称仍在，公开工厂只传 nil | SPI 是编译期约定。工具链或接入变更后重跑两种配置的产物检查。设备归档仍需独立核验 |
-| L-W1 中 · 旧媒体读池 | L 阶段两个样本各出现一次 GRDB Pool.get 等待。M 阶段显式停止观察并关池再重开，旧媒体两个方法三个实例通过，无运行时警告 | 未证明警告的根因已消除。保留检查器，复发时记录借用时长、等待栈和实际优先级 |
+| L-W1 中 · 旧媒体读池 | L 阶段两个样本各出现一次 GRDB Pool.get 等待。M 阶段显式停止观察并关池再重开，旧媒体两个方法三个实例通过，无运行时警告 | P 阶段离线媒体恢复时再次出现 1 条 GRDB Pool.get 等待，User-initiated 等待 Default。测试通过，栈未标明持有读连接的调用方。保留检查器，后续按读连接借用时长和持有方优先级定位 |
 | L-W2 低 · 模拟器媒体日志 | L 阶段双窗口通过，控制台有 6 条 CVPixelBufferCreate -6680。M 阶段核对三组 RGBA 尺寸，分别吻合包内静图、图片和视频缩略图。缺少调用栈，未归因 | 若有黑帧、缩略图缺失或播放失败，按[日志记录](ChatPackageMigrationAcceptance.md#m4-生命周期异常保全和媒体日志)逐项复查。未重跑双窗口 |
 | L-R2 中 · 真实目录与回退 | 已用隔离目录和副本验证旧写新读和旧版读回。尚未对真实用户目录做停写、备份、还原或并发锁验证 | 切换到实际已有数据前确认只有一个写入方。回退优先用最新数据副本核实旧版可读，不覆盖新写入 |
 

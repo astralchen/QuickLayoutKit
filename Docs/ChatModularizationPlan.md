@@ -1,12 +1,21 @@
 # QuickLayoutKit 聊天模块拆包实施方案
 
-2026-12-30 · P7-O6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
+2026-12-30 · P7-P6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
 
 [阶段验收清单](ChatModularizationChecklist.md) · [实施总记录](ChatDatabaseAndIMImplementation.md#p7-a-拆包准备) · [依赖清单](ChatPackageInventory.md) · [复用评估与隔离检查](ChatPackageReview.md#p7-复审结论)
 
+## P7-P 账号恢复和关闭契约
+
+[复验报告](ChatPackageMigrationAcceptance.md#p7-p-修复与第二次审查) · [阶段清单](ChatModularizationChecklist.md#p7-p-修复与复审) · [风险清单](ChatPackageRisks.md)
+
+- 已有账号的规范标记或 Media 目录存在时，主库缺失或版本为 0 都停止打开。不得在异常现场重新引导、同步或回收文件。
+- 设置、壁纸与删除的持久化按窗口和会话排序，关闭等待这些操作。宿主完成通知独立保序，允许从通知内关闭。等待返回的任务可确认该次通知已执行完毕。
+- 普通断线保留日志与重连能力。仅本地工厂创建的后台由会话在最终关库时释放。新增钩子限包内，宿主接入和公开 API 不变。
+- 继续使用自有数据库及模拟端。L-W1 仍需跟踪，L-W2 和真实目录回退仍受既有验证范围限制。本轮不发布、不合并。
+
 ## P7-O 合并条件
 
-[PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) 已创建。[首次正式审查](ChatPackageMigrationAcceptance.md#p7-o-首次正式审查)在隔离副本复现异常空库重建导致草稿媒体丢失、设置回调关闭时循环等待，并观察到模拟库连接未释放。先按[未完成清单](ChatModularizationChecklist.md#p7-o-首次正式审查)修复并复验，再进行第二次审查。暂缓合并。
+[PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) 已创建。[首次正式审查](ChatPackageMigrationAcceptance.md#p7-o-首次正式审查)在隔离副本复现异常空库重建导致草稿媒体丢失、设置回调关闭时循环等待，并观察到模拟库连接未释放。当时要求先按[首次审查清单](ChatModularizationChecklist.md#p7-o-首次正式审查)修复并复验，再进行第二次审查。暂缓合并。
 
 ## P7-M 迁移后的验证边界
 
