@@ -91,11 +91,28 @@ package struct ChatDatabase: Sendable {
         self.account = account
         directory = Self.directory(for: account, root: root)
         let databases = directory.appendingPathComponent("Database")
-        try FileManager.default.createDirectory(at: databases, withIntermediateDirectories: true)
+        let file = databases.appendingPathComponent("main.db")
+        let files = FileManager.default
+        // 正式会话此时已持锁。旧版可能没有规范标记，已有媒体也不能随空库引导被清理。
+        let established = files.fileExists(atPath: Self.canonicalMarker(in: directory).path)
+            || files.fileExists(atPath: directory.appendingPathComponent("Media").path)
+        if established {
+            guard files.fileExists(atPath: file.path) else { throw Failure.invalidDatabase }
+        } else {
+            try files.createDirectory(at: databases, withIntermediateDirectories: true)
+        }
         var config = Configuration()
         try configure(&config)
         config.foreignKeysEnabled = true
-        let pool = try DatabasePool(path: databases.appendingPathComponent("main.db").path, configuration: config)
+        if established {
+            // 在 GRDB 启用 WAL 前检查写连接，保留异常空库的原始字节。其他版本仍由迁移事务判断。
+            config.prepareDatabase { db in
+                if !db.configuration.readonly, try Int.fetchOne(db, sql: "PRAGMA user_version") == 0 {
+                    throw Failure.invalidDatabase
+                }
+            }
+        }
+        let pool = try DatabasePool(path: file.path, configuration: config)
         try Self.migrate(pool, account: account)
         if account.utf8.elementsEqual(account.precomposedStringWithCanonicalMapping.utf8) {
             try? Data().write(to: Self.canonicalMarker(in: directory), options: .withoutOverwriting)
