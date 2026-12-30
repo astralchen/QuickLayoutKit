@@ -278,13 +278,17 @@ NATIVE_BRIEF = MONEY + "testNativeBriefPress"
 NATIVE_CONTROLS = {NATIVE, NATIVE_PHONE, NATIVE_BRIEF}
 
 
+# 迁入套件仍参加原回归分组。测试标识的目标部分按实际归属生成。
+MIGRATION_ROOT = ROOT / "Packages/ChatKit/Tests/MigrationTests"
+
+
 def host_inventory():
     """按声明所属类型合并扩展。参数化测试按方法核对，参数行不重复计数。"""
     methods = set()
     root = ROOT / "Demo/DemoTests"
     # 真实语音、独立场景和百万行 Release 基准需要各自的设备或构建入口。
     separate = {"ChatAudioRecognitionIntegrationTests", "ChatSceneTests", "ChatScaleTests"}
-    for file in sorted(root.glob("*.swift")):
+    for file in sorted([*root.glob("*.swift"), *MIGRATION_ROOT.glob("*.swift")]):
         if not file.stem.startswith(("Chat", "ConversationDirectoryTests", "ApplicationTests+Chat")):
             continue
         suite = None
@@ -376,7 +380,9 @@ def selectors(names, host):
     if not host:
         return ["-only-testing:DemoUITests/" + name for name in names]
     targets = {name + "()" if name.startswith("ApplicationTests/") else name.split("/")[0] for name in names}
-    return ["-only-testing:DemoTests/" + name for name in sorted(targets)]
+    migrated = {file.stem for file in MIGRATION_ROOT.glob("*Tests.swift")}
+    return ["-only-testing:" + ("MigrationTests/" if name in migrated else "DemoTests/") + name
+            for name in sorted(targets)]
 
 
 def evaluate(report, names, udid, host):

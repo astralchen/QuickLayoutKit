@@ -8,9 +8,9 @@ import sys
 import tempfile
 
 
-def audit(build):
+def audit(build, packages):
     modules = build / "Build/Products/Debug-iphonesimulator"
-    sqlite = build / "SourcePackages/checkouts/GRDB.swift/Sources/GRDBSQLite"
+    sqlite = packages / "checkouts/GRDB.swift/Sources/GRDBSQLite"
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
     with tempfile.TemporaryDirectory() as folder:
         flags = ["-target", "arm64-apple-ios15.0-simulator", "-sdk", sdk, "-module-cache-path",
@@ -58,4 +58,6 @@ let _ = ChatSession.self
 
 
 if __name__ == "__main__":
-    audit(Path(sys.argv[1]).resolve())
+    # 指定 -clonedSourcePackagesDirPath 的构建可传入第二个路径，避免误查其他版本的 SQLite 模块。
+    build = Path(sys.argv[1]).resolve()
+    audit(build, Path(sys.argv[2]).resolve() if len(sys.argv) == 3 else build / "SourcePackages")

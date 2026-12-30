@@ -8,7 +8,16 @@ import tempfile
 from pathlib import Path
 
 from prepare import BASE, ROOT
-from test_ownership import PACKAGE_TESTS
+
+
+# 使用整文件归属。需要 UIKit、应用装配或窗口的混合测试保留在宿主。
+PACKAGE_TESTS = {
+    "Chat" + name + "Tests.swift" for name in (
+        "Account", "Adapter", "Database", "LegacyMedia", "MediaRecovery", "Receipt", "Reconnect",
+        "Recovery", "RemoteMedia", "SearchIndex", "SemanticContract", "Service",
+        "Transfer", "Window",
+    )
+}
 
 
 def signatures(text):
@@ -21,6 +30,12 @@ def signatures(text):
 
 
 def audit(host, package):
+    # 共享的完整性检查从旧测试文件提取后只保留一个定义。核对原始函数体，再合计其断言。
+    support = package / "Tests/MigrationTests/Support/RecoveryChecks.swift"
+    helpers = support.read_text()
+    for name in ("verifyRecoveryIntegrity", "beginRecovery"):
+        if helpers.count("func " + name + "(") != 1:
+            raise ValueError(f"共享检查重复或缺失 {name}")
     with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryFile() as archive:
         subprocess.run(["git", "archive", BASE, "Demo/DemoTests", "Demo/DemoUITests"],
                        cwd=ROOT, stdout=archive, check=True)
@@ -41,6 +56,15 @@ def audit(host, package):
             new = package_file if owner == "MigrationTests" else app_file
             original = old.read_text()
             updated = new.read_text()
+            if old.name in {"ChatRecoveryTests.swift", "ChatReconnectTests.swift"}:
+                start, end = (("extension ChatDatabase {", "extension ChatRecoveryTests {")
+                              if old.name == "ChatRecoveryTests.swift" else
+                              ("@available(iOS 26.0, *)\nextension ChatService {", "extension ChatReconnectTests {"))
+                first = original.index(start)
+                block = original[first:original.index(end, first)].strip()
+                if block not in helpers or block in updated:
+                    raise ValueError(f"共享检查内容或归属变化 {path}")
+                updated += "\n" + block
             methods, checks = signatures(original)
             if (methods, checks) != signatures(updated):
                 raise ValueError(f"方法或断言数量变化 {path}")
@@ -54,4 +78,9 @@ def audit(host, package):
 
 
 if __name__ == "__main__":
-    audit(Path(sys.argv[1]), Path(sys.argv[2]))
+    if len(sys.argv) == 1:
+        audit(ROOT, ROOT / "Packages/ChatKit")
+    elif len(sys.argv) == 3:
+        audit(Path(sys.argv[1]), Path(sys.argv[2]))
+    else:
+        raise SystemExit("请同时指定宿主与包路径，或省略二者检查当前工程")

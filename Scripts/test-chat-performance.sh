@@ -15,11 +15,11 @@ if [[ -n "${QLK_PERFORMANCE_DERIVED_DATA:-}" ]]; then
     args+=(-derivedDataPath "$QLK_PERFORMANCE_DERIVED_DATA")
 fi
 # 限制 Release 测试包的编译范围，避免无关的 Debug 预览代码。应用仍使用完整的 Release 源码。
-# ChatServiceTests 调用 ChatRecoveryTests 中的数据库完整性检查，编译时保留该扩展，执行范围仍由下方选择器决定。
+# 共享的完整性和重连检查由包内 Support 目录提供，不在宿主文件排除清单中。
 excluded=()
 while IFS= read -r path; do
     case "${path##*/}" in
-        ChatScaleTests.swift|ChatScaleTests+Lifecycle.swift|ChatDatabaseTests.swift|ChatRecoveryTests.swift|ChatSearchIndexTests.swift|ChatServiceTests.swift|ChatTimelineTests.swift|ChatWindowTests.swift|ChatDeepPagingTests.swift|ChatTestAvailability.swift|ChatLaunchBenchmarkUITests.swift) ;;
+        ChatScaleTests.swift|ChatScaleTests+Lifecycle.swift|ChatTimelineTests.swift|ChatDeepPagingTests.swift|ChatTestAvailability.swift|ChatLaunchBenchmarkUITests.swift) ;;
         *) excluded+=("${path##*/}") ;;
     esac
 done < <(find Demo/DemoTests Demo/DemoUITests -name '*.swift')
@@ -92,8 +92,9 @@ if [[ "$mode" == deep ]]; then
 fi
 [[ "$mode" =~ ^[1-9][0-9]*$ ]] || { echo "请指定正整数轮数、deep、launch、interaction、resources、endurance 或 soak" >&2; exit 2; }
 suites=('-only-testing:DemoTests/ChatScaleTests/millionMessages()')
-for suite in ChatDatabaseTests ChatSearchIndexTests ChatServiceTests ChatTimelineTests ChatWindowTests; do
-    suites+=("-only-testing:DemoTests/$suite")
+suites+=("-only-testing:DemoTests/ChatTimelineTests")
+for suite in ChatDatabaseTests ChatSearchIndexTests ChatServiceTests ChatWindowTests; do
+    suites+=("-only-testing:MigrationTests/$suite")
 done
 result=0
 action=test
