@@ -1,8 +1,16 @@
 # QuickLayoutKit 聊天模块拆包实施方案
 
-2026-12-30 · P7-L6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
+2026-12-30 · P7-M6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
 
 [阶段验收清单](ChatModularizationChecklist.md) · [实施总记录](ChatDatabaseAndIMImplementation.md#p7-a-拆包准备) · [依赖清单](ChatPackageInventory.md) · [复用评估与隔离检查](ChatPackageReview.md#p7-复审结论)
+
+## P7-M 迁移后的验证边界
+
+[迁移后复核](ChatPackageMigrationAcceptance.md#p7-m-迁移后复核) · [阶段清单](ChatModularizationChecklist.md#p7-m-迁移后复核) · [风险清单](ChatPackageRisks.md)
+
+普通宿主只依赖三个产品。测试导入只留给测试目标。后续调整聊天产品、工具链或故障夹具时，先用默认 Release 构建两个宿主，再对照 Debug 验证 SPI、测试导入和应用二进制。性能脚本会开启测试能力，不能用其输出判断常规 Release 的接口可见性。
+
+旧库重开检查应先停止观察、关闭原池，再用新连接回读。覆盖共享引用时，在重开后的实例中依次核对删除单条与删除全部后的文件状态。媒体诊断须区分控制台提示、结果包警告和可见故障。
 
 ## P7-L 正式实现
 
@@ -302,4 +310,4 @@ func sendGreeting() async throws -> String {
 
 ## 何时进入下一步
 
-仓库内迁移已落地。下一步审查相对最新 main 的累计差异、正式工程的发布配置及剩余风险。合并、对外发布、真实第三方 IM 接入各自独立决策。
+仓库内迁移和首轮 Release 模拟器复核已完成。准备 PR 前复查主线增量。涉及工程、运行代码或工具链变化时，按影响复核模块依赖、故障隔离和对应场景。合并、对外发布、真实第三方 IM 接入各自独立决策。

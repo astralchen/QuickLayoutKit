@@ -1,6 +1,68 @@
-# P7-L 仓库内 ChatKit 正式迁移验收
+# P7-L 至 M 仓库内 ChatKit 迁移与复核验收
 
 2026-12-30 · `codex/chat-standalone-trial` · [实施总记录](ChatDatabaseAndIMImplementation.md) · [阶段清单](ChatModularizationChecklist.md#p7-l-正式迁移) · [风险清单](ChatPackageRisks.md)
+
+## P7-M 迁移后复核
+
+2026-12-30 · [阶段清单](ChatModularizationChecklist.md#p7-m-迁移后复核) · [剩余风险](ChatPackageRisks.md)
+
+**结论**　可以进入本地版本整理和 PR 准备。当前范围内未发现阻止仓库内使用的产品缺陷。M 阶段修正一处旧媒体重开测试，补齐构建产物检查，没有改变应用、库的运行源码、数据库或依赖。仍使用自有 v5 数据库和本机模拟后台。未推送、发布或合并。
+
+### M1 累计范围与依赖
+
+审查从本地及远端 main 的 `f41b217` 到 `18276d2`，覆盖 P7-F 至 L 的 9 个提交。按 Git 默认重命名识别共 246 份文件，新增 5,514 行、删除 1,324 行，含 51 项重命名。以上为 M 开始前的统计。检查了本地包、两个宿主、工程和工作区引用、测试和资源归属、回退工具、回归脚本与文档。未发现误交的数据库、构建缓存、测试结果或用户工程状态。
+
+- 主库、偏好和媒体模型等旧路径已有包内归属。Debug 与 Release 的编译清单均为 Demo 372 份、ChatCore 11 份、ChatStorage 20 份、ChatRuntime 11 份、ChatMock 2 份。逐个比对文件路径和出现次数，排除派生源码。
+- 根 QuickLayoutKit 清单和库源码未引入聊天。相对 main 新增包和独立示例的锁文件。五份锁文件的 pin 与迁移前 `329da28` 一致，聊天使用 GRDB 7.12.0（`92a554c`）。工作区选择本地包，无演练目录或临时工程依赖。
+- [原始测试归属审计](../Experiments/ChatMigrationRehearsal/audit_tests.py)复核 167 份宿主原单测和 14 份迁入单测的方法及断言计数，55 份原 UI 文件逐字节一致。7 份共享测试辅助源码保留单一文件，8 份测试素材与宿主原件一致。回归脚本离线单测 20/20。这里的文件和方法核对不计入模拟器运行数。
+
+### M2 Release 构建和 L-R1
+
+Xcode 27.3（27C47），arm64、generic iOS Simulator，常规 Release build，未开启测试能力，未加演练宏。Demo 工作区和独立 ChatStandalone 工程均构建成功。目标图中 Demo 在聊天部分只直接选择 ChatCore、ChatRuntime、ChatMock，未引入包测试。独立示例使用单独构建目录，只通过本地包消费，未依赖 Demo。示例有 App Intents 元数据提取跳过提示。未做设备归档或性能测试。
+
+[产物审计](../Experiments/ChatMigrationRehearsal/audit_api.py)以普通外部模块身份运行，使用相同 Demo 的 L 阶段 Debug 模拟器产物作正向对照，M 阶段新建 Release 产物作反向对照。先验证常规工厂和客户端能够编译，再逐行核对受限访问的编译错误。
+
+| 检查 | Debug 模拟器 | Release 模拟器 |
+|---|---|---|
+| 三产品公开顶层类型，按 Core、Runtime、Mock 排列 | 24、10、1 | 24、10、1 |
+| 普通导入访问内部类型、草稿版本和故障入口 | 10 项均拒绝 | 10 项均拒绝 |
+| 显式导入 ChatSimulator，访问 FirstSendFault、testing、simulateMissingFile | 3 项允许 | 3 项均拒绝 |
+| 逐一测试导入四个聊天模块及 GRDB | 5 项允许 | 5 项均拒绝 |
+| 应用内 Mach-O 检查，排除测试插件 | 7 个文件，命中 11/11 个指定标记 | 1 个文件，命中 0/11，未发现测试插件或迁入测试资源包 |
+
+复查首发拒绝、发件中断、漏推和缺件入口的编译条件及调用链。[宿主夹具](../Demo/Demo/Features/Chat/Environment/SimulatorFixtures.swift)和相应 SPI 受 Debug 与模拟器双重限制。Release 确实仍有内部 `MockIMProvider.Fault` 的 `reject`、`loseConfirmation` 名称。白盒测试用它们验证拒绝和确认丢失。[公开工厂](../Packages/ChatKit/Sources/ChatMock/LocalChatMock.swift)固定传入 `fault: nil`，包内不读取启动环境。保留这些内部测试行为。模拟器启动基准 `QLK_CHAT_LAUNCH_ACCOUNT` 另需 UUID 和已准备目录，不能选择发送故障。指定标记的扫描不代表清除了所有内部符号。
+
+### M3 测试依赖和 K-R1
+
+复查 DemoTests 直接选择的 GRDB 与三个产品，ChatStorage 由 ChatRuntime 引入。L 阶段 Debug 实际编译输入为 DemoTests 175、DemoUITests 55、MigrationTests 21、ChatRuntimeTests 3 份。M 阶段从正式包直接编译两个测试目标，单独验证宿主构建目录的模块可见性。当前工具链通过。ChatStorage 仍无独立产品，普通导入可解析模块名但不能使用内部存储实现。升级工具链时需重新验证传递可见性。两个宿主均不依赖白盒导入运行。
+
+### M4 生命周期、异常保全和媒体日志
+
+- 复核账号键与存储目录核验、排他锁、v5 主库检查、准备失败关池、登录替换、观察取消与待写入交接。账号关闭路径先停止服务，等已接收的保存和设置任务，关闭索引及主库后释放目录锁。宿主仍须在失败或退出后等待关闭。未改变原有输入栏、附件焦点、窗口协调和导航逻辑。
+- 复核 [L5 隔离回退](#l5-验证记录)与 [L6 停写流程](#l6-交付与回退)。本轮仅重新执行残缺旧库保全和媒体相关测试。未对真实目录做备份、回退或并发写入试验。
+- L-W2 复查 L 阶段 iPad 双窗口日志，6 条 `CVPixelBufferCreate -6680` 均为 RGBA。480×640、500×500、1280×590 各两条，与包内 live-photo.jpg、preview-image-01.jpg、preview-video-01.jpg 尺寸分别吻合。夹具显式创建缓冲区和 Live Photo 输出均指定 BGRA。仅凭尺寸和格式无法归因。原双窗口用例通过，未断言每个像素。保留风险，出现黑帧、缩略图缺失或播放失败时按这三组素材复核。
+
+### M5 已修正的问题与最小回归
+
+- `b87ae4e` 修正 [ChatLegacyMediaTests](../Packages/ChatKit/Tests/MigrationTests/ChatLegacyMediaTests.swift)。原有页面回读时第一份数据库仍开着，不能证明观察停止、连接池关闭后的重开行为。现在显式停止收件箱观察并关闭原池，用新实例回读完整时间线，再验证部分删除保留共享文件、删除最后引用后回收及外键完整性。未改变生产连接池、调度或检查器设置。
+- iPhone 18 Pro 模拟器，iOS 27.3（24C64），ChatKit-Package Debug。执行 MigrationTests/ChatLegacyMediaTests 的 `oldFilesSurviveSweepAndRemainReadable(reopened:)` 两个参数和 `unsafeAndMissingPathsDoNotBlockOtherMessages()`，以及 ChatRuntimeTests/AccountIdentityTests 的 `truncatedLegacyFileIsNotBootstrapped()`。结果包共 **3 个方法、4 个实例通过，失败 0、跳过 0、运行时警告 0**。两个测试目标均有 App Intents 元数据跳过提示。L-W1 本轮未复现，未证明所有读池场景都无等待。
+- `901214a` 补齐 M2、M3 的自动检查。未改生产逻辑，未重复运行 L 阶段 UI、双窗口、整套旧库或性能基准。未运行真机、最低系统、真实第三方 IM 或完整 UI 回归。
+
+### M6 复现和后续决策
+
+下列命令从仓库根目录执行。DD 指向 Demo 的构建目录，CACHE 指向与构建一致的 SwiftPM 依赖目录。Debug 对照使用标准 Demo 方案的 build-for-testing 产物。仅有 Release 目录时单独执行 Release 检查。
+
+```bash
+xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo -configuration Release \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$DD" \
+  -clonedSourcePackagesDirPath "$CACHE" -disableAutomaticPackageResolution -skipPackageUpdates \
+  -jobs 5 COMPILER_INDEX_STORE_ENABLE=NO ARCHS=arm64 build
+python3 -B Experiments/ChatMigrationRehearsal/audit_api.py "$DD" "$CACHE" --configuration Release --demo
+python3 -B Experiments/ChatMigrationRehearsal/audit_api.py "$DD" "$CACHE" --configuration Debug --demo
+python3 -B Experiments/ChatMigrationRehearsal/audit_tests.py
+```
+
+本机使用既有依赖缓存和已知工作区配置，构建时另传 `-skipMacroValidation -skipPackagePluginValidation`。独立示例改用 `-project Examples/ChatStandalone/ChatStandalone.xcodeproj -scheme ChatStandalone` 和独立目录。以上检查只覆盖模拟器产物。准备 PR 时重新确认主线增量和风险清单。若运行代码或工程发生变化，按受影响路径选择回归。正式发布、推送和合并分别等后续决定。
 
 ## L1 范围与回退点
 
@@ -79,4 +141,4 @@ compat=$(python3 -B Experiments/ChatMigrationRehearsal/prepare.py)
 
 代码由本地包维护，后续不再同步两套聊天实现。正式工程若需退回，先停止所有账号写入与后台活动，等待草稿、设置和会话关闭。保存完整现场，包括主库、仍存在的 WAL 和 SHM、媒体、壁纸、模拟日志、账号标记及新增消息标识。用新数据副本验证 `329da28` 的旧 Demo 可读，再整体回退应用、测试与工程引用。旧程序不会遵守新锁，禁止与新版并行写同一目录。旧版不兼容时保留新旧两份现场，禁止直接覆盖或重放未知结果请求。
 
-本轮不含真实用户目录备份和回退、真机、全部手势、VoiceOver、最低运行系统、Release 性能和真实服务联调。下一轮优先审查发布配置、默认产品依赖和残余风险。未对外发布、推送或合并。
+本轮不含真实用户目录备份和回退、真机、全部手势、VoiceOver、最低运行系统、Release 性能和真实服务联调。发布配置、默认产品依赖和残余风险复核见 [M 阶段](#p7-m-迁移后复核)。未对外发布、推送或合并。

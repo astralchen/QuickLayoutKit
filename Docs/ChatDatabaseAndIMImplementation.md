@@ -4,6 +4,14 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-M1 至 M6 正式迁移后复核
+
+2026-12-30 · `codex/chat-standalone-trial` · [验收报告](ChatPackageMigrationAcceptance.md#p7-m-迁移后复核) · [阶段清单](ChatModularizationChecklist.md#p7-m-迁移后复核) · [风险清单](ChatPackageRisks.md)
+
+- **M1 至 M3**　对照远端 main 的 `f41b217`，复核 F 至 L 的 9 项提交、编译输入、5 份依赖锁和测试归属。Demo 和独立示例均通过 Release 模拟器构建。普通宿主的 10 项受限访问均被拒绝。Release 另拒绝 3 项显式 SPI 访问及 5 项测试导入。Debug 对照可用。
+- **M4 至 M5**　复核账号退出、待保存任务、媒体和异常保护。旧媒体回读原先仍持有旧池，现改为停止观察并关库后重开。模拟器 3 个方法、4 个实例通过，失败、跳过及运行时警告均为 0。保留 L-W1、L-W2 的复核条件。
+- **M6**　未改产品源码和交互。维持本地包、自有数据库及模拟后台。可进入 PR 准备，未发布、推送或合并。
+
 ## P7-L1 至 L6 仓库内本地包正式迁移
 
 2026-12-30 · `codex/chat-standalone-trial` · [迁移验收报告](ChatPackageMigrationAcceptance.md) · [验收清单](ChatModularizationChecklist.md#p7-l-正式迁移) · [风险](ChatPackageRisks.md)
