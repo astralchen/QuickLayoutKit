@@ -1,8 +1,16 @@
 # QuickLayoutKit 聊天模块拆包实施方案
 
-2026-12-30 · P7-J6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
+2026-12-30 · P7-K6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
 
 [阶段验收清单](ChatModularizationChecklist.md) · [实施总记录](ChatDatabaseAndIMImplementation.md#p7-a-拆包准备) · [依赖清单](ChatPackageInventory.md) · [复用评估与隔离检查](ChatPackageReview.md#p7-复审结论)
+
+## P7-K 迁移前基线与范围
+
+[版本决策](ChatPackageMigrationDecision.md) · [阶段清单](ChatModularizationChecklist.md#p7-k-版本整理与决策) · [执行与回退清单](ChatPackageMigrationPlan.md#k5-正式迁移验收和异常回退)
+
+原件基线 `f41b217`，候选和演练版本 `ac5519b`。暂由 Demo 独立维护现有功能。正式迁移经授权后，允许将无界面实现归入 Packages/ChatKit，保留 Examples/ChatStandalone 供普通消费者验证。原项目继续拥有界面、媒体展示、资源、权限及生命周期装配。Experiments/ChatMigrationRehearsal 只做对照，构建不得依赖生成器或补丁。
+
+正式工程要把测试目标和资源的归属写入工程或包清单，检查直接与传递依赖。应用仅消费三个公开产品，默认构建不能启用故障条件。不得以新增公开存储产品解决测试可见性。
 
 ## P7-J 测试归属与兼容策略
 
@@ -286,4 +294,4 @@ func sendGreeting() async throws -> String {
 
 ## 何时进入下一步
 
-[J1 至 J6](ChatModularizationChecklist.md#p7-j-迁移前隔离验收)记录本轮评估。下一步依据[正式接入条件](ChatPackageDecision.md#j6-正式迁移决策)安排，原 Demo 保持不变。真实第三方 IM 联调不作为前提。
+[K6 结论](ChatPackageMigrationDecision.md#k6-最终决定)允许在另行授权后开始仓库内迁移。若目标版本、测试归属或数据回退条件变化，复核受影响部分后再切换。真实第三方 IM 联调不作为前提。

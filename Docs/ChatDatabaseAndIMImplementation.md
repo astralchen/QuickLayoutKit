@@ -4,6 +4,14 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-K1 至 K6 正式迁移前版本整理
+
+2026-12-30 · `codex/chat-standalone-trial` · [版本复核与决策](ChatPackageMigrationDecision.md) · [验收清单](ChatModularizationChecklist.md#p7-k-版本整理与决策) · [剩余风险](ChatPackageRisks.md)
+
+- K1 至 K3 核对远端 main 为 `f41b217`，审查 P7-F 至 J 的 44 份候选源码、独立示例、演练工具、测试归属及五份依赖锁。收紧重复源码和目录检查，分开宿主源码与工程补丁。原 Demo、根包及工作区未变。
+- K4 分为候选包、独立示例、隔离演练、历史文档四个本地提交。以 `ac5519b` 干净克隆复核普通宿主、故障宿主及兼容测试包。2183 个文件内容一致，三类异常输入均拒绝。复核 J 的模拟器证据，未重复执行。
+- K5 至 K6 确定[正式接入和回退条件](ChatPackageMigrationPlan.md#k5-正式迁移验收和异常回退)。可在另行批准后进行仓库内本地包迁移。保留自有数据库和模拟端，不需要真实第三方 IM。当前未切换、发布、推送或合并。
+
 ## P7-J1 至 J6 正式迁移前隔离验收
 
 2026-12-30 · `codex/chat-standalone-trial` · [验收报告](ChatPackagePreflight.md) · [测试及接口归属](ChatPackageTestOwnership.md) · [清单](ChatModularizationChecklist.md#p7-j-迁移前隔离验收) · [风险](ChatPackageRisks.md)

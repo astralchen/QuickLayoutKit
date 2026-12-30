@@ -1,6 +1,12 @@
-# P7-G 至 J6 聊天模块正式拆包决策报告
+# P7-G 至 K6 聊天模块正式拆包决策报告
 
 2026-12-29 · `codex/chat-standalone-trial` · [风险清单](ChatPackageRisks.md) · [迁移方案](ChatPackageMigrationPlan.md) · [验收清单](ChatModularizationChecklist.md#p7-g-交付决策)
+
+## K6 迁移前决定
+
+**2026-12-30 仓库内本地包迁移准备通过，正式执行待授权。** [版本复核](ChatPackageMigrationDecision.md)以 `ac5519b` 为可复现基线。只考虑无界面聊天核心、自有存储、运行服务与本机模拟后台。保持原 Demo 为当前唯一生产实现。
+
+正式替换按[切换清单](ChatPackageMigrationPlan.md#k5-正式迁移验收和异常回退)逐项验收，特别核对测试目标依赖、单一写入方与备份可恢复性。发布、独立仓库和第三方 IM 不包含在本决定内。以下阶段结论保留为历史记录。
 
 ## J6 正式迁移决策
 
