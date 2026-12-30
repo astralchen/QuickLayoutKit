@@ -1,5 +1,7 @@
 # 聊天模块文件与直接依赖清单
 
+> 以下为迁移前的阶段记录。P7-L 的正式归属及验证命令见[本地包迁移验收](ChatPackageMigrationAcceptance.md)。旧生成器与补丁可在迁移前提交 `329da28` 中复查。
+
 **P7-E12 核对**　代码 `581c134` 的 174 份路径与显式导入逐项匹配本表，Demo 实际编译输入仍为 413 份。本轮额外修正示例序号查询并扩展已有测试文件，没有新增运行时依赖。见[版本与验证记录](ChatModularizationAcceptance.md)。
 
 P7-E6 于 2026-12-29 核对 Debug 模拟器实际编译清单。413 份 Demo Swift 输入中，聊天占 174 份，新增 ChatPresentation 和 ChatWindowHost。显式导入 GRDB 的文件从 18 份降至 16 份，AppLocalization 从 31 份降至 2 份。保留 26 个导入模块。直接导入数只描述文件边界，宿主基类和控件仍会间接依赖本地化框架。见 [E 阶段验收](ChatModularizationChecklist.md#p7-e-宿主与界面)。
@@ -47,54 +49,54 @@ P7-E6 于 2026-12-29 核对 Debug 模拟器实际编译清单。413 份 Demo Swi
 
 | 源文件 | 显式导入模块 |
 |---|---|
-| [ChatAccountDirectory.swift](../Demo/Demo/Features/Chat/Database/ChatAccountDirectory.swift) | CryptoKit、Foundation |
-| [ChatDatabase.swift](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift) | Foundation、GRDB |
-| [ChatSchema.swift](../Demo/Demo/Features/Chat/Database/ChatSchema.swift) | 无 |
+| [ChatAccountDirectory.swift](../Packages/ChatKit/Sources/ChatStorage/ChatAccountDirectory.swift) | CryptoKit、Foundation |
+| [ChatDatabase.swift](../Packages/ChatKit/Sources/ChatStorage/ChatDatabase.swift) | Foundation、GRDB |
+| [ChatSchema.swift](../Packages/ChatKit/Sources/ChatStorage/ChatSchema.swift) | 无 |
 
 ## Repositories
 
 | 源文件 | 显式导入模块 |
 |---|---|
-| [ChatConversationActions.swift](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift) | Foundation、GRDB |
-| [ChatDraftRepository.swift](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift) | Foundation、GRDB |
-| [ChatMessageRepository.swift](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift) | CryptoKit、Foundation、GRDB |
-| [ChatOutbox.swift](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift) | Foundation、GRDB |
-| [ChatReadState.swift](../Demo/Demo/Features/Chat/Repositories/ChatReadState.swift) | Foundation、GRDB |
-| [ChatSampleImport.swift](../Demo/Demo/Features/Chat/Repositories/ChatSampleImport.swift) | Foundation、GRDB |
-| [ChatSearchIndex.swift](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift) | Foundation、GRDB |
-| [ChatSequenceRecovery.swift](../Demo/Demo/Features/Chat/Repositories/ChatSequenceRecovery.swift) | Foundation、GRDB |
-| [ChatSettingsRepository.swift](../Demo/Demo/Features/Chat/Repositories/ChatSettingsRepository.swift) | Foundation、GRDB |
-| [ChatTimeline.swift](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift) | Foundation、GRDB |
+| [ChatConversationActions.swift](../Packages/ChatKit/Sources/ChatStorage/ChatConversationActions.swift) | Foundation、GRDB |
+| [ChatDraftRepository.swift](../Packages/ChatKit/Sources/ChatStorage/ChatDraftRepository.swift) | Foundation、GRDB |
+| [ChatMessageRepository.swift](../Packages/ChatKit/Sources/ChatStorage/ChatMessageRepository.swift) | CryptoKit、Foundation、GRDB |
+| [ChatOutbox.swift](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift) | Foundation、GRDB |
+| [ChatReadState.swift](../Packages/ChatKit/Sources/ChatStorage/ChatReadState.swift) | Foundation、GRDB |
+| [ChatSampleImport.swift](../Packages/ChatKit/Sources/ChatStorage/ChatSampleImport.swift) | Foundation、GRDB |
+| [ChatSearchIndex.swift](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift) | Foundation、GRDB |
+| [ChatSequenceRecovery.swift](../Packages/ChatKit/Sources/ChatStorage/ChatSequenceRecovery.swift) | Foundation、GRDB |
+| [ChatSettingsRepository.swift](../Packages/ChatKit/Sources/ChatStorage/ChatSettingsRepository.swift) | Foundation、GRDB |
+| [ChatTimeline.swift](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift) | Foundation、GRDB |
 
 ## Storage
 
 | 源文件 | 显式导入模块 |
 |---|---|
-| [ChatDraftFiles.swift](../Demo/Demo/Features/Chat/Storage/ChatDraftFiles.swift) | AVFoundation、Foundation、ImageIO、UniformTypeIdentifiers |
-| [ChatLegacyMedia.swift](../Demo/Demo/Features/Chat/Storage/ChatLegacyMedia.swift) | CryptoKit、Foundation、GRDB、UniformTypeIdentifiers |
-| [ChatMediaCache.swift](../Demo/Demo/Features/Chat/Storage/ChatMediaCache.swift) | CryptoKit、Foundation |
-| [ChatMediaRecords.swift](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift) | Foundation、GRDB |
-| [ChatMediaStorage.swift](../Demo/Demo/Features/Chat/Storage/ChatMediaStorage.swift) | Foundation |
-| [ChatWallpaperStore.swift](../Demo/Demo/Features/Chat/Storage/ChatWallpaperStore.swift) | Foundation |
+| [ChatDraftFiles.swift](../Packages/ChatKit/Sources/ChatStorage/ChatDraftFiles.swift) | AVFoundation、Foundation、ImageIO、UniformTypeIdentifiers |
+| [ChatLegacyMedia.swift](../Packages/ChatKit/Sources/ChatStorage/ChatLegacyMedia.swift) | CryptoKit、Foundation、GRDB、UniformTypeIdentifiers |
+| [ChatMediaCache.swift](../Packages/ChatKit/Sources/ChatStorage/ChatMediaCache.swift) | CryptoKit、Foundation |
+| [ChatMediaRecords.swift](../Packages/ChatKit/Sources/ChatStorage/ChatMediaRecords.swift) | Foundation、GRDB |
+| [ChatMediaStorage.swift](../Packages/ChatKit/Sources/ChatStorage/ChatMediaStorage.swift) | Foundation |
+| [ChatWallpaperStore.swift](../Packages/ChatKit/Sources/ChatStorage/ChatWallpaperStore.swift) | Foundation |
 
 ## Models
 
 | 源文件 | 显式导入模块 |
 |---|---|
-| [Attachment.swift](../Demo/Demo/Features/Chat/Models/Attachment.swift) | Foundation |
+| [Attachment.swift](../Packages/ChatKit/Sources/ChatCore/Attachment.swift) | Foundation |
 | [AttachmentPreviewModel.swift](../Demo/Demo/Features/Chat/Models/AttachmentPreviewModel.swift) | Foundation、UniformTypeIdentifiers |
-| [AudioAttachment.swift](../Demo/Demo/Features/Chat/Models/AudioAttachment.swift) | Foundation |
-| [ChatDraftSnapshot.swift](../Demo/Demo/Features/Chat/Models/ChatDraftSnapshot.swift) | Foundation |
-| [ChatPreferences.swift](../Demo/Demo/Features/Chat/Models/ChatPreferences.swift) | Foundation |
+| [AudioAttachment.swift](../Packages/ChatKit/Sources/ChatCore/AudioAttachment.swift) | Foundation |
+| [ChatDraftSnapshot.swift](../Packages/ChatKit/Sources/ChatCore/ChatDraftSnapshot.swift) | Foundation |
+| [ChatPreferences.swift](../Packages/ChatKit/Sources/ChatCore/ChatPreferences.swift) | Foundation |
 | [ComposerModel.swift](../Demo/Demo/Features/Chat/Models/ComposerModel.swift) | Foundation |
-| [MediaAttachment.swift](../Demo/Demo/Features/Chat/Models/MediaAttachment.swift) | CoreGraphics、Foundation |
+| [MediaAttachment.swift](../Packages/ChatKit/Sources/ChatCore/MediaAttachment.swift) | CoreGraphics、Foundation |
 | [MediaFailure.swift](../Demo/Demo/Features/Chat/Models/MediaFailure.swift) | Foundation |
 | [MediaStackPolicy.swift](../Demo/Demo/Features/Chat/Models/MediaStackPolicy.swift) | CoreGraphics、Foundation |
 | [MediaStrings.swift](../Demo/Demo/Features/Chat/Models/MediaStrings.swift) | Foundation |
-| [Message.swift](../Demo/Demo/Features/Chat/Models/Message.swift) | Foundation |
+| [Message.swift](../Packages/ChatKit/Sources/ChatCore/Message.swift) | Foundation |
 | [MessageMenu.swift](../Demo/Demo/Features/Chat/Models/MessageMenu.swift) | Foundation |
 | [MessagePresentation.swift](../Demo/Demo/Features/Chat/Models/MessagePresentation.swift) | Foundation |
-| [MessageText.swift](../Demo/Demo/Features/Chat/Models/MessageText.swift) | Foundation |
+| [MessageText.swift](../Packages/ChatKit/Sources/ChatCore/MessageText.swift) | Foundation |
 | [PlaybackState.swift](../Demo/Demo/Features/Chat/Models/PlaybackState.swift) | Foundation |
 | [RecordingPolicy.swift](../Demo/Demo/Features/Chat/Models/RecordingPolicy.swift) | Foundation |
 
@@ -102,25 +104,25 @@ P7-E6 于 2026-12-29 核对 Debug 模拟器实际编译清单。413 份 Demo Swi
 
 | 源文件 | 显式导入模块 |
 |---|---|
-| [IMAttachmentCodec.swift](../Demo/Demo/Features/Chat/Transport/IMAttachmentCodec.swift) | Foundation |
-| [IMMediaFingerprint.swift](../Demo/Demo/Features/Chat/Transport/IMMediaFingerprint.swift) | CryptoKit、Foundation |
-| [IMProvider.swift](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) | Foundation |
-| [MockAdapter.swift](../Demo/Demo/Features/Chat/Transport/MockAdapter.swift) | Foundation |
-| [MockIMProvider.swift](../Demo/Demo/Features/Chat/Transport/MockIMProvider.swift) | Foundation、GRDB |
-| [MockRemoteMedia.swift](../Demo/Demo/Features/Chat/Transport/MockRemoteMedia.swift) | Foundation、GRDB |
-| [MockServerIM.swift](../Demo/Demo/Features/Chat/Transport/MockServerIM.swift) | Foundation |
-| [MockVendorIM.swift](../Demo/Demo/Features/Chat/Transport/MockVendorIM.swift) | Foundation |
+| [IMAttachmentCodec.swift](../Packages/ChatKit/Sources/ChatCore/IMAttachmentCodec.swift) | Foundation |
+| [IMMediaFingerprint.swift](../Packages/ChatKit/Sources/ChatStorage/IMMediaFingerprint.swift) | CryptoKit、Foundation |
+| [IMProvider.swift](../Packages/ChatKit/Sources/ChatCore/IMProvider.swift) | Foundation |
+| [MockAdapter.swift](../Packages/ChatKit/Tests/MigrationTests/Support/MockAdapter.swift) | Foundation |
+| [MockIMProvider.swift](../Packages/ChatKit/Sources/ChatMock/MockIMProvider.swift) | Foundation、GRDB |
+| [MockRemoteMedia.swift](../Packages/ChatKit/Tests/MigrationTests/Support/MockRemoteMedia.swift) | Foundation、GRDB |
+| [MockServerIM.swift](../Packages/ChatKit/Tests/MigrationTests/Support/MockServerIM.swift) | Foundation |
+| [MockVendorIM.swift](../Packages/ChatKit/Tests/MigrationTests/Support/MockVendorIM.swift) | Foundation |
 | [MockVoiceReply.swift](../Demo/Demo/Features/Chat/Transport/MockVoiceReply.swift) | Foundation |
 
 ## Services
 
 | 源文件 | 显式导入模块 |
 |---|---|
-| [ChatAccountBackend.swift](../Demo/Demo/Features/Chat/Services/ChatAccountBackend.swift) | Foundation |
-| [ChatEventSubscription.swift](../Demo/Demo/Features/Chat/Services/ChatEventSubscription.swift) | Foundation |
-| [ChatMediaDownload.swift](../Demo/Demo/Features/Chat/Services/ChatMediaDownload.swift) | Foundation |
-| [ChatMediaTransfers.swift](../Demo/Demo/Features/Chat/Services/ChatMediaTransfers.swift) | Foundation |
-| [ChatService.swift](../Demo/Demo/Features/Chat/Services/ChatService.swift) | Foundation |
+| [ChatAccountBackend.swift](../Packages/ChatKit/Sources/ChatRuntime/ChatAccountBackend.swift) | Foundation |
+| [ChatEventSubscription.swift](../Packages/ChatKit/Sources/ChatRuntime/ChatEventSubscription.swift) | Foundation |
+| [ChatMediaDownload.swift](../Packages/ChatKit/Sources/ChatRuntime/ChatMediaDownload.swift) | Foundation |
+| [ChatMediaTransfers.swift](../Packages/ChatKit/Sources/ChatRuntime/ChatMediaTransfers.swift) | Foundation |
+| [ChatService.swift](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift) | Foundation |
 
 ## Environment
 
@@ -128,7 +130,7 @@ P7-E6 于 2026-12-29 核对 Debug 模拟器实际编译清单。413 份 Demo Swi
 |---|---|
 | [ChatAccountSession.swift](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) | Foundation |
 | [ChatDemoAssembly.swift](../Demo/Demo/Features/Chat/Environment/ChatDemoAssembly.swift) | Foundation |
-| [ChatEnvironment.swift](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) | Foundation、GRDB |
+| [ChatEnvironment.swift](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) | Foundation、GRDB |
 | [ChatLaunchBenchmark.swift](../Demo/Demo/Features/Chat/Environment/ChatLaunchBenchmark.swift) | UIKit |
 | [ChatPresentation.swift](../Demo/Demo/Features/Chat/Environment/ChatPresentation.swift) | AppLocalization、UIKit |
 | [ChatSampleHistory.swift](../Demo/Demo/Features/Chat/Environment/ChatSampleHistory.swift) | Foundation |

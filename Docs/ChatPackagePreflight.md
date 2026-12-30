@@ -1,5 +1,7 @@
 # P7-J 正式迁移前隔离验收
 
+> 以下为迁移前的阶段记录。P7-L 的正式归属及验证命令见[本地包迁移验收](ChatPackageMigrationAcceptance.md)。旧生成器与补丁可在迁移前提交 `329da28` 中复查。
+
 2026-12-30 · `codex/chat-standalone-trial` · 固定基线 `f41b217` · [测试归属和兼容策略](ChatPackageTestOwnership.md) · [风险](ChatPackageRisks.md) · [切换与回退](ChatPackageMigrationPlan.md#j6-正式切换前的执行顺序)
 
 本轮仅在仓库外生成临时工程。使用自有 SQLite、GRDB 7.12.0、本机模拟后台、随机账号及包内媒体。原 Demo、根包、工作区和依赖锁保持原状。使用 Xcode 27.3、Swift 6、Debug、arm64 和 iOS 27.3 模拟器。测试按风险选取，未执行真机、Release 性能、最低系统、全量 UI 或真实第三方 IM 联调。

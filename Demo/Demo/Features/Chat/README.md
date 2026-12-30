@@ -4,11 +4,13 @@
 
 ## 开发入口
 
+自 P7-L 起，使用 [ChatKit 本地包](../../../../Packages/ChatKit/Package.swift)提供聊天模型、存储、账号服务和模拟端。请从 `QuickLayoutKit.xcworkspace` 打开 Demo。应用只链接 ChatCore、ChatRuntime、ChatMock 三个聊天产品。测试、兼容验证和旧版本回退见[迁移记录](../../../../Docs/ChatPackageMigrationAcceptance.md)。
+
 | 需要了解 | 从这里开始 |
 |---|---|
-| 启动与账号切换 | [ChatEnvironment](Environment/ChatEnvironment.swift) 负责开库和创建后台，[ChatAccountSession](Environment/ChatAccountSession.swift) 协调各窗口登录和退出。 |
+| 启动与账号切换 | [ChatSession](../../../../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 负责开库和创建后台，[ChatAccountSession](Environment/ChatAccountSession.swift) 协调各窗口登录和退出。 |
 | 消息、草稿与媒体 | [数据库维护指南](../../../../Docs/ChatDatabaseGuide.md)说明 v5 主库、派生索引、恢复及文件回收边界。 |
-| 发送与同步 | [ChatService](Services/ChatService.swift) 协调发件及同步。默认使用 [MockIMProvider](Transport/MockIMProvider.swift)，外部实现见 [IM 接入指南](../../../../Docs/ChatIMIntegrationGuide.md)。 |
+| 发送与同步 | [ChatService](../../../../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift) 协调发件及同步。默认使用 [MockIMProvider](../../../../Packages/ChatKit/Sources/ChatMock/MockIMProvider.swift)，外部实现见 [IM 接入指南](../../../../Docs/ChatIMIntegrationGuide.md)。 |
 | 排查问题与选测 | [维护记录](../../../../Docs/ChatMaintenance.md)汇总调用路径、脚本用途、已知风险和建议验证范围。 |
 | 回溯版本 | [实施方案](../../../../Docs/ChatDatabaseAndIMImplementation.md) · [正式合并记录](../../../../Docs/ChatDatabasePreMergeReview.md#p4-a1-正式合并结果) · [拆包评估](../../../../Docs/ChatPackageReview.md) |
 
@@ -32,7 +34,7 @@
 
 - `ChatDraftSnapshot` 保留有序正文、四种语义富文本格式、空格换行、内联附件、媒体组及独立语音预览。未完成导入、失败附件、正在录音、播放进度和麦克风会话不进入快照。
 - `ChatDraftCoordinator` 对正文编辑防抖 300 毫秒。附件就绪、清空、退出和进入后台立即提交。消息写入成功后才消费对应版本的草稿，后续送达失败可在时间线重试。
-- `DatabaseDraftStore` 按顺序执行读写，草稿表保存正文、相对资源引用和修订号。先准备资源，再以预期版本更新记录，冲突时保留新版本。仅修改正文时复用已提交文件。
+- `ChatDraftEditor` 按顺序执行读写，草稿表保存正文、相对资源引用和修订号。先准备资源，再以预期版本更新记录，冲突时保留新版本。仅修改正文时复用已提交文件。
 - `PageAttachmentStore.acquireFileLease()` 让已排队的保存或恢复任务暂时保留页面文件；退出、附件删除仍立即清理业务状态，实际文件删除等待最后一个租约释放。旧保存不能越过后续清空，也不能晚于新页面的恢复读取。
 - 恢复期间暂时禁用输入，随后一次性重建编辑器与附件控制器，不自动弹键盘或播放。原件缺失只跳过对应项目，Live Photo 缺少配对视频时跳过整个项目；图片和视频缩略图可以重建，文件及链接预览沿用现有异步补全。
 - 磁盘错误保留上一份完整快照；保存失败、无法恢复和部分附件缺失有中英阿文反馈。异常终止进程时，只保证恢复最后一次成功落盘的版本。
@@ -132,9 +134,9 @@ Chat/
 | `Support` | `SystemPermissionProvider.swift`、`SystemAudioSessionController.swift` | 可注入的系统权限与音频会话接口及实现。 |
 | `Support` | `SpeechConfiguration.swift`、`SpeechRecognitionService.swift`、`AudioTranscription.swift` | 语音后端及语言规则、实时识别、文件转写与串行调度。 |
 | `Support` | `AttachmentStore.swift`、`AttachmentSaving.swift` | 页面临时附件、系统保存与导出。 |
-| `Environment`、`Services` | `ChatEnvironment`、`ChatService` | 每个账号共享收发服务，管理补拉、回执和待发任务。 |
-| `Database`、`Repositories` | `ChatDatabase`、`ChatMessageRepository`、`ChatDraftRepository` | 管理连接池、事务、时间线与草稿版本。 |
-| `Storage`、`Transport` | `ChatMediaStorage`、`IMProvider`、`MockIMProvider` | 管理账号媒体，通过可注入的 IM 接口模拟通信。 |
+| `Environment`、`ChatRuntime` | `ChatSession`、`ChatService` | 每个账号共享收发服务，管理补拉、回执和待发任务。 |
+| `ChatStorage` | `ChatDatabase`、`ChatMessageRepository`、`ChatDraftRepository` | 管理连接池、事务、时间线与草稿版本。 |
+| `ChatStorage`、`ChatCore`、`ChatMock` | `ChatMediaStorage`、`IMProvider`、`MockIMProvider` | 管理账号媒体，通过可注入的 IM 接口模拟通信。 |
 | `Support` | `BottomObstructionCoordinator.swift`、`PasteCoordinator.swift` | 键盘/照片面板遮挡采样、粘贴类型识别与导入协调。 |
 | `Support` | `PlaybackCoordinator.swift`、`AttachmentPreviewPlayer.swift`、`MediaStackStateStore.swift` | 音视频播放互斥、预览播放控制、消息媒体封面索引。 |
 | `Support` | `ConversationPreviewData.swift`、`AttachmentSavePreviewFixtures.swift` | 确定性组件预览与附件保存场景数据。 |
@@ -144,7 +146,7 @@ Chat/
 ```text
 ViewController / Views -> ViewModel -> Models
               |
-              +-> ChatEnvironment -> ChatService -> IMProvider (MockIMProvider)
+              +-> ChatSession -> ChatService -> IMProvider (MockIMProvider)
               |                                 +-> Repositories -> GRDB
               |                                 +-> ChatMediaStorage
               +-> PageAttachmentStore
@@ -187,7 +189,7 @@ ViewModel 不持有播放器、录音器或 UIKit 对象。输入栏通过单一
 
 `DeliveryStatusView` 为文字、语音、媒体、文件和链接共用状态视图，支持中英阿本地化、RTL、大字号和 VoiceOver。状态更新使用独立 `.messageStatus` 原因；浏览历史时恢复可见锚点，不重置媒体组索引。列表通过 ListKit 的 `.serial` 调度完成每次可见刷新，并对变化消息重测高度，防止连续送达/已读/键入更新被合并后遗留旧状态。主动发送的滚到底部意图保留至最后一份列表更新完成。
 
-Debug 启动参数 `-imessage-fail-first-send` 让本次启动后账号的首次发送请求失败，便于实际点击红色状态验证重试；下一次尝试正常成功。默认不注入故障。此入口和约 250/300/900 ms 的延时均为 Demo 测试规则。
+Debug 模拟器启动参数 `-imessage-fail-first-send` 让本次启动后账号的首次发送请求失败，便于实际点击红色状态验证重试；下一次尝试正常成功。默认不注入故障。此入口和约 250/300/900 ms 的延时均为 Demo 测试规则。
 
 参考 Apple 官方说明：[阅读回执](https://support.apple.com/zh-cn/guide/iphone/iph5e713a045/26/ios/26)表示收件人查看消息，[发送失败](https://support.apple.com/zh-cn/118433)显示红色感叹号并可重试。Apple 未在这些文档中规定本 Demo 的延时、回执集中显示或附件准备动画规则。
 
@@ -537,9 +539,9 @@ MainRoute.chat
 
 ## 维护约束
 
-1. 模块保持 Demo 内部可见，不为 QuickLayoutKit 新增公开 API。
+1. 界面和宿主装配保持 Demo 内部可见，不为 QuickLayoutKit 新增公开 API。
 2. 不与现有 `ContentConfigurationModel`、`ContentConfigurationListViewModel` 或两种内容配置列表 Demo 合并。
-3. 消息、草稿和偏好以账号数据库为准。默认后台使用 `MockIMProvider`，接入第三方或自建服务时通过 `IMProvider` 注入。
+3. 消息、草稿和偏好以账号数据库为准。默认后台使用 `MockIMProvider`，`IMProvider` 是包内扩展点，第三方及自建服务适配器目前仅在测试中模拟。
 4. 新增时间线内容必须提供稳定 ID，并补齐 ListKit 刷新身份。
 5. 录音、音频播放和实时语音输入必须继续由音频控制器单点拥有；音频和视频通过同一个页面级播放协调器互斥占用 `AVAudioSession`；消息文件转写由页面级串行队列拥有；页面管理临时附件，账号管理已提交的原件，Cell 与输入栏不得直接创建媒体对象。
 6. 修改气泡布局时必须同时验证短文本、长文本、音频、单媒体、多媒体层叠、LTR、RTL 和 Dynamic Type。

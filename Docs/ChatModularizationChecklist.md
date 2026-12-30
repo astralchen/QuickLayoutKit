@@ -19,10 +19,10 @@
 
 2026-12-29 · `codex/chat-modularization` · `e60277f` 上的工作区改造 · [B 阶段实施记录](ChatDatabaseAndIMImplementation.md#p7-b-im-契约及语义模型解耦)
 
-- [x] **B1 编码基线**　[固定样本](../Demo/DemoTests/ChatSemanticContractTests.swift)包含请求、格式位、空白与换行、草稿片段顺序、附件身份及 v1 原始 JSON。未知草稿版本报 `invalidContent`，未知附件版本报 `unsupported`。改造前两个样本方法和两项能力测试 4/4 通过。改造后保留同一组样本。
-- [x] **B2 草稿边界**　[DraftSegment](../Demo/Demo/Features/Chat/Models/ChatDraftSnapshot.swift) 原样迁入快照文件。五个消息值文件加快照可独立检查，未带入 ComposerModel、DocumentDraft、TextKit 控制器。模拟器覆盖混合片段恢复、相对路径和重启修订保护。
-- [x] **B3 媒体语义**　[IMAttachmentCodec](../Demo/Demo/Features/Chat/Transport/IMAttachmentCodec.swift) 统一载荷头、编解码、资源名和远端 ID 校验。保留严格解码与容错读取的区别。验证损坏 JSON、路径、未知版本、包内混合素材、配对传输和未知载荷推迟回收。账号目录只抽出原有计算规则。
-- [x] **B4 能力控制**　[IMProvider](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) 不再引用 MockIMProvider。外部伪造能力位的负例在改造前后均通过。新增 [账号装配测试](../Demo/DemoTests/ChatProviderContractTests.swift) 分别验证默认、显式注入本机模拟端和冒充本机的适配器。远端替身仍走上传和下载。
+- [x] **B1 编码基线**　[固定样本](../Packages/ChatKit/Tests/MigrationTests/ChatSemanticContractTests.swift)包含请求、格式位、空白与换行、草稿片段顺序、附件身份及 v1 原始 JSON。未知草稿版本报 `invalidContent`，未知附件版本报 `unsupported`。改造前两个样本方法和两项能力测试 4/4 通过。改造后保留同一组样本。
+- [x] **B2 草稿边界**　[DraftSegment](../Packages/ChatKit/Sources/ChatCore/ChatDraftSnapshot.swift) 原样迁入快照文件。五个消息值文件加快照可独立检查，未带入 ComposerModel、DocumentDraft、TextKit 控制器。模拟器覆盖混合片段恢复、相对路径和重启修订保护。
+- [x] **B3 媒体语义**　[IMAttachmentCodec](../Packages/ChatKit/Sources/ChatCore/IMAttachmentCodec.swift) 统一载荷头、编解码、资源名和远端 ID 校验。保留严格解码与容错读取的区别。验证损坏 JSON、路径、未知版本、包内混合素材、配对传输和未知载荷推迟回收。账号目录只抽出原有计算规则。
+- [x] **B4 能力控制**　[IMProvider](../Packages/ChatKit/Sources/ChatCore/IMProvider.swift) 不再引用 MockIMProvider。外部伪造能力位的负例在改造前后均通过。新增 [账号装配测试](../Demo/DemoTests/ChatProviderContractTests.swift) 分别验证默认、显式注入本机模拟端和冒充本机的适配器。远端替身仍走上传和下载。
 - [x] **B5 独立检查**　下表五组均以原文件通过。模拟器覆盖可选能力、未知结果恢复、幂等与非幂等重试、游标过期和账号切换。
 - [x] **B6 复核**　[清单](ChatPackageInventory.md)与本次构建聊天输入均为 165 份，导入集合逐文件一致。未增加 `public`、`open` 或 `package` 声明。工程、锁、数据库结构、页面、导航及发送状态转换规则均未变。当前继续单一 Demo 目标。
 
@@ -71,7 +71,7 @@ iPhone 17，iOS 27.3（24C64），arm64 Debug。`QuickLayoutKit.xcworkspace`，D
 2026-12-29 · `codex/chat-modularization` · [实施记录](ChatDatabaseAndIMImplementation.md#p7-c-自有数据库及存储层解耦) · [职责划分](ChatModularizationPlan.md#p7-c-存储边界)
 
 - [x] **C1 开库**　核对 ChatAccountDirectory、ChatDatabase 与 ChatSchema。使用隔离临时账号验证 v5 重开、不同账号隔离、错账号拒绝、外键和完整性。非空异常库版本 0、3、4、5、99 均被拒绝并保留原表及版本，损坏文件未被清空。未读取日常聊天目录。
-- [x] **C2 发件箱**　上传进度值并入 [ChatOutbox](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift)，服务传递完整 SendAttempt。新增 [冲突回滚测试](../Demo/DemoTests/ChatServiceTests.swift) 验证媒体路径冲突时任务 JSON 同时回滚，下一次领取后旧令牌失效。补测批量写入失败、离线、取消、重启、内容变化和资源过期。
+- [x] **C2 发件箱**　上传进度值并入 [ChatOutbox](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift)，服务传递完整 SendAttempt。新增 [冲突回滚测试](../Packages/ChatKit/Tests/MigrationTests/ChatServiceTests.swift) 验证媒体路径冲突时任务 JSON 同时回滚，下一次领取后旧令牌失效。补测批量写入失败、离线、取消、重启、内容变化和资源过期。
 - [x] **C3 草稿与示例**　上移编辑页任务链、覆盖确认及示例资源准备。删除代次与修订号仍同快照读取。示例预检后若有新消息，写事务拒绝过期导入，交由媒体批次回滚。[新增用例](../Demo/DemoTests/ChatStoredDraftTests.swift) 验证保留新消息和未读、无示例序号、原件保留且账号目录没有遗留副本。另验示例只导入一次、清空不重填、模拟序号延续、混合编辑恢复和跨窗口草稿冲突。
 - [x] **C4 文件**　下载调度与本地缓存分离，保留校验后替换与取消清理。壁纸编码、展示、文件保存分离。覆盖下载取消与恢复、损坏缓存、缺失草稿引用行、在途导入、异常重开、清空与删除的最后引用回收，以及包内壁纸渲染。
 - [x] **C5 分页与索引**　复核排序三元组、首页 38、步长 20、窗口上限 238。验证重开翻页与 38、58 条边界的交错收件。核对 v0 检查点、v2 复用和关闭等待。验证检查点缺行修复及取消后重开续建、收件。未更改索引调度、优先级或 SQL，未重复压力测试。
@@ -338,9 +338,20 @@ H1 至 H3 的候选包与独立宿主在 iPhone 17、iOS 27.3 模拟器共 10 �
 - [x] **K5** 更新依赖、单一源码、账号停写、备份恢复、交互验证和异常回退要求。未将后续正式切换事项勾选为已验收。
 - [x] **K6** 完成迁移前决策。授权后可开始仓库内本地包接入。当前仍为候选，未迁移、发布、推送或合并。
 
+## P7-L 正式迁移
+
+2026-12-30 · [正式接入与验收](ChatPackageMigrationAcceptance.md) · [风险](ChatPackageRisks.md)
+
+- [x] **L1** 复查远端 main、当前试验版本与回退点。无主线增量，保留 `329da28` 的完整工程和 `f41b217` 的旧库原件。
+- [x] **L2** 明确包内和宿主测试的目标依赖，保留 7 份共用夹具及 8 份必要媒体。按旧文件逐项核对 181 份单测、55 份 UI 测试及原断言。
+- [x] **L3** 44 份运行源码只编入 4 个包目标。Demo 移出原有 36 份实现与 4 份适配器，根包清单和 5 份依赖锁不变。
+- [x] **L4** 完成本地产品接入，保留原应用标识和宿主装配。核对实际编译输入、4 个测试目标及普通 API 正反验证。
+- [x] **L5** 已复核旧库回退与保全、目标选择、旧媒体及正式宿主路径。有效结果去重 34 个方法、43 个实例，失败和跳过均为 0。按[验证记录](ChatPackageMigrationAcceptance.md#l5-验证记录)区分有效运行、环境中断与未覆盖项。
+- [x] **L6** 分组整理中文提交和历史文档，保留回退工具与风险清单。完成范围限当前分支的本地包接入。
+
 ## 按变更选择验证
 
-下表给出已有候选用例。路径前加 `DemoTests/` 或 `DemoUITests/`，Swift Testing 保留参数标签与括号。每次只选命中风险的最小集合。新增的公共调用、取消或权限边界如无对应断言，再补定向用例。
+下表按风险列出可选用例。迁入包的 14 组类使用 `MigrationTests/`，其他宿主单测及 UI 测试分别使用 `DemoTests/` 和 `DemoUITests/`，Swift Testing 保留参数标签与括号。每次只选命中风险的最小集合。新增的公共调用、取消或权限边界如无对应断言，再补定向用例。
 
 | 触发条件 | 优先选择 | 期望 |
 |---|---|---|

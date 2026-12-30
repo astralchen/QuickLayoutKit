@@ -1,6 +1,18 @@
-# P7-H 至 K 聊天模块分阶段迁移方案
+# P7-H 至 L 聊天模块分阶段迁移方案
 
 2026-12-29 · [决策](ChatPackageDecision.md) · [风险](ChatPackageRisks.md) · [实施总记录](ChatDatabaseAndIMImplementation.md)
+
+## L 正式切换状态
+
+[本地包迁移验收](ChatPackageMigrationAcceptance.md)记录正式工程、测试目标、兼容证据和回退步骤。迁移只改变源码归属与工程装配，未对日常数据执行改写或备份。曾用于演练的补丁和宿主生成器已移出当前目录。
+
+| 已核对事项 | 适用范围 |
+|---|---|
+| 版本、单一源码与测试依赖 | `329da28` 为切换前完整版本。宿主与四个包目标的实际编译输入已核对 |
+| 停写、复制、双向读回和拒绝保全 | 仅在随机隔离账号及副本执行。没有取得真实用户数据或备份 |
+| 正式运行和回退 | 保持一个写入方。若需在已有账号上回退，先停写、整目录备份并用副本证明可恢复，无法确认时保留现场 |
+
+以下 K5 复选框为切换前的历史计划，当前验收状态见 [L 阶段](ChatModularizationChecklist.md#p7-l-正式迁移)。
 
 ## K5 正式迁移验收和异常回退
 
@@ -71,7 +83,7 @@ Xcode 27.3、Swift 6、Debug、iPhone 17 模拟器、iOS 27.3。仅使用随机�
 | [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift)、[ChatSplitViewController](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift) | 宿主持有账号会话和窗口代次。切换时先移除旧页面，再等保存、断开写入和客户端关闭。旧打开结果无权覆盖最新登录 |
 | [ConversationDirectory](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)、[ChatTimelineBinding](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) | 运行时提供目录快照、分页游标、阅读锚点、已读及删除代次。列表和详情各自取消，宿主保留滚动、选择及跳转状态。不能以最新 50 条替代历史分页 |
 | [DatabaseDraftStore](../Demo/Demo/Features/Chat/Environment/DatabaseDraftStore.swift)、[ChatViewController](../Demo/Demo/Features/Chat/Controllers/ChatViewController.swift) | 运行时处理带修订号的保存、批量发送、失败回滚和文件归属。宿主负责编辑器、焦点、交互和权限。切换前等待已登记任务 |
-| [MockRemoteMedia](../Demo/Demo/Features/Chat/Transport/MockRemoteMedia.swift)、[ChatLaunchBenchmark](../Demo/Demo/Features/Chat/Environment/ChatLaunchBenchmark.swift) | 隔离的模拟媒体端保留独立日志和目录。测试与压测使用专属工厂，不能获得日常账号目录。明确 Demo 是否仍须直接链接 GRDB |
+| [MockRemoteMedia](../Packages/ChatKit/Tests/MigrationTests/Support/MockRemoteMedia.swift)、[ChatLaunchBenchmark](../Demo/Demo/Features/Chat/Environment/ChatLaunchBenchmark.swift) | 隔离的模拟媒体端保留独立日志和目录。测试与压测使用专属工厂，不能获得日常账号目录。明确 Demo 是否仍须直接链接 GRDB |
 
 此表覆盖 G4 选定的八个内部类型的命中点。还需审查共享消息模型、语音合成、适配器和测试的间接依赖。优先把包内数据库测试随实现迁入包测试目标。公开行为测试留在独立工程，UI 与场景测试留在 Demo。宿主所需的新能力逐项审查输入输出，避免公开仓储、SQL、原始目录、凭证和故障开关。
 

@@ -1,5 +1,7 @@
 # P7-I 普通外部宿主接入验收报告
 
+> 以下为迁移前的阶段记录。P7-L 的正式归属及验证命令见[本地包迁移验收](ChatPackageMigrationAcceptance.md)。旧生成器与补丁可在迁移前提交 `329da28` 中复查。
+
 2026-12-30 · `codex/chat-standalone-trial` · 基线 `f41b217` · [正式拆包决策](ChatPackageDecision.md#i6-正式拆包复核) · [剩余风险](ChatPackageRisks.md)
 
 本页保留 I 阶段实测。当前生成器已在 [P7-J](ChatPackagePreflight.md) 恢复原 Demo 方案和宿主单测，故障演练改用编译条件。复现当前版本请使用 J 阶段步骤。
@@ -69,6 +71,6 @@ python3 -B Experiments/ChatMigrationRehearsal/prepare.py
 
 前两项打开输出目录中的 QuickLayoutKit.xcworkspace，选择 Demo 和模拟器（I 阶段方案名为 ExternalChat），分别运行表中对应的 UI 方法。独立工程在同目录 Examples/ChatStandalone，选择 ChatStandaloneTests。第三项按[回退步骤](ChatPackageRehearsal.md#复现旧库验证)选择 LegacyTests 和 ChatRuntimeTests。
 
-[生成脚本](../Experiments/ChatMigrationRehearsal/prepare_demo.py)仅向新目录应用[宿主差异](../Experiments/ChatMigrationRehearsal/ExternalHost.patch)。普通模式不改变候选包。I 阶段使用临时故障差异，现已由[宿主夹具](../Experiments/ChatMigrationRehearsal/SimulatorFixtures.swift)替代。首发失败和预览资源缺失开关本轮未单独执行。新目录已比对宿主源文件、工程、方案和夹具差异。停止试验只需停止运行临时工程。
+生成脚本（基线 `329da28` 的 `prepare_demo.py`）仅向新目录应用宿主差异（基线 `329da28` 的 `ExternalHost.patch`）。普通模式不改变候选包。I 阶段使用临时故障差异，现已由[宿主夹具](../Demo/Demo/Features/Chat/Environment/SimulatorFixtures.swift)替代。首发失败和预览资源缺失开关本轮未单独执行。新目录已比对宿主源文件、工程、方案和夹具差异。停止试验只需停止运行临时工程。
 
 **建议进入测试归属和公开接口收敛阶段，暂缓正式迁移。** 未覆盖全量 DemoTests、iPad 双场景、最低系统、真机、Release 性能及真实第三方 IM。原 Demo 仍为唯一生产来源。后续按[正式条件](ChatPackageDecision.md#i6-正式拆包复核)逐项收口。

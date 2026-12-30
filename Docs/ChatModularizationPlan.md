@@ -1,8 +1,16 @@
 # QuickLayoutKit 聊天模块拆包实施方案
 
-2026-12-30 · P7-K6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
+2026-12-30 · P7-L6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
 
 [阶段验收清单](ChatModularizationChecklist.md) · [实施总记录](ChatDatabaseAndIMImplementation.md#p7-a-拆包准备) · [依赖清单](ChatPackageInventory.md) · [复用评估与隔离检查](ChatPackageReview.md#p7-复审结论)
+
+## P7-L 正式实现
+
+[验收与回退](ChatPackageMigrationAcceptance.md) · [阶段清单](ChatModularizationChecklist.md#p7-l-正式迁移) · [剩余风险](ChatPackageRisks.md)
+
+正式源码归属为 `Packages/ChatKit/Sources`，Demo 与独立示例共享一套实现。根 QuickLayoutKit 产品不引入聊天。宿主装配 ChatSession 与 LocalChatMock，媒体展示、UIKit 控件、权限和窗口生命周期留在应用。普通应用不导入数据库模块。只有 Debug 模拟器的故障夹具使用受限的测试接口。
+
+后续功能修复直接改所属模块。新增测试优先按包内语义、存储与宿主交互分配，涉及旧数据时保留旧版本读取证据。历史章节描述各阶段的决策，不能再使用迁移前生成器覆盖现有工程。
 
 ## P7-K 迁移前基线与范围
 
@@ -113,11 +121,11 @@ flowchart TD
 
 | 数据流 | 宿主与业务服务负责 | 存储负责 |
 |---|---|---|
-| 开库及示例 | [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 确定账号和根目录，Demo 装配提供联系人 ID 顺序。[ChatSampleHistory](../Demo/Demo/Features/Chat/Environment/ChatSampleHistory.swift) 决定示例内容、时间、未读与预览素材 | [ChatSampleImport](../Demo/Demo/Features/Chat/Repositories/ChatSampleImport.swift) 接收值，管理一次性标记、序号和事务。在准备前及提交时复核资格，已收到消息、已清空或已填充的会话均跳过。提交时失效须先抛出专用错误，让文件批次回滚 |
-| 发件 | 服务决定传输、重试和未知结果核对。不能单独拼接任务 ID 和尝试令牌 | [ChatOutbox](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift) 持有上传进度和保存入口，按同一 SendAttempt 更新发件任务与映射。旧令牌拒绝，映射冲突整笔回滚 |
-| 编辑与恢复 | [DatabaseDraftStore](../Demo/Demo/Features/Chat/Environment/DatabaseDraftStore.swift) 维护编辑页的排队顺序、读取修订号和覆盖确认 | [ChatDraftRepository](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift) 同一快照读取删除代次和草稿，冲突查询只返回同代可见会话的修订号。[ChatDraftFiles](../Demo/Demo/Features/Chat/Storage/ChatDraftFiles.swift) 处理缺失附件和副本 |
-| 收件媒体 | [ChatMediaDownload](../Demo/Demo/Features/Chat/Services/ChatMediaDownload.swift) 判断传输能力、获取指纹、发起下载并报告进度 | [ChatMediaCache](../Demo/Demo/Features/Chat/Storage/ChatMediaCache.swift) 校验普通文件、大小及可选指纹。缺失或损坏时通过闭包接收临时文件，校验和取消检查通过后才替换。失败保留旧副本 |
-| 壁纸 | [展示扩展](../Demo/Demo/Features/Chat/Support/ChatWallpaperPresentation.swift) 解释文案、颜色和包内图像 | ChatPreferences 保留原有可编码字段。[ChatWallpaperStore](../Demo/Demo/Features/Chat/Storage/ChatWallpaperStore.swift) 保留导入标记、原子写入及主线程登记顺序。删除回收仍核对其他会话和在途引用 |
+| 开库及示例 | [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 确定账号和根目录，Demo 装配提供联系人 ID 顺序。[ChatSampleHistory](../Demo/Demo/Features/Chat/Environment/ChatSampleHistory.swift) 决定示例内容、时间、未读与预览素材 | [ChatSampleImport](../Packages/ChatKit/Sources/ChatStorage/ChatSampleImport.swift) 接收值，管理一次性标记、序号和事务。在准备前及提交时复核资格，已收到消息、已清空或已填充的会话均跳过。提交时失效须先抛出专用错误，让文件批次回滚 |
+| 发件 | 服务决定传输、重试和未知结果核对。不能单独拼接任务 ID 和尝试令牌 | [ChatOutbox](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift) 持有上传进度和保存入口，按同一 SendAttempt 更新发件任务与映射。旧令牌拒绝，映射冲突整笔回滚 |
+| 编辑与恢复 | [DatabaseDraftStore](../Demo/Demo/Features/Chat/Environment/DatabaseDraftStore.swift) 维护编辑页的排队顺序、读取修订号和覆盖确认 | [ChatDraftRepository](../Packages/ChatKit/Sources/ChatStorage/ChatDraftRepository.swift) 同一快照读取删除代次和草稿，冲突查询只返回同代可见会话的修订号。[ChatDraftFiles](../Packages/ChatKit/Sources/ChatStorage/ChatDraftFiles.swift) 处理缺失附件和副本 |
+| 收件媒体 | [ChatMediaDownload](../Packages/ChatKit/Sources/ChatRuntime/ChatMediaDownload.swift) 判断传输能力、获取指纹、发起下载并报告进度 | [ChatMediaCache](../Packages/ChatKit/Sources/ChatStorage/ChatMediaCache.swift) 校验普通文件、大小及可选指纹。缺失或损坏时通过闭包接收临时文件，校验和取消检查通过后才替换。失败保留旧副本 |
+| 壁纸 | [展示扩展](../Demo/Demo/Features/Chat/Support/ChatWallpaperPresentation.swift) 解释文案、颜色和包内图像 | ChatPreferences 保留原有可编码字段。[ChatWallpaperStore](../Packages/ChatKit/Sources/ChatStorage/ChatWallpaperStore.swift) 保留导入标记、原子写入及主线程登记顺序。删除回收仍核对其他会话和在途引用 |
 
 文件恢复使用 AVFoundation、ImageIO 和 UniformTypeIdentifiers。当前验收的是 iOS 源码不再需要 Demo 或 UIKit 类型，尚未验证其他平台。GRDB 的实际连接池关闭仍由账号环境协调，P7-D 保留退出写入等待和索引关停顺序。
 
@@ -128,9 +136,9 @@ flowchart TD
 | 责任 | 现有目标内的边界 |
 |---|---|
 | 选择账号 | [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) 接收宿主工厂，校验身份后再退出旧账号。保留请求令牌、失效通知、窗口切换和同账号复用。日常演示环境不复用为显式登录 |
-| 创建后台 | [ChatAccountBackend](../Demo/Demo/Features/Chat/Services/ChatAccountBackend.swift) 仅供内部装配。本地工厂在初始化之后取得账号目录、序号下限和媒体存储。宿主只向模拟端传日志 URL、序号和可选语音闭包等配置。显式注入端不经本地工厂，沿用原鉴权和媒体回收策略 |
-| 消费与恢复 | [ChatEventSubscription](../Demo/Demo/Features/Chat/Services/ChatEventSubscription.swift) 每次只读取一个事件流，正常断流先排空，授权过期优先通知。[ChatService](../Demo/Demo/Features/Chat/Services/ChatService.swift) 按登录代次拒绝旧事件，分开判断重启自动重放与用户手动重试。入队事务、确认合并及回执推进仍归仓库 |
-| 设置与退出 | [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 按会话 ID 和窗口前序任务排队。会话代次随编辑一起提交。目录只负责联系人转换、乐观显示与失败回滚。并发关闭共享任务，先停服务，等窗口、设置队列与断开窗口写入结束，再关闭索引和连接池 |
+| 创建后台 | [ChatAccountBackend](../Packages/ChatKit/Sources/ChatRuntime/ChatAccountBackend.swift) 仅供内部装配。本地工厂在初始化之后取得账号目录、序号下限和媒体存储。宿主只向模拟端传日志 URL、序号和可选语音闭包等配置。显式注入端不经本地工厂，沿用原鉴权和媒体回收策略 |
+| 消费与恢复 | [ChatEventSubscription](../Packages/ChatKit/Sources/ChatRuntime/ChatEventSubscription.swift) 每次只读取一个事件流，正常断流先排空，授权过期优先通知。[ChatService](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift) 按登录代次拒绝旧事件，分开判断重启自动重放与用户手动重试。入队事务、确认合并及回执推进仍归仓库 |
+| 设置与退出 | [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 按会话 ID 和窗口前序任务排队。会话代次随编辑一起提交。目录只负责联系人转换、乐观显示与失败回滚。并发关闭共享任务，先停服务，等窗口、设置队列与断开窗口写入结束，再关闭索引和连接池 |
 
 [本轮验证](ChatModularizationChecklist.md#p7-d-服务与模拟端)覆盖单个宿主账号会话内的生命周期。账号工厂、后台策略和设置命令仍是内部实现。下文的公共客户端、不同客户端间的目录互斥及独立消费需另行验证。
 
@@ -143,7 +151,7 @@ flowchart TD
 | 入口 | 接口和所有权 | 保留的交互 |
 |---|---|---|
 | [会话目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift) | 通过 ChatService 订阅指定 ID 的收件箱和按需读取单行。账号环境按会话顺序登记设置、删除及失败处理 | 选中会话、未提交编辑和显示状态按窗口保存。读取失败仍提示，删除失败重新订阅 |
-| [时间线](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) | 服务提供锚点定位与订阅。[ChatSnapshots](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift) 只交付值，迭代器直接使用一份 GRDB 观察，保留去重与最新一帧缓冲。P7-E15 由每次登录独有的 `ChatSnapshotSession` 统一结束收件箱和时间线观察，单个窗口仍独立取消 | 用户翻页、末条跳转、锚点交接、输入提示和删除代次仍分开处理。取消不误报失败，错误不能替代为空数组 |
+| [时间线](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) | 服务提供锚点定位与订阅。[ChatSnapshots](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift) 只交付值，迭代器直接使用一份 GRDB 观察，保留去重与最新一帧缓冲。P7-E15 由每次登录独有的 `ChatSnapshotSession` 统一结束收件箱和时间线观察，单个窗口仍独立取消 | 用户翻页、末条跳转、锚点交接、输入提示和删除代次仍分开处理。取消不误报失败，错误不能替代为空数组 |
 | [展示资源](../Demo/Demo/Features/Chat/Environment/ChatPresentation.swift) | 宿主提供语言解析器、当前区域、方向、附件和壁纸资源。展示时取当前语言，示例导入仍按开始时的语言准备，动态字体沿用原控件 | 资源缺失沿用原有回退，用户壁纸只从账号目录读取，数据层不持有 UIKit 资源 |
 | [窗口策略](../Demo/Demo/Features/Chat/Environment/ChatWindowHost.swift) | ChatSection 注入标签活跃判断、前台窗口判断和媒体活动工厂。AppTabActivity 适配留在宿主，详情不直接创建语音房协调对象 | 同一场景中的录音和消息播放各有自己的活动。语音房仍由所属窗口的协调器控制，视频和聊天共用原音频串行队列 |
 | [权限](../Demo/Demo/Features/Chat/Support/SystemPermissionProvider.swift) | 保留可注入的录音与转写权限，集中相册权限策略。保存请求添加权限，仅定位所选实况原件时才请求读取 | 取消后不触发权限申请，拒绝后不写相册或导出原件 |
@@ -152,10 +160,10 @@ flowchart TD
 
 ### 解除依赖的先后顺序
 
-1. **先抽纯值。** P7-B 已将 DraftSegment 移入 [ChatDraftSnapshot](../Demo/Demo/Features/Chat/Models/ChatDraftSnapshot.swift)，DocumentDraft 和插入命令留在编辑器。ChatPreferences 的持久化标识与 UIKit 颜色、图像、文案分离。保留编码键、富文本样式位、原始空白和附件版本。未知载荷按现有错误路径处理。
-2. **移出契约中的具体类型判断。** [能力推导](../Demo/Demo/Features/Chat/Transport/IMProvider.swift#L91)先剔除 `.localMedia`，只按模块内的 `IMAccountMediaProvider` 恢复。默认和显式传入的内置模拟端都保留原行为。当前同一目标内可新增协议遵循，审查时须保持唯一实现。将来拆目标时仅允许包内装配使用，禁止向包外暴露此协议或授权参数。
-3. **消除存储对服务和页面的依赖。** P7-C 已拆开下载缓存与网络编排，进度记录与 ChatOutbox 放在一起。P7-B 已将编解码及资源名校验集中到 [IMAttachmentCodec](../Demo/Demo/Features/Chat/Transport/IMAttachmentCodec.swift)。[MockRemoteMedia](../Demo/Demo/Features/Chat/Transport/MockRemoteMedia.swift#L16) 与客户端共用无文件读写的 [ChatAccountDirectory](../Demo/Demo/Features/Chat/Database/ChatAccountDirectory.swift)，继续分别传入原有根目录。该文件未来归入共用值层，不能因当前目录名引入 GRDB。数据库草稿桥接已上移，仓库只收值。P7-D 已将 QueuedChatSettings 移出视图模型，使用稳定会话 ID、变更集和删除代次，保留同会话串行顺序。
-4. **先开库后装配。** 保留 [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 的账号核验、建库、可选预填、读取序号下限、创建模拟端、订阅事件、连接和恢复顺序。后台描述只携带构建策略，包内工厂在账号就绪后才取得本账号的日志 URL 和序号下限。宿主提供可选语音回复，普通注入端拿不到这些路径。独立示例空库启动，无 `ChatContact.allCases` 或隐式示例灌入。
+1. **先抽纯值。** P7-B 已将 DraftSegment 移入 [ChatDraftSnapshot](../Packages/ChatKit/Sources/ChatCore/ChatDraftSnapshot.swift)，DocumentDraft 和插入命令留在编辑器。ChatPreferences 的持久化标识与 UIKit 颜色、图像、文案分离。保留编码键、富文本样式位、原始空白和附件版本。未知载荷按现有错误路径处理。
+2. **移出契约中的具体类型判断。** [能力推导](../Packages/ChatKit/Sources/ChatCore/IMProvider.swift)先剔除 `.localMedia`，只按模块内的 `IMAccountMediaProvider` 恢复。默认和显式传入的内置模拟端都保留原行为。当前同一目标内可新增协议遵循，审查时须保持唯一实现。将来拆目标时仅允许包内装配使用，禁止向包外暴露此协议或授权参数。
+3. **消除存储对服务和页面的依赖。** P7-C 已拆开下载缓存与网络编排，进度记录与 ChatOutbox 放在一起。P7-B 已将编解码及资源名校验集中到 [IMAttachmentCodec](../Packages/ChatKit/Sources/ChatCore/IMAttachmentCodec.swift)。[MockRemoteMedia](../Packages/ChatKit/Tests/MigrationTests/Support/MockRemoteMedia.swift) 与客户端共用无文件读写的 [ChatAccountDirectory](../Packages/ChatKit/Sources/ChatStorage/ChatAccountDirectory.swift)，继续分别传入原有根目录。该文件未来归入共用值层，不能因当前目录名引入 GRDB。数据库草稿桥接已上移，仓库只收值。P7-D 已将 QueuedChatSettings 移出视图模型，使用稳定会话 ID、变更集和删除代次，保留同会话串行顺序。
+4. **先开库后装配。** 保留 [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 的账号核验、建库、可选预填、读取序号下限、创建模拟端、订阅事件、连接和恢复顺序。后台描述只携带构建策略，包内工厂在账号就绪后才取得本账号的日志 URL 和序号下限。宿主提供可选语音回复，普通注入端拿不到这些路径。独立示例空库启动，无 `ChatContact.allCases` 或隐式示例灌入。
 5. **最后隔离观察与界面。** ChatTimelineBinding 和 ConversationDirectory 消费带错误的值快照。窗口锚点、分页和选择仍各自维护，账户写入和事件消费仍共享。P7-E 已替换两处读取入口，保留现有视图生命周期。禁止新旧两套观察同时写入同一状态。
 
 ## P7-A5 最小公共 API
@@ -186,7 +194,7 @@ P7-F 将建订阅时的校验错误交给 `try await`。返回的 `ChatMessages`
 |---|---|
 | `open` | 宿主提供固定沙盒根 URL 和非空稳定账号。按规范化根目录、后台范围与账号串行开关，同一身份同时二次打开要拒绝，宿主复用现有客户端。失败或取消须释放已准备的资源，旧请求不能覆盖后一次登录 |
 | `messages` | 每次调用建立独立观察，首帧包含当前最新 N 条，按时间线从旧到新排序，空会话返回空数组。后续发送完整有界快照，慢订阅者仅保留最新帧。非法上限或读取失败以错误结束。取消只撤销本订阅，不停发件队列。该接口不替换 Demo 的历史分页及锚点观察 |
-| `send` | 校验空白正文和会话 ID。映射 [enqueue](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift#L44) 的单条返回值，消息、任务与摘要同事务写入。观察可早于返回。外部按本地 ID 更新快照，禁止在回调后又插一行。文本入口不消费草稿，现有附件批次仍走带修订号及末条 clientID 的 `submit` |
+| `send` | 校验空白正文和会话 ID。映射 [enqueue](../Packages/ChatKit/Sources/ChatStorage/ChatMessageRepository.swift) 的单条返回值，消息、任务与摘要同事务写入。观察可早于返回。外部按本地 ID 更新快照，禁止在回调后又插一行。文本入口不消费草稿，现有附件批次仍走带修订号及末条 clientID 的 `submit` |
 | `close` | 宿主退出账号时统一调用。拒绝新提交，等待已登记的窗口保存和断开写入，停止连接、观察与后台任务，释放账号资源。并发调用等待同一次关闭。已提交任务下次可恢复，窗口消失只取消本窗口订阅 |
 | `ChatMessageSnapshot` | `Sendable` 只读值，含 `id: String`、`conversation: String`、`direction`、`content`、`time: Int64` 和可选发件状态。内容区分文本、富文本、文案键和不带路径的附件摘要。方向为入站或出站，发件状态保持发送中、已送达、已读、失败。接收后台确认本身不产生送达回执 |
 | `ChatClientError` | 候选分类为无效输入、账号冲突、已关闭、存储失败、后台不可用。取消沿用 `CancellationError`。入队后发生的后台错误由队列与快照表达，避免调用方因超时盲目再发。数据库错误不暴露 SQL、文件路径或凭证 |
@@ -195,7 +203,7 @@ P7-F 将建订阅时的校验错误交给 `try await`。返回的 `ChatMessages`
 
 ### 可替换后台的边界
 
-保留 [IMProvider](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) 的单账号契约。首轮内置模拟示例无需公开以下协议。若要让包外实现适配器，才同时开放下列协议、所需值的只读字段与显式构造，以及 `ChatBackend.init(transport: any IMProvider)`。此入口永远按外部来源处理。可先用内存替身验证，不依赖真实服务。
+保留 [IMProvider](../Packages/ChatKit/Sources/ChatCore/IMProvider.swift) 的单账号契约。首轮内置模拟示例无需公开以下协议。若要让包外实现适配器，才同时开放下列协议、所需值的只读字段与显式构造，以及 `ChatBackend.init(transport: any IMProvider)`。此入口永远按外部来源处理。可先用内存替身验证，不依赖真实服务。
 
 ```swift
 public protocol IMProvider: Sendable {
@@ -218,7 +226,7 @@ public protocol IMProvider: Sendable {
 
 | 范围 | 必须保留的行为 |
 |---|---|
-| 存量账号 | [ChatDatabase](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift) 保留原哈希方法。`local-demo` 从 Application Support 下 `Chat/Local` 开始，登录账号从 `Chat/Sessions` 开始。已绑定范围先追加 `Providers/<范围哈希>`，再按账号定位。无范围沿用原路径。主库 v5 校验身份、版本和关键表，错库或未知版本停止打开，禁止自动清库 |
+| 存量账号 | [ChatDatabase](../Packages/ChatKit/Sources/ChatStorage/ChatDatabase.swift) 保留原哈希方法。`local-demo` 从 Application Support 下 `Chat/Local` 开始，登录账号从 `Chat/Sessions` 开始。已绑定范围先追加 `Providers/<范围哈希>`，再按账号定位。无范围沿用原路径。主库 v5 校验身份、版本和关键表，错库或未知版本停止打开，禁止自动清库 |
 | 消息和恢复 | 主库、模拟日志分离。消息、未读、摘要、任务和对应检查点保持原事务边界。增量与回执游标分开。确认、推送、补拉按身份合并，删除后迟到事件不恢复旧内容。索引 v0 续建和 v2 复用保留现有检查，索引异常不得改写主库 |
 | 多窗口 | 延续 [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) 的退出等待与登录代次。每个窗口独立选中、滚动锚点、输入焦点和编辑器。会话删除再建后旧设置回调和旧阅读位置不写回。草稿按修订比较，发送失败保留草稿 |
 | 媒体 | 文件准备与 SQL 事务分开。失败只清本次未提交且无引用的文件，已提交内容归账号所有。保护在途导入和其他窗口引用。清空记录保留壁纸，删除会话仅回收失去最后引用的本次候选。来历不清的文件保留。不得因更换工厂扩大普通媒体回收范围 |
@@ -294,4 +302,4 @@ func sendGreeting() async throws -> String {
 
 ## 何时进入下一步
 
-[K6 结论](ChatPackageMigrationDecision.md#k6-最终决定)允许在另行授权后开始仓库内迁移。若目标版本、测试归属或数据回退条件变化，复核受影响部分后再切换。真实第三方 IM 联调不作为前提。
+仓库内迁移已落地。下一步审查相对最新 main 的累计差异、正式工程的发布配置及剩余风险。合并、对外发布、真实第三方 IM 接入各自独立决策。

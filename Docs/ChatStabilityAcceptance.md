@@ -128,10 +128,10 @@ P6-E 开始时，当前分支与本地 `main` 指向相同提交。A 至 D 的�
 
 | 边界 | 审查结论 |
 |---|---|
-| 阅读位置与窗口切换 | [取页](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)在同一读快照内计算锚点与上界。[订阅交接](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)只去重相同初值，交接时再次收到消息沿用已扩容量。关闭详情取消时间线和输入提示。多场景下迟到的失效通知还要匹配原控制器。 |
+| 阅读位置与窗口切换 | [取页](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)在同一读快照内计算锚点与上界。[订阅交接](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)只去重相同初值，交接时再次收到消息沿用已扩容量。关闭详情取消时间线和输入提示。多场景下迟到的失效通知还要匹配原控制器。 |
 | 目录、详情与草稿 | [目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)按删除版本识别同名会话重建，控制器和列表操作核对原页面或目录项身份。已有版本的草稿恢复与时间线分别在读取时核对版本。整会话删除推进删除版本，清空记录保留设置。删除回滚影响其他会话的 E-R1 见下文。 |
 | 壁纸、附件与异常退出 | 新图先写导入标记，成功提交后移除。失败清理核对共享登记、路径及快照，模拟账号重开时排除活动导入。普通媒体在补拉后检查消息载荷、草稿及资源关系，未知载荷推迟回收。运行中的预览和编辑沿用文件租约。 |
-| 搜索、任务与账号关闭 | [搜索消费者](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift)以主库消息身份定位，先提交派生索引再按版本确认类型 6 任务。账号退出时先停止服务、等待已登记的窗口写入，再关闭索引和主库。默认列表不触发全文重建。 |
+| 搜索、任务与账号关闭 | [搜索消费者](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift)以主库消息身份定位，先提交派生索引再按版本确认类型 6 任务。账号退出时先停止服务、等待已登记的窗口写入，再关闭索引和主库。默认列表不触发全文重建。 |
 | 用户交互 | 检查分栏选中项、旧设置按钮、滑动及辅助功能操作、输入焦点和壁纸应用。沿用原生导航与手势。未调整布局、动画、键盘策略、收发协议和查询排序。 |
 
 ## E-R1 删除回滚使其他会话编辑失效

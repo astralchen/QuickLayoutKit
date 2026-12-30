@@ -1,6 +1,10 @@
-# P7-G 至 K6 聊天模块正式拆包决策报告
+# P7-G 至 L6 聊天模块正式拆包决策报告
 
 2026-12-29 · `codex/chat-standalone-trial` · [风险清单](ChatPackageRisks.md) · [迁移方案](ChatPackageMigrationPlan.md) · [验收清单](ChatModularizationChecklist.md#p7-g-交付决策)
+
+## L6 正式落地
+
+**2026-12-30 已在当前分支正式接入仓库内 ChatKit。** 用户授权范围限本地源码包和 Demo 接入。见[迁移验收](ChatPackageMigrationAcceptance.md)。数据库、账号服务与模拟端由包维护，界面与系统交互由宿主维护。未授权独立仓库、公开版本、推送或合并。旧版切换依据仅用于回溯。
 
 ## K6 迁移前决定
 

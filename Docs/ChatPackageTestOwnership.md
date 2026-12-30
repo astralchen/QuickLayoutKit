@@ -1,5 +1,7 @@
 # P7-J 聊天模块测试归属与兼容策略
 
+> 以下为迁移前的阶段记录。P7-L 的正式归属及验证命令见[本地包迁移验收](ChatPackageMigrationAcceptance.md)。旧生成器与补丁可在迁移前提交 `329da28` 中复查。
+
 2026-12-30 · [验收记录](ChatPackagePreflight.md) · [风险清单](ChatPackageRisks.md) · [接口合同](ChatPackageOwnership.md)
 
 ## J1 原测试归属
@@ -33,15 +35,15 @@
 | ChatTransferTests | 3 | 30 | 连接与失效引用 |
 | ChatWindowTests | 3 | 12 | 两个阅读窗口共享已提交消息 |
 
-[生成规则](../Experiments/ChatMigrationRehearsal/test_ownership.py)从固定提交读取 4 个模拟适配器和注入协议的账号协调器，将其命名为 FixtureAccountSession。它仅用于检验旧协议与候选服务的协作，不能代替实际宿主登录验证。3 组媒体用例以 Bundle.module 获取同一份 AttachmentPreviewResources.bundle，只打进临时测试目标。没有把约 109 MiB 的素材加入交付产品。
+生成规则（基线 `329da28` 的 `test_ownership.py`）从固定提交读取 4 个模拟适配器和注入协议的账号协调器，将其命名为 FixtureAccountSession。它仅用于检验旧协议与候选服务的协作，不能代替实际宿主登录验证。3 组媒体用例以 Bundle.module 获取同一份 AttachmentPreviewResources.bundle，只打进临时测试目标。没有把约 109 MiB 的素材加入交付产品。
 
-[测试装配](../Experiments/ChatMigrationRehearsal/TestBackend.swift)与共用的完整性、重连帮助方法归测试目标。需要应用资源的 ChatStoredDraftTests、真实窗口、导航、输入法、预览、壁纸和多场景用例继续由 DemoTests 承担。混合测试可在 Debug 中使用测试导入检查 SQL 或操纵故障，应用文件只能导入公共产品。正式迁移前应减少混合测试中的内部导入，避免把临时 SwiftPM 目标或跨模块可见性视作发布合同。
+[测试装配](../Packages/ChatKit/Tests/MigrationTests/Support/TestBackend.swift)与共用的完整性、重连帮助方法归测试目标。需要应用资源的 ChatStoredDraftTests、真实窗口、导航、输入法、预览、壁纸和多场景用例继续由 DemoTests 承担。混合测试可在 Debug 中使用测试导入检查 SQL 或操纵故障，应用文件只能导入公共产品。正式迁移前应减少混合测试中的内部导入，避免把临时 SwiftPM 目标或跨模块可见性视作发布合同。
 
 适配保留原断言含义。过期编辑改为检查 ChatClientError.identityConflict，包内部事务仍检查 IMFailure。阻塞退出测试在同一草稿顺序链追加可控任务。语音回归使用可控合成器和候选持久化方法，覆盖合成成功及失败回退。示例历史导入测试保留原资源准备帮助方法，应用实际引导另由 ChatBootstrapTests 覆盖。
 
 ## J3 模拟器故障注入
 
-旧的 SimulatorFaults.patch 已退役。[宿主夹具](../Experiments/ChatMigrationRehearsal/SimulatorFixtures.swift)仅随 `prepare_demo.py --faults` 放进临时应用。生成器仅为临时工程和临时包清单追加 CHAT_REHEARSAL 条件，包源码原样复制。默认清单不定义该条件，Release 和真机也不会编译这些调试入口。
+旧的 SimulatorFaults.patch 已退役。[宿主夹具](../Demo/Demo/Features/Chat/Environment/SimulatorFixtures.swift)仅随 `prepare_demo.py --faults` 放进临时应用。生成器仅为临时工程和临时包清单追加 CHAT_REHEARSAL 条件，包源码原样复制。默认清单不定义该条件，Release 和真机也不会编译这些调试入口。
 
 | 宿主触发条件 | 作用与隔离 |
 |---|---|
