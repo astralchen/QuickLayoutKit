@@ -1,3 +1,4 @@
+import ChatCore
 import Foundation
 
 /// 菜单打开时锁定内容身份，不保存可能变化的 Cell 或媒体索引。

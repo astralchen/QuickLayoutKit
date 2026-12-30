@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  AttachmentStore.swift
 //  Demo

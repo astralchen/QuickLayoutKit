@@ -1,3 +1,5 @@
+import ChatCore
+import ChatRuntime
 //
 //  ChatViewController+Interaction.swift
 //  Demo
@@ -39,7 +41,7 @@ extension ChatViewController {
                           viewModel.messages.contains(where: { $0.id == messageID })
                     else { return }
                     let key: String
-                    switch error as? IMFailure {
+                    switch error as? ChatClientError {
                     case .unknownResult: key = "imessage.status.retry.unknown"
                     case .identityConflict: key = "imessage.status.retry.conflict"
                     case .offline: key = "imessage.status.retry.offline"
@@ -391,7 +393,7 @@ extension ChatViewController {
                         documentController.commit(ids)
                         composerView.finishStoredSend(ifUnchanged: snapshot)
                     }
-                } catch IMFailure.identityConflict {
+                } catch ChatClientError.identityConflict {
                     // 冲突只能由当前窗口决定是否替换。保留编辑器内容，不自动重发。
                     guard let self, presentedViewController == nil else { return }
                     pendingDraftNotice = "imessage.draft.saveFailed"

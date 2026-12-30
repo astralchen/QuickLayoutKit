@@ -1,3 +1,4 @@
+import ChatRuntime
 #if targetEnvironment(simulator)
 import UIKit
 
@@ -7,16 +8,15 @@ enum ChatLaunchBenchmark {
     /// 与 UI 测试使用同一单调时钟。账号准备在后台与建窗重叠，单独记录，不相加。
     static var didLaunch: TimeInterval = 0
     private static var accountReady: Task<TimeInterval, Error>?
-    static let environment: ChatEnvironment? = {
+    static let environment: ChatSession? = {
         guard let id = ProcessInfo.processInfo.environment["QLK_CHAT_LAUNCH_ACCOUNT"],
               let token = UUID(uuidString: id) else { return nil }
         let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Chat/Performance").appendingPathComponent(token.uuidString)
         guard FileManager.default.fileExists(atPath: root.appendingPathComponent("prepared").path) else { return nil }
-        let environment = ChatEnvironment(account: "benchmark", root: root)
-        let service = environment.service
+        let environment = ChatSession(account: "benchmark", root: root)
         accountReady = Task.detached {
-            _ = try await service.value
+            _ = try await environment.ready()
             return ProcessInfo.processInfo.systemUptime
         }
         return environment

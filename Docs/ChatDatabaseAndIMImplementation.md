@@ -4,6 +4,121 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-Q1 至 Q5 最终合并决策
+
+2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [决策与 Squash 中文说明](ChatPackageMergeDecision.md) · [验收报告](ChatPackageMigrationAcceptance.md#p7-q-读池优先级专项) · [剩余风险](ChatPackageRisks.md)
+
+- **Q1**　远端 main 为 `f41b217`，聊天分支为 `5384e3f`，领先 22 个提交、落后 0 个。累计 249 份文件，试合并树与候选树一致。PR 开放可合并，3 条讨论均解决，未返回 CI 检查记录。
+- **Q2**　隔离提取锁定的 GRDB 7.12.0 与聊天包，复现离线媒体测试的 1 条优先级警告。43 次借用中 26 次以 Default 归还，取连接为 User-initiated。
+- **Q3**　只对齐该前台切换测试的任务优先级，原操作和断言不变。相同探针测得 43 次获取及归还优先级一致。iPhone 18 Pro 模拟器 iOS 27.3，Debug，仓库原依赖复验 3 方法、4 实例通过，失败、跳过和运行时警告均为 0。
+- **Q4**　复核三项历史修复、模块归属、依赖、故障隔离及剩余风险。L-W1 当前测试路径已处理，保留生产并发追踪、L-W2 和真实目录回退限制。
+- **Q5**　建议将本轮测试和文档纳入候选，复核最新头提交后采用 Squash。保持自有数据库与模拟端。本轮增量保留在本地，未推送、未发布、未合并。
+
+## P7-P1 至 P6 账号恢复和关闭复审
+
+2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [验收报告](ChatPackageMigrationAcceptance.md#p7-p-修复与第二次审查) · [阶段清单](ChatModularizationChecklist.md#p7-p-修复与复审) · [剩余风险](ChatPackageRisks.md)
+
+- **P1**　在 `4825ea6` 上先复现。3 个方法的 4 个实例均失败，分别覆盖异常空库误清理、两种设置回调关库和模拟日志未释放。
+- **P2**　`b6473b9` 在启用 WAL 前拦截已有账号的版本 0 空库。补测带标记和无标记但有媒体的旧目录，拒绝异常恢复且保留文件。
+- **P3**　`eafdbd9` 分开等待设置持久化和异步通知。离窗、退出、同会话删除保留写入顺序，回调内可关闭账号。
+- **P4**　`a1359cf` 在释放账号锁前结束本机会话拥有的模拟日志队列，断线重连仍保留原日志。注入端沿用宿主管理方式。
+- **P5**　`a9d4601` 新增关库回归。宿主首轮有 3 个参数实例因未等会话就绪而失败，`d50620b` 修正两处测试准备，5 个相关实例复测通过。iPhone 18 Pro 模拟器 iOS 27.3 共去重 29 个方法、39 个实例最终通过，失败和跳过均为 0。离线媒体恢复期间记录 1 条 GRDB 读池优先级警告。
+- **P6**　对照 `f41b217` 和首次审查后的 `4825ea6`，复核三项修复、依赖、故障入口隔离和测试归属。三项均满足复验条件，本次未发现新增合并阻断项。保留 L-W1、L-W2 和真实目录回退限制。PR #7 继续开放，不发布、不合并，沿用自有数据库和本地模拟端。
+
+## P7-O1 至 O6 首次正式审查
+
+2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [首次正式审查](ChatPackageMigrationAcceptance.md#p7-o-首次正式审查) · [风险清单](ChatPackageRisks.md) · [阶段清单](ChatModularizationChecklist.md#p7-o-首次正式审查)
+
+- **O1 至 O3**　远端 main 为 `f41b217`。推送 `codex/chat-standalone-trial` 并设置跟踪，创建以 main 为目标的正式 PR。首版 `d40a7f7`，15 个提交、248 份文件。附实施文档、完整验收和剩余风险等六份材料。
+- **O4 至 O5**　核对账号关闭、数据库兼容、媒体回收、故障入口与 K-R1。隔离模拟器 2 个方法、3 个实例，正常关闭通过，异常空库恢复与回调内关闭各失败 1 个实例。另记录关闭后仍持有 mock.db 的风险。旧验收未覆盖这两条失败路径。
+- **O6**　[正式审查意见](https://github.com/astralchen/QuickLayoutKit/pull/7#pullrequestreview-6556270988)已提交，当时三条讨论待处理。**暂缓合并**，优先解决 O-R1、O-R2，一并处理 O-R3 后再复审。继续使用自有数据库与本机模拟端，未发布或合并。
+
+## P7-N1 至 N6 版本整理与合并前审查
+
+2026-12-30 · `codex/chat-standalone-trial` · [合并前审查和验收摘要](ChatPackagePreMergeReview.md) · [PR 标题与正文](ChatPackagePullRequest.md) · [阶段清单](ChatModularizationChecklist.md#p7-n-合并前审查) · [风险](ChatPackageRisks.md)
+
+- **N1 至 N2**　远端 main 与本地主线均为 `f41b217`。按 `621fd5b` 复核 12 个提交、246 份文件、44 份包运行源码、两个宿主和五份锁。主线无增量，继续使用自有数据库和本机模拟后台。
+- **N3 至 N4**　校正两份接入说明及两处测试和回退注释。确认旧版工具、共享夹具与测试媒体的保留原因。K-R1、L-R1 在当前配置通过，保留 L-W1、L-W2 及真实目录回退等限制。
+- **N5 至 N6**　离线回归脚本 20/20，核对测试归属、工程、回退原件及六份历史结果。L、M 去重 34 个方法、43 个实例，未重复启动模拟器。已准备本地 PR 说明及验收摘要，未发布、推送、创建 PR 或合并。
+
+## P7-M1 至 M6 正式迁移后复核
+
+2026-12-30 · `codex/chat-standalone-trial` · [验收报告](ChatPackageMigrationAcceptance.md#p7-m-迁移后复核) · [阶段清单](ChatModularizationChecklist.md#p7-m-迁移后复核) · [风险清单](ChatPackageRisks.md)
+
+- **M1 至 M3**　对照远端 main 的 `f41b217`，复核 F 至 L 的 9 项提交、编译输入、5 份依赖锁和测试归属。Demo 和独立示例均通过 Release 模拟器构建。普通宿主的 10 项受限访问均被拒绝。Release 另拒绝 3 项显式 SPI 访问及 5 项测试导入。Debug 对照可用。
+- **M4 至 M5**　复核账号退出、待保存任务、媒体和异常保护。旧媒体回读原先仍持有旧池，现改为停止观察并关库后重开。模拟器 3 个方法、4 个实例通过，失败、跳过及运行时警告均为 0。保留 L-W1、L-W2 的复核条件。
+- **M6**　未改产品源码和交互。维持本地包、自有数据库及模拟后台。可进入 PR 准备，未发布、推送或合并。
+
+## P7-L1 至 L6 仓库内本地包正式迁移
+
+2026-12-30 · `codex/chat-standalone-trial` · [迁移验收报告](ChatPackageMigrationAcceptance.md) · [验收清单](ChatModularizationChecklist.md#p7-l-正式迁移) · [风险](ChatPackageRisks.md)
+
+- **L1 至 L2**　主线 `f41b217`，迁移前回退点 `329da28`。包内迁入 14 份白盒测试，宿主保留 167 份原单测及 55 份 UI 测试。测试辅助源码由两个测试目标共用。GRDB 只由确有需要的模块与测试目标直接依赖。
+- **L3 至 L4**　Demo 正式使用本地 ChatCore、ChatRuntime 和 ChatMock，ChatStorage 为包内目标。移出 36 份旧实现和 4 份旧测试适配器。资源、输入交互、页面和多窗口协调留在宿主。工作区和 Demo 共享方案可发现包测试。独立示例继续使用同一本地包。
+- **L5 至 L6**　[隔离回退验证](ChatPackageMigrationAcceptance.md#l5-验证记录)覆盖三种目录和异常保全。去重后 34 个方法、43 个实例通过，包含 5 条 UI 路径和 1 个 iPad 双窗口场景。首次运行争用模拟器，另机重跑，保留旧媒体读池及系统日志的限制说明。回退工具保留固定 Git 版本，正式构建无生成器依赖。保持 v5 主库与模拟后台。本地提交不代表发布、推送或合入 main。下方历史结论按当时阶段保留。
+
+## P7-K1 至 K6 正式迁移前版本整理
+
+2026-12-30 · `codex/chat-standalone-trial` · [版本复核与决策](ChatPackageMigrationDecision.md) · [验收清单](ChatModularizationChecklist.md#p7-k-版本整理与决策) · [剩余风险](ChatPackageRisks.md)
+
+- K1 至 K3 核对远端 main 为 `f41b217`，审查 P7-F 至 J 的 44 份候选源码、独立示例、演练工具、测试归属及五份依赖锁。收紧重复源码和目录检查，分开宿主源码与工程补丁。原 Demo、根包及工作区未变。
+- K4 分为候选包、独立示例、隔离演练、历史文档四个本地提交。以 `ac5519b` 干净克隆复核普通宿主、故障宿主及兼容测试包。2183 个文件内容一致，三类异常输入均拒绝。复核 J 的模拟器证据，未重复执行。
+- K5 至 K6 确定[正式接入和回退条件](ChatPackageMigrationPlan.md#k5-正式迁移验收和异常回退)。可在另行批准后进行仓库内本地包迁移。保留自有数据库和模拟端，不需要真实第三方 IM。当前未切换、发布、推送或合并。
+
+## P7-J1 至 J6 正式迁移前隔离验收
+
+2026-12-30 · `codex/chat-standalone-trial` · [验收报告](ChatPackagePreflight.md) · [测试及接口归属](ChatPackageTestOwnership.md) · [清单](ChatModularizationChecklist.md#p7-j-迁移前隔离验收) · [风险](ChatPackageRisks.md)
+
+- **J1 至 J2** 核对 181 份原单测文件，14 份在隔离包编译，167 份保留宿主。原 55 份 UI 用例文件逐字节不变。包内测试和原 Demo 方案均完成构建。
+- **J3 至 J4** 取消临时故障源码补丁。隔离宿主按账号注入模拟器故障，默认产品隐藏调试入口。展示类型回到宿主，草稿版本由包内管理。普通产品 9 个越界引用均按预期被拒绝。
+- **J5** iPhone 17 与 iPad Pro 13 英寸（M5）模拟器定向通过 49 个方法、58 个实例，失败 0、跳过 0。两项迁入切换测试初次各报告一次 GRDB 优先级等待，测试任务修正后两轮复验均未再报告。H-W1 旧库回读未复现。
+- **J6** 本地包具备进入正式迁移决策的证据。保留单一源码切换、最低运行系统与发布兼容风险。原 Demo、自有数据库和模拟端维持现状。未正式迁移、发布、推送或合并。
+
+## P7-I1 至 I6 普通外部宿主接入
+
+2026-12-30 · [验收报告](ChatPackageHostAcceptance.md) · [阶段清单](ChatModularizationChecklist.md#p7-i-普通宿主接入) · [拆包复核](ChatPackageDecision.md#i6-正式拆包复核) · [风险](ChatPackageRisks.md)
+
+- **I1** H-W1 定位到 Local 旧版回读游标期间的读池等待。仅调整回读校验任务优先级，三路径两轮和最终兼容套件均未再报。
+- **I2 至 I4** 在候选包增加共享登录、独立订阅、分页和阅读位置、搜索、设置、草稿提交、媒体与示例引导。旧文本 API 保留。存储和服务实现仍在包内。
+- **I5** 仓库外完整应用以普通宿主身份构建。应用和独立示例均使用相同的 44 份候选源码。另用隔离故障副本验证中断及漏推。iPhone 17 模拟器 iOS 27.3 定向通过 20 个方法、24 个实例，失败 0、跳过 0。
+- **I6** 普通应用接入通过，暂缓正式切换。先明确内部测试归属及故障夹具、公共接口稳定范围和单一源码切换条件。原 Demo、自有数据库、模拟端及根包不变。
+
+## P7-H4 至 H6 单一源码与旧库回退演练
+
+2026-12-30 · `codex/chat-standalone-trial` · [迁移演练报告](ChatPackageRehearsal.md) · [验收清单](ChatModularizationChecklist.md#p7-h-候选修正与迁移计划) · [风险](ChatPackageRisks.md)
+
+- **H4** 仓库外的 Demo 移出 36 份原件，与独立示例共享全部 40 份运行源码。Demo 仍需临时同包身份，外部使用 6 个内部类型均被编译器拒绝。
+- **H5** 旧版实际写入、新版恢复并新增、旧版直接读取。三条目录路径及三组拒绝样本通过，未改变 v5、账号路径及文件引用。保留[可复现的隔离回退测试](ChatPackageRehearsal.md#复现旧库验证)和读池告警 H-W1。
+- **H6** iPhone 17 模拟器、iOS 27.3，独立示例 2 项、回退及异常 6 个实例、隔离 Demo 10 项，合计 18 个实例通过，0 失败、0 跳过。[正式拆包暂缓](ChatPackageDecision.md#h6-正式拆包决策)，保留原 Demo、自有数据库和本机模拟后台。没有正式迁移、发布、推送或合并。
+
+## P7-H1 至 H3 候选接口与宿主接入设计
+
+2026-12-30 · `codex/chat-standalone-trial` · [源码归属与宿主合同](ChatPackageOwnership.md) · [验证与下一步](ChatPackageMigrationPlan.md#h1-至-h3-实测记录) · [风险清单](ChatPackageRisks.md)
+
+- **H1** 限定新账号使用 NFC，按旧字节保护历史，停止等价目录冲突和错绑。已确认规范目录增加空标记，拒绝缺失或截短的已标记主库。未更改摘要、表结构和 Demo 登录规则。
+- **H2** 统一观察和发送的单聊校验。本人、等价本人及空白会话返回 `invalidInput`，关闭后保留 `closed`。验证无效请求没有持久化写入，断线及丢确认的恢复仍通过。
+- **H3** 登记 36 份基线原件和 4 份候选入口。仓库外仅直接选择 ChatRuntime 和 ChatMock，应用和独立测试链接通过。现有工程未移除 ChatCore。包内 8 项、外部 2 项在 iPhone 17、iOS 27.3 模拟器通过，0 失败、0 跳过。
+
+G-R1 和 G-R2 仅在候选包关闭。Demo 仍为生产来源，保持自有数据库和本机模拟后台。当时 H4 至 H6 未启动，未正式迁移、发布、推送或合并。
+
+## P7-G1 至 G6 正式拆包决策
+
+2026-12-29 · `codex/chat-standalone-trial` · [正式拆包决策](ChatPackageDecision.md) · [剩余风险](ChatPackageRisks.md) · [分阶段迁移方案](ChatPackageMigrationPlan.md) · [阶段验收](ChatModularizationChecklist.md#p7-g-交付决策)
+
+**审查完成，暂缓正式切换。** 自有 SQLite / GRDB 和本机模拟端继续运行，生产源码仍由 Demo 维护。试验包及示例冻结在 F 阶段，未接真实 IM，未正式迁移、发布、推送或合并。
+
+- **G1、G2** 对照 `main@f41b217` 核对 36 份同名源码和 4 份新增入口。运行目标无环。外部模块调用文本客户端的类型检查通过，直接使用五个受限入口均被拒绝。
+- **G3、G4** 仓库外仅运行一个 iPhone 17、iOS 27.3 模拟器诊断，原账号重开保持同一消息。记录了 Unicode 等价账号落入不同目录、向本人发送被归类为后台不可用两个问题。保留现场和现状，未将诊断通过计为修复。Demo 与根工程无变更，未重复跑旧回归。
+- **G5、G6** 保留无界面客户端和本机模拟工厂方向，存储留在包内，完整聊天界面留在 Demo。下一轮建议只做 H1 至 H3，先确定身份和错误语义，再完成宿主接入设计。正式替换前还需隔离演练、旧库回退证据及新的授权。
+
+## P7-F1 至 F6 独立消费试验
+
+2026-12-29 · `codex/chat-standalone-trial` · [试验方案](ChatStandaloneTrial.md) · [阶段清单](ChatModularizationChecklist.md#p7-f-独立消费试验) · [验收报告](ChatStandaloneAcceptance.md) · [剩余风险](ChatStandaloneRisks.md)
+
+- **F1、F2** 从最新 `main@f41b217` 新建本地分支。隔离包提供 ChatCore、ChatRuntime、ChatMock，内部 ChatStorage 使用自有 SQLite / GRDB。独立示例只用公开接口，Demo 保留原路径。
+- **F3、F4** iPhone 17 模拟器上两项公开接口测试、一项进程重启 UI 测试、一项包内故障测试通过。覆盖空库收发、同一消息标识、并行观察及取消、账号往返、断线和确认丢失。
+- **F5、F6** 仅携带示例和包在仓库外重建，记录 Release 构建成本及体积。发现示例输入框过窄，已修正布局优先级并复验收发与重启。原工程、根包、既有锁和 Demo 输入无变更。正式维护归属、最低系统运行验证和 UI 范围留给 P7-G。无真实 IM 联调、正式迁移、发布、推送或合并。
+
 ## P7-E22 正式合并与结果核验
 
 2026-12-29 18:16:12（北京时间），[PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) 已通过 Squash and merge 合入 `main`，正式提交为 [12484d9](https://github.com/astralchen/QuickLayoutKit/commit/12484d9dccac8ff32a4d20d1f16b7e572a783c71)。提交标题和正文采用 [E21 中文说明](ChatModularizationAcceptance.md#e21-squash-中文提交说明)。下方决策和验收报告保留各自核对时的版本与状态。
@@ -16,7 +131,7 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | 同步及保留 | 本地 `main` 仅快进一个提交，与远端 `main` 一致。本地及远端 `codex/chat-modularization` 均保留在 `af6878f`。合并后补记单独记录，不计入上述统计 |
 | 验收依据 | 与 `1a33e03` 相比仅文档有差异。复用 [E16](ChatModularizationAcceptance.md#e16-定向回归) 的 iPhone 与 iPad 结果，9 个方法、10 个实例全部通过。本阶段检查版本、文件树及文档，未重复运行模拟器 |
 
-继续使用自有 SQLite / GRDB 和本地模拟后台，保留现有包结构。尚未启动 P7-F。附件预览关闭的历史超时及其他[剩余风险](ChatModularizationRisks.md#继续跟踪)继续跟踪。
+继续使用自有 SQLite / GRDB 和本地模拟后台，保留现有包结构。E22 结束时尚未启动 P7-F。附件预览关闭的历史超时及其他[剩余风险](ChatModularizationRisks.md#继续跟踪)继续跟踪。
 
 ## P7-E19 至 E21 最终合并决策
 
@@ -228,11 +343,11 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 | 阶段 | 工作与验证 |
 |---|---|
-| P6-D1 路径审查 | [全文检索](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift)按账号串行消费主库类型 6 任务，派生库提交后再按任务版本确认。原实现只在首次打开时检查触发器名称。末尾主库复核能过滤不可见消息，无法补齐漏搜或被失效行挤占的名额。会话列表的联系人、备注筛选走独立路径。 |
-| P6-D2 故障复现 | [隔离库测试](../Demo/DemoTests/ChatSearchIndexTests.swift)在同一消费者存活时依次按独立样本注入缺行、正文漂移、会话映射错误、重复行、移除触发器、同名空触发器、任务行号错指。修复前 7 种均复现，共 12 处断言失败。最后一种还覆盖了另一会话的索引。 |
+| P6-D1 路径审查 | [全文检索](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift)按账号串行消费主库类型 6 任务，派生库提交后再按任务版本确认。原实现只在首次打开时检查触发器名称。末尾主库复核能过滤不可见消息，无法补齐漏搜或被失效行挤占的名额。会话列表的联系人、备注筛选走独立路径。 |
+| P6-D2 故障复现 | [隔离库测试](../Packages/ChatKit/Tests/MigrationTests/ChatSearchIndexTests.swift)在同一消费者存活时依次按独立样本注入缺行、正文漂移、会话映射错误、重复行、移除触发器、同名空触发器、任务行号错指。修复前 7 种均复现，共 12 处断言失败。最后一种还覆盖了另一会话的索引。 |
 | P6-D3 交错与开销 | 复用 3 万条历史样本，验证 2,000 行处取消、重开续建、已扫描行编辑、删除和重复收信。另在停机时移除旧记录的索引，再主动后台重建，首批提交后清空另一会话并发送新消息，同时发起前台查词。检查重建期间的检索结果、预热后不重复建库和旧词消失。 |
 | P6-D4 修复 | 按主库消息身份取行号，保留删除和撤回占位。主库结构版本变化后重查触发器定义，派生库同一连接检测到外部提交时重建。重开 v2 时核对表列、上界及最后最多 16 行，排除待重放任务。已确认的历史偏差可显式发起重建。先验证版本并使旧进度失效，再修复触发器。 |
-| P6-D5 定向验证 | 搜索索引套件和[账号切换](../Demo/DemoTests/ChatAccountTests.swift)共 **13/13** 个方法通过，参数展开 **27/27**，0 失败、0 跳过，结果包无运行时警告。覆盖故障复验、旧版映射升级、未知版本保护、上下文定位、跨会话排序、中文搜索、转写、链接、文件、关库与账号隔离。 |
+| P6-D5 定向验证 | 搜索索引套件和[账号切换](../Packages/ChatKit/Tests/MigrationTests/ChatAccountTests.swift)共 **13/13** 个方法通过，参数展开 **27/27**，0 失败、0 跳过，结果包无运行时警告。覆盖故障复验、旧版映射升级、未知版本保护、上下文定位、跨会话排序、中文搜索、转写、链接、文件、关库与账号隔离。 |
 | P6-D6 收尾 | 更新实施记录、数据库指南与剩余风险清单。保留模拟后台、单场景默认配置、依赖版本和包边界。未调整聊天页面、消息排序、查询名额或分批大小，未合入主线。 |
 
 **G-01 测量边界**　同一模拟器 Debug 单次，前台查词含后台重建剩余等待 **571.73 毫秒**，紧接着同词查询 **0.69 毫秒**。前者从提交前台任务前计至得到结果，包含调度和检索，未单独计量纯排队时间。主机负载较高，不据此判断 Release 延迟或性能回归。当前列表不调用全文检索，保留同账号串行写入与完整结果语义。
@@ -247,10 +362,10 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 | 阶段 | 工作与验证 |
 |---|---|
-| P6-C1 引用审查 | [账号媒体](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift)在模拟端补拉后核对消息载荷、草稿清单和关联表，保护原件、缩略图和实况照片的配对视频。页面附件由租约保护。壁纸单独写入账号的 Wallpapers 目录，界面读取设置快照，原回收逻辑只查文件路径。 |
-| P6-C2 中断复现 | [隔离用例](../Demo/DemoTests/ChatMediaRecoveryTests.swift)将仍在使用的链接封面载荷版本改为 99，旧回收查询漏掉引用，封面丢失。模拟自选壁纸已写入、设置尚未提交时退出，原图重开后残留。 |
+| P6-C1 引用审查 | [账号媒体](../Packages/ChatKit/Sources/ChatStorage/ChatMediaRecords.swift)在模拟端补拉后核对消息载荷、草稿清单和关联表，保护原件、缩略图和实况照片的配对视频。页面附件由租约保护。壁纸单独写入账号的 Wallpapers 目录，界面读取设置快照，原回收逻辑只查文件路径。 |
+| P6-C2 中断复现 | [隔离用例](../Packages/ChatKit/Tests/MigrationTests/ChatMediaRecoveryTests.swift)将仍在使用的链接封面载荷版本改为 99，旧回收查询漏掉引用，封面丢失。模拟自选壁纸已写入、设置尚未提交时退出，原图重开后残留。 |
 | P6-C3 共享资源与窗口 | 两个会话共用一张照片，移除其中一条路径但保留设置快照，删除另一会话可复现原图丢失。另在系统双场景测试之后记录到唯一场景处于后台，壁纸页未挂载。双场景测试提前退出时，还记录到壁纸窗口从前台非活跃变为脱离场景，返回转场未完成。 |
-| P6-C4 修复 | 未知版本与损坏载荷都推迟普通媒体回收。[壁纸存储](../Demo/Demo/Features/Chat/Models/ChatPreferences.swift)先写入包含原图 UUID 的 `.jpg.pending` 标记，原图原子写入，设置提交后清除标记。[壁纸仓储](../Demo/Demo/Features/Chat/Repositories/ChatSettingsRepository.swift)同时核对路径与设置快照。模拟账号启动时仅检查有效标记并排除当前窗口尚未提交的导入。 |
+| P6-C4 修复 | 未知版本与损坏载荷都推迟普通媒体回收。[壁纸存储](../Packages/ChatKit/Sources/ChatCore/ChatPreferences.swift)先写入包含原图 UUID 的 `.jpg.pending` 标记，原图原子写入，设置提交后清除标记。[壁纸仓储](../Packages/ChatKit/Sources/ChatStorage/ChatSettingsRepository.swift)同时核对路径与设置快照。模拟账号启动时仅检查有效标记并排除当前窗口尚未提交的导入。 |
 | P6-C5 定向验证 | [双场景用例](../Demo/DemoTests/ChatSceneTests.swift)在关闭临时窗口时请求激活原窗口，等待场景交还，并为提前失败补充清理。上一条消息删除后先等待列表与模型对齐再滚动。[壁纸用例](../Demo/DemoTests/ConversationDirectoryTests.swift)记录场景和导航状态。产品导航、动画及测试超时条件均未修改。8 个套件 17 个方法一次通过，0 失败、0 跳过。 |
 | P6-C6 收尾 | 原双窗口与壁纸用例在同一构建中直接相邻执行，2/2 通过。更新[剩余风险清单](ChatReliabilityRisks.md#p6-c-回收与窗口复验)，核实源清单仍关闭多场景。保留模拟后台、依赖版本、数据库结构和现有包边界，未合入主线。 |
 
@@ -274,7 +389,7 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | P6-B1 生命周期 | 复核 [SceneDelegate](../Demo/Demo/App/SceneDelegate.swift)、[分栏会话管理](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)和目录订阅。失活时保存当前页，激活时恢复阅读位置并处理待展示提示，断开时仅移交本窗口写入。已有测试覆盖落库前版本冲突、普通删除和窗口关闭。重点补查旧目录迟到打开和旧控件迟到提交。 |
 | P6-B2 复现 | 使用同一隔离账号和两个独立目录，暂停其中一个目录的订阅。保留另一侧的免打扰开关和背景应用按钮。删除会话后写入新消息和草稿，再触发旧控件并从暂停的目录打开旧记录。在修复前的模拟器运行中，单个方法报告 8 条断言失败，主库检查确认新草稿、免打扰和壁纸被改写。 |
 | P6-B3 原因 | 已加载的草稿有修订保护，但旧页面的首次加载可能直接取得重建后的修订号。设置回调在执行时才查当前联系人，也能误用新会话的删除版本。区分目录还没更新与目录已更新但操作来自旧页两种顺序，保留清空历史时的原会话身份。 |
-| P6-B4 修复 | 在多场景中打开已有记录时固定目录中的删除版本。[草稿读取](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift)、[时间线观察及锚点恢复](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)各自在读快照内核对版本，发现已替换时只撤下原页面。设置页检查所属页面是否已清理，背景选择和列表菜单检查当前目录项身份。新建记录首次落库保留身份，删除重建时更换。 |
+| P6-B4 修复 | 在多场景中打开已有记录时固定目录中的删除版本。[草稿读取](../Packages/ChatKit/Sources/ChatStorage/ChatDraftRepository.swift)、[时间线观察及锚点恢复](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)各自在读快照内核对版本，发现已替换时只撤下原页面。设置页检查所属页面是否已清理，背景选择和列表菜单检查当前目录项身份。新建记录首次落库保留身份，删除重建时更换。 |
 | P6-B5 双窗口 | [受控复现和双场景用例](../Demo/DemoTests/ChatSceneTests.swift)已通过。前者验证旧页无法再读写新内容，旧开关、背景按钮和列表辅助功能动作失效。后者在输入框有焦点时跨窗口删除，只等事务完成就提交新来信。确认旧页退出、新页可编辑、迟到的清空和保存不改写新内容，旧提示不弹出。继续验证普通删除、窗口重开、发送、切换账号及退出。 |
 | P6-B6 收尾 | 7 个目标方法均有通过记录，分次完成。保留[壁纸用例的组合运行风险](ChatReliabilityRisks.md#p6-b-会话重建复验)。核对工程、依赖和文档，默认单场景、模拟后台、数据库结构及包边界不变，未合入主线。 |
 
@@ -297,8 +412,8 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 |---|---|
 | P6-A1 基线 | 从远端核实 `main` 为 [441459c](https://github.com/astralchen/QuickLayoutKit/commit/441459ca748f550cc57e7b7236e3779b43938361)，与本地一致。从该提交新建分支。默认单场景不注入阅读锚点。 |
 | P6-A2 复现 | 在 [时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) 增加仅 Debug 可用的一次性测试回调。先提交 20 条消息，在定位结束、新订阅启动前提交第 21 条。旧实现的 38、58 条窗口分别显示第 2–59、2–79 条，均丢失首行。两组参数共触发 8 条断言失败。 |
-| P6-A3 修复 | [仓储](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)在一次 GRDB 读取内定位锚点、计算复合排序上界并取出整页。绑定先交付该页，再处理订阅。相同初值跳过，发生变化的初值沿用收信和锚点检查。锚点已删除时返回尾页，不按旧行号猜测位置。 |
-| P6-A4 分页边界 | [交错来信测试](../Demo/DemoTests/ChatTimelineTests.swift)检查每次发布的时间线，38、58 条窗口均未丢失首行。原单批 12 组通过，含 238 条上限、逆序、失败重试与返回最新。补序后按原消息身份定位、删除后迟到重放不恢复旧正文，以及[两个窗口独立订阅](../Demo/DemoTests/ChatWindowTests.swift)通过。 |
+| P6-A3 修复 | [仓储](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)在一次 GRDB 读取内定位锚点、计算复合排序上界并取出整页。绑定先交付该页，再处理订阅。相同初值跳过，发生变化的初值沿用收信和锚点检查。锚点已删除时返回尾页，不按旧行号猜测位置。 |
+| P6-A4 分页边界 | [交错来信测试](../Demo/DemoTests/ChatTimelineTests.swift)检查每次发布的时间线，38、58 条窗口均未丢失首行。原单批 12 组通过，含 238 条上限、逆序、失败重试与返回最新。补序后按原消息身份定位、删除后迟到重放不恢复旧正文，以及[两个窗口独立订阅](../Packages/ChatKit/Tests/MigrationTests/ChatWindowTests.swift)通过。 |
 | P6-A5 双窗口 | [双场景测试](../Demo/DemoTests/ChatSceneTests.swift)顺序验证单批 40 条、分批 20 + 1 条。发现交接时再次扩容会在首行上方插入更早的消息，即使原消息纵向偏移不变，首条可见消息也会改变。改为交接时按刚扩好的容量重新定位。复验跟随窗口收到末条，历史窗口首条可见消息身份不变、偏移差 ≤ 1 点，向上翻页保留页尾及提醒，点击提醒回到最新并消除提醒。 |
 | P6-A6 收尾 | 最终 3 个测试套件、5 个测试方法全部通过，0 失败、0 跳过。更新[剩余风险清单](ChatReliabilityRisks.md#p6-a-阅读位置复验)。保留单场景默认配置、模拟后台和原工程依赖，未拆包、未合入主线。 |
 
@@ -360,10 +475,10 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | 阶段 | 结果 |
 |---|---|
 | G1 线程优先级评估 | 复核 P5-F 两条堆栈。保留同一个主库连接池，后台预建后由前台查询，正常增量和缺触发器重建两种参数均复现。功能断言 1/1，线程检查器 2 条警告。 |
-| G2 连接等待与索引串行 | **G-R1** [索引消费者](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift)使用 GRDB 异步读写，覆盖预建、增量、重建、主库可见性和文件反查。按操作串行交接，关闭先标记取消，再等待在途操作结束。相同用例及并发首次检索、取消续建共 3/3，0 条运行时警告。首次改造编译发现一处续建表检查缺少 `await`，已修正。 |
+| G2 连接等待与索引串行 | **G-R1** [索引消费者](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift)使用 GRDB 异步读写，覆盖预建、增量、重建、主库可见性和文件反查。按操作串行交接，关闭先标记取消，再等待在途操作结束。相同用例及并发首次检索、取消续建共 3/3，0 条运行时警告。首次改造编译发现一处续建表检查缺少 `await`，已修正。 |
 | G3 全量差异与历史证据 | 相对本地 `main` 的 `4f5754c` 复核前六个提交、32 个变更文件、锁文件和工程配置。用 `xcresulttool` 核对八份历史通过包，按测试类和方法去重 84 项。未将历史结果计入本轮通过数。 |
 | G4 数据一致性与生命周期 | 串联审查发送令牌、回执水位、删除重放、草稿修订、媒体租约、账号退出与索引释放。发现旧页可获得重建后草稿的替换权限，另有仅保存新草稿时会话继续隐藏。双参数复现 0/1。 |
-| G5 草稿隔离与异常恢复 | **G-R2、G-R3** [草稿仓储](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift)在同一快照读取删除版本和草稿修订号。冲突确认限于同一代可见会话。非空草稿通过修订校验并成功写入后，同事务恢复目录可见性。清空、旧页提交和失败回滚不重新显示会话。 |
+| G5 草稿隔离与异常恢复 | **G-R2、G-R3** [草稿仓储](../Packages/ChatKit/Sources/ChatStorage/ChatDraftRepository.swift)在同一快照读取删除版本和草稿修订号。冲突确认限于同一代可见会话。非空草稿通过修订校验并成功写入后，同事务恢复目录可见性。清空、旧页提交和失败回滚不重新显示会话。 |
 | G6 定向验收 | iPhone 14 模拟器 iOS 26.5，Debug，锁定依赖，隔离账号，串行运行。最终构建 **22/22**，0 失败、0 跳过、0 运行时警告。结果包逐项核对无遗漏。覆盖索引 11 项、其余单元和集成 10 项、草稿返回与重启 UI 1 项。同池检查从 2 条线程优先级警告降至 0 条。 |
 
 最终 UI 完成长文本离开恢复、后台提交、重启恢复、续写发送及再次重启为空。原始日志有两条模拟器启动指标上报失败和一条系统辅助功能组件重复类提示，未出现线程检查器告警。未重跑全量 UI、真机、iPad 双窗口、Release 规模压测或真实 IM。差异格式和文档链接检查通过。
@@ -376,15 +491,15 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 | 阶段 | 审查结果与处理 |
 |---|---|
-| F1 索引与主库 | **F-R1** 已建索引重开时直接信任版本号。模拟文本触发器丢失并修改主库后，原词继续命中，修订和后续编辑均漏检。[索引消费者](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift)在首次打开时检查新增、可见性、文本、语音转写四个触发器。缺失时从主库重扫，补回未登记的变化。 |
+| F1 索引与主库 | **F-R1** 已建索引重开时直接信任版本号。模拟文本触发器丢失并修改主库后，原词继续命中，修订和后续编辑均漏检。[索引消费者](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift)在首次打开时检查新增、可见性、文本、语音转写四个触发器。缺失时从主库重扫，补回未登记的变化。 |
 | F2 历史分页 | **F-R2** 原窗口恰好装满时没有更早页游标，下一条来信挤出首行后，旧窗口的判断阻止了锚点恢复。[时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)根据新快照决定是否需要保留阅读位置。未满容量时扩展一页，刚好 238 条时预留移动边界。保留主动翻页限制、新消息提醒和跳至最新入口。 |
-| F3 搜索跳转 | **F-R3** [搜索上下文](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)原先只排除已撤回的目标，前后邻居仍可带回原文。两侧均先过滤撤回和删除状态，再按复合游标取指定条数。同账号、同会话、同快照定位。现有界面按联系人或备注进入会话，未增加全文搜索页面或远端撤回能力。 |
+| F3 搜索跳转 | **F-R3** [搜索上下文](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)原先只排除已撤回的目标，前后邻居仍可带回原文。两侧均先过滤撤回和删除状态，再按复合游标取指定条数。同账号、同会话、同快照定位。现有界面按联系人或备注进入会话，未增加全文搜索页面或远端撤回能力。 |
 | F4 删除后清理 | 核对单条删除、清空、整会话删除和重开。主库先保存删除状态并登记增量，检索或预建时同一事务移除全文及会话映射，再按任务 ID 确认。复用原消费流程，补测可见性触发器缺失期间的清空，直接检查两张派生表的残留和发送任务归属。 |
 | F5 索引异常恢复 | **F-R4** v2 缺少全文表或映射表会抛出缺表错误，续建行号越过上界会将残缺结果标为完成。已知版本检查必要表和续建检查点，异常时先使旧进度失效，再补装触发器并分批重建。保留有效断点、v1 升级路径与未知版本拒绝覆盖的规则。 |
 
 ### F6 复现与验收
 
-iPhone 14 模拟器，iOS 26.5，Debug，隔离账号，锁定依赖，串行执行。按结果包中的测试方法计数，参数化方法只计一次。新增测试见[搜索索引测试](../Demo/DemoTests/ChatSearchIndexTests.swift)和[时间线测试](../Demo/DemoTests/ChatTimelineTests.swift)。
+iPhone 14 模拟器，iOS 26.5，Debug，隔离账号，锁定依赖，串行执行。按结果包中的测试方法计数，参数化方法只计一次。新增测试见[搜索索引测试](../Packages/ChatKit/Tests/MigrationTests/ChatSearchIndexTests.swift)和[时间线测试](../Demo/DemoTests/ChatTimelineTests.swift)。
 
 | 批次 | 通过 | 检查内容 |
 |---|---|---|
@@ -408,9 +523,9 @@ iPhone 14 模拟器，iOS 26.5，Debug，隔离账号，锁定依赖，串行执
 
 | 阶段 | 确认的问题与处理 |
 |---|---|
-| E1 会话列表与摘要 | **E-R1** 发送端时钟偏差会使目录按消息本地时间重新排序，与已提交的会话摘要相反。[目录查询](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)将 `last_message_time` 用于列表显示和排序。详情保留原消息时间，置顶、同时间排序、草稿预览及空会话规则不变。 |
+| E1 会话列表与摘要 | **E-R1** 发送端时钟偏差会使目录按消息本地时间重新排序，与已提交的会话摘要相反。[目录查询](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)将 `last_message_time` 用于列表显示和排序。详情保留原消息时间，置顶、同时间排序、草稿预览及空会话规则不变。 |
 | E2 设置持久化 | **E-R2** 单条壁纸 JSON 损坏会终止整个目录订阅。现在仅该会话回退到系统背景，保留原始记录，同一订阅中持续损坏只提示一次。其他会话可继续更新，换用有效壁纸后原订阅直接恢复。复核设置差量写入、失败回滚、并发置顶和壁纸文件归属。 |
-| E3 清空与删除 | **E-R3** P4-M 已处理删除前排队的写入，但旧窗口可能在删除提交后才操作，覆盖重建会话的设置，甚至再次删除新消息。[删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift)仅在整会话删除时递增删除版本。[设置事务](../Demo/Demo/Features/Chat/Repositories/ChatSettingsRepository.swift)、清空与整会话删除在写入前核对已观察的版本。仅清空记录时仍可提交设置，保留草稿和背景。 |
+| E3 清空与删除 | **E-R3** P4-M 已处理删除前排队的写入，但旧窗口可能在删除提交后才操作，覆盖重建会话的设置，甚至再次删除新消息。[删除事务](../Packages/ChatKit/Sources/ChatStorage/ChatConversationActions.swift)仅在整会话删除时递增删除版本。[设置事务](../Packages/ChatKit/Sources/ChatStorage/ChatSettingsRepository.swift)、清空与整会话删除在写入前核对已观察的版本。仅清空记录时仍可提交设置，保留草稿和背景。 |
 | E4 多窗口管理 | [会话目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)随编辑入队保存窗口看到的版本。若观察合并了删除和重建的中间快照，按版本变化清理旧页面与待写设置并读取新草稿。删除确认回调核对目录和版本，已清理的详情页不再提交清空。 |
 | E5 账号与生命周期 | 复核切换账号、迟到的连接完成、会话过期、重登录、断开窗口与退出时等待写入的顺序。退出时清除窗口的删除版本，已排队的编辑保留原账号与版本。定向测试未发现新的账号隔离问题，未调整账号连接流程。 |
 
@@ -438,9 +553,9 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 | 阶段 | 审查结果 |
 |---|---|
 | D1 保存与恢复 | [草稿协调器](../Demo/Demo/Features/Chat/Support/ChatDraftCoordinator.swift)保留 300 毫秒防抖、附件就绪时立即提交、离页刷新及恢复期间暂停保存。发现 D-R1，编辑后再次提交相同内容时，旧操作的失败可能让页面误报新提交失败。 |
-| D2 多窗口 | [数据库草稿存储](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift)由各编辑页独立排队，按读取时的修订号保存，发送在同一事务内核对并消费草稿。复核并发修改、冲突提示、按版本确认替换、断开窗口后等待写入及退出顺序。 |
+| D2 多窗口 | [数据库草稿存储](../Packages/ChatKit/Sources/ChatStorage/ChatDraftRepository.swift)由各编辑页独立排队，按读取时的修订号保存，发送在同一事务内核对并消费草稿。复核并发修改、冲突提示、按版本确认替换、断开窗口后等待写入及退出顺序。 |
 | D3 导入与发送 | 检查文档、链接、语音、照片、视频和 Live Photo 的就绪状态、文件租约与提交顺序。检查[照片导入](../Demo/Demo/Features/Chat/Controllers/PhotoPickerController+Import.swift)取消和迟到回调。媒体组按就绪项登记文件，保留整组就绪才能发送的规则。 |
-| D4 引用与回收 | [草稿恢复](../Demo/Demo/Features/Chat/Storage/ChatDraftFiles.swift)会复用同一资源的页面副本。发现 D-R2，取消一个附件可能删除其他条目使用的副本。发现 D-R3，启动回收只查草稿关联行时可能漏掉快照中的原件。 |
+| D4 引用与回收 | [草稿恢复](../Packages/ChatKit/Sources/ChatStorage/ChatDraftFiles.swift)会复用同一资源的页面副本。发现 D-R2，取消一个附件可能删除其他条目使用的副本。发现 D-R3，启动回收只查草稿关联行时可能漏掉快照中的原件。 |
 | D5 中断与重试 | 核对暂存、同卷移动、消息与草稿事务、失败后回滚、缺失原件和配对视频的部分恢复。复用混合附件写入失败、重启恢复和发送重试测试，未增加后台轮询或运行中全目录清理。 |
 
 ### D6 复现、修复与验收
@@ -449,7 +564,7 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 |---|---|---|
 | D-R1 [旧失败与同内容新提交](../Demo/DemoTests/ChatDraftTests.swift) | 连续提交「甲、乙、甲」，用隔离库触发器只拒绝第一笔。旧失败触发提示并清除第三笔的去重基线，离页刷新又写入一次。 | 仅实际入队时递增提交序号，失败处理同时核对提交序号与快照。保留两次成功写入。另一编辑实例随后修改同一草稿时，真正的版本冲突仍需确认。 |
 | D-R2 [共享页面文件](../Demo/Demo/Features/Chat/Support/AttachmentStore.swift) | 两份文档恢复后共用一份页面副本，移除其一会误删副本。租约等待期间另一附件取得引用，原删除请求也会在释放时误删。 | 立即删除及最后一个租约释放时检查草稿和已提交附件。[照片选择器](../Demo/Demo/Features/Chat/Controllers/PhotoPickerController.swift)先登记保留项再取消导入。检查剩余文档能再次保存和入队，媒体组保留共享原图和配对视频，独有缩略图及最后一份引用释放后可回收。 |
-| D-R3 [草稿关联缺失](../Demo/DemoTests/ChatStoredDraftTests.swift) | 在隔离库移除语音草稿的关联行，快照仍有效。运行启动清理后，原件被删除，恢复报告附件缺失。 | [启动回收](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift)同时检查草稿快照与关联表。快照无效或资源名不合法时推迟该轮媒体回收。清单可读时回收孤立文件，清空草稿后可释放旧原件。该用例模拟缺失，不代表正常事务会产生缺失。 |
+| D-R3 [草稿关联缺失](../Demo/DemoTests/ChatStoredDraftTests.swift) | 在隔离库移除语音草稿的关联行，快照仍有效。运行启动清理后，原件被删除，恢复报告附件缺失。 | [启动回收](../Packages/ChatKit/Sources/ChatStorage/ChatMediaRecords.swift)同时检查草稿快照与关联表。快照无效或资源名不合法时推迟该轮媒体回收。清单可读时回收孤立文件，清空草稿后可释放旧原件。该用例模拟缺失，不代表正常事务会产生缺失。 |
 
 **验收结果**　iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行运行。通过 `xcresulttool` 核对两份结果包，按方法计数，参数化方法只计一次。
 
@@ -472,19 +587,19 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 
 | 阶段 | 审查结果 |
 |---|---|
-| C1 消息接收 | [账号服务](../Demo/Demo/Features/Chat/Services/ChatService.swift)统一消费事件，实时消息、增量页和历史页经相同的合并入口写库。媒体准备在写事务外完成，消息、摘要、未读数和增量游标在同一事务提交。 |
-| C2 去重与排序 | [消息仓库](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift)核对客户端 ID、会话内服务端 ID、序号、方向和请求摘要。已知序号优先，缺少序号时使用服务端时间或本地时间，同值按行号排序。发现 C-R1，补序号后同一行排序已更新，阅读状态未同步。 |
-| C3 增量和恢复 | 明确失效的消息游标允许一次从头补拉。检查重复游标、身份冲突回滚、独立历史补页和空尾页。发现 C-R2，[缺口检查](../Demo/Demo/Features/Chat/Repositories/ChatSequenceRecovery.swift)与合并时采用的清空边界不一致。 |
-| C4 阅读状态 | [阅读仓库](../Demo/Demo/Features/Chat/Repositories/ChatReadState.swift)区分本机阅读、其他客户端本人已读、对方回执和手动未读。发现 C-R3，尾条缺少序号会漏记已读过的有效位置。修复 C-R1、C-R3 时保留手动提醒和本机待上报任务。 |
+| C1 消息接收 | [账号服务](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift)统一消费事件，实时消息、增量页和历史页经相同的合并入口写库。媒体准备在写事务外完成，消息、摘要、未读数和增量游标在同一事务提交。 |
+| C2 去重与排序 | [消息仓库](../Packages/ChatKit/Sources/ChatStorage/ChatMessageRepository.swift)核对客户端 ID、会话内服务端 ID、序号、方向和请求摘要。已知序号优先，缺少序号时使用服务端时间或本地时间，同值按行号排序。发现 C-R1，补序号后同一行排序已更新，阅读状态未同步。 |
+| C3 增量和恢复 | 明确失效的消息游标允许一次从头补拉。检查重复游标、身份冲突回滚、独立历史补页和空尾页。发现 C-R2，[缺口检查](../Packages/ChatKit/Sources/ChatStorage/ChatSequenceRecovery.swift)与合并时采用的清空边界不一致。 |
+| C4 阅读状态 | [阅读仓库](../Packages/ChatKit/Sources/ChatStorage/ChatReadState.swift)区分本机阅读、其他客户端本人已读、对方回执和手动未读。发现 C-R3，尾条缺少序号会漏记已读过的有效位置。修复 C-R1、C-R3 时保留手动提醒和本机待上报任务。 |
 | C5 多窗口与切换 | 复核[时间线订阅](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)、详情可见性、[会话切换](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)和换号取消。窗口共享已提交内容，各自保留分页位置。详情按最新可见入站行号标读，旧账号重放页不能写入新账号。 |
 
 ### C6 复现、修复与验收
 
 | 编号 | 修复前复现 | 处理与检查 |
 |---|---|---|
-| C-R1 [补序号后的已读状态](../Demo/DemoTests/ChatReceiptTests.swift) | 无序号入站消息补齐序号后，未读行落在已有阅读位置内仍计为未读。反向时序中，本机已读行得到序号后，较早的补拉历史又产生未读。 | 仅对首次补齐序号的可见入站行核对。已读行按序号推进位置并处理已入库的更早消息，未读行落在已有水位内只扣一次。检查本地行号、乱序重放、下一条真实未读、手动提醒和待补报任务。额外注入页尾身份冲突，核对整页回滚。 |
+| C-R1 [补序号后的已读状态](../Packages/ChatKit/Tests/MigrationTests/ChatReceiptTests.swift) | 无序号入站消息补齐序号后，未读行落在已有阅读位置内仍计为未读。反向时序中，本机已读行得到序号后，较早的补拉历史又产生未读。 | 仅对首次补齐序号的可见入站行核对。已读行按序号推进位置并处理已入库的更早消息，未读行落在已有水位内只扣一次。检查本地行号、乱序重放、下一条真实未读、手动提醒和待补报任务。额外注入页尾身份冲突，核对整页回滚。 |
 | C-R2 [清空后的旧缺口](../Demo/DemoTests/ChatSynchronizationTests.swift) | 只收到第 1、3 条时清空记录或移除会话，重连仍为第 2 条请求历史。 | 检查未补齐序号时以连续水位和清空边界的较大值为准，无需迁移旧库。收到第 5 条后仍补第 4 条，历史页夹带的第 2 条保持隐藏，消息增量游标独立推进。 |
-| C-R3 [尾条暂缺序号](../Demo/DemoTests/ChatReceiptTests.swift) | 列表标读时，最新入站消息没有序号，较早的有效阅读位置没有保存，随后补拉旧消息多计未读。 | 仅在尾条无序号时查找本次已读的最大可见入站序号，排除发件和已删除行。上报仍指向原尾条的服务端 ID。所有入站消息都没有序号时不推测阅读位置。 |
+| C-R3 [尾条暂缺序号](../Packages/ChatKit/Tests/MigrationTests/ChatReceiptTests.swift) | 列表标读时，最新入站消息没有序号，较早的有效阅读位置没有保存，随后补拉旧消息多计未读。 | 仅在尾条无序号时查找本次已读的最大可见入站序号，排除发件和已删除行。上报仍指向原尾条的服务端 ID。所有入站消息都没有序号时不推测阅读位置。 |
 
 **验收结果**　iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执行。通过 `xcresulttool` 核对两份结果包。按测试方法计数，参数化方法只计一次。
 
@@ -505,11 +620,11 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 
 | 阶段 | 审查结果与处理 |
 |---|---|
-| B1 发送与状态 | [入队](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift)在同一事务保存消息和任务。[发件仓库](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift)按本地顺序领取，使用尝试令牌区分在途回调。确认后删除任务，明确拒绝进入失败，结果未知保留令牌等待核对。现在任务状态变更后还要求消息同步变更，否则事务回滚。 |
-| B2 连发与回执 | [时间线](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)在确认前优先展示发送中或失败。先到的已读回执在确认后可见，迟到的送达回执不会降级。发现 B-R1，首条任务结束后返回的离线错误会阻断同批下一条。 |
+| B1 发送与状态 | [入队](../Packages/ChatKit/Sources/ChatStorage/ChatMessageRepository.swift)在同一事务保存消息和任务。[发件仓库](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift)按本地顺序领取，使用尝试令牌区分在途回调。确认后删除任务，明确拒绝进入失败，结果未知保留令牌等待核对。现在任务状态变更后还要求消息同步变更，否则事务回滚。 |
+| B2 连发与回执 | [时间线](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)在确认前优先展示发送中或失败。先到的已读回执在确认后可见，迟到的送达回执不会降级。发现 B-R1，首条任务结束后返回的离线错误会阻断同批下一条。 |
 | B3 失败重试 | 保留同一消息重叠点击去重、补拉优先、身份冲突保护和幂等限制。发现 B-R2，旧查询结果仍会作为本次重试失败抛出。现在按原令牌核对查询结果是否有效，再决定是否提示或重发。 |
-| B4 断线恢复 | [聊天服务](../Demo/Demo/Features/Chat/Services/ChatService.swift)根据 B-R1 的任务归队结果决定是否继续。任务确实归队且未完成新一轮补拉时停止，防止循环重试。已失效的回调在服务仍在线时让队列继续。注销、离线及未知结果仍按原规则处理。 |
-| B5 删除后的事件 | [删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift)清理正文和任务，保留去重身份。复核单条删除、清空及移除会话后的确认、自动回复、回执和重放。B-R1、B-R2 均验证删除分支，不恢复旧消息或任务。 |
+| B4 断线恢复 | [聊天服务](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift)根据 B-R1 的任务归队结果决定是否继续。任务确实归队且未完成新一轮补拉时停止，防止循环重试。已失效的回调在服务仍在线时让队列继续。注销、离线及未知结果仍按原规则处理。 |
+| B5 删除后的事件 | [删除事务](../Packages/ChatKit/Sources/ChatStorage/ChatConversationActions.swift)清理正文和任务，保留去重身份。复核单条删除、清空及移除会话后的确认、自动回复、回执和重放。B-R1、B-R2 均验证删除分支，不恢复旧消息或任务。 |
 
 ### B6 复现与定向验收
 
@@ -517,7 +632,7 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 
 | 编号 | 修复前 | 修复后检查 |
 |---|---|---|
-| B-R1 [obsoleteOfflineResultKeepsNextSend](../Demo/DemoTests/ChatReconnectTests.swift) | 首条已确认或删除，迟到的离线错误使第二条仍在发送中，队列剩一条。 | 同轮按顺序提交两条请求，队列归零。确认分支保留已读，删除分支仅显示第二条。 |
+| B-R1 [obsoleteOfflineResultKeepsNextSend](../Packages/ChatKit/Tests/MigrationTests/ChatReconnectTests.swift) | 首条已确认或删除，迟到的离线错误使第二条仍在发送中，队列剩一条。 | 同轮按顺序提交两条请求，队列归零。确认分支保留已读，删除分支仅显示第二条。 |
 | B-R2 [retryIgnoresObsoleteLookup](../Demo/DemoTests/ChatProviderContractTests.swift) | 重试查询期间补拉已确认消息或消息已删除，查询超时后两组均抛出 `unknownResult`。 | 详情重试正常返回，原请求仅提交一次，确认分支保留原行号，删除分支无可见消息。 |
 
 **验收结果**　用 `xcresulttool` 核对两份结果包，按测试方法计数，参数化方法只计一次。
@@ -540,9 +655,9 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 
 | 阶段 | 核对结果 | 已有覆盖举例 |
 |---|---|---|
-| A1 开库与账号 | [开库](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift)在同一事务创建账号和版本，开启外键，拒绝意外版本或账号。主库、模拟服务日志、媒体、壁纸及派生索引按账号隔离。 | ChatDatabaseTests、ChatBootstrapTests、ChatAccountTests |
-| A2 重开恢复 | [服务启动](../Demo/Demo/Features/Chat/Services/ChatService.swift)先同步再回收媒体，之后核对中断发送并排空队列。检查任务令牌、未确认结果、增量游标和消息去重。 | ChatRecoveryTests 覆盖发送、收件补缺、重放与草稿替换中断。ChatProviderContractTests 覆盖查询失败后的重新核对。 |
-| A3 回滚 | [发送事务](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift)同时写入消息、任务、摘要并校验草稿版本。草稿替换失败仅撤销本批新增资源。检查目录设置回滚、删除与关库顺序。 | ChatStoredDraftTests、ChatServiceTests、ConversationDirectoryTests。混合附件故障用例覆盖复制中断、空间不足、移动失败和摘要事务回滚。 |
+| A1 开库与账号 | [开库](../Packages/ChatKit/Sources/ChatStorage/ChatDatabase.swift)在同一事务创建账号和版本，开启外键，拒绝意外版本或账号。主库、模拟服务日志、媒体、壁纸及派生索引按账号隔离。 | ChatDatabaseTests、ChatBootstrapTests、ChatAccountTests |
+| A2 重开恢复 | [服务启动](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift)先同步再回收媒体，之后核对中断发送并排空队列。检查任务令牌、未确认结果、增量游标和消息去重。 | ChatRecoveryTests 覆盖发送、收件补缺、重放与草稿替换中断。ChatProviderContractTests 覆盖查询失败后的重新核对。 |
+| A3 回滚 | [发送事务](../Packages/ChatKit/Sources/ChatStorage/ChatMessageRepository.swift)同时写入消息、任务、摘要并校验草稿版本。草稿替换失败仅撤销本批新增资源。检查目录设置回滚、删除与关库顺序。 | ChatStoredDraftTests、ChatServiceTests、ConversationDirectoryTests。混合附件故障用例覆盖复制中断、空间不足、移动失败和摘要事务回滚。 |
 | A4 媒体与文件 | 核对暂存、移动、提交、文件租约、草稿引用、链接封面、缩略图与实况配对资源。壁纸仍按具体导入及最后引用回收，不扫描历史壁纸。 | ChatMediaRecoveryTests、ChatLegacyMediaTests、ChatDraftTests 和 ChatRecoveryTests |
 
 ### A5 已复现的问题与修复
@@ -551,8 +666,8 @@ iPhone 14 模拟器，iOS 26.5，Debug，锁定依赖，隔离账号，串行执
 
 | 问题 | 修复前证据 | 处理与验证 |
 |---|---|---|
-| A-R1 已存链接损坏 | [damagedStoredLinkIsIsolatedOnReopen](../Demo/DemoTests/ChatMediaRecoveryTests.swift) 将带封面链接的 JSON 截断后重开，启动清理抛出解码错误。 | [媒体存储](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift)在载荷引用不完整时放弃本轮回收。[时间线](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)保留原消息和未读数，使用已有不可用提示。[搜索](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift)跳过无法还原的链接内容。验证其他文字可读可搜、封面和原记录仍在，明确删除该消息后再重开可正常回收。 |
-| A-R2 损坏的待发附件 | [damagedQueuedAttachmentFailsWithoutBlockingNextSend](../Demo/DemoTests/ChatServiceTests.swift) 在入队后将链接改成空对象，模拟端仍查到请求，数据库缺少无效内容标记。 | 直接发送前重新校验附件。失败时通过原任务令牌将当前消息和任务置为失败，记录 `invalidContent`，不提交损坏内容，继续下一条。上传路径保留原校验。 |
+| A-R1 已存链接损坏 | [damagedStoredLinkIsIsolatedOnReopen](../Packages/ChatKit/Tests/MigrationTests/ChatMediaRecoveryTests.swift) 将带封面链接的 JSON 截断后重开，启动清理抛出解码错误。 | [媒体存储](../Packages/ChatKit/Sources/ChatStorage/ChatMediaRecords.swift)在载荷引用不完整时放弃本轮回收。[时间线](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)保留原消息和未读数，使用已有不可用提示。[搜索](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift)跳过无法还原的链接内容。验证其他文字可读可搜、封面和原记录仍在，明确删除该消息后再重开可正常回收。 |
+| A-R2 损坏的待发附件 | [damagedQueuedAttachmentFailsWithoutBlockingNextSend](../Packages/ChatKit/Tests/MigrationTests/ChatServiceTests.swift) 在入队后将链接改成空对象，模拟端仍查到请求，数据库缺少无效内容标记。 | 直接发送前重新校验附件。失败时通过原任务令牌将当前消息和任务置为失败，记录 `invalidContent`，不提交损坏内容，继续下一条。上传路径保留原校验。 |
 | A-R3 损坏草稿影响整个目录 | 扩展 [corruptVersionAndEscapingPathFailSafely](../Demo/DemoTests/ChatDraftTests.swift)，一条损坏草稿令同批正常会话也无法读取。 | 列表仅省略该条草稿摘要，其余草稿正常显示。详情恢复保持严格校验及原有提示，不改写损坏记录或修订号。 |
 
 **边界**　未放宽开库、入站批次或数据库事务校验。只要未删除的附件仍无法解析，启动时的媒体回收就会延后，可能暂时多占磁盘。不会自动删除损坏记录或推测文件归属。进程在自选壁纸写入后、数据库提交前被终止时仍可能遗留原图，沿用现有保护策略。
@@ -1081,7 +1196,7 @@ iPhone 14 iOS 26.5。沿用 L2 的四份 Debug 产物，未改断言、等待时
 
 ### P3-L6 · 候选版本复核与合并说明
 
-**合并说明**　`codex/chat-database-im` 已包含远端 main `8b9ba85`。本轮同步了 QuickLayoutPageControl、计时进度、示例目录、资源及相关测试。相对 L1 开始前，聊天业务目录、根包声明和三份锁文件无差异。合并提交之后只更新本实施文档、[交互验收报告](ChatRegressionP3LResults.md)与汇总脚本及自测。保留本地数据库、默认 [MockIMProvider](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 及现有 IM 接口。
+**合并说明**　`codex/chat-database-im` 已包含远端 main `8b9ba85`。本轮同步了 QuickLayoutPageControl、计时进度、示例目录、资源及相关测试。相对 L1 开始前，聊天业务目录、根包声明和三份锁文件无差异。合并提交之后只更新本实施文档、[交互验收报告](ChatRegressionP3LResults.md)与汇总脚本及自测。保留本地数据库、默认 [MockIMProvider](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 及现有 IM 接口。
 
 **最终复测**　沿用 L2 Debug 构建，在本轮独立 iPhone 14 模拟器 iOS 26.5 的 `l6/host` 核心 **89/89**。与 L1 及 L3 最终整轮中的同名方法逐项比对一致。`l6flow` **7/7**，包括跨进程恢复 4 项、首次进入聊天和新建发送搜索重进 2 项、分页控件点按与计时联动 1 项。均无跳过、失败或结果包运行时警告。复测与完整清单有重叠，不合计为额外覆盖。
 
@@ -1296,7 +1411,7 @@ iPad Pro 13 英寸 M5 模拟器 iPadOS 27.3，`i4padhost.xcresult` 几何、相�
 
 2026-12-22，`git ls-remote` 核对远端 main 为 `72a9022`，与 `origin/main` 和当前分支的合并基线相同。I1 时本地 main 为 `05180f9`，验收期间其引用日志记录了 12:26 的独立快进拉取，现也指向 `72a9022`。本轮只把主线合入聊天分支，未向 main 合并或推送。
 
-- 相对最新 main，聊天分支累计改动 **175 份文件**，含 Demo 145、文档 19、工作区锁 1、脚本与基准记录 10。合并提交后新增差异仅 5 份，含 1 份生命周期测试、2 份回归脚本及测试、2 份文档。相对 I1 起点，聊天业务目录、三份包锁和根包声明均无变化。保留 [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 的默认模拟后台。
+- 相对最新 main，聊天分支累计改动 **175 份文件**，含 Demo 145、文档 19、工作区锁 1、脚本与基准记录 10。合并提交后新增差异仅 5 份，含 1 份生命周期测试、2 份回归脚本及测试、2 份文档。相对 I1 起点，聊天业务目录、三份包锁和根包声明均无变化。保留 [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 的默认模拟后台。
 - 两份 Demo 锁的 10 项依赖与 Debug、Release 实际检出及工作树状态一致。相对 main 仍为新增 GRDB 7.12.0、QuickLayout 从 `c0e77748b` 更新至 `77e11654c`、SwiftProtobuf 从 1.41.0 更新至 1.43.0。根包的两项依赖不变。差异检查通过，未发现提交的临时数据库、构建产物、测试结果包或冲突残留。
 - 复核四份 Debug、五份 Release 产物及三份包锁共 12 项摘要。脚本自测 **20/20**，使用 19 份原始报告重建 I4 逐项表，内容一致。原 iPhone 14 模拟器 `i6/host` 核心 **89/89**，与 I1、I2 方法和结果一致。`i6process.xcresult` 账号往返、发送中断只恢复一次、漏收回复只回放一次、文本跨进程持久化 **4/4**。两组均无失败、跳过或运行时警告。
 - 原专用手机已恢复关机。本轮新建的临时媒体手机和平板已回收，原始结果及日志留在 I1 所述临时目录。未做真机、真实 IM、分发签名或独立拆包验证。
@@ -1535,7 +1650,7 @@ Demo 400 份编译输入中聊天 163 份，Git、磁盘与 SwiftFileList 逐路
 
 ## P3-D · 已读、回执与多端状态同步
 
-2026-12-21，起点 `c144a3a`。继续使用本机 v5 库与模拟后台，不接入真实 IM。各阶段用工作区锁定依赖构建 Debug，专用 iPhone 14 模拟器均为 iOS 26.5（23F77）。[已读专项](../Demo/DemoTests/ChatReceiptTests.swift)纳入核心测试清单。原始日志、构建摘要和结果包保存在本机 `/private/tmp/qlk-p3d.n3QPf8x3`，以下按方法计数，各组有重叠。
+2026-12-21，起点 `c144a3a`。继续使用本机 v5 库与模拟后台，不接入真实 IM。各阶段用工作区锁定依赖构建 Debug，专用 iPhone 14 模拟器均为 iOS 26.5（23F77）。[已读专项](../Packages/ChatKit/Tests/MigrationTests/ChatReceiptTests.swift)纳入核心测试清单。原始日志、构建摘要和结果包保存在本机 `/private/tmp/qlk-p3d.n3QPf8x3`，以下按方法计数，各组有重叠。
 
 ### P3-D1 · 状态审查与基线
 
@@ -1859,7 +1974,7 @@ iPhone 17 Pro 模拟器 iOS 26.5，Release。三轮分别新建临时库，后�
 
 ## P1-B · 优化索引构建和会话过滤
 
-2026-12-14。调整 [ChatSearchIndex](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift) 及[升级与重建测试](../Demo/DemoTests/ChatSearchIndexTests.swift)。只改变可重建的 search.db。主库仍为 v4，现有聊天列表和搜索界面不变。
+2026-12-14。调整 [ChatSearchIndex](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift) 及[升级与重建测试](../Packages/ChatKit/Tests/MigrationTests/ChatSearchIndexTests.swift)。只改变可重建的 search.db。主库仍为 v4，现有聊天列表和搜索界面不变。
 
 - 首次启用先安装触发器，取得当时的最大行号。每批按主键读最多 2,000 条，将可检索内容直接写到派生库，复用预编译语句。首次扫描无需在主库生成百万条任务。扫描期间的新变化仍走每批 200 条的增量任务，按任务版本确认。重建结束前版本保持 0，意外退出后下次从头构建。
 - search.db v2 增加行号与会话映射。先由 FTS5 返回命中行号，按行号检查所属会话，避免取回其他会话的正文。保留全文相关度、同分时的行号倒序和主库可见性复核。映射与全文记录同事务更新。v1 升级在事务内从原索引补齐映射，降级再升级时丢弃过期映射。未知版本拒绝覆盖。
@@ -2247,7 +2362,7 @@ python3 Scripts/test-chat-regression.py --run "$RUN" --device "$PHONE" --profile
 
 基于 H4 `bc1ae7b`。使用 iPhone 14、iOS 26.5 模拟器，保持应用 `19bb93309de0` 和 UI 测试包 `644ab2f595e6` 不变。仅修改宿主测试、回归脚本和文档。各样本使用临时目录或独立测试会话，未修改数据库版本、日常启动流程和真实设备数据。
 
-[恢复测试](../Demo/DemoTests/ChatRecoveryTests.swift)增加仅供测试使用的完整性检查。用 SQLite 完整性检查和外键检查验证数据库，从可见消息独立计算末条与未读数，双向比对发件任务和发送状态，逐一解析草稿、消息附件与缩略图的本机文件。[媒体恢复测试](../Demo/DemoTests/ChatMediaRecoveryTests.swift)在回滚、重试重开及启动清理后复用这些检查。
+[恢复测试](../Packages/ChatKit/Tests/MigrationTests/ChatRecoveryTests.swift)增加仅供测试使用的完整性检查。用 SQLite 完整性检查和外键检查验证数据库，从可见消息独立计算末条与未读数，双向比对发件任务和发送状态，逐一解析草稿、消息附件与缩略图的本机文件。[媒体恢复测试](../Packages/ChatKit/Tests/MigrationTests/ChatMediaRecoveryTests.swift)在回滚、重试重开及启动清理后复用这些检查。
 
 | 场景 | 验证结果 |
 |---|---|
@@ -2498,7 +2613,7 @@ done
 
 ##### H6-C · 服务与仓储职责
 
-[发件仓储](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift)集中领取、中断读取、重新排队、失败写回和上传进度事务。增量游标和下载前身份检查移至仓储。服务层不再导入 GRDB 或执行 SQL，继续负责登录生命周期、传输、补拉与重试决策。详情页的已读、删除、转写和重试统一通过服务检查本次登录状态。保留退出时等待已排队设置与草稿的流程，未改变数据结构。
+[发件仓储](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift)集中领取、中断读取、重新排队、失败写回和上传进度事务。增量游标和下载前身份检查移至仓储。服务层不再导入 GRDB 或执行 SQL，继续负责登录生命周期、传输、补拉与重试决策。详情页的已读、删除、转写和重试统一通过服务检查本次登录状态。保留退出时等待已排队设置与草稿的流程，未改变数据结构。
 
 iPhone 14 应用 `0521d50db2d3`，`--profile core` 39/39，0 失败、0 跳过、0 遗漏。新用例在主库仍打开时停止服务，四种迟到操作均抛出取消错误，消息仍在，未读仍为 1。账号、发送、历史、协议、媒体传输和草稿用例同轮通过。
 
@@ -3197,7 +3312,7 @@ Swift Testing 按测试方法统计 34 项，设备结果展开参数后为 43 �
 
 1. 保留 H12 的两个历史警告入口。关闭预览本轮未报警，导入后切循环仍可复现。各轮样本有限，不能从两条变一条推断风险下降。继续使用原生有声实况、按需绑定和离屏清理，保留性能检查器。
 2. 单独跟踪关闭开始阶段的刷新间隔。播放组和未播放组都出现过，未获得该时段的真机调用栈。后续可对照有无来源视图的转场，并用 Instruments 核对动画提交与实际呈现，避免把计时器间隔直接归为系统解码器等待。
-3. 本轮未发现专项功能回退，未改聊天业务、数据库、工程设置或依赖。未注入外部传输服务时仍由 [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 创建 `MockIMProvider`。本轮为 Debug 专项，未重跑完整 UI、全部宿主、Release 或真机相册与录音。专用模拟器已恢复关机。保持当前分支，未合并、未推送。
+3. 本轮未发现专项功能回退，未改聊天业务、数据库、工程设置或依赖。未注入外部传输服务时仍由 [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 创建 `MockIMProvider`。本轮为 Debug 专项，未重跑完整 UI、全部宿主、Release 或真机相册与录音。专用模拟器已恢复关机。保持当前分支，未合并、未推送。
 
 #### H14 · 附件预览关闭转场专项
 
@@ -3275,7 +3390,7 @@ Swift Testing 按测试方法统计 34 项，设备结果展开参数后为 43 �
 
 1. 保留普通关闭时的控制层淡出调整。专项未发现聊天交互回退。关闭前段的主线程占用降低，静态图收回到可见来源时仍有刷新缺口。若继续优化，优先对照这一组的收尾阶段和实际呈现。
 2. H12 记录的两个系统解码器警告入口继续跟踪。本轮在 iOS 26.5 模拟器实况播放后关闭时复现 1 条线程优先级警告，未重测从系统相册导入后切循环的入口。真机测试没有报警，不能据此判定历史警告消失。
-3. 本轮为 Debug 专项，未重跑全量宿主、完整聊天 UI 或 Release。未修改数据库、依赖、工程配置或 IM 路由。[ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 默认仍使用 `MockIMProvider`。保留原有工作区改动，未合并、未推送。
+3. 本轮为 Debug 专项，未重跑全量宿主、完整聊天 UI 或 Release。未修改数据库、依赖、工程配置或 IM 路由。[ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 默认仍使用 `MockIMProvider`。保留原有工作区改动，未合并、未推送。
 
 #### H15 · 合并前最终验收
 
@@ -3350,7 +3465,7 @@ python3 -B Scripts/test-chat-regression.py --summary-stage P2-H15 --summary \
 
 1. 继续跟踪实况播放后关闭和导入后切循环的两条线程优先级警告。真机隔离测试无报警不能覆盖模拟器的系统选择器和长按手势。保留原生播放、及时清理及线程性能检查。
 2. 识别菜单的 6 次动画通知等待、电话菜单匹配、网页标题加载和 3 项媒体 UI 首轮超时仍有稳定性风险。未扩大等待时间或放宽断言。后续整轮回归应先确认照片选择器可见范围内有横向视频、普通照片和实况照片。
-3. 验收针对已提交的工程和依赖版本。未验证未提交的四项依赖变化、签名分发、真实 IM、双场景专项或长期压力。本轮不拆包。未注入外部服务时仍由 [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 创建 `MockIMProvider`。保留当前分支，未推送。
+3. 验收针对已提交的工程和依赖版本。未验证未提交的四项依赖变化、签名分发、真实 IM、双场景专项或长期压力。本轮不拆包。未注入外部服务时仍由 [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 创建 `MockIMProvider`。保留当前分支，未推送。
 
 #### H15 后的工作区依赖独立审查
 
@@ -3582,7 +3697,7 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo \
   -only-testing:DemoTests/ChatSearchIndexTests test
 ```
 
-**已确认的缺口**　既有 v3 升级用例检查文本、外键和行号，媒体重开用例使用新版写入路径。另用内存 SQLite 载入仓库的 v3 建表与 v4 迁移 SQL，分别构造只有旧关联表记录的图片、语音、视频和文件。升级后外键与完整性检查通过，4 条消息仍在，但[时间线查询](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)返回的 4 条记录均缺少当前解码所需的正文或新版附件载荷。[启动清理](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift)使用的两处查询均返回 0 条引用。仅验证了 SQL 查询结果，未执行文件删除。需要在真实仓库方法和临时文件上验证显示失败及误回收风险。
+**已确认的缺口**　既有 v3 升级用例检查文本、外键和行号，媒体重开用例使用新版写入路径。另用内存 SQLite 载入仓库的 v3 建表与 v4 迁移 SQL，分别构造只有旧关联表记录的图片、语音、视频和文件。升级后外键与完整性检查通过，4 条消息仍在，但[时间线查询](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)返回的 4 条记录均缺少当前解码所需的正文或新版附件载荷。[启动清理](../Packages/ChatKit/Sources/ChatStorage/ChatMediaRecords.swift)使用的两处查询均返回 0 条引用。仅验证了 SQL 查询结果，未执行文件删除。需要在真实仓库方法和临时文件上验证显示失败及误回收风险。
 
 | 顺序 | 实施与测试 | 验收依据 |
 |---|---|---|
@@ -3593,17 +3708,17 @@ xcodebuild -workspace QuickLayoutKit.xcworkspace -scheme Demo \
 
 #### C1 · 2026-12-14 复现旧媒体回收与读取失败
 
-[ChatLegacyMediaTests](../Demo/DemoTests/ChatLegacyMediaTests.swift) 用包内 JPEG、CAF、MP4、PDF 和视频缩略图创建临时 v3 库。两条图片消息共享一个原件，资源 ID 与文件名不同。初次构建修正 Swift Testing 与 Demo 的 Attachment 类型重名。iPhone 14 模拟器 iOS 26.5 在修复前运行一个参数化用例，直接升级和 v4 重开均失败。每组有 5 处文件内容校验失败及一次分页 unsupported，共 12 处问题。仅删除了隔离库中的测试副本。
+[ChatLegacyMediaTests](../Packages/ChatKit/Tests/MigrationTests/ChatLegacyMediaTests.swift) 用包内 JPEG、CAF、MP4、PDF 和视频缩略图创建临时 v3 库。两条图片消息共享一个原件，资源 ID 与文件名不同。初次构建修正 Swift Testing 与 Demo 的 Attachment 类型重名。iPhone 14 模拟器 iOS 26.5 在修复前运行一个参数化用例，直接升级和 v4 重开均失败。每组有 5 处文件内容校验失败及一次分页 unsupported，共 12 处问题。仅删除了隔离库中的测试副本。
 
 #### C2 · 2026-12-14 旧媒体兼容与保护
 
-[启动清理](../Demo/Demo/Features/Chat/Storage/ChatMediaRecords.swift) 同时检查旧关联表、媒体组、实况配对、缩略图、消息载荷与草稿。仅回收受管理的普通文件，保留共享原件和子目录。删除消息同步清除旧图片、视频关联。[旧媒体读取](../Demo/Demo/Features/Chat/Storage/ChatLegacyMedia.swift) 在同一数据库快照内按需补读，使用消息身份派生稳定 UUID，支持旧语音转写。缺少时长的音视频按文件预览。缺件或路径不安全时仅该条显示已有的本地化提示，不覆盖原记录。没有重写旧库或改变主库版本。
+[启动清理](../Packages/ChatKit/Sources/ChatStorage/ChatMediaRecords.swift) 同时检查旧关联表、媒体组、实况配对、缩略图、消息载荷与草稿。仅回收受管理的普通文件，保留共享原件和子目录。删除消息同步清除旧图片、视频关联。[旧媒体读取](../Packages/ChatKit/Sources/ChatStorage/ChatLegacyMedia.swift) 在同一数据库快照内按需补读，使用消息身份派生稳定 UUID，支持旧语音转写。缺少时长的音视频按文件预览。缺件或路径不安全时仅该条显示已有的本地化提示，不覆盖原记录。没有重写旧库或改变主库版本。
 
 iPhone 14 模拟器 iOS 26.5，Debug。基线 5 套件加 ChatLegacyMediaTests、ChatTimelineTests，首轮 18 项通过，补充路径测试后 19 项通过。C1 两组均按原断言通过，覆盖文件内容、消息顺序、列表、分页、上下文、重开、共享保留及最终回收。另测子目录、越界、绝对路径、符号链接、缺件恢复和迟到转写。这里验证读取结果和文件，页面预览另见 C4。
 
 #### C3 · 2026-12-14 写入失败与异常退出恢复
 
-[ChatMediaStorage](../Demo/Demo/Features/Chat/Storage/ChatMediaStorage.swift) 允许在单个实例替换复制与移动操作，默认仍使用 FileManager。[ChatMediaRecoveryTests](../Demo/DemoTests/ChatMediaRecoveryTests.swift) 将文字、PDF 和实况配对组成同一批次。在配对视频写入时注入部分复制、空间不足、移动失败三种错误，另用数据库触发器在更新会话摘要时拒绝事务。检查失败后的原件内容、暂存目录、草稿修订号和引用、消息、任务及摘要，解除故障后同批重试，再开库检查只有三条消息和三个发送任务。另在隔离库保留 .part 文件与已落盘未提交的副本，重新开库清理两次，确认已提交语音和发件任务仍在。
+[ChatMediaStorage](../Packages/ChatKit/Sources/ChatStorage/ChatMediaStorage.swift) 允许在单个实例替换复制与移动操作，默认仍使用 FileManager。[ChatMediaRecoveryTests](../Packages/ChatKit/Tests/MigrationTests/ChatMediaRecoveryTests.swift) 将文字、PDF 和实况配对组成同一批次。在配对视频写入时注入部分复制、空间不足、移动失败三种错误，另用数据库触发器在更新会话摘要时拒绝事务。检查失败后的原件内容、暂存目录、草稿修订号和引用、消息、任务及摘要，解除故障后同批重试，再开库检查只有三条消息和三个发送任务。另在隔离库保留 .part 文件与已落盘未提交的副本，重新开库清理两次，确认已提交语音和发件任务仍在。
 
 iPhone 14 模拟器 iOS 26.5，Debug。初次构建因并发闭包捕获 FileManager 而失败，改为在闭包内使用默认实例。ChatMediaRecoveryTests、ChatStoredDraftTests、ChatMediaPersistenceTests、ChatLegacyMediaTests 和 ChatServiceTests 共 14 项通过。这里模拟空间不足及中断后的文件状态，未填满真实磁盘或在写入中途强杀应用。
 
@@ -3694,9 +3809,9 @@ iPhone 17 Pro 模拟器 iOS 26.5，使用 `43e1784` 业务代码的 Release 产�
 
 #### P1-E3 · 2026-12-15 索引进度、取消和并发收信
 
-[ChatSearchIndex](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift) 的 matching 可选报告扫描行号上界、批次提交位置、增量更新与就绪状态。进度为行号水位，删除后会有空号。取消调用方 Task 后在批次边界检查，未完成的首次扫描保留版本 0，下次打开重建。增量任务仍按版本确认。没有新增搜索页面或改动原会话列表过滤。正在进行的 SQLite 语句可执行完毕，取消不会返回半成品。
+[ChatSearchIndex](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift) 的 matching 可选报告扫描行号上界、批次提交位置、增量更新与就绪状态。进度为行号水位，删除后会有空号。取消调用方 Task 后在批次边界检查，未完成的首次扫描保留版本 0，下次打开重建。增量任务仍按版本确认。没有新增搜索页面或改动原会话列表过滤。正在进行的 SQLite 语句可执行完毕，取消不会返回半成品。
 
-[ChatSearchIndexTests](../Demo/DemoTests/ChatSearchIndexTests.swift) 新增 30,000 条历史的构建中断用例。首批 2,000 条落盘后取消，校验未完成版本与行数，删除旧消息并重新开库。在重建进度推进时并发合入同一条入站消息两次。首个常用词检索返回 50 份唯一结果，新消息排在首位，删除项缺席，索引队列清空且发送任务保留，热查结果一致。Duo 上该用例和 E2 的 32 项合跑通过，iPhone 17 Pro 模拟器 iOS 26.5 的 Debug 复测 21 套件 104/104 通过。
+[ChatSearchIndexTests](../Packages/ChatKit/Tests/MigrationTests/ChatSearchIndexTests.swift) 新增 30,000 条历史的构建中断用例。首批 2,000 条落盘后取消，校验未完成版本与行数，删除旧消息并重新开库。在重建进度推进时并发合入同一条入站消息两次。首个常用词检索返回 50 份唯一结果，新消息排在首位，删除项缺席，索引队列清空且发送任务保留，热查结果一致。Duo 上该用例和 E2 的 32 项合跑通过，iPhone 17 Pro 模拟器 iOS 26.5 的 Debug 复测 21 套件 104/104 通过。
 
 #### P1-E4 · 2026-12-15 Release 进程启动与深分页
 
@@ -3762,7 +3877,7 @@ Debug 交互回归按结果包核对，两组均失败 0、跳过 0。
 
 从 `c02dc51` 开始。沿用 P1-E 的隔离工作区、当前源码和原锁定依赖，不改动共享工作区的工程配置与依赖更新。Debug 基线在 iPhone 17 Pro 模拟器 iOS 26.5 执行 ChatServiceTests、ChatProviderContractTests、ChatRecoveryTests、ChatStoredInteractionTests、ChatLegacyMigrationTests，共 14/14 通过，失败 0、跳过 0。
 
-[ChatAccountTests](../Demo/DemoTests/ChatAccountTests.swift) 在 iPhone Duo 模拟器 iOS 27.3 先复现旧服务退出后仍能重连、重新启动和写消息。首跑 1 项失败，8 处断言不符。修复后服务只归一次登录，重复停止共享断开与登出任务。授权失效事件终止服务，普通断线仍允许重连。已经提交的发送保留附件归属，迟到确认不能结束旧任务。新增挂起确认再停止的用例，与基线五套件在 Duo 合跑 16/16 通过，失败 0、跳过 0。
+[ChatAccountTests](../Packages/ChatKit/Tests/MigrationTests/ChatAccountTests.swift) 在 iPhone Duo 模拟器 iOS 27.3 先复现旧服务退出后仍能重连、重新启动和写消息。首跑 1 项失败，8 处断言不符。修复后服务只归一次登录，重复停止共享断开与登出任务。授权失效事件终止服务，普通断线仍允许重连。已经提交的发送保留附件归属，迟到确认不能结束旧任务。新增挂起确认再停止的用例，与基线五套件在 Duo 合跑 16/16 通过，失败 0、跳过 0。
 
 #### P1-F2 · 2026-12-15 登录、授权过期与数据归属
 
@@ -3812,13 +3927,13 @@ Scripts/test-chat-scenes.sh "$IPAD_ID"
 
 从 `ddc3406` 开始，使用 P1-E 隔离工作区、当前源码及原锁定依赖。iPhone Duo 模拟器 iOS 27.3，Debug 运行 ChatProviderContractTests、ChatServiceTests、ChatRecoveryTests、ChatAccountTests、ChatTimelineTests、ChatMediaPersistenceTests，基线 18/18 通过。加入无序号迟到与同毫秒重叠页，首次 2/3 通过，1 项失败，顺序、邻居、摘要与可见已读边界共 4 处不符。
 
-[主库](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift) 在 v4 上用单独事务一次性补齐虚拟排序列和分页索引，保留原有列约束、版本和消息行号。按会话序号、无序号时的首次服务端时间、尚未确认时的本地时间取排序值。同一分区内相同排序值按本地行号排列。旧无序号会话同步重新投影摘要。首次打开已有大库时需要构建一次索引，未改变样例导入、默认入口和聊天界面。
+[主库](../Packages/ChatKit/Sources/ChatStorage/ChatDatabase.swift) 在 v4 上用单独事务一次性补齐虚拟排序列和分页索引，保留原有列约束、版本和消息行号。按会话序号、无序号时的首次服务端时间、尚未确认时的本地时间取排序值。同一分区内相同排序值按本地行号排列。旧无序号会话同步重新投影摘要。首次打开已有大库时需要构建一次索引，未改变样例导入、默认入口和聊天界面。
 
 新增 v4 重复安装、完整性与外键检查。原六套件加 ChatDatabaseTests、ChatLegacyMediaTests、ChatDeepPagingTests、ChatSearchIndexTests，开启 `TEST_RUNNER_QLK_CHAT_SCALE=1`，32/32 通过，失败 0、跳过 0。十万条消息 5,000 页共 2.70 秒，P95 为 0.96 毫秒。
 
 #### P1-G2 · 2026-12-15 连续序号缺口、重复页和重连
 
-在 G1 `57c660a` 上建立两种能力的分页用例。首次 iPhone Duo 模拟器 iOS 27.3 上 ChatProviderContractTests 3/4 通过。参数化测试中连续序号缺口未回补，两类服务都未响应断线后的恢复事件。全局增量与历史使用不同游标，同一页重复消息只计一次未读。连续序号服务用 [ChatSequenceRecovery](../Demo/Demo/Features/Chat/Repositories/ChatSequenceRecovery.swift) 在消息事务内推进会话水位，缺口经 IMHistoryTransport 查询，未填完的缺口保留到下次同步。无序号服务只按增量同步。重复游标直接报错，不提交异常页。
+在 G1 `57c660a` 上建立两种能力的分页用例。首次 iPhone Duo 模拟器 iOS 27.3 上 ChatProviderContractTests 3/4 通过。参数化测试中连续序号缺口未回补，两类服务都未响应断线后的恢复事件。全局增量与历史使用不同游标，同一页重复消息只计一次未读。连续序号服务用 [ChatSequenceRecovery](../Packages/ChatKit/Sources/ChatStorage/ChatSequenceRecovery.swift) 在消息事务内推进会话水位，缺口经 IMHistoryTransport 查询，未填完的缺口保留到下次同步。无序号服务只按增量同步。重复游标直接报错，不提交异常页。
 
 首轮修复后合跑 26/27 通过。自动重连和显式重连同时恢复发件队列时，第二个调用可能过早返回，导致重开后检查点断言失败。同步和发送现分别等待同一在途任务，补查或补发请求由当前任务继续消费。新增 MockIMProvider 独立历史接口测试，覆盖已越过缺口的全局游标、跨页重叠、已删除消息重放。基线六套件加 ChatDatabaseTests、ChatStoredInteractionTests，复跑 28/28 通过，另单跑 ChatServiceTests 和 ChatProviderContractTests 9/9 通过，均失败 0、跳过 0。
 
@@ -3830,7 +3945,7 @@ Scripts/test-chat-scenes.sh "$IPAD_ID"
 
 #### P1-G4 · 2026-12-15 附件上传中断和迟到回调
 
-从 G3 `a01eacd` 接入可选 IMMediaTransport。未实现该接口时保持本地模拟行为。上传适配器按账号和不可变资源名幂等处理文件，业务请求只携带资源名与远端标识的对应关系，不能把沙盒绝对路径作为远端标识。各资源完成后 [ChatUploadProgress](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift) 在发送任务中持久化进度，同时核对消息身份及尝试标识。删除任务或切换账号后拒绝旧结果。
+从 G3 `a01eacd` 接入可选 IMMediaTransport。未实现该接口时保持本地模拟行为。上传适配器按账号和不可变资源名幂等处理文件，业务请求只携带资源名与远端标识的对应关系，不能把沙盒绝对路径作为远端标识。各资源完成后 [ChatUploadProgress](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift) 在发送任务中持久化进度，同时核对消息身份及尝试标识。删除任务或切换账号后拒绝旧结果。
 
 原件、缩略图、配对视频逐项处理。上传尚未完成和消息可能已提交分别恢复。前者可以继续未完成资源，后者按 G3 核对，受限服务不自动重发未知消息。重试使用原客户端身份，适配器还需负责将资源映射转换成远端允许的消息格式。
 
@@ -4069,13 +4184,13 @@ Duo 模拟器 iOS 27.3 (24C64)，取消侧滑后继续输入、中文历史分�
 
 | 代码 | 责任 |
 |---|---|
-| [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) | 创建账号服务、选择模拟或外部适配器、隔离旧数据来源 |
-| [ChatDatabase](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift) | 开库、版本迁移与连接配置 |
-| [IMProvider](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) | 第三方 SDK 或自建服务共同实现的收发协议，另有登录、历史、回执、媒体扩展接口 |
-| [ChatService](../Demo/Demo/Features/Chat/Services/ChatService.swift) | 账号事件订阅、离线补拉、发件队列及确认 |
-| [ChatMessageRepository](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift) | 消息身份、事务、未读和会话投影 |
+| [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) | 创建账号服务、选择模拟或外部适配器、隔离旧数据来源 |
+| [ChatDatabase](../Packages/ChatKit/Sources/ChatStorage/ChatDatabase.swift) | 开库、版本迁移与连接配置 |
+| [IMProvider](../Packages/ChatKit/Sources/ChatCore/IMProvider.swift) | 第三方 SDK 或自建服务共同实现的收发协议，另有登录、历史、回执、媒体扩展接口 |
+| [ChatService](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift) | 账号事件订阅、离线补拉、发件队列及确认 |
+| [ChatMessageRepository](../Packages/ChatKit/Sources/ChatStorage/ChatMessageRepository.swift) | 消息身份、事务、未读和会话投影 |
 | [ChatTimelineBinding](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift) | 把查询结果交给原有页面，维护当前窗口的历史加载状态 |
-| [ChatSearchIndex](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift) | 全文索引、按版本确认索引任务、文件反查 |
+| [ChatSearchIndex](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift) | 全文索引、按版本确认索引任务、文件反查 |
 
 要验证外部适配器，在创建 ChatEnvironment 时通过 transport 注入 IMProvider，给每种服务分配独立的测试账号目录。优先验证断线补拉、客户端消息 ID、后台 ID 和序号的映射，再接凭证、上传下载及回执。真实适配器必须将媒体资源名转换成有权限的远端资源标识。当前模拟传输只支持单机使用。
 

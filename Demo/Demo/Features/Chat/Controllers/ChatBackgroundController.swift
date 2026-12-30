@@ -1,3 +1,5 @@
+import ChatRuntime
+import ChatCore
 import ImageIO
 import SwiftUI
 import PhotosUI

@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  PhotoPickerController.swift
 //  Demo

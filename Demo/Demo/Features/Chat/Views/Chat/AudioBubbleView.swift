@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  AudioBubbleView.swift
 //  Demo

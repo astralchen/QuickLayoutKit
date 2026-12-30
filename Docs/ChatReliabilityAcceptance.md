@@ -119,13 +119,13 @@
 
 ### G-R1 同池检索的线程优先级
 
-历史复现包和首批验收包的调用栈落在 `ChatSearchIndex.consume`、`rebuild` 通过 GRDB 同步获取主库读连接处。新增[同池测试](../Demo/DemoTests/ChatSearchIndexTests.swift)保留同一个主库连接池，先以 utility 预建，再以 userInitiated 查询。分别执行正常增量和移除文本触发器后的重建。基线断言均成功，检查器仍在命中复核和重建时各报告一次等待。
+历史复现包和首批验收包的调用栈落在 `ChatSearchIndex.consume`、`rebuild` 通过 GRDB 同步获取主库读连接处。新增[同池测试](../Packages/ChatKit/Tests/MigrationTests/ChatSearchIndexTests.swift)保留同一个主库连接池，先以 utility 预建，再以 userInitiated 查询。分别执行正常增量和移除文本触发器后的重建。基线断言均成功，检查器仍在命中复核和重建时各报告一次等待。
 
-[索引消费者](../Demo/Demo/Features/Chat/Repositories/ChatSearchIndex.swift)改用 GRDB 异步读写，等待连接时允许任务挂起。一次预建、检索或文件反查从进入到结束独占操作顺序。等待中的任务依次恢复，防止 actor 挂起时另一次操作重复建库或确认同一批增量。关闭先标记取消，再等在途操作交接执行权后释放连接。保留分批提交、取消续建、先写派生库再确认主库任务的顺序。未上调后台优先级、关闭检查器或替换连接池。
+[索引消费者](../Packages/ChatKit/Sources/ChatStorage/ChatSearchIndex.swift)改用 GRDB 异步读写，等待连接时允许任务挂起。一次预建、检索或文件反查从进入到结束独占操作顺序。等待中的任务依次恢复，防止 actor 挂起时另一次操作重复建库或确认同一批增量。关闭先标记取消，再等在途操作交接执行权后释放连接。保留分批提交、取消续建、先写派生库再确认主库任务的顺序。未上调后台优先级、关闭检查器或替换连接池。
 
 ### G-R2 删除重建后的旧草稿冲突
 
-整会话删除后，旧页面首次保存会被草稿修订号拒绝。若会话已重新可见，原冲突查询仍会返回新草稿修订号，使旧页能够确认覆盖。[草稿仓储](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift)在同一快照读取草稿修订号、会话删除版本和内容。只有仍可见且删除版本一致时才提供替换选项。用户确认后的下一次提交仍校验草稿修订号。
+整会话删除后，旧页面首次保存会被草稿修订号拒绝。若会话已重新可见，原冲突查询仍会返回新草稿修订号，使旧页能够确认覆盖。[草稿仓储](../Packages/ChatKit/Sources/ChatStorage/ChatDraftRepository.swift)在同一快照读取草稿修订号、会话删除版本和内容。只有仍可见且删除版本一致时才提供替换选项。用户确认后的下一次提交仍校验草稿修订号。
 
 ### G-R3 重建后只保存草稿的目录可见性
 

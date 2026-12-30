@@ -1,3 +1,4 @@
+import ChatCore
 import Foundation
 
 /// 管理历史来源、单个活动请求、来源身份去重和页面退出后的结果失效。

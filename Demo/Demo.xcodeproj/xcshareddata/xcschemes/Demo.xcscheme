@@ -50,6 +50,28 @@
                ReferencedContainer = "container:Demo.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "MigrationTests"
+               BuildableName = "MigrationTests"
+               BlueprintName = "MigrationTests"
+               ReferencedContainer = "container:../Packages/ChatKit">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "ChatRuntimeTests"
+               BuildableName = "ChatRuntimeTests"
+               BlueprintName = "ChatRuntimeTests"
+               ReferencedContainer = "container:../Packages/ChatKit">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

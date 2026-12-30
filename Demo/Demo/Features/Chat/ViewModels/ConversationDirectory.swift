@@ -1,3 +1,5 @@
+import ChatCore
+import ChatRuntime
 import UIKit
 
 /// 本地联系人使用稳定标识。切换界面语言只更新展示名，已保存的草稿仍能归到原会话。
@@ -87,7 +89,7 @@ private extension QueuedChatSettings {
 @available(iOS 16.0, *)
 final class ConversationDirectory {
     private(set) var entries: [ChatContact: ConversationEntry] = [:]
-    private var environment: ChatEnvironment?
+    private var environment: ChatSession?
     private var settingsTask: Task<Void, Never>?
 
     /// 按提交顺序覆盖尚未落库的字段。编号用于隔离重新观察、删除后重建和账号退出。
@@ -124,7 +126,7 @@ final class ConversationDirectory {
     }
 
     /// 同一账号的所有窗口订阅同一主库，选中位置和未提交的编辑仍归各自场景持有。
-    func observe(_ environment: ChatEnvironment) {
+    func observe(_ environment: ChatSession) {
         stopObserving()
         self.environment = environment
         deletionRevisions.removeAll()
@@ -134,10 +136,10 @@ final class ConversationDirectory {
         subscribe(environment)
     }
 
-    private func subscribe(_ environment: ChatEnvironment) {
+    private func subscribe(_ environment: ChatSession) {
         observation = Task { [weak self] in
             do {
-                let service = try await environment.service.value
+                let service = try await environment.ready()
                 var invalidWallpapers = Set<ChatContact>()
                 // 当前列表只能展示本地联系人，无需先解码其他会话的摘要和草稿。
                 let contacts = ChatContact.allCases.map(\.rawValue)
@@ -202,10 +204,10 @@ final class ConversationDirectory {
     var changed: (() -> Void)?
 
     /// 只保留窗口的展示快照。已提交的会话、偏好和草稿来自同一个数据库观察。
-    let preferencesStore: ChatWallpaperStore
+    let preferencesStore: ChatWallpapers
 
-    init(photoDirectory: URL? = nil) {
-        preferencesStore = ChatWallpaperStore(photoDirectory: photoDirectory)
+    init(session: ChatSession? = nil) {
+        preferencesStore = ChatWallpapers(session: session)
     }
 
     func matches(_ contact: ChatContact, query: String) -> Bool {
@@ -260,7 +262,7 @@ final class ConversationDirectory {
                 ) { [weak self] change, failed in
                     guard self?.pendingSettings[contact]?.edits.first?.id == change.id else { return }
                     // 其他窗口可能已提交新照片并回收原图。失败时优先读主库，读取也失败时使用最近的快照。
-                    let row = failed ? try? await environment.service.value.inboxRow(change.conversation) : nil
+                    let row = failed ? try? await environment.ready().inboxRow(change.conversation) : nil
                     self?.finish(change, for: contact, failed: failed, latest: row)
                 }
                 let baseline = PendingSettings(committed: previous.preferences, unread: previous.unread)
@@ -292,7 +294,7 @@ final class ConversationDirectory {
     }
 
     /// 删除等待同账号所有窗口已接收的该会话设置，删除失败时仍可从主库恢复这些编辑。
-    func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
+    func removeFromDatabase(_ contact: ChatContact, environment: ChatSession) {
         settingsTask = environment.enqueueDeletion(
             in: contact.rawValue, after: settingsTask, deletionRevision: deletionRevisions[contact]
         ) { [weak self] in

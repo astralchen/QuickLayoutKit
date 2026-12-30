@@ -87,7 +87,7 @@
 
 ### J-01 两次读取之间再次来信
 
-[时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)先异步查询上界，再建立[分页观察](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)。两次读取可能看到不同的已提交数据。首次返回的上界为空时，自动保留锚点的首个快照直接作为收信发布，未再次确认原消息是否存在于该页。
+[时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)先异步查询上界，再建立[分页观察](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)。两次读取可能看到不同的已提交数据。首次返回的上界为空时，自动保留锚点的首个快照直接作为收信发布，未再次确认原消息是否存在于该页。
 
 在内存 SQLite 中使用候选代码的上界查询和相同的降序分页条件，按连续序号构造首行锚点。第二批在查完上界、读取新页之前提交。以下为查询返回的消息序号范围，未模拟 UIKit 或实际线程调度。
 
@@ -115,7 +115,7 @@
 ### H-01 多窗口批量来信时的阅读位置
 
 - **触发条件**　[分栏控制器](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)只在支持多场景时提供阅读锚点。当前 Demo 的 [Info.plist](../Demo/Demo/Info.plist) 和留存的模拟器构建均关闭多场景。该项影响多窗口启用评估。
-- **审查依据**　[时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)发现正在阅读的消息离开窗口时，先扩展 20 条或移动窗口，再发布新快照。已有用例覆盖单条新增。按[仓储分页规则](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)在内存 SQLite 中推演连续序号的尾部批量追加。初始 38 条且阅读第 1 条时，一次追加 20 条，扩展后返回第 1 至 58 条。追加 21 条，扩展后返回第 2 至 59 条，原锚点可能丢失。初始 58 条也有相同边界。238 条满窗走移动上界分支，本次推演没有复现同样的首行缺失。
+- **审查依据**　[时间线绑定](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)发现正在阅读的消息离开窗口时，先扩展 20 条或移动窗口，再发布新快照。已有用例覆盖单条新增。按[仓储分页规则](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)在内存 SQLite 中推演连续序号的尾部批量追加。初始 38 条且阅读第 1 条时，一次追加 20 条，扩展后返回第 1 至 58 条。追加 21 条，扩展后返回第 2 至 59 条，原锚点可能丢失。初始 58 条也有相同边界。238 条满窗走移动上界分支，本次推演没有复现同样的首行缺失。
 - **验证边界和处理**　以上是查询范围推演，尚未在 iPad 双窗口复现可见跳动。本轮未调整交互或开启多场景。启用前应按 20、21、40 条同批收信复测 38、58、238 条窗口，核对锚点身份、实际纵向偏移、提醒和返回最新消息。若确认会跳动，按锚点的实际复合游标恢复窗口，继续限制最多 238 条。
 
 ## 需要继续跟踪

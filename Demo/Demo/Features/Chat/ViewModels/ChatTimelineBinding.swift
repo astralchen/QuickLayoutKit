@@ -1,3 +1,5 @@
+import ChatCore
+import ChatRuntime
 import Foundation
 
 /// 把数据库查询结果转换为现有时间线的更新原因。订阅随详情释放，发送队列由账号持有。
@@ -5,12 +7,12 @@ import Foundation
 @available(iOS 26.0, *)
 final class ChatTimelineBinding {
     private weak var model: ChatViewModel?
-    private let environment: ChatEnvironment
-    let drafts: DatabaseDraftStore
+    private let environment: ChatSession
+    let drafts: ChatDraftEditor
     private let conversation: String
     private var task: Task<Void, Never>?
     private var typingTask: Task<Void, Never>?
-    private var previous: ChatTimeline?
+    private var previous: ChatHistoryPage?
     private var limit = 38
     // 自动保留锚点失败时，重试仍需按新快照允许扩展，不能退回旧窗口的手动翻页判断。
     private enum Move { case initial, earlier, preserveAnchor, later, latest }
@@ -27,10 +29,10 @@ final class ChatTimelineBinding {
     var beforeAnchorObservation: (@MainActor () async throws -> Void)?
     #endif
 
-    init(model: ChatViewModel, environment: ChatEnvironment, conversation: String, expectedDeletionRevision: Int64? = nil) {
+    init(model: ChatViewModel, environment: ChatSession, conversation: String, expectedDeletionRevision: Int64? = nil) {
         self.model = model
         self.environment = environment
-        drafts = DatabaseDraftStore(environment: environment, expectedDeletionRevision: expectedDeletionRevision)
+        drafts = ChatDraftEditor(environment: environment, expectedDeletionRevision: expectedDeletionRevision)
         self.conversation = conversation
     }
 
@@ -50,8 +52,9 @@ final class ChatTimelineBinding {
     func observeTyping() {
         guard typingTask == nil else { return }
         typingTask = Task { [weak model, environment, conversation] in
-            guard let service = try? await environment.service.value, !Task.isCancelled else { return }
-            for await active in await service.typingUpdates() {
+            guard let service = try? await environment.ready(), !Task.isCancelled else { return }
+            guard let updates = try? await service.typingUpdates() else { return }
+            for await active in updates {
                 guard let model, !Task.isCancelled else { return }
                 let typing = active.contains(conversation)
                 guard model.isTyping != typing else { continue }
@@ -84,14 +87,14 @@ final class ChatTimelineBinding {
         if paging && model.historyState == .loading { return }
         if direction == .earlier && previous?.older == nil { return }
         retry = direction
-        let bound: ChatTimeline.Cursor?
+        let bound: ChatHistoryPage.Cursor?
         switch direction {
         // 保留锚点后可能尚未达到容量上限。向前翻页只扩容，不能因没有满窗游标而跳回尾页。
         case .earlier, .preserveAnchor: bound = previous?.earlierBound ?? previous?.upperBound
         case .later: bound = previous?.laterBound
         case .initial, .latest: bound = nil
         }
-        let requestedLimit = expanding && !keepLimit ? min(limit + ChatTimeline.step, ChatTimeline.capacity) : limit
+        let requestedLimit = expanding && !keepLimit ? min(limit + ChatHistoryPage.step, ChatHistoryPage.capacity) : limit
         // 未满窗时一批来信也可能超过一次扩容。重试时重新获取当前阅读位置，满窗沿用已有的翻页边界。
         let anchor = direction == .preserveAnchor && bound == nil ? readingAnchor?() : nil
         let revision = drafts.expectedDeletionRevision
@@ -101,7 +104,7 @@ final class ChatTimelineBinding {
         model.publish(reason: .historyStatus)
         task = Task { [weak self, environment, conversation] in
             do {
-                let service = try await environment.service.value
+                let service = try await environment.ready()
                 try Task.checkCancellation()
                 #if DEBUG
                 if expanding, self?.failNextPage == true {
@@ -109,7 +112,7 @@ final class ChatTimelineBinding {
                     throw URLError(.networkConnectionLost)
                 }
                 #endif
-                var restored: ChatTimeline?
+                var restored: ChatHistoryPage?
                 if let anchor {
                     restored = try await service.page(conversation, keeping: anchor, limit: requestedLimit,
                                                       expectedDeletionRevision: revision)
@@ -132,7 +135,7 @@ final class ChatTimelineBinding {
                 var first = true
                 var compareInitialValue = restored != nil
                 while true {
-                    let snapshot: ChatTimeline
+                    let snapshot: ChatHistoryPage
                     let handingOff = !first && compareInitialValue
                     if let page = restored {
                         snapshot = page
@@ -190,7 +193,7 @@ final class ChatTimelineBinding {
                     model.messages = snapshot.messages
                     model.publish(reason: reason)
                 }
-            } catch IMFailure.identityConflict where revision != nil || bindsInitialRevision {
+            } catch ChatClientError.identityConflict where revision != nil || bindsInitialRevision {
                 if !Task.isCancelled { self?.conversationReplaced?() }
             } catch {
                 guard !Task.isCancelled, let model = self?.model else { return }
@@ -202,35 +205,27 @@ final class ChatTimelineBinding {
 
     /// 用批次末条消息的客户端标识识别本窗口发送。成功表示已在本地入队，送达状态由后续观察更新。
     func submit(_ contents: [MessageContent]) -> Task<Void, Error> {
-        let clientID = UUID().uuidString
-        return drafts.submit(in: conversation) { [weak self, environment, conversation] revision in
-            let service = try await environment.service.value
-            self?.pendingClientID = clientID
-            do {
-                try await service.submit(contents, to: conversation, draftRevision: revision, lastClientID: clientID)
-            } catch {
-                self?.pendingClientID = nil
-                throw error
-            }
+        drafts.submit(contents, to: conversation) { [weak self] id in
+            self?.pendingClientID = id
         }
     }
 
     func transcribe(_ localID: Int, attachmentID: UUID, text: String) async throws {
-        let service = try await environment.service.value
+        let service = try await environment.ready()
         try await service.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
     }
 
     func retry(_ localID: Int) async throws {
-        let service = try await environment.service.value
+        let service = try await environment.ready()
         try await service.retry(localID, in: conversation)
     }
 
     func delete(_ localID: Int?, expectedDeletionRevision: Int64? = nil) async throws {
-        try await environment.service.value.delete(in: conversation, localID: localID,
+        try await environment.ready().delete(in: conversation, localID: localID,
                                                    expectedDeletionRevision: expectedDeletionRevision)
     }
 
     func markRead(_ latest: Int) async throws {
-        try await environment.service.value.markRead(conversation, through: latest)
+        try await environment.ready().markRead(conversation, through: latest)
     }
 }

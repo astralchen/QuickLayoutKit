@@ -1,3 +1,6 @@
+@testable import ChatCore
+@testable import ChatRuntime
+@testable import ChatStorage
 import Foundation
 import GRDB
 import Testing
@@ -91,7 +94,7 @@ struct ChatSynchronizationTests {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let provider = SyncProvider()
-        let environment = ChatEnvironment(account: "typing", root: root, transport: provider)
+        let environment = ChatSession(fixture: "typing", root: root, transport: provider)
         let service = try await environment.service.value
         let lin = ChatViewController(contact: .lin, environment: environment)
         let chen = ChatViewController(contact: .chen, environment: environment)
@@ -358,7 +361,7 @@ struct ChatSynchronizationTests {
     @MainActor @Test func accountSwitchDuringCursorReplay() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let session = ChatAccountSession(root: root)
+        let session = FixtureAccountSession(root: root)
         let old = SyncProvider()
         await old.enqueue(.success(.init(messages: [item(1)], cursor: "saved")))
         let first = try await session.login(account: "first", transport: old)

@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  ChatViewController+AttachmentPreview.swift
 //  Demo

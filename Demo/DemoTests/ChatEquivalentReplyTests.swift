@@ -1,3 +1,4 @@
+@testable import ChatCore
 import Foundation
 import Testing
 @testable import Demo
@@ -180,7 +181,7 @@ private struct ReplyFiles {
 
 @available(iOS 26.0, *)
 private extension MessagePresentation {
-    var attachment: Demo.Attachment? {
+    var attachment: ChatCore.Attachment? {
         if case .attachment(let attachment) = content { attachment } else { nil }
     }
 }

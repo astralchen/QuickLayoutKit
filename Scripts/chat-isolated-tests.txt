@@ -1,4 +1,6 @@
 # P2-H7 后的隔离宿主测试清单。参数化测试按方法列出，保留全部参数。
+# P7-L 起使用 Demo 工作区方案。ChatLivePhotoTests、ChatMediaPersistenceTests、ChatProviderContractTests 仍属 DemoTests。
+# 其余六组类使用 MigrationTests/ 前缀。两个测试目标的用例都要核对实际执行数。
 # 逐项核对后才能增加方法。仅使用临时目录、包内资源或测试替身。
 # storage  覆盖临时数据库与恢复。录音替换使用测试字节。
 storage ChatDatabaseTests/timelineOrderOnFirstOpen()

@@ -1,3 +1,4 @@
+import ChatCore
 #if MEDIA_BENCHMARK
 import CryptoKit
 import Foundation

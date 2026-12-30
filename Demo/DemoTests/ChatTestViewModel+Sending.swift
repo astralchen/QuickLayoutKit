@@ -1,3 +1,4 @@
+@testable import ChatCore
 //
 //  ChatTestViewModel+Sending.swift
 //  Demo

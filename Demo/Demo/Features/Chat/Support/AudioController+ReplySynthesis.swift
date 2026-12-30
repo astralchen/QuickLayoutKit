@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  AudioController+ReplySynthesis.swift
 //  Demo

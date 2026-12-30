@@ -1,3 +1,5 @@
+@testable import ChatCore
+@testable import ChatRuntime
 import Foundation
 import ImageIO
 import PhotosUI
@@ -135,7 +137,7 @@ struct ChatMediaPipelineTests {
         let url = try fixture(width: 800, height: 600)
         let root = url.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "thumbnail-test", root: root)
+        let environment = ChatSession(account: "thumbnail-test", root: root)
         let session = ChatAccountSession(root: root, initial: environment)
         let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
         try await until { split.directory.entries[.lin] != nil }

@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  MediaMessageView+Rendering.swift
 //  Demo

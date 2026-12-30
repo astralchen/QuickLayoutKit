@@ -1,3 +1,4 @@
+import ChatCore
 import Foundation
 
 @available(iOS 16.0, *)

@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 import Foundation
 import GRDB
 import Testing
@@ -178,7 +182,7 @@ struct ChatProviderContractTests {
             ("external", LimitedProvider(capabilities: [.localMedia]), false)
         ]
         for (account, transport, expected) in providers {
-            let environment = ChatEnvironment(account: account, root: root, transport: transport)
+            let environment = ChatSession(fixture: account, root: root, transport: transport)
             defer { await environment.close(after: []) }
             let service = try await environment.service.value
             #expect(service.capabilities.contains(.localMedia) == expected)
@@ -194,7 +198,7 @@ struct ChatProviderContractTests {
         let window = UIWindow(windowScene: scene)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let provider = LimitedProvider(sendError: failure)
-        let environment = ChatEnvironment(account: "me", root: root, transport: provider)
+        let environment = ChatSession(fixture: "me", root: root, transport: provider)
         defer {
             // 与实际账号退出顺序一致，先停止订阅，等待最后一份草稿落库后再关库。
             let chat = window.rootViewController as? ChatViewController
@@ -759,7 +763,7 @@ struct ChatProviderContractTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let provider = LimitedProvider()
-        let environment = ChatEnvironment(account: "me", root: root, transport: provider)
+        let environment = ChatSession(fixture: "me", root: root, transport: provider)
         let service = try await environment.service.value
         let repo = service.repository
         let ids = try await repo.enqueue([.text("仅发一次")], to: "a")

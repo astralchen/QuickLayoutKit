@@ -1,3 +1,4 @@
+import ChatCore
 import QuickLayout
 import QuickLayoutKit
 import UIKit

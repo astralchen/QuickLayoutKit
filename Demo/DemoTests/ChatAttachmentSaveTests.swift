@@ -1,3 +1,4 @@
+@testable import ChatCore
 import Testing
 import UIKit
 import Photos
@@ -9,9 +10,9 @@ import QuickLayoutKit
 struct ChatAttachmentSaveTests {
     @available(iOS 26.0, *)
     private final class Saver: AttachmentSaving {
-        var received: [Demo.Attachment] = []
+        var received: [ChatCore.Attachment] = []
         var pending: CheckedContinuation<AttachmentSaveOutcome, Error>?
-        func save(_ attachment: Demo.Attachment, from presenter: UIViewController) async throws -> AttachmentSaveOutcome {
+        func save(_ attachment: ChatCore.Attachment, from presenter: UIViewController) async throws -> AttachmentSaveOutcome {
             received.append(attachment)
             return try await withCheckedThrowingContinuation { pending = $0 }
         }
@@ -23,12 +24,12 @@ struct ChatAttachmentSaveTests {
     }
 
     @available(iOS 26.0, *)
-    private func file(_ url: URL = URL(fileURLWithPath: "/tmp/audio.m4a")) -> Demo.Attachment {
+    private func file(_ url: URL = URL(fileURLWithPath: "/tmp/audio.m4a")) -> ChatCore.Attachment {
         .file(.init(id: UUID(), fileURL: url, displayName: "Audio Message.m4a", typeIdentifier: "public.mpeg-4-audio", byteCount: 3))
     }
 
     @available(iOS 26.0, *)
-    private func message(_ attachment: Demo.Attachment, id: Int = 1, direction: MessageDirection = .incoming) -> MessagePresentation {
+    private func message(_ attachment: ChatCore.Attachment, id: Int = 1, direction: MessageDirection = .incoming) -> MessagePresentation {
         .init(id: id, direction: direction, attachment: attachment, deliveryText: nil)
     }
 
@@ -39,7 +40,7 @@ struct ChatAttachmentSaveTests {
         guard #available(iOS 26.0, *) else { return }
         let audio = ConversationPreviewData.audioAttachment
         let media = ConversationPreviewData.pastedMediaDrafts[0].attachment
-        let cases: [(Demo.Attachment, Bool)] = [
+        let cases: [(ChatCore.Attachment, Bool)] = [
             (file(), true), (media, true), (.audio(audio), false),
             (.link(.init(url: URL(string: "https://example.com")!)), false),
             (.mediaGroup(.init(items: [])), false)
@@ -124,7 +125,7 @@ struct ChatAttachmentSaveTests {
         let coordinator = AttachmentSaveCoordinator(saver: saver)
         defer { coordinator.invalidate() }
         let group = MediaGroupAttachment(items: ConversationPreviewData.pastedMediaDrafts.flatMap { $0.attachment.mediaGroup?.items ?? [] })
-        let attachment = Demo.Attachment.mediaGroup(group)
+        let attachment = ChatCore.Attachment.mediaGroup(group)
         coordinator.save(message: message(attachment), from: UIViewController())
         await drain()
         #expect(saver.received == [attachment])
@@ -163,7 +164,7 @@ struct ChatAttachmentSaveTests {
                 thumbnailFileURL: parent.appendingPathComponent("missing-thumbnail"), pixelSize: CGSize(width: 100, height: 100),
                 kind: index == 0 ? .image : .video(duration: 2))
         }
-        let attachment = Demo.Attachment.mediaGroup(.init(items: items))
+        let attachment = ChatCore.Attachment.mediaGroup(.init(items: items))
         do {
             let snapshot = try AttachmentSaveSnapshot(attachment, parentDirectory: parent)
             #expect(snapshot.files.count == 2)
@@ -322,7 +323,7 @@ extension ChatAttachmentSaveTests {
                 applyTestLayoutDirection(direction, to: cell)
                 if direction == .rightToLeft { cell.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
                 canvas.addSubview(cell)
-                let attachment = Demo.Attachment.file(.init(id: UUID(), fileURL: URL(fileURLWithPath: "/tmp/Attachment.\(ext)"), displayName: "Attachment.\(ext)", typeIdentifier: ext == "m4a" ? "public.mpeg-4-audio" : "com.adobe.pdf", byteCount: 12345))
+                let attachment = ChatCore.Attachment.file(.init(id: UUID(), fileURL: URL(fileURLWithPath: "/tmp/Attachment.\(ext)"), displayName: "Attachment.\(ext)", typeIdentifier: ext == "m4a" ? "public.mpeg-4-audio" : "com.adobe.pdf", byteCount: 12345))
                 cell.configure(message(attachment))
                 let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: 2, section: 0))
                 attributes.size = CGSize(width: 402, height: 52)

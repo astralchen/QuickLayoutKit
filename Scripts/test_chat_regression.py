@@ -223,6 +223,9 @@ class ReportTests(unittest.TestCase):
         selectors = runner["selectors"](methods, True)
         self.assertIn("-only-testing:DemoTests/ApplicationTests/chatSendReplyAndReadFlowIsDeterministic()", selectors)
         self.assertNotIn("-only-testing:DemoTests/ApplicationTests", selectors)
+        self.assertIn("-only-testing:MigrationTests/ChatReconnectTests", selectors)
+        self.assertNotIn("-only-testing:DemoTests/ChatReconnectTests", selectors)
+        self.assertIn("-only-testing:DemoTests/ChatSynchronizationTests", selectors)
 
     def test_frozen_reports(self):
         for stage in runner["SUMMARY_SECTIONS"]:

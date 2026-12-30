@@ -1,3 +1,4 @@
+import ChatCore
 import Foundation
 
 /// 每次进入页面拥有独立来源；最新页保留完整附件样例，更早三页只包含文字。

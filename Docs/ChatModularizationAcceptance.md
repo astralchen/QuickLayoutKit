@@ -70,7 +70,7 @@
 | 问题 | 修复前 | 修复后 |
 |---|---|---|
 | [PR6-R1](https://github.com/astralchen/QuickLayoutKit/pull/6#discussion_r5084243374) · `23537ee` | 提交遮挡变化后未贴底，下一轮拖动后首条阅读消息也被替换 | [主动跳转](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L954)及[开始拖动](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift#L484)丢弃未提交的旧位置。原有视口逻辑在提交时重新采样。没有新操作时继续按消息身份和偏移保位 |
-| [PR6-R2](https://github.com/astralchen/QuickLayoutKit/pull/6#discussion_r5084243380) · `1a33e03` | 等待中的时间线未结束，收件箱旧迭代器及两个旧序列的新迭代器均返回了快照 | [停服](../Demo/Demo/Features/Chat/Services/ChatService.swift#L158)同步禁止登记、结束等待并取消观察。已排队的设置写入仍完成。重新登录同一账号时旧序列结束，新服务可以读取首帧 |
+| [PR6-R2](https://github.com/astralchen/QuickLayoutKit/pull/6#discussion_r5084243380) · `1a33e03` | 等待中的时间线未结束，收件箱旧迭代器及两个旧序列的新迭代器均返回了快照 | [停服](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift)同步禁止登记、结束等待并取消观察。已排队的设置写入仍完成。重新登录同一账号时旧序列结束，新服务可以读取首帧 |
 
 ### E16 定向回归
 
@@ -81,7 +81,7 @@
 | [ChatFullscreenLayoutTests](../Demo/DemoTests/ChatFullscreenLayoutTests.swift) | `jumpAndDragBeforeViewportCommit()`、`containerResizePreservesBottomAndReadingPosition()`。真实窗口内驱动无动画跳转、拖动开始回调与列表滚动，另验容器横竖尺寸变化。未注入物理触摸 |
 | [ChatMessageDeletionTests](../Demo/DemoTests/ChatMessageDeletionTests.swift) | `deletionKeepsReadingAnchorWhenRowsAboveOrAnchorAreRemoved()`。删除上方、当前和末条消息，核对历史位置及跳转后连续三帧 |
 | [ChatTimelineTests](../Demo/DemoTests/ChatTimelineTests.swift) | `stopEndsExistingAndDeferredSnapshots()`、`independentSnapshotsAndReadFailure()`、`incomingDuringAnchorObservation(count:)`（38、58）。覆盖无消息唤醒、延迟迭代、独立取消、删除代次错误与来信交接 |
-| [ChatAccountTests](../Demo/DemoTests/ChatAccountTests.swift) | `concurrentCloseWaitsForAcceptedWrites()`、`expirationAndRelogin()`。覆盖并发关闭、排队写入及同账号重新登录 |
+| [ChatAccountTests](../Packages/ChatKit/Tests/MigrationTests/ChatAccountTests.swift) | `concurrentCloseWaitsForAcceptedWrites()`、`expirationAndRelogin()`。覆盖并发关闭、排队写入及同账号重新登录 |
 
 `ipad.xcresult` 在 iPad Pro 13 英寸（M5）、iOS 27.3 上运行 [twoScenesHaveIndependentNavigation()](../Demo/DemoTests/ChatSceneTests.swift)，1/1 通过，24.418 秒。按 E5 方式临时启用双场景，使用独立应用后缀和 UUID 账号。覆盖两批来信、分页衔接、跳回末条、另一窗口保位、草稿冲突、删除重建、断开重开与换号。
 
@@ -91,7 +91,7 @@
 
 **两项首次审查问题在已验证范围内均已修复，未发现新增阻塞项。** 本次只审查并更新 PR，暂不合并。附件预览曾偶发超时，继续按 E-R2 跟踪。
 
-- [观察登记](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift#L12)使用每次登录独有的实例。`@unchecked Sendable` 的共享可变状态只有观察登记表，由 `NSLock` 保护。异步调度的观察启动与停服互斥，锁外取消及唤醒。迭代器持有独立注销凭据，终止回调弱引用凭据，释放一个窗口不终止其他窗口。
+- [观察登记](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)使用每次登录独有的实例。`@unchecked Sendable` 的共享可变状态只有观察登记表，由 `NSLock` 保护。异步调度的观察启动与停服互斥，锁外取消及唤醒。迭代器持有独立注销凭据，终止回调弱引用凭据，释放一个窗口不终止其他窗口。
 - 每个迭代器由 GRDB 直接产生去重后的值，只缓冲最新一帧。等待前后分别检查任务取消与停服，防止缓冲尾帧泄出。服务停止正常结束迭代，调用方主动取消仍抛出取消错误，活动会话读取失败向上传递。仓储直接观察有自己的生命周期，页面继续使用服务入口。
 - 复核 `ChatEnvironment.close` 先停服再等待保存、最后关库的顺序，以及离线重连、重新登录的不同边界。E8-R1 的示例筛选与续号代码未变。保留自有 SQLite / GRDB、模拟后台及宿主场景配置。
 - 36 份运行时源码按 E10 的 Swift 6、iOS 15 模拟器目标和警告视为错误条件重新生成模块。174 份聊天源码与 Debug 编译清单一致，225 个本地化键与 `main` 一致。本轮未跑全量 UI、真机、Release 性能或独立包消费，未重复附件预览专项。
@@ -125,8 +125,8 @@ iPhone 17 模拟器，iOS 27.3，Debug。构建成功，0 个构建错误和警�
 
 工作区初始有 92 项修改、2 项删除、16 项未跟踪，共 110 个路径，其中聊天实现 90、测试 14、文档 6。本轮另建本报告和风险清单。按 `git diff --no-renames` 统计，累计 112 个路径。默认重命名识别会合并草稿文件迁移的两个路径。没有改变包、工程、锁文件、资源、表结构、正式场景配置或外部依赖。
 
-- [ChatDraftFiles](../Demo/Demo/Features/Chat/Storage/ChatDraftFiles.swift) 的恢复实现与原 Support 版本一致。页面存储协议和编辑队列归 [DatabaseDraftStore](../Demo/Demo/Features/Chat/Environment/DatabaseDraftStore.swift)。
-- [ChatOutbox](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift) 保留原 ChatUploadProgress 的编码字段及解码。上传进度与资源映射同事务提交，仍验证消息、尝试标识和任务状态。
+- [ChatDraftFiles](../Packages/ChatKit/Sources/ChatStorage/ChatDraftFiles.swift) 的恢复实现与原 Support 版本一致。页面存储协议和编辑队列归 [DatabaseDraftStore](../Demo/Demo/Features/Chat/Environment/DatabaseDraftStore.swift)。
+- [ChatOutbox](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift) 保留原 ChatUploadProgress 的编码字段及解码。上传进度与资源映射同事务提交，仍验证消息、尝试标识和任务状态。
 
 ## E8 数据和账号
 
@@ -139,7 +139,7 @@ iPhone 17 模拟器，iOS 27.3，Debug。构建成功，0 个构建错误和警�
 
 ### E8-R1 示例序号起点
 
-[示例仓库](../Demo/Demo/Features/Chat/Repositories/ChatSampleImport.swift)原查询按 `sample.v1.*` 前缀分组取最大序号。用内存 SQLite 执行原 SQL，示例序号为 1 的会话混入普通消息后返回 8，另一会话仅有无序号来信时返回 NULL。原代码按非可选 Int64 读取，存在重开失败风险。复现的是查询结果，未观察到用户数据损坏。
+[示例仓库](../Packages/ChatKit/Sources/ChatStorage/ChatSampleImport.swift)原查询按 `sample.v1.*` 前缀分组取最大序号。用内存 SQLite 执行原 SQL，示例序号为 1 的会话混入普通消息后返回 8，另一会话仅有无序号来信时返回 NULL。原代码按非可选 Int64 读取，存在重开失败风险。复现的是查询结果，未观察到用户数据损坏。
 
 `581c134` 只统计非空序号、两端标识相同且符合会话与零基下标规则的示例记录。没有重写已有消息或清空数据库。新用例从真实仓库插入示例和两类普通来信，验证只返回 `a → 1` 且保留 b 的未读。原示例导入用例核对 98 条样本和后续模拟发送。修改示例命名时须同步调整读写规则和测试。
 

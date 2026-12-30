@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  ComposerView+Interaction.swift
 //  Demo

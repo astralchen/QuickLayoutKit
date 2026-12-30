@@ -1,3 +1,4 @@
+@testable import ChatCore
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -229,7 +230,7 @@ struct ChatDocumentTests {
             title: "Apple（中国大陆）- 官方网站", imageURL: imageURL)
         let compact = LinkAttachment(url: URL(string: "https://example.com")!,
             title: "网站", iconURL: iconURL)
-        #expect(Demo.Attachment.link(compact).localFileURLs == [iconURL])
+        #expect(ChatCore.Attachment.link(compact).localFileURLs == [iconURL])
         let composer = ComposerView(frame: .init(x: 0, y: 420, width: 402, height: 60))
         composer.configure(strings: ConversationPreviewData.composerStrings)
         root.view.addSubview(composer)
@@ -568,7 +569,7 @@ struct ChatDocumentTests {
         defer { model.cancelPendingReply() }
         var sentUpdates = 0
         model.bind { _, reason in if reason == .sentMessage { sentUpdates += 1 } }
-        let attachments: [Demo.Attachment] = [.mediaGroup(group), .file(file), .link(link)]
+        let attachments: [ChatCore.Attachment] = [.mediaGroup(group), .file(file), .link(link)]
         #expect(model.sendAttachments(attachments, followedByText: "caption"))
         let messages = model.state.timeline.compactMap { item -> MessagePresentation? in
             guard case .message(let message) = item.content, message.id >= firstMessageID else { return nil }; return message

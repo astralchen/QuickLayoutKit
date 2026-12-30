@@ -5,6 +5,9 @@
       location = "group:">
    </FileRef>
    <FileRef
+      location = "group:Packages/ChatKit">
+   </FileRef>
+   <FileRef
       location = "group:Demo/Demo.xcodeproj">
    </FileRef>
 </Workspace>

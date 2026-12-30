@@ -7,13 +7,19 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AC7300000000000000000003 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = AC7200000000000000000003 /* GRDB */; };
+		AC7300000000000000000002 /* ChatMock in Frameworks */ = {isa = PBXBuildFile; productRef = AC7200000000000000000002 /* ChatMock */; };
+		AC7300000000000000000001 /* ChatRuntime in Frameworks */ = {isa = PBXBuildFile; productRef = AC7200000000000000000001 /* ChatRuntime */; };
+		AC7300000000000000000000 /* ChatCore in Frameworks */ = {isa = PBXBuildFile; productRef = AC7200000000000000000000 /* ChatCore */; };
+		ABC000000000000000000003 = {isa = PBXBuildFile; productRef = ABC000000000000000000006; };
+		ABC000000000000000000002 = {isa = PBXBuildFile; productRef = ABC000000000000000000005; };
+		ABC000000000000000000001 = {isa = PBXBuildFile; productRef = ABC000000000000000000004; };
 		4C4B00032FD0000000000003 /* ListKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4C4B00022FD0000000000002 /* ListKit */; };
 		7714E9A22EFE2AB100F8BC60 /* QuickLayoutKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7714E9A12EFE2AB100F8BC60 /* QuickLayoutKit */; };
 		773074FB30BFC2C3005F797A /* StickyPagerKit in Frameworks */ = {isa = PBXBuildFile; productRef = 773074FA30BFC2C3005F797A /* StickyPagerKit */; };
 		77BB26A63040283A001C1ED9 /* AppLocalization in Frameworks */ = {isa = PBXBuildFile; productRef = 77BB26A53040283A001C1ED9 /* AppLocalization */; };
 		AB1500000000000000000013 /* VAPView in Frameworks */ = {isa = PBXBuildFile; productRef = AB1500000000000000000012 /* VAPView */; };
 		AB1500000000000000000023 /* SVGAView in Frameworks */ = {isa = PBXBuildFile; productRef = AB1500000000000000000022 /* SVGAView */; };
-		CDBA00032FD0000000000003 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = CDBA00022FD0000000000002 /* GRDB */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +57,11 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		AC7100000000000000000001 /* ChatTestSupport */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ../Packages/ChatKit/Tests/MigrationTests/Support;
+			sourceTree = "<group>";
+		};
 		7714E96E2EFE2A9100F8BC60 /* Demo */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -79,7 +90,9 @@
 				773074FB30BFC2C3005F797A /* StickyPagerKit in Frameworks */,
 				AB1500000000000000000013 /* VAPView in Frameworks */,
 				AB1500000000000000000023 /* SVGAView in Frameworks */,
-				CDBA00032FD0000000000003 /* GRDB in Frameworks */,
+				ABC000000000000000000001,
+				ABC000000000000000000002,
+				ABC000000000000000000003,
 				4C4B00032FD0000000000003 /* ListKit in Frameworks */,
 				77BB26A63040283A001C1ED9 /* AppLocalization in Frameworks */,
 				7714E9A22EFE2AB100F8BC60 /* QuickLayoutKit in Frameworks */,
@@ -90,6 +103,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AC7300000000000000000003 /* GRDB in Frameworks */,
+				AC7300000000000000000002 /* ChatMock in Frameworks */,
+				AC7300000000000000000001 /* ChatRuntime in Frameworks */,
+				AC7300000000000000000000 /* ChatCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -108,6 +125,7 @@
 			children = (
 				7714E96E2EFE2A9100F8BC60 /* Demo */,
 				7714E9852EFE2A9300F8BC60 /* DemoTests */,
+				AC7100000000000000000001 /* ChatTestSupport */,
 				7714E98F2EFE2A9300F8BC60 /* DemoUITests */,
 				7714E96D2EFE2A9100F8BC60 /* Products */,
 			);
@@ -145,7 +163,9 @@
 			packageProductDependencies = (
 				AB1500000000000000000012 /* VAPView */,
 				AB1500000000000000000022 /* SVGAView */,
-				CDBA00022FD0000000000002 /* GRDB */,
+				ABC000000000000000000004,
+				ABC000000000000000000005,
+				ABC000000000000000000006,
 				4C4B00022FD0000000000002 /* ListKit */,
 				7714E9A12EFE2AB100F8BC60 /* QuickLayoutKit */,
 				77BB26A53040283A001C1ED9 /* AppLocalization */,
@@ -170,9 +190,14 @@
 			);
 			fileSystemSynchronizedGroups = (
 				7714E9852EFE2A9300F8BC60 /* DemoTests */,
+				AC7100000000000000000001 /* ChatTestSupport */,
 			);
 			name = DemoTests;
 			packageProductDependencies = (
+				AC7200000000000000000003 /* GRDB */,
+				AC7200000000000000000002 /* ChatMock */,
+				AC7200000000000000000001 /* ChatRuntime */,
+				AC7200000000000000000000 /* ChatCore */,
 			);
 			productName = DemoTests;
 			productReference = 7714E9822EFE2A9300F8BC60 /* DemoTests.xctest */;
@@ -236,6 +261,7 @@
 			mainGroup = 7714E9632EFE2A9100F8BC60;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				ABC000000000000000000000,
 				AB1500000000000000000021 /* XCRemoteSwiftPackageReference "SVGAView" */,
 				AB1500000000000000000011 /* XCRemoteSwiftPackageReference "VAPView" */,
 				CDBA00012FD0000000000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
@@ -644,6 +670,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		ABC000000000000000000000 = {isa = XCLocalSwiftPackageReference; relativePath = ../Packages/ChatKit; };
 		7714E9A02EFE2AB100F8BC60 /* XCLocalSwiftPackageReference ".." */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ..;
@@ -702,6 +729,13 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		AC7200000000000000000003 /* GRDB */ = {isa = XCSwiftPackageProductDependency; package = CDBA00012FD0000000000001; productName = GRDB; };
+		AC7200000000000000000002 /* ChatMock */ = {isa = XCSwiftPackageProductDependency; package = ABC000000000000000000000; productName = ChatMock; };
+		AC7200000000000000000001 /* ChatRuntime */ = {isa = XCSwiftPackageProductDependency; package = ABC000000000000000000000; productName = ChatRuntime; };
+		AC7200000000000000000000 /* ChatCore */ = {isa = XCSwiftPackageProductDependency; package = ABC000000000000000000000; productName = ChatCore; };
+		ABC000000000000000000006 = {isa = XCSwiftPackageProductDependency; package = ABC000000000000000000000; productName = ChatMock; };
+		ABC000000000000000000005 = {isa = XCSwiftPackageProductDependency; package = ABC000000000000000000000; productName = ChatRuntime; };
+		ABC000000000000000000004 = {isa = XCSwiftPackageProductDependency; package = ABC000000000000000000000; productName = ChatCore; };
 		4C4B00022FD0000000000002 /* ListKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 4C4B00012FD0000000000001 /* XCRemoteSwiftPackageReference "ListKit" */;
@@ -730,11 +764,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AB1500000000000000000021 /* XCRemoteSwiftPackageReference "SVGAView" */;
 			productName = SVGAView;
-		};
-		CDBA00022FD0000000000002 /* GRDB */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = CDBA00012FD0000000000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */;
-			productName = GRDB;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

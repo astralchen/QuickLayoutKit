@@ -1,3 +1,4 @@
+import ChatCore
 import UIKit
 
 extension MessageText {

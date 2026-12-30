@@ -1,0 +1,362 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		000000000000000000000001 /* ChatKit */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../../Packages/ChatKit";
+		};
+		000000000000000000000002 /* ChatStandalone.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = ChatStandalone.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000003 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+		000000000000000000000004 /* ChatCore for App */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ChatCore;
+			package = 000000000000000000000001 /* ChatKit */;
+		};
+		000000000000000000000005 /* ChatCore in App */ = {
+			isa = PBXBuildFile;
+			productRef = 000000000000000000000004 /* ChatCore for App */;
+		};
+		000000000000000000000006 /* ChatRuntime for App */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ChatRuntime;
+			package = 000000000000000000000001 /* ChatKit */;
+		};
+		000000000000000000000007 /* ChatRuntime in App */ = {
+			isa = PBXBuildFile;
+			productRef = 000000000000000000000006 /* ChatRuntime for App */;
+		};
+		000000000000000000000008 /* ChatMock for App */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ChatMock;
+			package = 000000000000000000000001 /* ChatKit */;
+		};
+		000000000000000000000009 /* ChatMock in App */ = {
+			isa = PBXBuildFile;
+			productRef = 000000000000000000000008 /* ChatMock for App */;
+		};
+		00000000000000000000000A /* App Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000000B /* App Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (000000000000000000000005 /* ChatCore in App */, 000000000000000000000007 /* ChatRuntime in App */, 000000000000000000000009 /* ChatMock in App */, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000000C /* App Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000000D /* ChatStandalone Debug */ = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.quicklayoutkit.trial.ChatStandalone;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "本地聊天";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 1.0;
+			};
+		};
+		00000000000000000000000E /* ChatStandalone Release */ = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.quicklayoutkit.trial.ChatStandalone;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "本地聊天";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 1.0;
+			};
+		};
+		00000000000000000000000F /* ChatStandalone configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (00000000000000000000000D /* ChatStandalone Debug */, 00000000000000000000000E /* ChatStandalone Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000010 /* ChatStandalone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000000F /* ChatStandalone configurations */;
+			buildPhases = (00000000000000000000000A /* App Sources */, 00000000000000000000000B /* App Frameworks */, 00000000000000000000000C /* App Resources */, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (000000000000000000000003 /* App */, );
+			name = ChatStandalone;
+			packageProductDependencies = (000000000000000000000004 /* ChatCore for App */, 000000000000000000000006 /* ChatRuntime for App */, 000000000000000000000008 /* ChatMock for App */, );
+			productName = ChatStandalone;
+			productReference = 000000000000000000000002 /* ChatStandalone.app */;
+			productType = "com.apple.product-type.application";
+		};
+		000000000000000000000011 /* ChatStandaloneTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = ChatStandaloneTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000012 /* Tests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		000000000000000000000013 /* ChatCore for Tests */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ChatCore;
+			package = 000000000000000000000001 /* ChatKit */;
+		};
+		000000000000000000000014 /* ChatCore in Tests */ = {
+			isa = PBXBuildFile;
+			productRef = 000000000000000000000013 /* ChatCore for Tests */;
+		};
+		000000000000000000000015 /* ChatRuntime for Tests */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ChatRuntime;
+			package = 000000000000000000000001 /* ChatKit */;
+		};
+		000000000000000000000016 /* ChatRuntime in Tests */ = {
+			isa = PBXBuildFile;
+			productRef = 000000000000000000000015 /* ChatRuntime for Tests */;
+		};
+		000000000000000000000017 /* ChatMock for Tests */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ChatMock;
+			package = 000000000000000000000001 /* ChatKit */;
+		};
+		000000000000000000000018 /* ChatMock in Tests */ = {
+			isa = PBXBuildFile;
+			productRef = 000000000000000000000017 /* ChatMock for Tests */;
+		};
+		000000000000000000000019 /* Tests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000001A /* Tests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (000000000000000000000014 /* ChatCore in Tests */, 000000000000000000000016 /* ChatRuntime in Tests */, 000000000000000000000018 /* ChatMock in Tests */, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000001B /* Tests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		00000000000000000000001C /* ChatStandaloneTests Debug */ = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.quicklayoutkit.trial.ChatStandaloneTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			};
+		};
+		00000000000000000000001D /* ChatStandaloneTests Release */ = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.quicklayoutkit.trial.ChatStandaloneTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+			};
+		};
+		00000000000000000000001E /* ChatStandaloneTests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (00000000000000000000001C /* ChatStandaloneTests Debug */, 00000000000000000000001D /* ChatStandaloneTests Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		00000000000000000000001F /* ChatStandaloneTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000001E /* ChatStandaloneTests configurations */;
+			buildPhases = (000000000000000000000019 /* Tests Sources */, 00000000000000000000001A /* Tests Frameworks */, 00000000000000000000001B /* Tests Resources */, );
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (000000000000000000000012 /* Tests */, );
+			name = ChatStandaloneTests;
+			packageProductDependencies = (000000000000000000000013 /* ChatCore for Tests */, 000000000000000000000015 /* ChatRuntime for Tests */, 000000000000000000000017 /* ChatMock for Tests */, );
+			productName = ChatStandaloneTests;
+			productReference = 000000000000000000000011 /* ChatStandaloneTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		000000000000000000000020 /* ChatStandaloneUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.cfbundle";
+			includeInIndex = 0;
+			path = ChatStandaloneUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		000000000000000000000021 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		000000000000000000000022 /* Project */ = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = YES;};
+			buildConfigurationList = 000000000000000000000030 /* Project configurations */;
+			developmentRegion = "zh-Hans";
+			knownRegions = ("zh-Hans",Base,);
+			mainGroup = 000000000000000000000031 /* Files */;
+			packageReferences = (000000000000000000000001 /* ChatKit */, );
+			productRefGroup = 00000000000000000000002D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			preferredProjectObjectVersion = 77;
+			targets = (000000000000000000000010 /* ChatStandalone */, 00000000000000000000001F /* ChatStandaloneTests */, 00000000000000000000002B /* ChatStandaloneUITests */, );
+		};
+		000000000000000000000023 /* App proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000022 /* Project */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000010;
+			remoteInfo = ChatStandalone;
+		};
+		000000000000000000000024 /* App dependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000010 /* ChatStandalone */;
+			targetProxy = 000000000000000000000023 /* App proxy */;
+		};
+		000000000000000000000025 /* UITests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000026 /* UITests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000027 /* UITests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000028 /* ChatStandaloneUITests Debug */ = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.quicklayoutkit.trial.ChatStandaloneUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TEST_TARGET_NAME = ChatStandalone;
+			};
+		};
+		000000000000000000000029 /* ChatStandaloneUITests Release */ = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				PRODUCT_BUNDLE_IDENTIFIER = org.quicklayoutkit.trial.ChatStandaloneUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TEST_TARGET_NAME = ChatStandalone;
+			};
+		};
+		00000000000000000000002A /* ChatStandaloneUITests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (000000000000000000000028 /* ChatStandaloneUITests Debug */, 000000000000000000000029 /* ChatStandaloneUITests Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		00000000000000000000002B /* ChatStandaloneUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000002A /* ChatStandaloneUITests configurations */;
+			buildPhases = (000000000000000000000025 /* UITests Sources */, 000000000000000000000026 /* UITests Frameworks */, 000000000000000000000027 /* UITests Resources */, );
+			buildRules = ();
+			dependencies = (000000000000000000000024 /* App dependency */, );
+			fileSystemSynchronizedGroups = (000000000000000000000021 /* UITests */, );
+			name = ChatStandaloneUITests;
+			packageProductDependencies = ();
+			productName = ChatStandaloneUITests;
+			productReference = 000000000000000000000020 /* ChatStandaloneUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		00000000000000000000002C /* Info.plist */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.plist.xml;
+			path = Info.plist;
+			sourceTree = "<group>";
+		};
+		00000000000000000000002D /* Products */ = {
+			isa = PBXGroup;
+			children = (000000000000000000000002 /* ChatStandalone.app */, 000000000000000000000011 /* ChatStandaloneTests.xctest */, 000000000000000000000020 /* ChatStandaloneUITests.xctest */, );
+			name = Products;
+			sourceTree = "<group>";
+		};
+		00000000000000000000002E /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SWIFT_VERSION = 6.0;
+				CLANG_ENABLE_MODULES = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				ONLY_ACTIVE_ARCH = YES;
+				ENABLE_TESTABILITY = YES;
+			};
+		};
+		00000000000000000000002F /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				SDKROOT = iphoneos;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				SWIFT_VERSION = 6.0;
+				CLANG_ENABLE_MODULES = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				CODE_SIGN_STYLE = Automatic;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+		};
+		000000000000000000000030 /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (00000000000000000000002E /* Project Debug */, 00000000000000000000002F /* Project Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000031 /* Files */ = {
+			isa = PBXGroup;
+			children = (000000000000000000000003 /* App */, 000000000000000000000012 /* Tests */, 000000000000000000000021 /* UITests */, 00000000000000000000002C /* Info.plist */, 00000000000000000000002D /* Products */, );
+			sourceTree = "<group>";
+		};
+	};
+	rootObject = 000000000000000000000022 /* Project */;
+}

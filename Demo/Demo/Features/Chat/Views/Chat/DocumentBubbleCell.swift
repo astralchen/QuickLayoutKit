@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  DocumentBubbleCell.swift
 //  Demo

@@ -1,3 +1,4 @@
+import ChatCore
 #if DEBUG
 import AVFoundation
 import UIKit

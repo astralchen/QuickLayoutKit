@@ -1,3 +1,4 @@
+@testable import ChatCore
 import AppLocalization
 import ImageIO
 import Testing
@@ -46,18 +47,18 @@ struct ChatMessageMenuTests {
     @Test func fileLinkAndAudioMenusReflectContent() {
         let url = URL(fileURLWithPath: "/tmp/audio.m4a")
         for transcript: String? in [nil, "", "spoken words"] {
-            let attachment = Demo.Attachment.audio(.init(fileURL: url, duration: 2, waveform: [], transcript: transcript))
+            let attachment = ChatCore.Attachment.audio(.init(fileURL: url, duration: 2, waveform: [], transcript: transcript))
             let message = MessagePresentation(id: 1, direction: .incoming, attachment: attachment, deliveryText: nil)
             let operations = MessageMenuPolicy.items(for: message, target: .init(messageID: 1, attachmentID: attachment.id)).map(\.operation)
             #expect(operations == (transcript == "spoken words" ? [.copy, .save, .share, .delete] : [.save, .share, .delete]))
             #expect(AttachmentSavePolicy.supports(attachment))
             #expect(!AttachmentSavePolicy.showsButton(for: message))
         }
-        let link = Demo.Attachment.link(.init(url: URL(string: "https://www.apple.com")!))
+        let link = ChatCore.Attachment.link(.init(url: URL(string: "https://www.apple.com")!))
         let message = MessagePresentation(id: 1, direction: .incoming, attachment: link, deliveryText: nil)
         #expect(MessageMenuPolicy.items(for: message, target: .init(messageID: 1, attachmentID: link.id)).map(\.operation)
                 == [.openLink, .copy, .share, .delete])
-        let file = Demo.Attachment.file(.init(id: UUID(), fileURL: url, displayName: "audio.m4a", typeIdentifier: "public.audio", byteCount: 1))
+        let file = ChatCore.Attachment.file(.init(id: UUID(), fileURL: url, displayName: "audio.m4a", typeIdentifier: "public.audio", byteCount: 1))
         let document = MessagePresentation(id: 1, direction: .outgoing, attachment: file, deliveryText: nil)
         #expect(MessageMenuPolicy.items(for: document, target: .init(messageID: 1, attachmentID: file.id)).map(\.operation)
                 == [.save, .share, .delete])
@@ -110,7 +111,7 @@ struct ChatMessageMenuTests {
         #expect(try Data(contentsOf: #require(snapshot.pairedVideos.first ?? nil)) == Data([3, 4]))
         try FileManager.default.removeItem(at: video)
         #expect(throws: (any Error).self) { try AttachmentSaveSnapshot(.mediaGroup(group)) }
-        let audio = Demo.Attachment.audio(.init(fileURL: photo, duration: 2, waveform: []))
+        let audio = ChatCore.Attachment.audio(.init(fileURL: photo, duration: 2, waveform: []))
         let exported = try AttachmentSaveSnapshot(audio)
         #expect(exported.files.count == 1)
         #expect(exported.pairedVideos == [nil])
@@ -119,7 +120,7 @@ struct ChatMessageMenuTests {
     @Test func menuSavingDeduplicatesOnlyTheSameTarget() async throws {
         let saver = MenuTestSaver()
         let coordinator = MessageMenuSaveCoordinator(saver: saver)
-        let attachment = Demo.Attachment.audio(.init(fileURL: URL(fileURLWithPath: "/tmp/audio.caf"), duration: 2, waveform: []))
+        let attachment = ChatCore.Attachment.audio(.init(fileURL: URL(fileURLWithPath: "/tmp/audio.caf"), duration: 2, waveform: []))
         let message = MessagePresentation(id: 1, direction: .outgoing, attachment: attachment, deliveryText: nil)
         let target = MessageMenuTarget(messageID: 1, attachmentID: attachment.id)
         coordinator.save(target, message: message, from: UIViewController())
@@ -140,7 +141,7 @@ struct ChatMessageMenuTests {
 @MainActor private final class MenuTestSaver: AttachmentSaving {
     var calls = 0
     var continuation: CheckedContinuation<AttachmentSaveOutcome, Never>?
-    func save(_ attachment: Demo.Attachment, from presenter: UIViewController) async throws -> AttachmentSaveOutcome {
+    func save(_ attachment: ChatCore.Attachment, from presenter: UIViewController) async throws -> AttachmentSaveOutcome {
         calls += 1
         return await withCheckedContinuation { continuation = $0 }
     }

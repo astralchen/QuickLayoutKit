@@ -189,7 +189,7 @@ Xcode 27.3、专用 iPhone 14 模拟器 iOS 26.5、同一工作区和 Demo 方�
 |---|---:|---:|
 | 开始至控制器创建完成 | 6.38 | 9.75 |
 | 开始至窗口挂载完成 | 9.74 | 15.46 |
-| [仓储读取](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)，含行转换 | 0.39 | 0.60 |
+| [仓储读取](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)，含行转换 | 0.39 | 0.60 |
 | 开始至时间线首次回传 | 28.66 | 80.65 |
 | 首批历史同步提交 | 147.60 | 192.93 |
 | 从提交开始至列表完成回调 | 164.11 | 233.97 |
@@ -391,9 +391,9 @@ P4-D 录屏中返回按钮出现按压态，详情仍在。新增检查沿用[�
 | 阶段 | 实际交互 | 对应实现与判断依据 |
 |---|---|---|
 | D1 | 首次打开 Alex、返回、切换和重新打开会话 | [ChatSection](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift) 按联系人复用详情。切换时保留草稿，删除时结束该会话。测量关闭释放时区分仍由目录持有的页面和已结束的页面。 |
-| D2 | 向上翻历史、故障重试、到顶后继续拖动、发送回到底部 | [时间线](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift)首屏 38 条，每页 20 条，窗口上限 238 条。[翻页逻辑](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)在加载中拦截重复请求。阅读位置按原消息相对视口的纵坐标核对。 |
+| D2 | 向上翻历史、故障重试、到顶后继续拖动、发送回到底部 | [时间线](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)首屏 38 条，每页 20 条，窗口上限 238 条。[翻页逻辑](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)在加载中拦截重复请求。阅读位置按原消息相对视口的纵坐标核对。 |
 | D3 | 输入文字、打开图片与文档草稿、关闭后继续编辑 | [草稿协调器](../Demo/Demo/Features/Chat/Support/ChatDraftCoordinator.swift)对普通输入防抖 300 毫秒。目录先接收本地快照，清空和离开时及时提交。重点核对原文与键盘焦点。 |
-| D4 | 发送失败、长按重试、再次打开菜单 | [消息操作](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift)按会话和消息身份检查失败状态。分开检查本地显示、待发完成和模拟回执。 |
+| D4 | 发送失败、长按重试、再次打开菜单 | [消息操作](../Packages/ChatKit/Sources/ChatStorage/ChatConversationActions.swift)按会话和消息身份检查失败状态。分开检查本地显示、待发完成和模拟回执。 |
 | D5 | 图片和文档预览、视频横滑、缩略图选页、隐藏控件 | [预览控制器](../Demo/Demo/Features/Chat/Controllers/AttachmentPreviewController.swift)在翻页时暂停原图加载，仅允许稳定当前页加载原图。包内大图单独检查释放及缩略图缓存。 |
 | D6 | 置顶、筛选未读、标记已读、删除、按名称搜索后重开 | [列表](../Demo/Demo/Features/Chat/Controllers/ConversationListController.swift)在窄屏详情打开时延后刷新，列表可见时立即提交快照。统计[目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)发给窗口的变更通知，区分本地编辑与数据库回传。 |
 
@@ -440,8 +440,8 @@ P4-D 录屏中返回按钮出现按压态，详情仍在。新增检查沿用[�
 
 | 需求 | 入口与范围 |
 |---|---|
-| 排查数据或文件 | [数据库指南](ChatDatabaseGuide.md)与[建表代码](../Demo/Demo/Features/Chat/Database/ChatSchema.swift)。主库决定引用关系，派生索引和模拟服务日志各有用途。 |
-| 查看后台约定 | [IM 接入指南](ChatIMIntegrationGuide.md)涵盖账号范围、可选能力、回执、错误和恢复。默认后台在 [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift) 内创建。 |
+| 排查数据或文件 | [数据库指南](ChatDatabaseGuide.md)与[建表代码](../Packages/ChatKit/Sources/ChatStorage/ChatSchema.swift)。主库决定引用关系，派生索引和模拟服务日志各有用途。 |
+| 查看后台约定 | [IM 接入指南](ChatIMIntegrationGuide.md)涵盖账号范围、可选能力、回执、错误和恢复。默认后台在 [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift) 内创建。 |
 | 选取用例 | [回归脚本](../Scripts/test-chat-regression.py)读取 [ChatRegression scheme](../Demo/Demo.xcodeproj/xcshareddata/xcschemes/ChatRegression.xcscheme)。用 `--list` 查看分组，`--test` 仅接受 UI 主清单中的方法。宿主单项用 Xcode 的完整测试标识。 |
 | 修改选择器或报告解析 | [脚本自测](../Scripts/test_chat_regression.py)验证清单与结果处理。改业务代码时无需重复执行脚本自测。 |
 
@@ -476,8 +476,8 @@ P4-A 静态清点得到 UI 102 项，分为 chat 37、menu 21、pad 2、preview 
 | 入口 | 谁负责什么 | 后续修改时注意 |
 |---|---|---|
 | [ChatAccountSession](../Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift) 与 ChatEnvironment | 会话协调登录意图和窗口，环境决定账号根目录、开库、适配器和关闭顺序。 | 区分窗口断开、临时断网和结束登录。共享账号连接不能随某个详情关闭。 |
-| [ChatService](../Demo/Demo/Features/Chat/Services/ChatService.swift) 与 [IMProvider](../Demo/Demo/Features/Chat/Transport/IMProvider.swift) | 服务协调订阅、重连、补拉、待发和已读补报。适配器负责通信，按协议声明额外能力。 | 同一 actor 在等待期间可重入。保持登录标识、断线代次和补拉完成代次各自的含义，避免把它们合并为一个在线标记。 |
-| [ChatMessageRepository](../Demo/Demo/Features/Chat/Repositories/ChatMessageRepository.swift) 与 [ChatDatabase](../Demo/Demo/Features/Chat/Database/ChatDatabase.swift) | 仓储负责事务和消息身份，数据库负责连接池、账号与版本检查。 | 不将发件、草稿版本、回执或媒体引用拆成独立的页面写入。 |
+| [ChatService](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift) 与 [IMProvider](../Packages/ChatKit/Sources/ChatCore/IMProvider.swift) | 服务协调订阅、重连、补拉、待发和已读补报。适配器负责通信，按协议声明额外能力。 | 同一 actor 在等待期间可重入。保持登录标识、断线代次和补拉完成代次各自的含义，避免把它们合并为一个在线标记。 |
+| [ChatMessageRepository](../Packages/ChatKit/Sources/ChatStorage/ChatMessageRepository.swift) 与 [ChatDatabase](../Packages/ChatKit/Sources/ChatStorage/ChatDatabase.swift) | 仓储负责事务和消息身份，数据库负责连接池、账号与版本检查。 | 不将发件、草稿版本、回执或媒体引用拆成独立的页面写入。 |
 | [ChatSection](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift) 与 [ConversationDirectory](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift) | 每个场景管理导航、详情缓存和目录。设置先更新窗口，再按字段排队提交。 | P4-C 已将失败后的单联系人回读封装到仓储的 `inboxRow`。删除会话仍排在同窗口的设置写入之后。 |
 | [ChatTimelineBinding](../Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift)、[ChatViewModel](../Demo/Demo/Features/Chat/ViewModels/ChatViewModel.swift) 与 [ConversationView](../Demo/Demo/Features/Chat/Views/Chat/ConversationView.swift) | 绑定层转换数据库快照，模型生成呈现信息，视图处理滚动、阅读位置和命中。 | 详情按联系人缓存。先测离屏订阅和界面刷新次数，有实测开销再改，避免破坏切回会话时的阅读位置。 |
 
@@ -486,10 +486,10 @@ P4-A 静态清点得到 UI 102 项，分为 chat 37、menu 21、pad 2、preview 
 | 场景 | 关键路径与检查结果 |
 |---|---|
 | 首次进入 | `ChatEnvironment.launchEnvironment` 选择默认账号或隔离环境。开库后创建仓储和后台，`ChatService.start` 订阅、连接、补拉并恢复待发。默认模拟服务先补拉再清理媒体，避免误删未收到的语音回复。 |
-| 发出消息 | [编辑器提交](../Demo/Demo/Features/Chat/Controllers/ChatViewController+Interaction.swift) → `ChatTimelineBinding.submit` → [DatabaseDraftStore.submit](../Demo/Demo/Features/Chat/Repositories/ChatDraftRepository.swift) → `ChatService.submit/send` → `enqueue`。消息、发件任务和有版本条件的草稿清除同事务提交。随后 [发件队列](../Demo/Demo/Features/Chat/Repositories/ChatOutbox.swift)领取任务，由后台确认。入队成功和远端确认是两个时间点。 |
-| 接收与恢复 | 事件和增量补拉经服务、仓储进入主库。重连在同步后恢复待发，重复恢复请求按断线代次协调。回执补拉失败保留游标，[本机已读](../Demo/Demo/Features/Chat/Repositories/ChatReadState.swift)和远端补报分开处理。 |
-| 列表与详情 | [ChatTimeline](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift) 的 `inbox` 按联系人读取摘要，`timeline` 按窗口读取详情。两者均对输出去重并仅缓冲最新快照。它们需要不同数据，不能据订阅数量判定重复查询。 |
-| 清空与删除 | [删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift)保留消息去重身份。删除整个会话才清理设置、背景、草稿并使旧草稿版本失效。清空记录保留壁纸。 |
+| 发出消息 | [编辑器提交](../Demo/Demo/Features/Chat/Controllers/ChatViewController+Interaction.swift) → `ChatTimelineBinding.submit` → [DatabaseDraftStore.submit](../Packages/ChatKit/Sources/ChatStorage/ChatDraftRepository.swift) → `ChatService.submit/send` → `enqueue`。消息、发件任务和有版本条件的草稿清除同事务提交。随后 [发件队列](../Packages/ChatKit/Sources/ChatStorage/ChatOutbox.swift)领取任务，由后台确认。入队成功和远端确认是两个时间点。 |
+| 接收与恢复 | 事件和增量补拉经服务、仓储进入主库。重连在同步后恢复待发，重复恢复请求按断线代次协调。回执补拉失败保留游标，[本机已读](../Packages/ChatKit/Sources/ChatStorage/ChatReadState.swift)和远端补报分开处理。 |
+| 列表与详情 | [ChatTimeline](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift) 的 `inbox` 按联系人读取摘要，`timeline` 按窗口读取详情。两者均对输出去重并仅缓冲最新快照。它们需要不同数据，不能据订阅数量判定重复查询。 |
+| 清空与删除 | [删除事务](../Packages/ChatKit/Sources/ChatStorage/ChatConversationActions.swift)保留消息去重身份。删除整个会话才清理设置、背景、草稿并使旧草稿版本失效。清空记录保留壁纸。 |
 
 ### P4-B 静态审查结论（修复前）
 
@@ -521,8 +521,8 @@ B 阶段后三项为静态推断。C 阶段已复现其中的排队设置和壁�
 | 对象 | 结论 |
 |---|---|
 | 旧存储和模拟发送 | 应用源码未找到旧 `ChatDraftStore`、`MessageSending` 或 `ChatTestViewModel` 引用。[MessageSending](../Demo/DemoTests/MessageSending.swift) 与[模拟回复](../Demo/DemoTests/ChatTestViewModel+Replies.swift)位于测试目录，保留独立渲染用的 `ChatImmediateActions`。 |
-| [ChatLegacyMedia](../Demo/Demo/Features/Chat/Storage/ChatLegacyMedia.swift) | [时间线](../Demo/Demo/Features/Chat/Repositories/ChatTimeline.swift#L70)仍需读取当前库中仅有关联表的媒体。保留该实现及[专项用例](../Demo/DemoTests/ChatLegacyMediaTests.swift)，不引入旧库迁移。 |
-| `MockVendorIM`、`MockServerIM` | 保留[适配器契约测试](../Demo/DemoTests/ChatAdapterTests.swift)和指南示例使用的模拟实现。默认启动继续创建 `MockIMProvider`。 |
+| [ChatLegacyMedia](../Packages/ChatKit/Sources/ChatStorage/ChatLegacyMedia.swift) | [时间线](../Packages/ChatKit/Sources/ChatStorage/ChatTimeline.swift)仍需读取当前库中仅有关联表的媒体。保留该实现及[专项用例](../Packages/ChatKit/Tests/MigrationTests/ChatLegacyMediaTests.swift)，不引入旧库迁移。 |
+| `MockVendorIM`、`MockServerIM` | 保留[适配器契约测试](../Packages/ChatKit/Tests/MigrationTests/ChatAdapterTests.swift)和指南示例使用的模拟实现。默认启动继续创建 `MockIMProvider`。 |
 | 启动参数和诊断 | 隔离账号参数受 DEBUG 保护，启动基准限模拟器，模拟发送暂停限 Debug 模拟器。保留有明确调用方的入口。 |
 | 仅检出声明的符号 | 对照 Demo、测试和 Scripts 中的 Swift 引用，逐一核对文字扫描只命中一次的方法。6 个候选均为系统委托回调，涉及录音、Quick Look、滚动、编辑和转场，不能依据文本命中数删除。 |
 
@@ -536,7 +536,7 @@ B 阶段后三项为静态推断。C 阶段已复现其中的排队设置和壁�
 |---|---|
 | B-02 退出时排队设置 | 暂停第一笔备注，第二笔排队后退出。修复前重开只看到第一笔。现在[目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)在接收时生成不可变编辑，重置时解除环境绑定，关闭连接池前等待原账号队列。修复后重开看到第二笔，新账号没有该备注。直接调用已停止的服务仍被拒绝。 |
 | B-01 失败提示 | [窗口](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)按读取、设置保存和删除分别提示。模拟器窗口实测三种失败，中文、英文、阿拉伯语资源均已补齐。草稿恢复路径保留原提示。 |
-| B-03 失败遗留新图 | 修复前，旧图与记录已回滚，但新文件仍存在。现在[账号环境](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift)共享新图登记。[设置仓储](../Demo/Demo/Features/Chat/Repositories/ChatSettingsRepository.swift)在数据库写队列确认没有引用后，仅由最后一个失败的使用者回收新图。已有图、无关文件及仍在排队的共享图均受保护。 |
+| B-03 失败遗留新图 | 修复前，旧图与记录已回滚，但新文件仍存在。现在[账号环境](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift)共享新图登记。[设置仓储](../Packages/ChatKit/Sources/ChatStorage/ChatSettingsRepository.swift)在数据库写队列确认没有引用后，仅由最后一个失败的使用者回收新图。已有图、无关文件及仍在排队的共享图均受保护。 |
 | B-04 多窗口断开后立即退出 | 当时待验证，后续见 [P4-J](#p4-j-维护分支阶段验收)。两个目录共享壁纸的用例未模拟系统销毁 Scene 和账号退出交叠。默认场景配置未变化。 |
 
 清理范围见[媒体与退出](ChatDatabaseGuide.md#媒体与退出)。不扫描历史文件，不对进程中断前的未提交文件作回收保证。以后若只修改上述某一条路径，优先运行对应方法，按改动范围增补验证。

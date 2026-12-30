@@ -1,3 +1,4 @@
+@testable import ChatCore
 import AVFoundation
 import PhotosUI
 import Testing
@@ -35,7 +36,7 @@ struct ChatLivePhotoTests {
         let live = try item()
         let gif = MediaItem(assetIdentifier: nil, originalFileURL: live.originalFileURL,
             thumbnailFileURL: live.thumbnailFileURL, pixelSize: live.pixelSize, kind: .image, isAnimatedImage: true)
-        let attachment = Demo.Attachment.mediaGroup(.init(items: [live, gif]))
+        let attachment = ChatCore.Attachment.mediaGroup(.init(items: [live, gif]))
         #expect(live.isLivePhoto && !live.isAnimatedImage && live.showsAnimatedBadge)
         #expect(!gif.isLivePhoto && gif.showsAnimatedBadge)
         let preview = AttachmentPreviewItem.prepare(attachment)
@@ -453,7 +454,7 @@ struct ChatLivePhotoTests {
         try FileManager.default.copyItem(at: #require(live.livePhotoVideoURL), to: video)
         let copy = MediaItem(assetIdentifier: nil, originalFileURL: photo, thumbnailFileURL: photo,
             pixelSize: live.pixelSize, kind: .image, livePhotoVideoURL: video)
-        let attachment = Demo.Attachment.mediaGroup(.init(items: [copy]))
+        let attachment = ChatCore.Attachment.mediaGroup(.init(items: [copy]))
         var exported: [URL] = []
         let saver = SystemAttachmentSaver(authorizePhotos: {
             try? FileManager.default.removeItem(at: photo)

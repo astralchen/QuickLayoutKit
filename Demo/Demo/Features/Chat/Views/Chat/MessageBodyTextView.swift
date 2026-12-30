@@ -1,3 +1,4 @@
+import ChatCore
 import UIKit
 
 /// 非编辑、非滚动的消息正文，保留系统数据识别、文字选择和上下文菜单。

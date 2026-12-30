@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  ChatViewModel+Rendering.swift
 //  Demo

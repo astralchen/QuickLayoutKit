@@ -1,3 +1,4 @@
+import ChatCore
 import SwiftUI
 import UIKit
 

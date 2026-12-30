@@ -1,3 +1,6 @@
+@testable import ChatCore
+@testable import ChatRuntime
+@testable import ChatStorage
 import Foundation
 import GRDB
 import Testing
@@ -16,7 +19,7 @@ struct ChatBootstrapTests {
         let oldFile = old.appendingPathComponent("main.db")
         try Data([1, 2]).write(to: oldFile)
         let id = ChatContact.alex.rawValue
-        let first = ChatEnvironment.localDemo(support: root)
+        let first = ChatSession.localDemo(support: root)
         let service = try await first.service.value
         let repo = service.repository
         #expect(repo.database.directory != old.deletingLastPathComponent())
@@ -28,7 +31,7 @@ struct ChatBootstrapTests {
         _ = try await store.save(draft, expected: revision)
         await first.close(after: [])
 
-        let second = ChatEnvironment.localDemo(support: root)
+        let second = ChatSession.localDemo(support: root)
         let reopened = try await second.service.value.repository
         #expect(try await reopened.page(id).messages.isEmpty)
         let restored = try await ChatDraftRepository(database: reopened.database).load(id, into: root)
@@ -47,7 +50,7 @@ struct ChatBootstrapTests {
         let url = folder.appendingPathComponent("main.db")
         let invalid = Data(repeating: 42, count: 4096)
         try invalid.write(to: url)
-        let environment = ChatEnvironment.localDemo(support: root)
+        let environment = ChatSession.localDemo(support: root)
         await #expect(throws: DatabaseError.self) { try await environment.service.value }
         #expect(try Data(contentsOf: url) == invalid)
         await environment.close(after: [])

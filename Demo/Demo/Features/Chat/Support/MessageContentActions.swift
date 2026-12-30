@@ -1,3 +1,4 @@
+import ChatCore
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers

@@ -1,3 +1,4 @@
+import ChatCore
 import UIKit
 
 /// 壁纸资源、标题和动态颜色由宿主解释，数据库只持有枚举值与照片标识。

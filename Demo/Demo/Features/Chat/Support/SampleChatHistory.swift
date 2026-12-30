@@ -1,3 +1,5 @@
+import ChatCore
+import ChatMock
 import CoreGraphics
 import Foundation
 import OSLog
@@ -118,7 +120,7 @@ enum SampleChatHistory {
     /// 两个方向共享只读文件，但使用独立附件和媒体项目身份。
     private static func pair(_ content: MessageContent) -> [MessageHistoryEntry] {
         let outgoing: MessageContent
-        if case .attachment(let attachment) = content { outgoing = .attachment(attachment.simulatedReply()) }
+        if case .attachment(let attachment) = content { outgoing = .attachment(LocalChatMock.reply(to: attachment)) }
         else { outgoing = content }
         return [.init(direction: .incoming, content: content), .init(direction: .outgoing, content: outgoing)]
     }

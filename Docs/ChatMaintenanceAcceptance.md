@@ -49,7 +49,7 @@
 
 ### M2 写入顺序
 
-- [账号环境](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift)在主线程接收操作时记录同一联系人的上一笔任务。[会话目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)的设置与整会话删除同时等待本窗口、同账号同联系人的前序任务。每次只引用先前已登记的任务，两个窗口交叉操作也不会互相等待成环。
+- [账号环境](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift)在主线程接收操作时记录同一联系人的上一笔任务。[会话目录](../Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift)的设置与整会话删除同时等待本窗口、同账号同联系人的前序任务。每次只引用先前已登记的任务，两个窗口交叉操作也不会互相等待成环。
 - 删除成功由原事务清除设置、隐藏会话并按引用回收原图。删除失败仍从主库恢复已提交的设置。保留断开窗口移交任务、停服后完成已接收的本地写入、关库前等待的顺序。
 - 共享范围限于同一账号环境，当前只有五个本地联系人，每个联系人保留一个末尾任务。消息收发、回执和草稿沿用原路径。清空记录也会增加 `generation`，本次没有以它作为拒写条件。
 
@@ -63,7 +63,7 @@ iPhone 14 模拟器，iOS 26.5，Debug，隔离账号。7 个宿主测试方法�
 | directoryFailuresPresentMatchingAlerts | 注入删除失败。删除窗口恢复另一窗口刚提交的备注，保存、删除、读取失败提示分别匹配。 |
 | queuedSettingsSurviveLogout、disconnectedWindowFlushesSettingsBeforeLogout | 普通退出和断开后退出均能保存第二笔编辑。另一个账号读不到旧备注，停服后新请求仍被拒绝。 |
 | concurrentPinAndWallpaper、twoRejectedWallpaperWritesReleaseSharedImport | 换图与置顶按两种顺序提交都保留字段。两个窗口共享的新图全部提交失败后才回收。 |
-| [removingConversationReclaimsOnlyUnreferencedWallpaper](../Demo/DemoTests/ChatRecoveryTests.swift) | 清空、共享和回滚保留原图，最后一个引用删除后回收，未关联文件保持不变。 |
+| [removingConversationReclaimsOnlyUnreferencedWallpaper](../Packages/ChatKit/Tests/MigrationTests/ChatRecoveryTests.swift) | 清空、共享和回滚保留原图，最后一个引用删除后回收，未关联文件保持不变。 |
 
 ### M4 列表与系统场景
 
@@ -124,7 +124,7 @@ iPhone 14 模拟器，iOS 26.5，Debug，隔离账号。7 个宿主测试方法�
 | [K5 集成验收](#k5-分批验收与剩余风险) | 历史分批去重 19/19 | 复核了四份测试结果的计数，保留中途失败和修正记录。覆盖键盘、Sheet、预览焦点及导航。 |
 | [J5 系统场景](#j5-验证记录) | 历史分批去重 20/20 | 当时覆盖系统场景断开和重登，未组合另一个窗口删除与旧窗口排队设置。 |
 
-**L-R1 · 首次审查发现，M 阶段已修正**　[目录设置队列](https://github.com/astralchen/QuickLayoutKit/blob/386d49b85a8af3e7bf15141aa83915af6d3a0202/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L247-L263)只等待本窗口的前一笔操作。[另一窗口的删除](https://github.com/astralchen/QuickLayoutKit/blob/386d49b85a8af3e7bf15141aa83915af6d3a0202/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L295-L308)可以先于旧编辑提交。[删除事务](../Demo/Demo/Features/Chat/Repositories/ChatConversationActions.swift#L63-L71)清除了设置并隐藏会话，迟到的编辑仍可通过 [commitQueuedSettings](../Demo/Demo/Features/Chat/Services/ChatService.swift#L586-L597) 写回。下一条新消息让同一会话重新可见时，旧备注和置顶也随之出现。验证使用两个共享账号的 `ChatSection`，未启用系统多场景。默认 Demo 为单场景。此次未复现已删除的消息正文恢复。
+**L-R1 · 首次审查发现，M 阶段已修正**　[目录设置队列](https://github.com/astralchen/QuickLayoutKit/blob/386d49b85a8af3e7bf15141aa83915af6d3a0202/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L247-L263)只等待本窗口的前一笔操作。[另一窗口的删除](https://github.com/astralchen/QuickLayoutKit/blob/386d49b85a8af3e7bf15141aa83915af6d3a0202/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift#L295-L308)可以先于旧编辑提交。[删除事务](../Packages/ChatKit/Sources/ChatStorage/ChatConversationActions.swift)清除了设置并隐藏会话，迟到的编辑仍可通过 [commitQueuedSettings](../Packages/ChatKit/Sources/ChatRuntime/ChatService.swift) 写回。下一条新消息让同一会话重新可见时，旧备注和置顶也随之出现。验证使用两个共享账号的 `ChatSection`，未启用系统多场景。默认 Demo 为单场景。此次未复现已删除的消息正文恢复。
 
 1. 暂停窗口 A 的第一笔备注事务，在 A 排入第二笔备注“删除前”和置顶。
 2. 窗口 B 请求删除同一会话，断开 A 并立即退出。待服务停止后放行首笔写入。
@@ -260,7 +260,7 @@ GitHub 与本地 `main` 核对时均为 [316df36](https://github.com/astralchen/
 [复现测试](../Demo/DemoTests/ConversationDirectoryTests.swift)在真实页面的草稿队列中临时挂起一笔占位操作，保留数据库可写，输入新草稿后直接断开窗口并退出。原版在放行前已经完成退出，重登原账号读不到最后的正文。两个失败断言来自同一个测试。该问题发生在断开窗口与退出重叠的路径，默认 Demo 未启用系统多场景。
 
 - [ChatSection](../Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift)将账号退出和窗口断开的本地清理集中在一起。断开时撤销旧回调和订阅，收集目录队尾与各详情的草稿操作，交给原账号。保留正常换号的导航和弹窗清理，不向断开的窗口发送导航指令。
-- [ChatEnvironment](../Demo/Demo/Features/Chat/Environment/ChatEnvironment.swift)串接各断开窗口的等待任务，原有操作继续在各自的队列执行。退出时先停止收发，再等所有相关写入任务返回，最后关闭索引和连接池。窗口断开不会停止其他窗口的收发，任务返回仍可能包含存储失败。
+- [ChatEnvironment](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift)串接各断开窗口的等待任务，原有操作继续在各自的队列执行。退出时先停止收发，再等所有相关写入任务返回，最后关闭索引和连接池。窗口断开不会停止其他窗口的收发，任务返回仍可能包含存储失败。
 - [双场景用例](../Demo/DemoTests/ChatSceneTests.swift)补充重建场景再次编辑、销毁、直接退出、重登回读，测试不主动等待草稿任务。默认 Info.plist 及应用标识保持原样。
 
 ## J5 验证记录

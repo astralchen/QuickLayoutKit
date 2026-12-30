@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  ConversationView.swift
 //  Demo
