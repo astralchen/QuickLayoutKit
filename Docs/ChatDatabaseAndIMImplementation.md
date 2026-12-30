@@ -4,6 +4,14 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-O1 至 O6 首次正式审查
+
+2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [首次正式审查](ChatPackageMigrationAcceptance.md#p7-o-首次正式审查) · [风险清单](ChatPackageRisks.md) · [阶段清单](ChatModularizationChecklist.md#p7-o-首次正式审查)
+
+- **O1 至 O3**　远端 main 为 `f41b217`。推送 `codex/chat-standalone-trial` 并设置跟踪，创建以 main 为目标的正式 PR。首版 `d40a7f7`，15 个提交、248 份文件。附实施文档、完整验收和剩余风险等六份材料。
+- **O4 至 O5**　核对账号关闭、数据库兼容、媒体回收、故障入口与 K-R1。隔离模拟器 2 个方法、3 个实例，正常关闭通过，异常空库恢复与回调内关闭各失败 1 个实例。另记录关闭后仍持有 mock.db 的风险。旧验收未覆盖这两条失败路径。
+- **O6**　[正式审查意见](https://github.com/astralchen/QuickLayoutKit/pull/7#pullrequestreview-6556270988)已提交，三条讨论待处理。**暂缓合并**，优先解决 O-R1、O-R2，一并处理 O-R3 后再复审。继续使用自有数据库与本机模拟端，未发布或合并。
+
 ## P7-N1 至 N6 版本整理与合并前审查
 
 2026-12-30 · `codex/chat-standalone-trial` · [合并前审查和验收摘要](ChatPackagePreMergeReview.md) · [PR 标题与正文](ChatPackagePullRequest.md) · [阶段清单](ChatModularizationChecklist.md#p7-n-合并前审查) · [风险](ChatPackageRisks.md)

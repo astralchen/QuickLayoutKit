@@ -1,8 +1,16 @@
-# P7-G 至 N6 聊天拆包剩余风险清单
+# P7-G 至 O6 聊天拆包剩余风险清单
 
 2026-12-30 · [决策报告](ChatPackageDecision.md) · [迁移阶段](ChatPackageMigrationPlan.md) · [F 阶段原始清单](ChatStandaloneRisks.md)
 
-**N6 当前状态**　[合并前审查](ChatPackagePreMergeReview.md#n4-剩余风险与复核条件)未发现新增产品阻断项。沿用 K-R1、L-R1 的配置边界，保留 L-W1、L-W2 与 L-R2。六份既有结果按方法去重，未新增模拟器执行。
+**O6 当前状态**　[PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) 的[首次正式审查](ChatPackageMigrationAcceptance.md#p7-o-首次正式审查)发现两项合并阻断问题及一项资源风险。下表 G-R1、G-R4、G-R5 的既有验证仅覆盖原样本。请先修复以下问题再复审。
+
+| 编号 | 复现结果 | 关闭条件 |
+|---|---|---|
+| [O-R1 高](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985664) | 已有规范账号恢复为有效空主库，重开时被初始化为 v5，原草稿媒体被回收 | 在建库与清理前拒绝异常恢复，验证媒体、主库及模拟日志保全和全新账号初始化 |
+| [O-R2 高](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985669) | 在设置完成回调内等待关闭形成循环等待，同账号无法重开 | 持久化等待与宿主回调解耦，复测成功与失败回调、保序及重开 |
+| [O-R3 中](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985674) | 持有已关闭会话时仍能观察到 mock.db 打开 | 区分最终关闭与断线，验证连接释放和重连能力 |
+
+**N6 审查前状态**　[合并前审查](ChatPackagePreMergeReview.md#n4-剩余风险与复核条件)未发现新增产品阻断项。沿用 K-R1、L-R1 的配置边界，保留 L-W1、L-W2 与 L-R2。六份既有结果按方法去重，未新增模拟器执行。
 
 **M6 复核**　[迁移后复核](ChatPackageMigrationAcceptance.md#p7-m-迁移后复核)已验证常规 Release 模拟器配置。K-R1 与 L-R1 在当前工具链通过，L-W1 与 L-W2 仍按下列条件跟踪。L-R2 的真实目录回退未执行。
 

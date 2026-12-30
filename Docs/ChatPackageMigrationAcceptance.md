@@ -1,6 +1,50 @@
-# P7-L 至 M 仓库内 ChatKit 迁移与复核验收
+# P7-L 至 O 仓库内 ChatKit 迁移与复核验收
 
 2026-12-30 · `codex/chat-standalone-trial` · [实施总记录](ChatDatabaseAndIMImplementation.md) · [阶段清单](ChatModularizationChecklist.md#p7-l-正式迁移) · [风险清单](ChatPackageRisks.md)
+
+## P7-O 首次正式审查
+
+2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [审查意见](https://github.com/astralchen/QuickLayoutKit/pull/7#pullrequestreview-6556270988) · [风险清单](ChatPackageRisks.md)
+
+**结论更新：暂缓合并。** O 阶段的异常恢复与回调重入检查发现两项阻断问题和一项资源风险。N 阶段的结论仅适用于提交审查。三个问题均未修复，不能用 L、M 阶段的通过记录代替这三项的复验。
+
+### 范围与验证方法
+
+- 对照主线 `f41b217` 和 PR 首版 `d40a7f7`，共 15 个提交、248 份文件。重新检查运行源码、账号开关顺序、主库迁移和媒体清理、宿主回调、编译条件和两个工程的测试依赖。
+- 通过 git archive 从 PR 首版提取独立包，逐文件比较 Sources 一致。临时 ChatRuntimeTests 使用 iPhone 18 Pro 模拟器、iOS 27.3、Debug、独立随机目录和 LocalChatMock。未操作日常账号或连接真实 IM。临时验证代码未加入默认测试目标。
+- 两份有效 xcresult 涵盖 2 个方法、3 个实例。正常关闭对照 1 个实例通过，回调内关闭和异常主库恢复各 1 个实例失败，跳过 0。初次编译空库用例漏写异步等待，在临时副本修正后运行，编译失败不计入执行数。两份结果包的运行时警告均为 0，控制台另有 SQLite 文件生命周期诊断。
+
+### O-R1 已验证账号被当成新库并误删媒体
+
+[行内讨论](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985664) · [账号核验及迁移](../Packages/ChatKit/Sources/ChatStorage/ChatDatabase.swift#L63) · [启动回收](../Packages/ChatKit/Sources/ChatStorage/ChatMediaRecords.swift#L29)
+
+1. 在空目录使用 ChatSession 和 ChatDraftEditor 保存一笔语音草稿，等待关闭。确认规范账号标记存在，Media 下的文件与原字节一致。
+2. 在同一临时根内把 Database 整目录移至备份。保留账号标记、媒体与模拟日志。用 SQLite VACUUM 创建无业务表、user_version 为 0 的有效空主库，实测 4096 字节。
+3. 用同账号和根目录调用 ChatClient.open。预期拒绝打开、保留原文件。实际返回成功，空库变为 v5，先前的草稿媒体消失。
+
+已有标记只在找不到主库时触发拒绝。规范账号通过长度检查后交给迁移，版本 0 且无业务表时仍走首次建库。新库没有草稿引用，启动回收将仍有恢复价值的文件判为孤立文件。原草稿记录缺失由测试模拟，重新打开额外造成了媒体删除。
+
+**修复验收**　持锁后核实已有账号的主库状态。在建表、同步和回收前拒绝异常恢复，保留现场。验证空库、截断、错绑和缺失，逐项核对媒体字节、主库版本和模拟日志。全新账号仍能初始化，合法旧 v5 可读。
+
+### O-R2 设置完成回调内关闭形成循环等待
+
+[行内讨论](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985669) · [设置排队](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift#L110) · [关库等待](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift#L184)
+
+在同样的空账号和可见联系人上用 enqueueSettings 修改别名。回调正常返回、等待任务完成后再关闭，可重开同账号。改为在成功回调中直接等待 session.close()，观察约 3 秒仍未返回，另一客户端重开得到 accountInUse。设置任务等待回调，关闭任务又等待该设置任务，目录锁无法归还。现有 Demo 的设置回调没有直接执行关闭，风险在公开异步接口允许的调用方式。
+
+**修复验收**　分开持久化及文件处理与宿主回调的等待关系。保持关库前已接收写入的顺序和页面完成通知语义。覆盖成功与失败回调、同会话后续提交、并发关闭及原目录重开。不能靠缩短等待时间或提前释放目录锁规避。
+
+### O-R3 旧会话仍持有模拟日志连接
+
+[行内讨论](https://github.com/astralchen/QuickLayoutKit/pull/7#discussion_r5094985674) · [关闭路径](../Packages/ChatKit/Sources/ChatRuntime/ChatEnvironment.swift#L180) · [模拟端断线](../Packages/ChatKit/Sources/ChatMock/MockIMProvider.swift#L90)
+
+O-R1 的附加观察，未另计用例。保持已关闭的 ChatSession 引用，检查当前临时目录的文件描述符，close 返回后仍有 mock.db 打开。旧会话通过完成的任务持有服务和模拟端，断线仅取消回复和监听。另一次正常关闭对照在清理临时目录时记录 SQLite 的 vnode unlinked 日志，未确认已造成损坏。
+
+**修复验收**　区分临时断线与最终停服。等待必要的日志写入结束，最终释放模拟库连接后再交还目录锁。持有旧会话时验证旧连接释放、同账号重开和模拟日志可读，同时验证正常断线后仍可重连。
+
+### 其余边界
+
+K-R1 的包测试直接依赖与宿主测试传递可见性保持原配置。L-R1 的专用 SPI 仍受 Debug 和模拟器条件限制，普通工厂固定不注入故障。产品及相关配置相对 M 未变，沿用下文 M2 对照。保留 L-W1、L-W2 和真实目录回退限制。此次没有重复运行完整 UI、性能基准或设备归档，没有修改产品源码及交互。修复后按上述条件复验并进行第二次审查。
 
 [P7-N 合并前审查与验收摘要](ChatPackagePreMergeReview.md#n5-验收摘要)重新核对以下结果包。L 与 M 的重复方法只计一次。
 
