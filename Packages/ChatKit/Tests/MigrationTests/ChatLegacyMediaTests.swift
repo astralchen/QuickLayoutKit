@@ -107,10 +107,22 @@ struct ChatLegacyMediaTests {
         #expect(attachments[0].id != attachments[4].id)
         let context = try await repository.context(3, in: "c")
         #expect(context == page.messages)
-        var inbox = repository.inbox().makeAsyncIterator()
+        let session = ChatSnapshotSession()
+        var inbox = repository.inbox(session: session).makeAsyncIterator()
         let list = try await inbox.next()
         #expect(list?.first?.last == page.messages.last)
-        let reopenedPage = try await ChatMessageRepository(database: fixture.open()).page("c")
+        // 先撤销观察并关闭原连接池，防止第二个读池仍借助原连接验证“重开”。
+        session.stop()
+        try db.pool.close()
+        try await verifyAfterClose(fixture, page: page, files: files)
+    }
+
+    private static func verifyAfterClose(_ fixture: Fixture, page: ChatHistoryPage, files: [URL]) async throws {
+        let db = try fixture.open()
+        defer { try? db.pool.close() }
+        let repository = ChatMessageRepository(database: db)
+        let storage = ChatMediaStorage(database: db)
+        let reopenedPage = try await repository.page("c")
         #expect(reopenedPage == page)
         try await repository.delete(in: "c", localID: 1)
         try await storage.sweepBeforeOpening(db)
