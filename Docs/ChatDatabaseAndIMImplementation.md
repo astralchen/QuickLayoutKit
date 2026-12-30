@@ -6,7 +6,7 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 ## P7-N1 至 N6 版本整理与合并前审查
 
-2026-12-30 · `codex/chat-standalone-trial` · [合并前审查和验收摘要](ChatPackagePreMergeReview.md) · [阶段清单](ChatModularizationChecklist.md#p7-n-合并前审查) · [风险](ChatPackageRisks.md)
+2026-12-30 · `codex/chat-standalone-trial` · [合并前审查和验收摘要](ChatPackagePreMergeReview.md) · [PR 标题与正文](ChatPackagePullRequest.md) · [阶段清单](ChatModularizationChecklist.md#p7-n-合并前审查) · [风险](ChatPackageRisks.md)
 
 - **N1 至 N2**　远端 main 与本地主线均为 `f41b217`。按 `621fd5b` 复核 12 个提交、246 份文件、44 份包运行源码、两个宿主和五份锁。主线无增量，继续使用自有数据库和本机模拟后台。
 - **N3 至 N4**　校正两份接入说明及两处测试和回退注释。确认旧版工具、共享夹具与测试媒体的保留原因。K-R1、L-R1 在当前配置通过，保留 L-W1、L-W2 及真实目录回退等限制。
