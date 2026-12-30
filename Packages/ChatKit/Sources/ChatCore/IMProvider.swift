@@ -114,7 +114,10 @@ package protocol IMProvider: Sendable {
 
 /// 仅限模块内与当前账号共用媒体目录的模拟端。此协议不随外部适配器接口公开。
 /// 远端模拟端即使复用本机日志，也不能继承本机文件的访问权限。
-package protocol IMAccountMediaProvider: IMProvider, Actor {}
+package protocol IMAccountMediaProvider: IMProvider, Actor {
+    /// 仅由创建本地后台的会话在归还账号目录前调用。普通断线仍允许重连。
+    func finishAccount() async
+}
 
 /// 可选能力直接由协议实现推导，避免适配器声明的能力与实际可调用的接口不一致。
 extension IMProvider {

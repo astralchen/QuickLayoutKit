@@ -18,6 +18,7 @@ private actor InterruptedBackend: IMAccountMediaProvider {
 
     func connect() {}
     func disconnect() { output.finish() }
+    func finishAccount() {} // 此替身没有独立日志。
     func changes(after cursor: String?, limit: Int) -> IMBatch { IMBatch(messages: [], cursor: cursor) }
 
     func send(_ request: IMSendRequest) throws -> IMEnvelope {

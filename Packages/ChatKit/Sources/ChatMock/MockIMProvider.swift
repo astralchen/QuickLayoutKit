@@ -42,6 +42,7 @@ actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTrans
     private let logURL: URL?
     private var readNotifications: ReadNotifications?
     private var connected = false
+    private var finished = false
     private var nextFault: Fault?
     private var replies: [String: Task<Void, Never>] = [:]
     private var epoch = UUID()
@@ -80,6 +81,7 @@ actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTrans
     }
 
     func connect() {
+        guard !finished else { return }
         if readNotifications == nil, let logURL {
             readNotifications = ReadNotifications(url: logURL, output: output)
         }
@@ -94,6 +96,15 @@ actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTrans
         for task in replies.values { task.cancel() }
         replies.removeAll()
         output.yield(.connection(false))
+    }
+
+    /// 服务已停收。串行队列先处理已入队的日志操作，再关闭连接，不依赖宿主释放旧会话。
+    func finishAccount() {
+        guard !finished else { return }
+        finished = true
+        if connected { disconnect() }
+        output.finish()
+        try? server.close()
     }
 
     /// 只信任模拟日志中当前会话的入站消息。包内示例没有远端记录，保留本机已读即可。
@@ -129,6 +140,7 @@ actor MockIMProvider: IMAccountMediaProvider, IMHistoryTransport, IMReceiptTrans
     }
 
     private func notifyRead(_ request: IMSendRequest, epoch current: UUID) async throws {
+        guard current == epoch else { return }
         try await server.write { db in try Self.record(db, clientID: request.clientID, kind: .read) }
         if current == epoch { output.yield(.read(conversation: request.conversation, clientID: request.clientID)) }
     }

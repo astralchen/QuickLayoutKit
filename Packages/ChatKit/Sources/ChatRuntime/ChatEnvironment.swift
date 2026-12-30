@@ -33,6 +33,7 @@ public final class ChatSession {
     public let account: String
     public let reusableForLogin: Bool
     let storageScope: String?
+    private let ownsLocalProvider: Bool
     private let prepared: Task<ChatService, Error>
     let service: Task<ChatService, Error>
     let wallpapers: URL
@@ -52,6 +53,7 @@ public final class ChatSession {
          bootstrap: @escaping @Sendable (ChatMessageRepository) async throws -> Void = { _ in }) {
         self.account = account
         self.reusableForLogin = reusableForLogin
+        ownsLocalProvider = backend.ownsMedia
         let scope = backend.binding?.storageScope
         storageScope = scope
         // 先隔离后台再按账号开库，媒体、索引和壁纸必须使用同一根目录。
@@ -219,6 +221,10 @@ public final class ChatSession {
             disconnectedWrites = nil
             settingsTails.removeAll()
             guard let instance else { return }
+            // 注入端由宿主拥有。只有本会话创建的本地后台才随账号一起关库。
+            if ownsLocalProvider, let local = instance.provider as? any IMAccountMediaProvider {
+                await local.finishAccount()
+            }
             await instance.index.close()
             await Task.detached {
                 try? instance.repository.database.pool.close()
