@@ -1,22 +1,72 @@
 # QuickLayoutKit 聊天模块拆包实施方案
 
-2026-12-29 · P7-E12 · `codex/chat-modularization` · 基线 `e60277f`
+2026-12-30 · P7-J6 · `codex/chat-standalone-trial` · 试验基线 `f41b217`
 
 [阶段验收清单](ChatModularizationChecklist.md) · [实施总记录](ChatDatabaseAndIMImplementation.md#p7-a-拆包准备) · [依赖清单](ChatPackageInventory.md) · [复用评估与隔离检查](ChatPackageReview.md#p7-复审结论)
+
+## P7-J 测试归属与兼容策略
+
+[迁移前验收](ChatPackagePreflight.md) · [测试和接口合同](ChatPackageTestOwnership.md) · [切换顺序](ChatPackageMigrationPlan.md#j6-正式切换前的执行顺序) · [剩余风险](ChatPackageRisks.md)
+
+独立包承担存储、账号服务、模拟协议和数据一致性测试。依赖 UIKit、应用资源或真实窗口的混合用例留在宿主。隔离工程恢复原有 Demo 方案，编译 DemoTests 和 DemoUITests。应用仅依赖普通产品，测试夹具和可控替身不能作为发布产品。原 181 份单测文件均有唯一归属。
+
+正式工程保留现状。默认包不带演练条件，模拟端故障由隔离宿主逐个登录指定。临时生成器仅用于固定基线验证，正式切换需要把已核对的成员、资源和测试配置落实为工程配置。真实第三方 IM 不属于当前交付范围。
+
+## P7-I 普通宿主接入结论
+
+[隔离验收报告](ChatPackageHostAcceptance.md) · [接入合同](ChatPackageOwnership.md#i-阶段宿主接入) · [验收清单](ChatModularizationChecklist.md#p7-i-普通宿主接入)
+
+先以旧库回退样本定位 H-W1，再用 ChatSession 和 ChatDraftEditor 承接多窗口应用。ChatClient 继续服务文本示例。宿主提供账号、资源与场景回调，维护阅读位置、键盘与预览交互。包管理目录、数据库、订阅、已接收的写入及本机模拟队列。禁止宿主通过测试导入或手工指定 Swift 包身份接触内部实现。
+
+普通应用已独立接入，原内部 DemoTests 尚未整体划分。保留 [H 阶段](ChatPackageRehearsal.md)作为历史对照。下一阶段优先清点内部测试及产品接口，不在本阶段替换原件。
+
+## P7-H4 至 H6 迁移演练结论
+
+[迁移演练报告](ChatPackageRehearsal.md) · [正式拆包决策](ChatPackageDecision.md#h6-正式拆包决策) · [剩余风险](ChatPackageRisks.md)
+
+两个宿主的编译输入已证明可单独归属。旧库同路径回退和异常拒绝的合成样本通过。H4 的完整 Demo 需要诊断专用的包身份，正式拆包暂缓。后续先在普通宿主验证账号及观察接口，逐步消除内部类型依赖。继续使用自有 SQLite 和本机模拟后台。
+
+## P7-H 候选接口与宿主合同
+
+[源码归属与宿主合同](ChatPackageOwnership.md) · [验证与下一步](ChatPackageMigrationPlan.md#h1-至-h3-实测记录) · [风险清单](ChatPackageRisks.md)
+
+H1、H2 在候选包修复账号分散和非法收件人分类。新账号仅接受 NFC，原绑定按字节重开，未知或冲突绑定停止。旧账号根目录预检仅在专属沙盒运行。宿主须传入对方会话标识，发送和观察遵循相同校验。
+
+H3 已验证最小消费组合 ChatRuntime 和 ChatMock，ChatCore 保持传递依赖及现有产品声明。存储目标继续内部使用。包内回归增加了 ChatStorage、ChatMock 和 GRDB 测试依赖，运行目标关系不变。完整 Demo 页面和交互仍由宿主维护。下面的 A 至 G 记录保留当时的决策。
+
+## P7-G 拆包边界与源码归属
+
+[正式拆包决策](ChatPackageDecision.md) · [剩余风险](ChatPackageRisks.md) · [分阶段迁移方案](ChatPackageMigrationPlan.md)
+
+**暂缓正式拆包。** 当前主线的聊天源码仍是唯一生产来源，F 试验副本仅用于验证。若后续批准切换，包接管已迁移文件，Demo 在同一次改动中移除原编译成员并改用公开能力。保留宿主装配、导航、输入面板、权限与资源。禁止同时打开同一产品库或长期维护两份实现。
+
+| 范围 | 当前判断 | 切换前需要的证据 |
+|---|---|---|
+| 契约与客户端 | 保留六个公开顶层类型作为候选。ChatCore 的独立产品价值待验证 | 账号标识一致、收件人校验、真实外部工程的产品组合及宿主能力映射 |
+| 存储与模拟端 | 存储不独立导出，客户端当前仍直接依赖 GRDB，包外只可通过本机工厂获得后台 | 原版与候选版交替读写同一份隔离样本，证明可回退。恢复跨进程故障时点且不扩大媒体权限 |
+| 独立示例与现有 UI | 示例只承担文本消费，现有 Demo 继续负责完整交互 | 正式接入前补齐多场景、锚点分页、草稿修订、媒体批次、接入方资源和错误提示策略 |
+
+以下保留 A 至 F 的设计记录。若与实际试验范围不同，以本节和 G 决策报告为准。
+
+## P7-F 独立消费边界
+
+[试验方案](ChatStandaloneTrial.md) · [独立工程](../Examples/ChatStandalone/README.md) · [验收报告](ChatStandaloneAcceptance.md) · [风险清单](ChatStandaloneRisks.md)
+
+P7-E22 合并后，在隔离目录落地三个候选产品和内部存储目标。包单独声明 Swift tools 6.2、Swift 6、iOS 15 及 GRDB 7.12.0。根包继续使用原工具版本和原产品。示例只用本地包与原生 UIKit，单场景内串行切换账号，用客户端身份拦截旧结果。两路订阅由无宿主的测试进程验证。账号管理和页面逻辑合在示例的 ChatViewController，未将 Demo 场景协调器或聊天界面纳入包。
 
 ## 决策和目标
 
 **先在 Demo 目标内解除反向依赖，保留当前交付方式。** 最有价值的复用场景是让另一个应用用自己的账号目录和我们的数据库完成发送、接收、恢复、切换账号。先用内置模拟后台覆盖该场景。当前只有一个完整产品调用方。P7-B 已解开契约、草稿片段和媒体编码的一组反向依赖。P7-C 已将编辑页桥接移到环境层，存储候选集可以独立编译。P7-D 已分开账号运行时、模拟端和 Demo 装配。P7-E 已将目录与时间线的读取收回账号服务，资源、窗口和系统权限由宿主提供。
 
-P7-A1 至 A4 的依据见[逐文件清单](ChatPackageInventory.md)和[六组原文件检查](ChatPackageReview.md#p7-a4-隔离检查与依赖方向)。A5 设计接口，A6 设计独立示例和判定标准。候选模块、公共接口及独立示例仍为提案。[P7-B 验收记录](ChatModularizationChecklist.md#p7-b-契约与语义值)对应现有 Demo 目标内的内部改造，工程、资源、表结构、依赖及聊天入口均保持原状。
+P7-A1 至 A4 的依据见[逐文件清单](ChatPackageInventory.md)和[六组原文件检查](ChatPackageReview.md#p7-a4-隔离检查与依赖方向)。A5 设计接口，A6 设计独立示例和判定标准。P7-A 时的设计已由 P7-F 部分验证，完整 UI 仍为提案。[P7-B 验收记录](ChatModularizationChecklist.md#p7-b-契约与语义值)对应现有 Demo 目标内的内部改造，工程、资源、表结构、依赖及聊天入口均保持原状。
 
 - 继续维护自有 SQLite 表结构，通过 GRDB 访问。默认仍由本机模拟端应答。保留可替换后台的能力，不接真实 SDK、申请凭证或安排第三方联调。
-- 保留 QuickLayoutKit 根包现有产品、目标和最低平台。若后续批准试拆，优先使用仓库内独立的 `Packages/ChatKit/Package.swift`，不让布局库使用方解析或链接聊天库。
-- 建议沿用 Swift tools 6.3、Swift 6。无界面层以 iOS 15 为候选下限，须用完整依赖验证。聊天界面沿用 iOS 26 可用性判断。暂不承诺 macOS 或更低系统的完整聊天 UI。
+- 保留 QuickLayoutKit 根包现有产品、目标和最低平台。本次试验使用仓库内独立的 `Packages/ChatKit/Package.swift`，不让布局库使用方解析或链接聊天库。
+- 根包沿用 Swift tools 6.3，试验另行声明。无界面层以 iOS 15 为候选下限，须用完整依赖验证。聊天界面沿用 iOS 26 可用性判断。暂不承诺 macOS 或更低系统的完整聊天 UI。
 
 ## 目标与依赖方向
 
-箭头由调用方指向依赖。图中是未来的编译边界。P7-B 起先在同一 Demo target 内按这些边界整理。独立包试验与正式发布需分别决策。
+箭头由调用方指向依赖。图中含未来候选关系，P7-F 只落地 Example 及其下游，Demo 没有新增依赖。P7-B 起先在同一 Demo target 内按这些边界整理。独立包试验与正式发布需分别决策。
 
 ```mermaid
 flowchart TD
@@ -29,6 +79,7 @@ flowchart TD
     UI --> RT
     UI --> Core
     UI --> Layout[QuickLayoutKit / QuickLayout / ListKit]
+    RT --> GRDB
     RT --> DB[ChatStorage 内部]
     RT --> Core
     DB --> Core
@@ -50,7 +101,7 @@ flowchart TD
 
 ### P7-C 存储边界
 
-[独立检查与回归](ChatModularizationChecklist.md#c6-独立编译和模拟器验收)以现有 Demo 的真实源码为输入。模块名仅用于临时编译检查。当前没有独立目标，也没有公开新的数据库 API。
+[独立检查与回归](ChatModularizationChecklist.md#c6-独立编译和模拟器验收)以现有 Demo 的真实源码为输入。模块名仅用于临时编译检查。P7-C 当时没有独立目标。P7-F 的 ChatStorage 仍无公开数据库 API。
 
 | 数据流 | 宿主与业务服务负责 | 存储负责 |
 |---|---|---|
@@ -103,13 +154,13 @@ flowchart TD
 
 ### 首个调用方需要什么
 
-首轮只承诺设计一个可打开、订阅、发送文本、关闭的客户端和本机模拟工厂。接口签名为 Swift 设计摘录，省略实现。`ChatBackend` 在 ChatCore 中定义为 `Sendable` 的不透明描述，外部没有任意构造器。ChatMock 模块提供 `LocalChatMock`。ChatRuntime 提供客户端、快照与面向应用的错误。
+首轮只试验打开、订阅、发送文本、关闭和本机模拟工厂。以下签名与试验版本对应，省略实现。`ChatBackend` 在 ChatCore 中定义为 `Sendable` 的不透明描述，外部没有任意构造器。ChatMock 模块提供 `LocalChatMock`。ChatRuntime 提供客户端、快照与面向应用的错误。
 
 ```swift
 // 每个窗口只持有订阅任务。宿主为同一账号共享一个客户端。
 public actor ChatClient {
     public static func open(account: String, root: URL, backend: ChatBackend) async throws -> ChatClient
-    public func messages(in conversation: String, limit: Int) -> AsyncThrowingStream<[ChatMessageSnapshot], Error>
+    public func messages(in conversation: String, limit: Int = 50) async throws -> ChatMessages
     // 成功仅表示消息和发件任务已经共同提交。返回本地 message_id。
     public func send(text: String, to conversation: String) async throws -> String
     public func close() async
@@ -120,6 +171,8 @@ public enum LocalChatMock {
     public static func backend(autoReply: Bool = true) -> ChatBackend
 }
 ```
+
+P7-F 将建订阅时的校验错误交给 `try await`。返回的 `ChatMessages` 遵循 `AsyncSequence`，直接映射原迭代器，保留一个最新帧缓冲和原取消路径。
 
 | 调用 | 约定及现有实现对应点 |
 |---|---|
@@ -167,9 +220,9 @@ public protocol IMProvider: Sendable {
 
 ### 构建与文件
 
-未来试验建议位于 `Examples/ChatStandalone/`，单独 Xcode 工程、共享 Scheme、独立 Bundle ID 和沙盒。从该目录引用本地包 `../../Packages/ChatKit`，只选 ChatCore、ChatRuntime、ChatMock。禁止链接 Demo、引用其源码和测试辅助、复制其资源、使用 `@testable` 或额外搜索路径。另在仓库外的临时消费工程复核一次，排除工作区隐式依赖。试验统一清理临时目录，保留验证结果。
+P7-F 工程位于 `Examples/ChatStandalone/`，单独 Xcode 工程、共享 Scheme、独立 Bundle ID 和沙盒。从该目录引用本地包 `../../Packages/ChatKit`，只选 ChatCore、ChatRuntime、ChatMock。禁止链接 Demo、引用其源码和测试辅助、复制其资源、使用 `@testable` 或额外搜索路径。另在仓库外的临时消费工程复核一次，排除工作区隐式依赖。临时产物、日志和测试结果留在仓库外。
 
-| 文件或目标 | 责任 |
+| 原设计文件或目标 | 责任 |
 |---|---|
 | `ChatStandalone.xcodeproj`、`AppDelegate.swift`、`SceneDelegate.swift` | 独立启动，无根工作区支持。各窗口连接共享账号协调器，分离窗口只释放自身观察 |
 | `AccountCoordinator.swift` | 持有唯一客户端、登录代次和关闭任务。使用示例专属 Application Support 子目录，账号 A/B 可往返，进程重启使用相同根路径 |
@@ -179,7 +232,7 @@ public protocol IMProvider: Sendable {
 
 ### 接入顺序
 
-以下是两段未来调用示意。第一段由账号协调器执行，第二段由窗口的主线程任务执行。目录、代次检查、渲染和错误提示均由示例提供。
+以下是两段调用示意。第一段由账号协调器执行，第二段由窗口的主线程任务执行。目录、代次检查、渲染和错误提示均由示例提供。
 
 ```swift
 import ChatCore
@@ -195,7 +248,7 @@ let client = try await ChatClient.open(
 
 ```swift
 // 窗口保存观察任务，退页时取消。读取失败交给页面展示。
-let snapshots = await client.messages(in: "peer-1", limit: 50)
+let snapshots = try await client.messages(in: "peer-1", limit: 50)
 let observation = Task { @MainActor in
     do {
         for try await messages in snapshots {
@@ -233,4 +286,4 @@ func sendGreeting() async throws -> String {
 
 ## 何时进入下一步
 
-P7-A 至 E 已完成 Demo 内部边界整理及[累计验收](ChatModularizationAcceptance.md)。保留[风险清单](ChatModularizationRisks.md)，暂缓 [P7-F 独立消费试验](ChatModularizationChecklist.md#p7-f-独立消费试验)。完成接口整理后仍可长期保留 Demo 内模块。启动独立工程试验前确认有明确的复用或独立交付目标、维护责任和试验授权。正式建包还需独立消费、兼容性与成本证据，见[验收决策](ChatModularizationChecklist.md#p7-g-交付决策)。任何一阶段都不自动触发发布或合并。
+[J1 至 J6](ChatModularizationChecklist.md#p7-j-迁移前隔离验收)记录本轮评估。下一步依据[正式接入条件](ChatPackageDecision.md#j6-正式迁移决策)安排，原 Demo 保持不变。真实第三方 IM 联调不作为前提。

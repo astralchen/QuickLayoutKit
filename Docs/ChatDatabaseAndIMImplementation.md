@@ -4,6 +4,60 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-J1 至 J6 正式迁移前隔离验收
+
+2026-12-30 · `codex/chat-standalone-trial` · [验收报告](ChatPackagePreflight.md) · [测试及接口归属](ChatPackageTestOwnership.md) · [清单](ChatModularizationChecklist.md#p7-j-迁移前隔离验收) · [风险](ChatPackageRisks.md)
+
+- **J1 至 J2** 核对 181 份原单测文件，14 份在隔离包编译，167 份保留宿主。原 55 份 UI 用例文件逐字节不变。包内测试和原 Demo 方案均完成构建。
+- **J3 至 J4** 取消临时故障源码补丁。隔离宿主按账号注入模拟器故障，默认产品隐藏调试入口。展示类型回到宿主，草稿版本由包内管理。普通产品 9 个越界引用均按预期被拒绝。
+- **J5** iPhone 17 与 iPad Pro 13 英寸（M5）模拟器定向通过 49 个方法、58 个实例，失败 0、跳过 0。两项迁入切换测试初次各报告一次 GRDB 优先级等待，测试任务修正后两轮复验均未再报告。H-W1 旧库回读未复现。
+- **J6** 本地包具备进入正式迁移决策的证据。保留单一源码切换、最低运行系统与发布兼容风险。原 Demo、自有数据库和模拟端维持现状。未正式迁移、发布、推送或合并。
+
+## P7-I1 至 I6 普通外部宿主接入
+
+2026-12-30 · [验收报告](ChatPackageHostAcceptance.md) · [阶段清单](ChatModularizationChecklist.md#p7-i-普通宿主接入) · [拆包复核](ChatPackageDecision.md#i6-正式拆包复核) · [风险](ChatPackageRisks.md)
+
+- **I1** H-W1 定位到 Local 旧版回读游标期间的读池等待。仅调整回读校验任务优先级，三路径两轮和最终兼容套件均未再报。
+- **I2 至 I4** 在候选包增加共享登录、独立订阅、分页和阅读位置、搜索、设置、草稿提交、媒体与示例引导。旧文本 API 保留。存储和服务实现仍在包内。
+- **I5** 仓库外完整应用以普通宿主身份构建。应用和独立示例均使用相同的 44 份候选源码。另用隔离故障副本验证中断及漏推。iPhone 17 模拟器 iOS 27.3 定向通过 20 个方法、24 个实例，失败 0、跳过 0。
+- **I6** 普通应用接入通过，暂缓正式切换。先明确内部测试归属及故障夹具、公共接口稳定范围和单一源码切换条件。原 Demo、自有数据库、模拟端及根包不变。
+
+## P7-H4 至 H6 单一源码与旧库回退演练
+
+2026-12-30 · `codex/chat-standalone-trial` · [迁移演练报告](ChatPackageRehearsal.md) · [验收清单](ChatModularizationChecklist.md#p7-h-候选修正与迁移计划) · [风险](ChatPackageRisks.md)
+
+- **H4** 仓库外的 Demo 移出 36 份原件，与独立示例共享全部 40 份运行源码。Demo 仍需临时同包身份，外部使用 6 个内部类型均被编译器拒绝。
+- **H5** 旧版实际写入、新版恢复并新增、旧版直接读取。三条目录路径及三组拒绝样本通过，未改变 v5、账号路径及文件引用。保留[可复现的隔离回退测试](ChatPackageRehearsal.md#复现旧库验证)和读池告警 H-W1。
+- **H6** iPhone 17 模拟器、iOS 27.3，独立示例 2 项、回退及异常 6 个实例、隔离 Demo 10 项，合计 18 个实例通过，0 失败、0 跳过。[正式拆包暂缓](ChatPackageDecision.md#h6-正式拆包决策)，保留原 Demo、自有数据库和本机模拟后台。没有正式迁移、发布、推送或合并。
+
+## P7-H1 至 H3 候选接口与宿主接入设计
+
+2026-12-30 · `codex/chat-standalone-trial` · [源码归属与宿主合同](ChatPackageOwnership.md) · [验证与下一步](ChatPackageMigrationPlan.md#h1-至-h3-实测记录) · [风险清单](ChatPackageRisks.md)
+
+- **H1** 限定新账号使用 NFC，按旧字节保护历史，停止等价目录冲突和错绑。已确认规范目录增加空标记，拒绝缺失或截短的已标记主库。未更改摘要、表结构和 Demo 登录规则。
+- **H2** 统一观察和发送的单聊校验。本人、等价本人及空白会话返回 `invalidInput`，关闭后保留 `closed`。验证无效请求没有持久化写入，断线及丢确认的恢复仍通过。
+- **H3** 登记 36 份基线原件和 4 份候选入口。仓库外仅直接选择 ChatRuntime 和 ChatMock，应用和独立测试链接通过。现有工程未移除 ChatCore。包内 8 项、外部 2 项在 iPhone 17、iOS 27.3 模拟器通过，0 失败、0 跳过。
+
+G-R1 和 G-R2 仅在候选包关闭。Demo 仍为生产来源，保持自有数据库和本机模拟后台。当时 H4 至 H6 未启动，未正式迁移、发布、推送或合并。
+
+## P7-G1 至 G6 正式拆包决策
+
+2026-12-29 · `codex/chat-standalone-trial` · [正式拆包决策](ChatPackageDecision.md) · [剩余风险](ChatPackageRisks.md) · [分阶段迁移方案](ChatPackageMigrationPlan.md) · [阶段验收](ChatModularizationChecklist.md#p7-g-交付决策)
+
+**审查完成，暂缓正式切换。** 自有 SQLite / GRDB 和本机模拟端继续运行，生产源码仍由 Demo 维护。试验包及示例冻结在 F 阶段，未接真实 IM，未正式迁移、发布、推送或合并。
+
+- **G1、G2** 对照 `main@f41b217` 核对 36 份同名源码和 4 份新增入口。运行目标无环。外部模块调用文本客户端的类型检查通过，直接使用五个受限入口均被拒绝。
+- **G3、G4** 仓库外仅运行一个 iPhone 17、iOS 27.3 模拟器诊断，原账号重开保持同一消息。记录了 Unicode 等价账号落入不同目录、向本人发送被归类为后台不可用两个问题。保留现场和现状，未将诊断通过计为修复。Demo 与根工程无变更，未重复跑旧回归。
+- **G5、G6** 保留无界面客户端和本机模拟工厂方向，存储留在包内，完整聊天界面留在 Demo。下一轮建议只做 H1 至 H3，先确定身份和错误语义，再完成宿主接入设计。正式替换前还需隔离演练、旧库回退证据及新的授权。
+
+## P7-F1 至 F6 独立消费试验
+
+2026-12-29 · `codex/chat-standalone-trial` · [试验方案](ChatStandaloneTrial.md) · [阶段清单](ChatModularizationChecklist.md#p7-f-独立消费试验) · [验收报告](ChatStandaloneAcceptance.md) · [剩余风险](ChatStandaloneRisks.md)
+
+- **F1、F2** 从最新 `main@f41b217` 新建本地分支。隔离包提供 ChatCore、ChatRuntime、ChatMock，内部 ChatStorage 使用自有 SQLite / GRDB。独立示例只用公开接口，Demo 保留原路径。
+- **F3、F4** iPhone 17 模拟器上两项公开接口测试、一项进程重启 UI 测试、一项包内故障测试通过。覆盖空库收发、同一消息标识、并行观察及取消、账号往返、断线和确认丢失。
+- **F5、F6** 仅携带示例和包在仓库外重建，记录 Release 构建成本及体积。发现示例输入框过窄，已修正布局优先级并复验收发与重启。原工程、根包、既有锁和 Demo 输入无变更。正式维护归属、最低系统运行验证和 UI 范围留给 P7-G。无真实 IM 联调、正式迁移、发布、推送或合并。
+
 ## P7-E22 正式合并与结果核验
 
 2026-12-29 18:16:12（北京时间），[PR #6](https://github.com/astralchen/QuickLayoutKit/pull/6) 已通过 Squash and merge 合入 `main`，正式提交为 [12484d9](https://github.com/astralchen/QuickLayoutKit/commit/12484d9dccac8ff32a4d20d1f16b7e572a783c71)。提交标题和正文采用 [E21 中文说明](ChatModularizationAcceptance.md#e21-squash-中文提交说明)。下方决策和验收报告保留各自核对时的版本与状态。
@@ -16,7 +70,7 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 | 同步及保留 | 本地 `main` 仅快进一个提交，与远端 `main` 一致。本地及远端 `codex/chat-modularization` 均保留在 `af6878f`。合并后补记单独记录，不计入上述统计 |
 | 验收依据 | 与 `1a33e03` 相比仅文档有差异。复用 [E16](ChatModularizationAcceptance.md#e16-定向回归) 的 iPhone 与 iPad 结果，9 个方法、10 个实例全部通过。本阶段检查版本、文件树及文档，未重复运行模拟器 |
 
-继续使用自有 SQLite / GRDB 和本地模拟后台，保留现有包结构。尚未启动 P7-F。附件预览关闭的历史超时及其他[剩余风险](ChatModularizationRisks.md#继续跟踪)继续跟踪。
+继续使用自有 SQLite / GRDB 和本地模拟后台，保留现有包结构。E22 结束时尚未启动 P7-F。附件预览关闭的历史超时及其他[剩余风险](ChatModularizationRisks.md#继续跟踪)继续跟踪。
 
 ## P7-E19 至 E21 最终合并决策
 
