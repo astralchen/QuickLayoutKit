@@ -291,6 +291,13 @@ extension ChatRecoveryTests {
 
     /// 离线提交混合消息后切换账号，重登时首条被拒绝。下一次重试丢失确认也只能提交一次。
     @MainActor @Test func offlineMediaSurvivesSwitchRejectionAndLostConfirmation() async throws {
+        // 主线程隔离不会提升测试任务的优先级。与前台账号切换保持一致，避免读连接在默认优先级归还。
+        try await Task(priority: .userInitiated) { @MainActor in
+            try await verifyOfflineMediaRecovery()
+        }.value
+    }
+
+    @MainActor private func verifyOfflineMediaRecovery() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let session = FixtureAccountSession(root: root)
