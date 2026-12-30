@@ -40,6 +40,8 @@ public final class ChatSession {
     let wallpaperImports = ChatWallpaperImports()
     /// 同一会话的设置和删除按所有窗口接收操作的顺序提交。每个会话只保留最后一个任务。
     private var settingsTails: [String: Task<Void, Never>] = [:]
+    /// 宿主拿到的任务包含完成通知。下次排队和关库只等待它对应的实际写入。
+    private var settingsWrites: [Task<Void, Never>: Task<Void, Never>] = [:]
     var isReady = false
     private(set) var closing: Task<Void, Never>?
     /// 已断开的窗口不再参加账号退出回调。只保留它们最后一批本地写入的等待任务。
@@ -116,52 +118,82 @@ public final class ChatSession {
         let imports = wallpaperImports
         let photo = imports.reserve(preferences?.wallpaper, created: createdPhoto)
         let accepted = closing == nil && conversation != account && !conversation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let task = enqueueSettings(for: conversation, after: windowTail) { [service] in
+        let task = scheduleSettings(for: conversation, after: windowTail) { [service] in
             do {
                 guard accepted else { throw CancellationError() }
                 try await service.value.commitQueuedSettings(change)
                 if let photo { imports.committed(photo) }
-                await completion(change, false)
+                return false
             } catch {
                 if let photo { await imports.failed(photo, repository: try? await service.value.repository) }
-                await completion(change, true)
+                return true
             }
+        } completion: { failed in
+            await completion(change, failed)
         }
         return (change, task)
     }
 
-    /// 在主线程同步登记前序任务，避免切换到数据库队列时删除越过另一窗口已接收的设置。
-    /// 同时保留窗口内的提交顺序，退出时等待该窗口最后一个任务即可覆盖之前的所有编辑。
+    /// 宿主也可传入自己的窗口前序任务。未由本会话生成的任务必须原样等待。
+    private func writeBarrier(_ task: Task<Void, Never>) -> Task<Void, Never> {
+        settingsWrites[task] ?? task
+    }
+
+    /// 按窗口和会话的顺序分别串行写入与通知。通知可等待退出，但绝不能成为关库的前置条件。
+    private func scheduleSettings(for conversation: String, after windowTail: Task<Void, Never>?,
+                                  write: @escaping @MainActor () async -> Bool,
+                                  completion: @escaping @MainActor (Bool) async -> Void) -> Task<Void, Never> {
+        let previous = settingsTails[conversation]
+        let dependencies = [windowTail, previous].compactMap { $0 }.map(writeBarrier)
+        var failed = false
+        let persistence = Task {
+            for dependency in dependencies { await dependency.value }
+            failed = await write()
+        }
+        let notification = Task {
+            await persistence.value
+            await windowTail?.value
+            await previous?.value
+            await completion(failed)
+        }
+        settingsTails[conversation] = notification
+        settingsWrites[notification] = persistence
+        Task { [weak self] in
+            await notification.value
+            self?.settingsWrites[notification] = nil
+            if self?.settingsTails[conversation] == notification { self?.settingsTails[conversation] = nil }
+        }
+        return notification
+    }
+
+    /// 包内顺序检查也要等此前的宿主通知完成。
     func enqueueSettings(for conversation: String, after windowTail: Task<Void, Never>?,
                          _ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
-        let conversationTail = settingsTails[conversation]
-        let task = Task {
-            await windowTail?.value
-            await conversationTail?.value
-            await operation()
-        }
-        settingsTails[conversation] = task
-        return task
+        scheduleSettings(for: conversation, after: windowTail, write: { false }) { _ in await operation() }
     }
 
     /// 删除与设置共用窗口和会话的前序任务。退出前接收的删除允许在停服后完成，旧窗口不可追加删除。
     public func enqueueDeletion(in conversation: String, after windowTail: Task<Void, Never>?,
                          deletionRevision: Int64?, onFailure: @escaping @MainActor () -> Void) -> Task<Void, Never> {
         let accepted = closing == nil && conversation != account && !conversation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return enqueueSettings(for: conversation, after: windowTail) { [service] in
+        return scheduleSettings(for: conversation, after: windowTail) { [service] in
             do {
                 guard accepted else { throw CancellationError() }
                 try await service.value.repository.delete(in: conversation, removeConversation: true,
                                                            expectedDeletionRevision: deletionRevision)
+                return false
             } catch {
-                onFailure()
+                return true
             }
+        } completion: { failed in
+            if failed { onFailure() }
         }
     }
 
     /// 原操作已在各自队列执行，串接的只是等待任务，不阻塞其他窗口的收发。
     public func trackDisconnectedWrites(_ writes: [Task<Void, Never>]) {
         guard !writes.isEmpty else { return }
+        let writes = writes.map(writeBarrier)
         let previous = disconnectedWrites
         disconnectedWrites = Task {
             await previous?.value
@@ -174,7 +206,8 @@ public final class ChatSession {
     public func close(after saves: [Task<Void, Never>] = []) async {
         if let closing { await closing.value; return }
         service.cancel()
-        let pending = Array(settingsTails.values)
+        let pending = settingsTails.values.map(writeBarrier)
+        let saves = saves.map(writeBarrier)
         let task = Task {
             let handle = try? await lease.value
             defer { try? handle?.close() }
