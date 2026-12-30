@@ -904,6 +904,8 @@ extension ConversationDirectoryTests {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let env = ChatSession(account: "me", root: root)
+        // 直接取仓库不会标记宿主已就绪，导入壁纸前须走正式登录路径。
+        try await env.ready()
         let repo = try await env.service.value.repository
         let directory = ConversationDirectory(session: env)
         let store = directory.preferencesStore
@@ -950,6 +952,7 @@ extension ConversationDirectoryTests {
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let env = ChatSession(account: "me", root: root)
+        try await env.ready()
         let repo = try await env.service.value.repository
         let left = ConversationDirectory(session: env)
         let right = ConversationDirectory(session: env)
