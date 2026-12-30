@@ -4,6 +4,14 @@ P0 至 P3 开发分支为 `codex/chat-database-im`，起点 `183302e`。本页�
 
 **维护版本（2026-12-25）**　[PR #2](https://github.com/astralchen/QuickLayoutKit/pull/2) 已于 12 月 23 日合入 `main`，正式提交为 `07f2bb6`。P4 从该提交新建 `codex/chat-maintenance`，通过 [PR #3](https://github.com/astralchen/QuickLayoutKit/pull/3) 交付本轮维护版本。保留原开发分支和维护分支，继续使用模拟后台，暂不拆包。下方各阶段的合并状态均按当时记录保留。
 
+## P7-Q6 正式合并及验证
+
+2026-12-30 15:00:19（北京时间），[PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) 已通过 Squash and merge 合入 main，正式提交为 [0abf103](https://github.com/astralchen/QuickLayoutKit/commit/0abf103ba72432810c0bac8106b856a8f3eab79a)。继续使用仓库内 ChatKit、自有 SQLite v5 及本地模拟后台。保留本地与远端开发分支，未发布独立版本。
+
+- **交付增量**　[086cb8a](https://github.com/astralchen/QuickLayoutKit/commit/086cb8a934a03696d61c14022691bdf0a5943198) 对齐离线媒体恢复测试的任务优先级，[818a64d](https://github.com/astralchen/QuickLayoutKit/commit/818a64dbef3619b8529eaccbd35861341e41b7f2) 更新五份文档。已推送并回读 PR 正文。相对第二次审查版本仅新增这两次提交，运行源码、工程和依赖不变。
+- **合并核验**　锁定候选 818a64d。正式提交的唯一父提交为 f41b217，正式树、候选树和试合并树一致。本地 main 已快进至 0abf103，与 origin/main 的提交差异为 0。详见[最终版本核验](ChatPackageMergeDecision.md#q6-正式合并结果)。
+- **验证边界**　回读[原依赖复验](ChatPackageMigrationAcceptance.md#p7-q-读池优先级专项)结果包，3 方法、4 实例通过，失败、跳过和运行时警告均为 0。合并后按树核对，未重复执行模拟器测试。继续跟踪生产读池并发、L-W2 和真实目录回退等[剩余风险](ChatPackageRisks.md)。
+
 ## P7-Q1 至 Q5 最终合并决策
 
 2026-12-30 · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [决策与 Squash 中文说明](ChatPackageMergeDecision.md) · [验收报告](ChatPackageMigrationAcceptance.md#p7-q-读池优先级专项) · [剩余风险](ChatPackageRisks.md)

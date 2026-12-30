@@ -408,7 +408,7 @@ H1 至 H3 的候选包与独立宿主在 iPhone 17、iOS 27.3 模拟器共 10 �
 - [x] **Q3** 仅调整离线媒体测试任务，对照同一探针并用仓库原始依赖复验。
 - [x] **Q4** 复核历史修复、依赖、审查意见及未覆盖范围，记录剩余风险。
 - [x] **Q5** 形成合并建议、[Squash 中文说明](ChatPackageMergeDecision.md#q5-squash-中文提交说明)和回退条件。
-- [ ] **Q6** 待授权后推送本轮增量、复核最新候选并执行合并。当前未发布、未合并。
+- [x] **Q6** 已推送测试与决策文档，更新 PR #7 并锁定 818a64d 完成 Squash 合并。main 已快进同步至 [0abf103](https://github.com/astralchen/QuickLayoutKit/commit/0abf103ba72432810c0bac8106b856a8f3eab79a)，[父提交及文件树核验通过](ChatPackageMergeDecision.md#q6-正式合并结果)。保留开发分支，未发布。
 
 ## 按变更选择验证
 

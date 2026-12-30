@@ -2,7 +2,17 @@
 
 2026-12-30（北京时间） · [PR #7](https://github.com/astralchen/QuickLayoutKit/pull/7) · [实施记录](ChatDatabaseAndIMImplementation.md#p7-q1-至-q5-最终合并决策) · [验收报告](ChatPackageMigrationAcceptance.md#p7-q-读池优先级专项) · [风险清单](ChatPackageRisks.md)
 
-**建议纳入本轮测试与文档增量，复核最终提交后采用 Squash and merge。** 当前未发现阻断仓库内 ChatKit 接入的问题。Q1 至 Q5 只完成决策准备。远端还没有本轮 L-W1 测试修正，PR 保持开放，未批准、未发布、未合并。
+## Q6 正式合并结果
+
+**已合并。** 2026-12-30 15:00:19（北京时间），GitHub 返回 MERGED。[正式提交 0abf103](https://github.com/astralchen/QuickLayoutKit/commit/0abf103ba72432810c0bac8106b856a8f3eab79a) 采用下文的 Squash 中文标题及正文。Q1 至 Q5 保留合并前的版本快照。
+
+| 核对项 | 执行结果 |
+|---|---|
+| 最终增量 | 在 5384e3f 后追加测试修正 086cb8a 及决策文档 818a64d。共 6 份文件，新增 141 行、删除 3 行。最终候选共 24 个提交、250 份文件，新增 6,312 行、删除 1,343 行 |
+| 合并前状态 | PR 正文已更新并回读。基线仍为 f41b217，锁定来源 818a64d。非草稿，MERGEABLE / CLEAN，三条讨论全部解决。检查运行、提交状态记录及 Actions 运行均为 0，未将空状态计作 CI 通过 |
+| 正式结果 | 唯一父提交为 `f41b2170751a2a2b1ffe35997af166cc86718d69`。最终试合并提交 `d46bc2a84c2aa861d002ba3741b794074f7d0b38`、候选和正式提交的文件树均为 `08b902480b5f4645fcdb8ed8ee8e0b96d4b984a8` |
+| 同步与保留 | 本地 main 与 origin/main 同步至 0abf103。保留本地及远端 codex/chat-standalone-trial 于 `818a64dbef3619b8529eaccbd35861341e41b7f2`。未发布版本 |
+| 验证范围 | 复核原依赖结果包与测试源码，运行源码树相对第二次审查未变。合并后核对提交、文件树和差异格式，不重复运行模拟器。保留[原风险边界](ChatPackageRisks.md) |
 
 ## Q1 远端版本与累计差异
 
