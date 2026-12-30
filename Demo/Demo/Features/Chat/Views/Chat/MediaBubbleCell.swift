@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  MediaBubbleCell.swift
 //  Demo

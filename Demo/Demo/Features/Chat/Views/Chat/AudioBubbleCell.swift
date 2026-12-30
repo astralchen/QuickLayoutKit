@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  AudioBubbleCell.swift
 //  Demo

@@ -1,3 +1,4 @@
+@testable import ChatCore
 import AppLocalization
 import Foundation
 @testable import Demo

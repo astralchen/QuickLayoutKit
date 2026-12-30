@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 import Foundation
 import GRDB
 import QuickLayoutKit
@@ -24,27 +28,27 @@ struct ChatDraftTests {
         _ = try await f.store.load(conversationID: "chat", into: f.output()).value
         try await repo.delete(in: "chat", removeConversation: true)
         if reopenedByMessage { try await repo.enqueue([.text("新会话")], to: "chat") }
-        let current = DatabaseDraftStore(environment: environment)
+        let current = ChatDraftEditor(environment: environment)
         let loaded = try await current.load(conversationID: "chat", into: f.output()).value
         #expect(loaded.snapshot == nil)
         if !reopenedByMessage {
             // 清空空草稿仍保持删除状态，旧窗口的迟到提交也不能恢复列表行。
             try await current.remove(conversationID: "chat").value
-            await #expect(throws: IMFailure.identityConflict) { try await f.store.save(old).value }
+            await #expect(throws: ChatClientError.identityConflict) { try await f.store.save(old).value }
             #expect(try await repo.inboxRow("chat") == nil)
         }
         let fresh = ChatDraftSnapshot(conversationID: "chat", segments: [.text("新页草稿")])
         try await current.save(fresh).value
         let visible = try await repo.inboxRow("chat")?.draft
         #expect(visible?.segments == fresh.segments)
-        await #expect(throws: IMFailure.identityConflict) { try await f.store.save(old).value }
+        await #expect(throws: ChatClientError.identityConflict) { try await f.store.save(old).value }
         #expect(f.store.conflictingRevision == nil)
         if let revision = visible?.revision { #expect(!f.store.confirmReplacement(of: Int64(revision))) }
         // 重建后打开的新窗口仍可处理同一会话内真正的编辑冲突。
-        let peer = DatabaseDraftStore(environment: environment)
+        let peer = ChatDraftEditor(environment: environment)
         _ = try await peer.load(conversationID: "chat", into: f.output()).value
         try await current.save(.init(conversationID: "chat", segments: [.text("新页更新")])).value
-        await #expect(throws: IMFailure.identityConflict) { try await peer.save(fresh).value }
+        await #expect(throws: ChatClientError.identityConflict) { try await peer.save(fresh).value }
         let conflict = try #require(peer.conflictingRevision)
         #expect(peer.confirmReplacement(of: conflict))
         try await peer.save(fresh).value
@@ -78,7 +82,7 @@ struct ChatDraftTests {
         #expect(stored.segments == [.text("甲")])
 
         // 另一窗口在同一修订上继续编辑。当前提交的真实冲突仍应提示，并允许按版本确认替换。
-        let other = DatabaseDraftStore(environment: f.store.environment)
+        let other = ChatDraftEditor(environment: f.store.environment)
         _ = try await other.load(conversationID: "chat", into: f.output()).value
         try await other.save(.init(conversationID: "chat", segments: [.text("另一个窗口")])).value
         let mine = ChatDraftSnapshot(conversationID: "chat", segments: [.text("继续编辑")])
@@ -150,9 +154,7 @@ struct ChatDraftTests {
         try #require(FileManager.default.fileExists(atPath: copy.path))
         try await f.store.save(.init(conversationID: "chat", segments: [.attachment(restored[1].id)], documents: [restored[1]])).value
         let service = try await f.store.environment.service.value
-        try await f.store.submit(in: "chat") { revision in
-            try await service.submit([.attachment(restored[1])], to: "chat", draftRevision: revision, lastClientID: "remaining")
-        }.value
+        try await f.store.submit([.attachment(restored[1])], to: "chat").value
         page.discardDraft(id: restored[1].id)
         #expect(!FileManager.default.fileExists(atPath: copy.path))
         let message = try #require(try await service.repository.page("chat").messages.first)
@@ -185,7 +187,7 @@ struct ChatDraftTests {
         }
         // 删除整个原页面目录，再用新实例模拟进程重启。
         try FileManager.default.removeItem(at: fixture.sources)
-        let restarted = DatabaseDraftStore(environment: fixture.store.environment)
+        let restarted = ChatDraftEditor(environment: fixture.store.environment)
         let next = try await restarted.load(conversationID: "chat", into: fixture.output()).value
         #expect(next.snapshot?.segments == original.segments)
         #expect(!next.hasMissingAttachments)
@@ -206,7 +208,7 @@ struct ChatDraftTests {
         #expect(try before.map { try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } == dates)
         let stored = try JSONDecoder().decode(ChatDraftSnapshot.self, from: Data(try await f.json().utf8))
         #expect(stored.revision == 2)
-        let other = DatabaseDraftStore(environment: f.store.environment)
+        let other = ChatDraftEditor(environment: f.store.environment)
         try await other.save(.init(conversationID: "other", segments: [.text("other")])).value
         try await f.store.remove(conversationID: "chat").value
         #expect(try await f.store.load(conversationID: "chat", into: f.output()).value.snapshot == nil)
@@ -432,7 +434,7 @@ struct ChatDraftTests {
         /// 模拟原页面拥有的附件源目录，可删除它来验证草稿副本独立性。
         var sources: URL { root.appendingPathComponent("page") }
         /// 当前用例共享的存储实例，使各页面的读取与写入保持提交顺序。
-        let store: DatabaseDraftStore
+        let store: ChatDraftEditor
 
         /// 创建隔离存储及源文件目录。
         ///
@@ -440,7 +442,7 @@ struct ChatDraftTests {
         init() throws {
             // 草稿和附件仍写入磁盘。模拟服务没有跨进程需求，使用内存日志避免持有临时目录。
             let provider = try MockIMProvider()
-            store = DatabaseDraftStore(environment: ChatEnvironment(account: "me", root: root, transport: provider))
+            store = ChatDraftEditor(environment: ChatSession(fixture: "me", root: root, transport: provider))
             try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
         }
         /// 等待账号服务和数据库连接关闭，再删除用例目录，避免移除仍被 SQLite 使用的文件。

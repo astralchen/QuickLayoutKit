@@ -1,3 +1,5 @@
+import ChatCore
+import ChatRuntime
 //
 //  ChatViewController.swift
 //  Demo
@@ -91,7 +93,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
     }
 
     /// 正式会话在加载视图前绑定同一账号的消息和草稿，联系人标识只在账号库内使用。
-    convenience init(contact: ChatContact, environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil,
+    convenience init(contact: ChatContact, environment: ChatSession, expectedDeletionRevision: Int64? = nil,
                      windowHost: ChatWindowHost = .demo) {
         self.init()
         self.windowHost = windowHost
@@ -757,7 +759,7 @@ final class ChatViewController: LocalizedQuickLayoutHostingController, MediaImag
 @available(iOS 26.0, *)
 @MainActor
 private func makeChatViewControllerPreview() -> UIViewController {
-    let environment = ChatEnvironment(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
+    let environment = ChatSession(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
     return UINavigationController(rootViewController: ChatViewController(contact: .alex, environment: environment))
 }
 

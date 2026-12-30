@@ -1,3 +1,4 @@
+@testable import ChatCore
 import AVFoundation
 import Foundation
 import os

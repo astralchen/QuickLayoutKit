@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 import Foundation
 import GRDB
 import Testing
@@ -16,7 +20,7 @@ struct ChatStoredInteractionTests {
         let voice = AudioAttachment(fileURL: source, duration: 1, waveform: [0.4])
         let synth = await TestVoice(url: root.appendingPathComponent("reply.caf"), succeeds: succeeds)
         let server = try MockIMProvider(audioReply: {
-            try await MockVoiceReply.generate(in: media, synthesizer: synth)
+            try await ChatSession.persist(MockVoiceReply.generate(synthesizer: synth), in: media)
         }, delay: { _ in })
         let service = ChatService(database: db, provider: server)
         let repo = service.repository

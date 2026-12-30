@@ -1,3 +1,4 @@
+@testable import ChatCore
 import AVFAudio
 import AVKit
 import Testing

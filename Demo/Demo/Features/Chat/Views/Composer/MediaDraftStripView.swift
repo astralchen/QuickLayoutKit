@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  MediaDraftStripView.swift
 //  Demo

@@ -1,3 +1,4 @@
+import ChatCore
 import UIKit
 
 @available(iOS 26.0, *)

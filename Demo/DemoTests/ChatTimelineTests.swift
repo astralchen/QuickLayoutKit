@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 import Foundation
 import GRDB
 import Testing
@@ -8,7 +12,7 @@ struct ChatTimelineTests {
     @MainActor @Test func independentSnapshotsAndReadFailure() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, backend: .localMock(autoReply: false))
+        let environment = ChatSession(account: "me", root: root, backend: .localMock(autoReply: false))
         defer { await environment.close(after: []) }
         let service = try await environment.service.value
         let snapshots = try await service.observeInbox(conversations: ["a"])
@@ -38,7 +42,7 @@ struct ChatTimelineTests {
     @MainActor @Test func stopEndsExistingAndDeferredSnapshots() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, backend: .localMock(autoReply: false))
+        let environment = ChatSession(account: "me", root: root, backend: .localMock(autoReply: false))
         defer { await environment.close(after: []) }
         let service = try await environment.service.value
         try await service.repository.merge([incoming(1)])
@@ -91,7 +95,7 @@ struct ChatTimelineTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let environment = ChatSession(fixture: "me", root: root, transport: try MockIMProvider(autoReply: false))
         defer { await environment.close(after: []) }
         let repo = try await environment.service.value.repository
         try await repo.merge((1...count).map(incoming))
@@ -163,7 +167,7 @@ struct ChatTimelineTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let environment = ChatSession(fixture: "me", root: root, transport: try MockIMProvider(autoReply: false))
         defer { await environment.close(after: []) }
         let repo = try await environment.service.value.repository
         try await repo.merge((1...count).map(incoming))

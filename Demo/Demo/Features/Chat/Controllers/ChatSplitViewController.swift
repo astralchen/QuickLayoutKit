@@ -1,3 +1,5 @@
+import ChatCore
+import ChatRuntime
 import QuickLayoutKit
 import UIKit
 
@@ -7,7 +9,7 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
     private let accountSession: ChatAccountSession
     private let windowHost: ChatWindowHost
     /// 每个场景单独持有导航和会话页，账号服务由各窗口复用。
-    private(set) var environment: ChatEnvironment?
+    private(set) var environment: ChatSession?
     private(set) var directory: ConversationDirectory
     private var inbox: ConversationListController
     /// 本地目录规模有限，按需保留已打开的详情。切换联系人时沿用原模型、编辑器及附件租约。
@@ -19,11 +21,11 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
     private var manualUnread: ChatContact?
     var selectedChat: ChatViewController? { directory.selected.flatMap { sessions[$0] } }
 
-    init(accountSession: ChatAccountSession = ChatEnvironment.session, windowHost: ChatWindowHost = .demo) {
+    init(accountSession: ChatAccountSession = ChatSession.session, windowHost: ChatWindowHost = .demo) {
         self.windowHost = windowHost
         self.accountSession = accountSession
         environment = accountSession.current
-        directory = ConversationDirectory(photoDirectory: environment?.wallpapers)
+        directory = ConversationDirectory(session: environment)
         inbox = ConversationListController(directory: directory)
         super.init(list: AppNavigationController(rootViewController: inbox), placeholder: DetailPlaceholderViewController(tab: .chat))
         accountSession.attach(self)
@@ -138,9 +140,9 @@ final class ChatSection: NavigationSection, ChatAccountWindow {
         return writes
     }
 
-    func enterAccount(_ environment: ChatEnvironment) {
+    func enterAccount(_ environment: ChatSession) {
         self.environment = environment
-        directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        directory = ConversationDirectory(session: environment)
         inbox = ConversationListController(directory: directory)
         bindInbox()
         list.setViewControllers([inbox], animated: false)

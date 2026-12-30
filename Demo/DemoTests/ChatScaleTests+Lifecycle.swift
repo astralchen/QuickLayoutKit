@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 #if targetEnvironment(simulator)
 import GRDB
 import Testing
@@ -28,7 +32,7 @@ extension ChatScaleTests {
         let window = UIWindow(windowScene: scene)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let transport = try MockIMProvider(autoReply: false, delay: { _ in })
-        let environment = ChatEnvironment(account: "editor", root: root, transport: transport)
+        let environment = ChatSession(fixture: "editor", root: root, transport: transport)
         defer {
             window.isHidden = true
             window.rootViewController = nil
@@ -134,7 +138,7 @@ extension ChatScaleTests {
     func accountEndurance() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let session = ChatAccountSession(root: root)
+        let session = FixtureAccountSession(root: root)
         defer {
             await session.logout()
             try? FileManager.default.removeItem(at: root)

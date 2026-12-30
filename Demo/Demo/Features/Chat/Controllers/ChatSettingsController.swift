@@ -1,3 +1,4 @@
+import ChatCore
 import AppLocalization
 import UIKit
 

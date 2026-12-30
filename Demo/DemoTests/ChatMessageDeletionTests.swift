@@ -1,3 +1,4 @@
+@testable import ChatCore
 import AppLocalization
 import AVFAudio
 import Testing
@@ -14,7 +15,7 @@ struct ChatMessageDeletionTests {
         let directory = try #require(Bundle.main.url(forResource: "AttachmentPreviewResources", withExtension: "bundle"))
         let url = try store.importFile(at: directory.appendingPathComponent("default-message.caf"), prefix: "menu-audio", pathExtension: nil)
         let attachment = AudioAttachment(fileURL: url, duration: 8, waveform: [0.2, 0.5], transcript: "Audio")
-        let reply = try #require(Demo.Attachment.audio(attachment).simulatedReply().audio)
+        let reply = try #require(ChatCore.Attachment.audio(attachment).simulatedReply().audio)
         let model = ChatTestViewModel(localizer: Localizer { key, _ in key }, clock: Date.init, sleeper: { try await Task.sleep(for: $0) })
         model.insertInitialHistory([
             .init(direction: .incoming, content: .attachment(.audio(attachment))),

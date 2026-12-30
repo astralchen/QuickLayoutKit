@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  AttachmentCard.swift
 //  Demo

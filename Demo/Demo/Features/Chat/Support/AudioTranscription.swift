@@ -1,3 +1,4 @@
+import ChatCore
 import AVFAudio
 import Foundation
 import Speech

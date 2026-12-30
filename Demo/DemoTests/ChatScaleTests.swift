@@ -1,3 +1,5 @@
+@testable import ChatCore
+@testable import ChatStorage
 #if targetEnvironment(simulator)
 import Foundation
 import GRDB

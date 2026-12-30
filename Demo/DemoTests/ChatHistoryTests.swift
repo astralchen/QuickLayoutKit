@@ -1,3 +1,4 @@
+@testable import ChatCore
 import AppLocalization
 import AVFoundation
 import ImageIO
@@ -442,8 +443,8 @@ private final class InterceptingStore: AttachmentStoring {
         imported?()
         return url
     }
-    func registerDraft(_ attachment: Demo.Attachment) { base.registerDraft(attachment) }
-    func registerCommitted(_ attachment: Demo.Attachment) { base.registerCommitted(attachment) }
+    func registerDraft(_ attachment: ChatCore.Attachment) { base.registerDraft(attachment) }
+    func registerCommitted(_ attachment: ChatCore.Attachment) { base.registerCommitted(attachment) }
     func commitDraft(id: UUID) -> Bool { base.commitDraft(id: id) }
     func discardDraft(id: UUID) { base.discardDraft(id: id) }
     func removeFile(at url: URL) { base.removeFile(at: url) }

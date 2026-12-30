@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 import Foundation
 import GRDB
 import Testing

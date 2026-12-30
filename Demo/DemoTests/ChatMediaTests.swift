@@ -1,3 +1,4 @@
+@testable import ChatCore
 //
 //  ChatMediaTests.swift
 //  DemoTests
@@ -1450,7 +1451,7 @@ struct ChatMediaTests {
         defer { try? FileManager.default.removeItem(at: parent) }
         let store = PageAttachmentStore(parentDirectory: parent)
         let fixture = try MediaFixture(itemCount: 2, parentDirectory: store.directoryURL)
-        let attachment = Demo.Attachment.mediaGroup(fixture.group)
+        let attachment = ChatCore.Attachment.mediaGroup(fixture.group)
         store.registerDraft(attachment)
         #expect(store.commitDraft(id: fixture.group.id))
         #expect(fixture.group.localFileURLs.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })

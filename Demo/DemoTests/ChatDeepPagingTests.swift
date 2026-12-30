@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 #if targetEnvironment(simulator)
 import GRDB
 import Testing
@@ -87,7 +91,7 @@ struct ChatDeepPagingTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let transport = try MockIMProvider(autoReply: false, sequenceFloor: [ChatContact.alex.rawValue: 301])
-        let environment = ChatEnvironment(account: "deep", root: root, transport: transport)
+        let environment = ChatSession(fixture: "deep", root: root, transport: transport)
         let service = try await environment.service.value
         let repo = service.repository
         // 观察任务取消后仍可能短暂持有连接，先关闭独立测试池再移除临时目录。

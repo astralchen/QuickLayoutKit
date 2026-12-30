@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  ChatViewModel.swift
 //  Demo

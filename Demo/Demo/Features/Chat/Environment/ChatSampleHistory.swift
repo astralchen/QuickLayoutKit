@@ -1,23 +1,16 @@
+import ChatCore
+import ChatRuntime
 import Foundation
 
-/// 宿主决定联系人、示例资源和未读展示。仓库只接收会话标识与准备好的消息值。
-extension ChatMessageRepository {
+extension ChatSession {
     @available(iOS 16, *)
-    func importSamples() async throws {
-        let contacts: [ChatContact] = [.alex, .lin, .chen]
-        let pending = try await conversationsNeedingSamples(contacts.map(\.rawValue))
-        // 正常重开不切换到主线程，不创建页面资源。
-        guard !pending.isEmpty else { return }
-        try await prepareSamples(for: contacts.filter { pending.contains($0.rawValue) })
-    }
-
-    @available(iOS 16, *)
-    @MainActor private func prepareSamples(for contacts: [ChatContact]) async throws {
-        let time = Self.now
-        for contact in contacts {
-            let id = contact.rawValue
-            let store = PageAttachmentStore()
-            defer { store.removeAll() }
+    @MainActor static func prepareSample(_ id: String) async throws -> ChatSeed? {
+        guard let contact = ChatContact(rawValue: id) else { return nil }
+        let time = Int64(Date().timeIntervalSince1970 * 1000)
+        let store = PageAttachmentStore()
+        var transferred = false
+        defer { if !transferred { store.removeAll() } }
+        do {
             let history: [MessageHistoryEntry]
             let age: Int64
             let earlier: [HistoryMessage]
@@ -44,31 +37,14 @@ extension ChatMessageRepository {
                 history = ["chats.meet", "chats.arrived"].map { .init(direction: .incoming, content: .localized(key: $0)) }
                 earlier = []
                 age = 1_200_000
-            default: continue
+            default: return nil
             }
-            let storage = ChatMediaStorage(database: database)
-            do {
-                try await storage.prepare(history.map(\.content)) { bodies in
-                    #if DEBUG
-                    if ProcessInfo.processInfo.arguments.contains("preview-unavailable") {
-                        for body in bodies {
-                            guard case .custom = body, case .file(let file) = try IMAttachmentCodec.decode(body) else { continue }
-                            try FileManager.default.removeItem(at: storage.resolve(file.fileURL))
-                        }
-                    }
-                    #endif
-                    let entries = bodies.enumerated().map { index, body in
-                        let stamp = earlier.indices.contains(index)
-                            ? Int64(earlier[index].sentAt.timeIntervalSince1970 * 1000)
-                            : time - age - Int64(bodies.count - index - 1) * 1000
-                        return SampleEntry(direction: history[index].direction, body: body, time: stamp)
-                    }
-                    try await insertSamples(entries, in: id, markRead: contact != .chen)
-                }
-            } catch SampleImportError.superseded {
-                // 资源准备期间会话已变化。prepare 已回滚这批副本，继续检查下一会话。
-                continue
+            let times: [Int64] = history.indices.map { index in
+                if earlier.indices.contains(index) { return Int64(earlier[index].sentAt.timeIntervalSince1970 * 1000) }
+                return time - age - Int64(history.count - index - 1) * 1000
             }
+            transferred = true
+            return ChatSeed(history: history, times: times, markRead: contact != .chen) { store.removeAll() }
         }
     }
 }

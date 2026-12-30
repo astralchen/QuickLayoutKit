@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  ComposerModel.swift
 //  Demo

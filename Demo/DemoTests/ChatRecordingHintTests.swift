@@ -1,3 +1,4 @@
+@testable import ChatCore
 import QuickLayoutKit
 import Testing
 import UIKit

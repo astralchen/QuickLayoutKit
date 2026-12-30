@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  LinkPreviewView.swift
 //  Demo

@@ -1,3 +1,5 @@
+@testable import ChatCore
+@testable import ChatStorage
 import Foundation
 import CryptoKit
 import GRDB
@@ -13,7 +15,7 @@ struct ChatMediaPersistenceTests {
         let db = try ChatDatabase(account: "me", root: root)
         let media = ChatMediaStorage(database: db)
         let store = PageAttachmentStore()
-        let attachments = try await SampleChatHistory.load(store: store).compactMap { entry -> Demo.Attachment? in
+        let attachments = try await SampleChatHistory.load(store: store).compactMap { entry -> ChatCore.Attachment? in
             if case .attachment(let attachment) = entry.content, entry.direction == .outgoing { return attachment }
             return nil
         }

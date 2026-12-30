@@ -1,3 +1,4 @@
+import ChatCore
 import Foundation
 
 /// 数据源交付的原始历史消息；来源身份独立于会话内分配的本地消息 ID。

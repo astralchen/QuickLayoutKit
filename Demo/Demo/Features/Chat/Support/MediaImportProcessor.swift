@@ -1,3 +1,4 @@
+import ChatCore
 import os
 import AVFoundation
 import ImageIO

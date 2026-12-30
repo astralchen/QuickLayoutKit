@@ -1,3 +1,4 @@
+import ChatCore
 import Foundation
 
 /// 主 Actor 收集快照；存储在提交瞬间排队，因此离开后立即重进也能读到最后一次提交。

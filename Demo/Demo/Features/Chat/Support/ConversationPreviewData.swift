@@ -1,3 +1,4 @@
+import ChatCore
 //
 //  ConversationPreviewData.swift
 //  Demo

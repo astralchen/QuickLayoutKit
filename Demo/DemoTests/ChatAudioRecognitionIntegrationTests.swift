@@ -1,3 +1,4 @@
+@testable import ChatCore
 import OSLog
 import AVFAudio
 import Speech

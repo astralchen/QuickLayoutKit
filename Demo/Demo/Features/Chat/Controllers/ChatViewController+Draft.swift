@@ -1,3 +1,5 @@
+import ChatCore
+import ChatRuntime
 import Combine
 import UIKit
 
@@ -7,7 +9,7 @@ extension ChatViewController {
     /// 单窗口延迟提示按账号目录区分。同名联系人不能消费另一账号的错误提示。
     private var draftNoticeKey: String {
         guard let environment = databaseTimeline?.drafts.environment else { return conversationID }
-        return environment.wallpapers.deletingLastPathComponent().path + "/" + conversationID
+        return environment.noticeScope + "/" + conversationID
     }
 
     /// 确认只针对弹窗对应的版本；发送失败时，即使输入与上次保存相同也要重试持久化。
@@ -67,7 +69,7 @@ extension ChatViewController {
             defer { release?() }
             // 页面真正退出后只释放文件，不再把迟到的恢复结果安装到控制器。
             guard let self, !hasCleanedUpChat else { return }
-            if case .failure(IMFailure.identityConflict) = result, let close = databaseTimeline?.conversationReplaced {
+            if case .failure(ChatClientError.identityConflict) = result, let close = databaseTimeline?.conversationReplaced {
                 // 此页已失效，正常退出，避免把会话删除误报为草稿损坏。
                 close()
                 return

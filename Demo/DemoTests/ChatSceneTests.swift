@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 #if targetEnvironment(simulator)
 import Testing
 import UIKit
@@ -137,7 +141,7 @@ struct ChatSceneTests {
         try #require(application.supportsMultipleScenes)
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let environment = ChatSession(fixture: "me", root: root, transport: try MockIMProvider(autoReply: false))
         let session = ChatAccountSession(root: root, initial: environment)
         defer { await session.logout() }
         let repo = try await environment.service.value.repository
@@ -169,7 +173,7 @@ struct ChatSceneTests {
         try #require(application.supportsMultipleScenes)
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let environment = ChatSession(fixture: "me", root: root, transport: try MockIMProvider(autoReply: false))
         let session = ChatAccountSession(root: root, initial: environment)
         defer { await session.logout() }
         let repo = try await environment.service.value.repository
@@ -203,7 +207,7 @@ struct ChatSceneTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root)
+        let environment = ChatSession(account: "me", root: root)
         defer { await environment.close(after: []) }
         let directory = ConversationDirectory()
         directory.open(.maya)
@@ -239,7 +243,7 @@ struct ChatSceneTests {
         try #require(application.supportsMultipleScenes)
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider(autoReply: false))
+        let environment = ChatSession(fixture: "me", root: root, transport: try MockIMProvider(autoReply: false))
         let session = ChatAccountSession(root: root, initial: environment)
         defer { await session.logout() }
         let repo = try await environment.service.value.repository
@@ -276,7 +280,7 @@ struct ChatSceneTests {
 
         try await repo.delete(in: id, removeConversation: true)
         try await repo.enqueue([.text("新消息")], to: id)
-        let fresh = DatabaseDraftStore(environment: environment)
+        let fresh = ChatDraftEditor(environment: environment)
         _ = try await fresh.load(conversationID: id, into: root).value
         try await fresh.save(.init(conversationID: id, segments: [.text("新草稿")])).value
         try #require(await waitForCondition {
@@ -310,7 +314,7 @@ struct ChatSceneTests {
         #expect(stale.composerView.plainDraftText.isEmpty)
         #expect(stale.hasCleanedUpChat && delayed.selectedChat == nil)
         let store = try #require(stale.databaseTimeline?.drafts)
-        await #expect(throws: IMFailure.identityConflict) {
+        await #expect(throws: ChatClientError.identityConflict) {
             try await store.save(.init(conversationID: id, segments: [.text("迟到编辑")])).value
         }
         #expect(store.conflictingRevision == nil)
@@ -376,7 +380,7 @@ struct ChatSceneTests {
     @Test func twoScenesHaveIndependentNavigation() async throws {
         guard #available(iOS 26, *) else { Issue.record("双窗口聊天需要 iPadOS 26 或以上版本"); return }
         try #require(application.supportsMultipleScenes)
-        try #require(ChatEnvironment.current != nil)
+        try #require(ChatSession.current != nil)
         let first = try #require(application.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let originalScenes = application.connectedScenes
@@ -500,14 +504,14 @@ struct ChatSceneTests {
         do {
             try await b.databaseTimeline?.submit([.userText("过期发送")]).value
             Issue.record("旧版本不应发送成功")
-        } catch IMFailure.identityConflict {}
+        } catch ChatClientError.identityConflict {}
         // 确认期间又有修改，事务仍要比较版本。新一轮明确确认才可写入。
         try await storeA.save(.init(conversationID: id, segments: [.text("窗口一更新")])).value
         try #require(storeB.confirmReplacement(of: observed))
         do {
             try await storeB.save(b.makeDraftSnapshot()).value
             Issue.record("过期确认不应生效")
-        } catch IMFailure.identityConflict {}
+        } catch ChatClientError.identityConflict {}
         let saved = try await drafts.load(id, into: FileManager.default.temporaryDirectory)
         #expect(saved.0.snapshot?.segments == [.text("窗口一更新")])
         b.replaceConflictingDraft(expected: saved.1)
@@ -663,7 +667,7 @@ struct ChatSceneTests {
         #expect(b.viewModel.messages.isEmpty)
 
         // 两个存活窗口同时换号，已经关闭的窗口不能再次参与订阅。
-        let session = ChatEnvironment.session
+        let session = ChatSession.session
         c.composerView.insertContents([.text("切换前的编辑")])
         c.draftContentDidChange()
         let previous = c.makeDraftSnapshot()

@@ -1,3 +1,7 @@
+@testable import ChatCore
+@testable import ChatMock
+@testable import ChatRuntime
+@testable import ChatStorage
 import GRDB
 import os
 import Testing
@@ -24,9 +28,10 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider())
-        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let environment = ChatSession(fixture: "me", root: root, transport: try MockIMProvider())
+        let directory = ConversationDirectory(session: environment)
         defer { directory.stopObserving(); await environment.close(after: []) }
+        try await environment.ready()
         let repo = try await environment.service.value.repository
         func incoming(_ contact: ChatContact, local: Int64, server: Int64) -> IMEnvelope {
             let id = contact.rawValue
@@ -50,9 +55,10 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root, transport: try MockIMProvider())
-        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let environment = ChatSession(fixture: "me", root: root, transport: try MockIMProvider())
+        let directory = ConversationDirectory(session: environment)
         defer { await environment.close(after: []) }
+        try await environment.ready()
         let repo = try await environment.service.value.repository
         let id = ChatContact.maya.rawValue
         try await repo.enqueue([.text("旧消息")], to: id)
@@ -99,9 +105,9 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "directory-updates", root: root)
-        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
-        let peer = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let environment = ChatSession(account: "directory-updates", root: root)
+        let directory = ConversationDirectory(session: environment)
+        let peer = ConversationDirectory(session: environment)
         for window in [directory, peer] {
             window.observe(environment)
             try #require(await waitForCondition { window.entries[.lin] != nil && window.entries[.chen] != nil })
@@ -116,7 +122,7 @@ struct ConversationDirectoryTests {
         var draft = ChatDraftSnapshot(conversationID: ChatContact.maya.rawValue)
         draft.segments = [.text("未发送")]
         directory.update(.maya) { $0.draft = draft }
-        try await DatabaseDraftStore(environment: environment).save(draft).value
+        try await ChatDraftEditor(environment: environment).save(draft).value
         try #require(await waitForCondition { peer.entries[.maya]?.draft?.segments == draft.segments })
         let pinned = try #require(directory.entries[.lin]).pinned
         directory.update(.lin) { $0.pinned.toggle() }
@@ -141,10 +147,11 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "two-windows", root: root)
+        let environment = ChatSession(account: "two-windows", root: root)
+        try await environment.ready()
         let repo = try await environment.service.value.repository
-        let first = ConversationDirectory(photoDirectory: environment.wallpapers)
-        let second = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let first = ConversationDirectory(session: environment)
+        let second = ConversationDirectory(session: environment)
         for window in [first, second] {
             window.observe(environment)
             try #require(await waitForCondition { window.entries[.lin] != nil && window.entries[.chen] != nil })
@@ -174,7 +181,8 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "shared", root: root)
+        let environment = ChatSession(account: "shared", root: root)
+        try await environment.ready()
         let repo = try await environment.service.value.repository
         let store = ChatWallpaperStore(photoDirectory: environment.wallpapers)
         let photo = try store.storePhoto(Data([3]))
@@ -193,9 +201,10 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "photos", root: root)
+        let environment = ChatSession(account: "photos", root: root)
+        try await environment.ready()
         let repo = try await environment.service.value.repository
-        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let directory = ConversationDirectory(session: environment)
         let store = directory.preferencesStore
         let original = try store.storePhoto(Data([1]))
         let unrelated = try store.storePhoto(Data([2]))
@@ -237,12 +246,13 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "rollback", root: root)
-        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let environment = ChatSession(account: "rollback", root: root)
+        let directory = ConversationDirectory(session: environment)
         defer {
             await directory.resetForLogout()?.value
             await environment.close(after: [])
         }
+        try await environment.ready()
         let repo = try await environment.service.value.repository
         directory.observe(environment)
         try #require(await waitForCondition { directory.entries[.lin] != nil && directory.entries[.chen] != nil })
@@ -281,6 +291,7 @@ struct ConversationDirectoryTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let session = ChatAccountSession(root: root)
         let environment = try await session.login(account: "alerts")
+        try await environment.ready()
         let repo = try await environment.service.value.repository
         let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
         let window = try await makeAppearedChatWindow(rootViewController: split)
@@ -354,7 +365,7 @@ struct ConversationDirectoryTests {
         // 只暂停这个页面的队列，数据库写队列保持畅通。取消占位操作，不推进草稿修订号。
         let gate = AsyncStream<Void>.makeStream()
         defer { gate.continuation.finish() }
-        let blocker = drafts.submit(in: id) { _ in
+        let blocker: Task<Void, Error> = drafts.enqueue(for: id) { _ in
             for await _ in gate.stream {}
             throw CancellationError()
         }
@@ -573,8 +584,8 @@ struct ConversationDirectoryTests {
         let draftURL = store.makeFileURL(prefix: "draft", pathExtension: "caf")
         try Data([1]).write(to: owned)
         try Data([2]).write(to: draftURL)
-        let sent = Demo.Attachment.audio(.init(fileURL: owned, duration: 1, waveform: []))
-        let draft = Demo.Attachment.audio(.init(fileURL: draftURL, duration: 1, waveform: []))
+        let sent = ChatCore.Attachment.audio(.init(fileURL: owned, duration: 1, waveform: []))
+        let draft = ChatCore.Attachment.audio(.init(fileURL: draftURL, duration: 1, waveform: []))
         store.registerCommitted(sent)
         store.registerDraft(draft)
         let release = store.acquireFileLease()
@@ -590,7 +601,10 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let directory = ConversationDirectory(photoDirectory: folder)
+        let session = ChatSession(account: "preview", root: folder)
+        defer { await session.close() }
+        try await session.ready()
+        let directory = ConversationDirectory(session: session)
         directory.open(.lin)
         directory.open(.chen)
         let entry = try #require(directory.entries[.chen])
@@ -689,8 +703,8 @@ struct ConversationDirectoryTests {
         let name = UUID().uuidString
         let folder = URL.temporaryDirectory.appending(path: name)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let environment = ChatEnvironment(account: "me", root: folder, seed: true)
-        let directory = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let environment = ChatSession(account: "me", root: folder, seed: true)
+        let directory = ConversationDirectory(session: environment)
         directory.observe(environment)
         try #require(await waitForCondition { directory.entries[.chen]?.lastMessage != nil })
         let store = directory.preferencesStore
@@ -710,8 +724,8 @@ struct ConversationDirectoryTests {
         await directory.resetForLogout()?.value
         try await environment.service.value.repository.delete(in: ChatContact.chen.rawValue)
         await environment.close(after: [])
-        let reopened = ChatEnvironment(account: "me", root: folder, seed: true)
-        let restored = ConversationDirectory(photoDirectory: reopened.wallpapers)
+        let reopened = ChatSession(account: "me", root: folder, seed: true)
+        let restored = ConversationDirectory(session: reopened)
         restored.observe(reopened)
         try #require(await waitForCondition { restored.entries[.maya] != nil })
         #expect(restored.contacts(matching: "").first == .maya)
@@ -736,9 +750,10 @@ struct ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root)
+        let environment = ChatSession(account: "me", root: root)
         let session = ChatAccountSession(root: root, initial: environment)
         let split = ChatSplitViewController(chat: ChatSection(accountSession: session))
+        try await environment.ready()
         let repo = try await environment.service.value.repository
         try #require(await waitForCondition { split.directory.entries[.lin] != nil })
         split.select(.lin)
@@ -819,11 +834,11 @@ struct ConversationDirectoryTests {
         #expect(directory.contacts(matching: "aya") == [.maya])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root)
-        try await DatabaseDraftStore(environment: environment).save(draft).value
+        let environment = ChatSession(account: "me", root: root)
+        try await ChatDraftEditor(environment: environment).save(draft).value
         await environment.close(after: [])
-        let reopened = ChatEnvironment(account: "me", root: root)
-        let restored = ConversationDirectory(photoDirectory: reopened.wallpapers)
+        let reopened = ChatSession(account: "me", root: root)
+        let restored = ConversationDirectory(session: reopened)
         restored.observe(reopened)
         try #require(await waitForCondition { restored.entries[.maya]?.draft != nil })
         #expect(restored.entries[.maya]?.summary.contains("Keep this draft") == true)
@@ -840,10 +855,11 @@ extension ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let environment = ChatEnvironment(account: "me", root: root)
+        let environment = ChatSession(account: "me", root: root)
+        try await environment.ready()
         let repo = try await environment.service.value.repository
-        let left = ConversationDirectory(photoDirectory: environment.wallpapers)
-        let right = ConversationDirectory(photoDirectory: environment.wallpapers)
+        let left = ConversationDirectory(session: environment)
+        let right = ConversationDirectory(session: environment)
         let store = left.preferencesStore
         let old = try store.storePhoto(Data([1]))
         let new = try store.storePhoto(Data([2]))
@@ -887,9 +903,9 @@ extension ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let env = ChatEnvironment(account: "me", root: root)
+        let env = ChatSession(account: "me", root: root)
         let repo = try await env.service.value.repository
-        let directory = ConversationDirectory(photoDirectory: env.wallpapers)
+        let directory = ConversationDirectory(session: env)
         let store = directory.preferencesStore
         let previous = try store.storePhoto(Data([1]))
         let new = try store.storePhoto(Data([2]))
@@ -933,10 +949,10 @@ extension ConversationDirectoryTests {
         guard #available(iOS 26.0, *) else { return }
         let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let env = ChatEnvironment(account: "me", root: root)
+        let env = ChatSession(account: "me", root: root)
         let repo = try await env.service.value.repository
-        let left = ConversationDirectory(photoDirectory: env.wallpapers)
-        let right = ConversationDirectory(photoDirectory: env.wallpapers)
+        let left = ConversationDirectory(session: env)
+        let right = ConversationDirectory(session: env)
         let store = left.preferencesStore
         let id = ChatContact.maya.rawValue
         let old = try store.storePhoto(Data([1]))
