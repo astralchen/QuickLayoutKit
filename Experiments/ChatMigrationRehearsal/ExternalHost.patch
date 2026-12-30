@@ -1,0 +1,675 @@
+--- a/Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift
++++ b/Demo/Demo/Features/Chat/Controllers/ChatSplitViewController.swift
+@@ -11,5 +11,5 @@
+     private let windowHost: ChatWindowHost
+     /// 每个场景单独持有导航和会话页，账号服务由各窗口复用。
+-    private(set) var environment: ChatEnvironment?
++    private(set) var environment: ChatSession?
+     private(set) var directory: ConversationDirectory
+     private var inbox: ConversationListController
+@@ -23,9 +23,9 @@
+     var selectedChat: ChatViewController? { directory.selected.flatMap { sessions[$0] } }
+
+-    init(accountSession: ChatAccountSession = ChatEnvironment.session, windowHost: ChatWindowHost = .demo) {
++    init(accountSession: ChatAccountSession = ChatSession.session, windowHost: ChatWindowHost = .demo) {
+         self.windowHost = windowHost
+         self.accountSession = accountSession
+         environment = accountSession.current
+-        directory = ConversationDirectory(photoDirectory: environment?.wallpapers)
++        directory = ConversationDirectory(session: environment)
+         inbox = ConversationListController(directory: directory)
+         super.init(list: AppNavigationController(rootViewController: inbox), placeholder: DetailPlaceholderViewController(tab: .chat))
+@@ -142,7 +142,7 @@
+     }
+
+-    func enterAccount(_ environment: ChatEnvironment) {
++    func enterAccount(_ environment: ChatSession) {
+         self.environment = environment
+-        directory = ConversationDirectory(photoDirectory: environment.wallpapers)
++        directory = ConversationDirectory(session: environment)
+         inbox = ConversationListController(directory: directory)
+         bindInbox()
+--- a/Demo/Demo/Features/Chat/Controllers/ChatViewController+Draft.swift
++++ b/Demo/Demo/Features/Chat/Controllers/ChatViewController+Draft.swift
+@@ -11,5 +11,5 @@
+     private var draftNoticeKey: String {
+         guard let environment = databaseTimeline?.drafts.environment else { return conversationID }
+-        return environment.wallpapers.deletingLastPathComponent().path + "/" + conversationID
++        return environment.noticeScope + "/" + conversationID
+     }
+
+@@ -71,5 +71,5 @@
+             // 页面真正退出后只释放文件，不再把迟到的恢复结果安装到控制器。
+             guard let self, !hasCleanedUpChat else { return }
+-            if case .failure(IMFailure.identityConflict) = result, let close = databaseTimeline?.conversationReplaced {
++            if case .failure(ChatClientError.identityConflict) = result, let close = databaseTimeline?.conversationReplaced {
+                 // 此页已失效，正常退出，避免把会话删除误报为草稿损坏。
+                 close()
+--- a/Demo/Demo/Features/Chat/Controllers/ChatViewController+Interaction.swift
++++ b/Demo/Demo/Features/Chat/Controllers/ChatViewController+Interaction.swift
+@@ -43,5 +43,5 @@
+                     else { return }
+                     let key: String
+-                    switch error as? IMFailure {
++                    switch error as? ChatClientError {
+                     case .unknownResult: key = "imessage.status.retry.unknown"
+                     case .identityConflict: key = "imessage.status.retry.conflict"
+@@ -395,5 +395,5 @@
+                         composerView.finishStoredSend(ifUnchanged: snapshot)
+                     }
+-                } catch IMFailure.identityConflict {
++                } catch ChatClientError.identityConflict {
+                     // 冲突只能由当前窗口决定是否替换。保留编辑器内容，不自动重发。
+                     guard let self, presentedViewController == nil else { return }
+--- a/Demo/Demo/Features/Chat/Controllers/ChatViewController.swift
++++ b/Demo/Demo/Features/Chat/Controllers/ChatViewController.swift
+@@ -95,5 +95,5 @@
+
+     /// 正式会话在加载视图前绑定同一账号的消息和草稿，联系人标识只在账号库内使用。
+-    convenience init(contact: ChatContact, environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil,
++    convenience init(contact: ChatContact, environment: ChatSession, expectedDeletionRevision: Int64? = nil,
+                      windowHost: ChatWindowHost = .demo) {
+         self.init()
+@@ -761,5 +761,5 @@
+ @MainActor
+ private func makeChatViewControllerPreview() -> UIViewController {
+-    let environment = ChatEnvironment(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
++    let environment = ChatSession(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
+     return UINavigationController(rootViewController: ChatViewController(contact: .alex, environment: environment))
+ }
+--- a/Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift
++++ b/Demo/Demo/Features/Chat/Environment/ChatAccountSession.swift
+@@ -8,5 +8,5 @@
+ protocol ChatAccountWindow: AnyObject {
+     func leaveAccount() -> [Task<Void, Never>]
+-    func enterAccount(_ environment: ChatEnvironment)
++    func enterAccount(_ environment: ChatSession)
+ }
+
+@@ -14,13 +14,13 @@
+ @MainActor
+ final class ChatAccountSession {
+-    typealias Factory = @MainActor (String, (any IMProvider)?, Data?) -> ChatEnvironment
++    typealias Factory = @MainActor (String, ChatBackend?) -> ChatSession
+     private let makeEnvironment: Factory
+-    private(set) var current: ChatEnvironment?
+-    private var opening: ChatEnvironment?
++    private(set) var current: ChatSession?
++    private var opening: ChatSession?
+     private var closing: Task<Void, Never>?
+     private var request = UUID()
+     private let windows = NSHashTable<AnyObject>.weakObjects()
+
+-    init(initial: ChatEnvironment? = nil, makeEnvironment: @escaping Factory) {
++    init(initial: ChatSession? = nil, makeEnvironment: @escaping Factory) {
+         self.makeEnvironment = makeEnvironment
+         current = initial
+@@ -31,6 +31,6 @@
+     func detach(_ window: any ChatAccountWindow) { windows.remove(window) }
+
+-    private func observeExpiration(_ environment: ChatEnvironment) {
+-        environment.expiration.handler = { [weak self, weak environment] in
++    private func observeExpiration(_ environment: ChatSession) {
++        environment.onExpiration = { [weak self, weak environment] in
+             guard let self, let environment,
+                   current === environment || opening === environment else { return }
+@@ -41,11 +41,10 @@
+     /// 新的登录意图优先。先等旧库关闭，再打开新库，即使两次使用相同账号也不复用旧服务。
+     @discardableResult
+-    func login(account: String, transport: (any IMProvider)? = nil, credential: Data? = nil) async throws -> ChatEnvironment {
+-        let binding = transport as? any IMAccountBinding
+-        try ChatAccountBackend.validate(account: account, binding: binding)
++    func login(account: String, transport: ChatBackend? = nil) async throws -> ChatSession {
++        guard !account.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ChatClientError.invalidInput }
+         // 未指定新后台时继续复用当前登录。显式切换后台必须先退出，禁止复用旧库和检查点。
+-        if let current, current.reusableForLogin, current.account == account,
+-           transport == nil || current.storageScope == binding?.storageScope {
+-            _ = try await current.service.value
++        if let current, current.reusableForLogin, current.account.utf8.elementsEqual(account.utf8),
++           transport == nil {
++            _ = try await current.ready()
+             guard self.current === current else { throw CancellationError() }
+             return current
+@@ -56,9 +55,9 @@
+         guard request == token else { throw CancellationError() }
+         try Task.checkCancellation()
+-        let next = makeEnvironment(account, transport, credential)
++        let next = makeEnvironment(account, transport)
+         opening = next
+         observeExpiration(next)
+         do {
+-            _ = try await next.service.value
++            _ = try await next.ready()
+             try Task.checkCancellation()
+             guard request == token, opening === next else { throw CancellationError() }
+@@ -76,5 +75,5 @@
+     func refreshCredential() async throws {
+         guard let current else { throw CancellationError() }
+-        let service = try await current.service.value
++        let service = try await current.ready()
+         guard self.current === current else { throw CancellationError() }
+         try await service.refreshCredential()
+@@ -92,5 +91,5 @@
+         current = nil
+         opening = nil
+-        old?.expiration.handler = nil
++        old?.onExpiration = nil
+         let saves = windows.allObjects.compactMap { $0 as? any ChatAccountWindow }.flatMap { $0.leaveAccount() }
+         let task = Task {
+--- a/Demo/Demo/Features/Chat/Environment/ChatDemoAssembly.swift
++++ b/Demo/Demo/Features/Chat/Environment/ChatDemoAssembly.swift
+@@ -5,8 +5,8 @@
+
+ /// 宿主选择启动账号、示例内容及语音能力。账号运行时不读取进程参数，也不认识演示联系人。
+-extension ChatEnvironment {
++extension ChatSession {
+     /// 正常入口和测试账号都使用新目录，避免打开开发阶段的数据库、媒体或偏好。
+-    static func localDemo(support: URL, failFirst: Bool = false) -> ChatEnvironment {
+-        ChatEnvironment(account: "local-demo", root: support.appendingPathComponent("Chat/Local"),
++    static func localDemo(support: URL, failFirst: Bool = false) -> ChatSession {
++        ChatSession(account: "local-demo", root: support.appendingPathComponent("Chat/Local"),
+                         failFirst: failFirst, seed: true, isLocalDemo: true)
+     }
+@@ -15,8 +15,8 @@
+     private static let sessions = support.appendingPathComponent("Chat/Sessions")
+     static let session = ChatAccountSession(root: sessions, initial: launchEnvironment())
+-    static var current: ChatEnvironment? { session.current }
++    static var current: ChatSession? { session.current }
+
+     /// 默认使用稳定的本机账号。回归、压测和显式测试账号不能读写日常聊天目录。
+-    private static func launchEnvironment() -> ChatEnvironment {
++    private static func launchEnvironment() -> ChatSession {
+         #if targetEnvironment(simulator)
+         if let benchmark = ChatLaunchBenchmark.environment { return benchmark }
+@@ -28,5 +28,5 @@
+         if let regression = process.environment["QLK_CHAT_REGRESSION_ACCOUNT"] {
+             let id = UUID(uuidString: regression) ?? UUID()
+-            return ChatEnvironment(account: "regression-" + id.uuidString, root: sessions,
++            return ChatSession(account: "regression-" + id.uuidString, root: sessions,
+                                    failFirst: failFirst, seed: true)
+         }
+@@ -34,5 +34,5 @@
+             let value = args.dropFirst(index + 1).first
+             let id = value.flatMap { $0.isEmpty || $0.hasPrefix("-") ? nil : $0 } ?? UUID().uuidString
+-            return ChatEnvironment(account: id, root: sessions, failFirst: failFirst,
++            return ChatSession(account: id, root: sessions, failFirst: failFirst,
+                                    seed: args.contains("-chat-database-samples"))
+         }
+@@ -42,5 +42,5 @@
+         // 宿主单元测试也会创建聊天标签，不让它预填或改写日常使用的数据库。
+         if process.environment["XCTestConfigurationFilePath"] != nil || NSClassFromString("XCTestCase") != nil {
+-            return ChatEnvironment(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
++            return ChatSession(account: UUID().uuidString, root: FileManager.default.temporaryDirectory, seed: true)
+         }
+         return localDemo(support: support, failFirst: failFirst)
+@@ -48,17 +48,25 @@
+
+     convenience init(account: String, root: URL, failFirst: Bool = false, seed: Bool = false, isLocalDemo: Bool = false,
+-                     transport: (any IMProvider)? = nil, credential: Data? = nil) {
+-        let backend: ChatAccountBackend
+-        if let transport {
+-            backend = .injected(transport, credential: credential)
+-        } else {
+-            backend = .localMock(failFirst: failFirst)
+-        }
++                     transport: ChatBackend? = nil) {
++        let voice: (@MainActor @Sendable () async throws -> ChatVoiceClip)?
++        if #available(iOS 26, *) { voice = { try await MockVoiceReply.generate() } }
++        else { voice = nil }
++        #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
++        let backend = transport ?? SimulatorFixtures.backend(account: account, failFirst: failFirst, voice: voice)
++            ?? LocalChatMock.backend(voice: voice)
++        #else
++        let backend = transport ?? LocalChatMock.backend(voice: voice)
++        #endif
+         let contacts = ChatContact.allCases.map(\.rawValue)
+         let visible = [ChatContact.alex.rawValue, ChatContact.lin.rawValue, ChatContact.chen.rawValue]
+-        let includeSamples = seed && transport == nil
+-        self.init(account: account, root: root, backend: backend, reusableForLogin: !isLocalDemo) { repository in
+-            try await repository.bootstrapContacts(contacts, visible: visible)
+-            if includeSamples, #available(iOS 16, *) { try await repository.importSamples() }
++        self.init(account: account, root: root, backend: backend, reusableForLogin: !isLocalDemo,
++                  contacts: contacts, visible: visible) { id in
++            guard seed, transport == nil, #available(iOS 16, *) else { return nil }
++            let sample = try await Self.prepareSample(id)
++            #if CHAT_REHEARSAL && DEBUG && targetEnvironment(simulator)
++            return SimulatorFixtures.configure(sample, account: account)
++            #else
++            return sample
++            #endif
+         }
+     }
+@@ -66,24 +74,8 @@
+
+ extension ChatAccountSession {
+-    convenience init(root: URL, initial: ChatEnvironment? = nil) {
+-        self.init(initial: initial) { account, transport, credential in
+-            ChatEnvironment(account: account, root: root, transport: transport, credential: credential)
++    convenience init(root: URL, initial: ChatSession? = nil) {
++        self.init(initial: initial) { account, transport in
++            ChatSession(account: account, root: root, transport: transport)
+         }
+     }
+ }
+-
+-extension ChatAccountBackend {
+-    /// 模拟日志和主库分开打开。语音合成策略只由宿主配置，不把数据库连接传给模拟端。
+-    static func localMock(autoReply: Bool = true, failFirst: Bool = false) -> Self {
+-        .local { directory, floor, media in
+-            let audioReply: MockIMProvider.AudioReply?
+-            if #available(iOS 26, *) {
+-                audioReply = { try await MockVoiceReply.generate(in: media) }
+-            } else {
+-                audioReply = nil
+-            }
+-            return try MockIMProvider(logURL: directory.appendingPathComponent("mock.db"), autoReply: autoReply,
+-                                      fault: failFirst ? .reject : nil, sequenceFloor: floor, audioReply: audioReply)
+-        }
+-    }
+-}
+--- a/Demo/Demo/Features/Chat/Environment/ChatLaunchBenchmark.swift
++++ b/Demo/Demo/Features/Chat/Environment/ChatLaunchBenchmark.swift
+@@ -11,5 +11,5 @@
+     static var didLaunch: TimeInterval = 0
+     private static var accountReady: Task<TimeInterval, Error>?
+-    static let environment: ChatEnvironment? = {
++    static let environment: ChatSession? = {
+         guard let id = ProcessInfo.processInfo.environment["QLK_CHAT_LAUNCH_ACCOUNT"],
+               let token = UUID(uuidString: id) else { return nil }
+@@ -17,8 +17,7 @@
+             .appendingPathComponent("Chat/Performance").appendingPathComponent(token.uuidString)
+         guard FileManager.default.fileExists(atPath: root.appendingPathComponent("prepared").path) else { return nil }
+-        let environment = ChatEnvironment(account: "benchmark", root: root)
+-        let service = environment.service
++        let environment = ChatSession(account: "benchmark", root: root)
+         accountReady = Task.detached {
+-            _ = try await service.value
++            _ = try await environment.ready()
+             return ProcessInfo.processInfo.systemUptime
+         }
+--- a/Demo/Demo/Features/Chat/Environment/ChatSampleHistory.swift
++++ b/Demo/Demo/Features/Chat/Environment/ChatSampleHistory.swift
+@@ -4,22 +4,13 @@
+ import Foundation
+
+-/// 宿主决定联系人、示例资源和未读展示。仓库只接收会话标识与准备好的消息值。
+-extension ChatMessageRepository {
++extension ChatSession {
+     @available(iOS 16, *)
+-    func importSamples() async throws {
+-        let contacts: [ChatContact] = [.alex, .lin, .chen]
+-        let pending = try await conversationsNeedingSamples(contacts.map(\.rawValue))
+-        // 正常重开不切换到主线程，不创建页面资源。
+-        guard !pending.isEmpty else { return }
+-        try await prepareSamples(for: contacts.filter { pending.contains($0.rawValue) })
+-    }
+-
+-    @available(iOS 16, *)
+-    @MainActor private func prepareSamples(for contacts: [ChatContact]) async throws {
+-        let time = Self.now
+-        for contact in contacts {
+-            let id = contact.rawValue
+-            let store = PageAttachmentStore()
+-            defer { store.removeAll() }
++    @MainActor static func prepareSample(_ id: String) async throws -> ChatSeed? {
++        guard let contact = ChatContact(rawValue: id) else { return nil }
++        let time = Int64(Date().timeIntervalSince1970 * 1000)
++        let store = PageAttachmentStore()
++        var transferred = false
++        defer { if !transferred { store.removeAll() } }
++        do {
+             let history: [MessageHistoryEntry]
+             let age: Int64
+@@ -48,29 +39,12 @@
+                 earlier = []
+                 age = 1_200_000
+-            default: continue
++            default: return nil
+             }
+-            let storage = ChatMediaStorage(database: database)
+-            do {
+-                try await storage.prepare(history.map(\.content)) { bodies in
+-                    #if DEBUG
+-                    if ProcessInfo.processInfo.arguments.contains("preview-unavailable") {
+-                        for body in bodies {
+-                            guard case .custom = body, case .file(let file) = try IMAttachmentCodec.decode(body) else { continue }
+-                            try FileManager.default.removeItem(at: storage.resolve(file.fileURL))
+-                        }
+-                    }
+-                    #endif
+-                    let entries = bodies.enumerated().map { index, body in
+-                        let stamp = earlier.indices.contains(index)
+-                            ? Int64(earlier[index].sentAt.timeIntervalSince1970 * 1000)
+-                            : time - age - Int64(bodies.count - index - 1) * 1000
+-                        return SampleEntry(direction: history[index].direction, body: body, time: stamp)
+-                    }
+-                    try await insertSamples(entries, in: id, markRead: contact != .chen)
+-                }
+-            } catch SampleImportError.superseded {
+-                // 资源准备期间会话已变化。prepare 已回滚这批副本，继续检查下一会话。
+-                continue
++            let times: [Int64] = history.indices.map { index in
++                if earlier.indices.contains(index) { return Int64(earlier[index].sentAt.timeIntervalSince1970 * 1000) }
++                return time - age - Int64(history.count - index - 1) * 1000
+             }
++            transferred = true
++            return ChatSeed(history: history, times: times, markRead: contact != .chen) { store.removeAll() }
+         }
+     }
+--- a/Demo/Demo/Features/Chat/Environment/DatabaseDraftStore.swift
++++ b/Demo/Demo/Features/Chat/Environment/DatabaseDraftStore.swift
+@@ -26,95 +26,3 @@
+ }
+
+-/// 一个编辑页独占一条有序任务链。多窗口分别保存读取时的修订号，过期写入明确报错。
+-@available(iOS 26, *)
+-@MainActor
+-final class DatabaseDraftStore: ChatDraftStoring {
+-    let environment: ChatEnvironment
+-    private var tail: Task<Void, Never>?
+-    private var revision: Int64 = 0
+-    private var deletionRevision: Int64 = 0
+-    private var files: [URL: URL] = [:]
+-    /// 仅记录发生冲突时看到的版本。读取新版本不代表用户同意替换。
+-    private(set) var conflictingRevision: Int64?
+-
+-    private(set) var expectedDeletionRevision: Int64?
+-    var bindsInitialRevision = false
+-
+-    /// 草稿与时间线独立读取。第一个到达的快照确定详情所属版本，另一方只能接受同一版本。
+-    func acceptDeletionRevision(_ value: Int64) throws {
+-        guard bindsInitialRevision else { return }
+-        if let expectedDeletionRevision, expectedDeletionRevision != value { throw IMFailure.identityConflict }
+-        expectedDeletionRevision = value
+-    }
+-
+-    init(environment: ChatEnvironment, expectedDeletionRevision: Int64? = nil) {
+-        self.environment = environment
+-        self.expectedDeletionRevision = expectedDeletionRevision
+-        deletionRevision = expectedDeletionRevision ?? 0
+-    }
+-
+-    private func enqueue<Value: Sendable>(for id: String,
+-                                         _ operation: @escaping @MainActor (ChatDraftRepository) async throws -> Value)
+-        -> Task<Value, Error> {
+-        let previous = tail
+-        let task = Task { [self] in
+-            await previous?.value
+-            let service = try await environment.service.value
+-            let repository = ChatDraftRepository(database: service.repository.database)
+-            do {
+-                let value = try await operation(repository)
+-                conflictingRevision = nil
+-                return value
+-            } catch IMFailure.identityConflict {
+-                // 删除后即使同名会话已重新可见，旧编辑页也不能取得替换新草稿的权限。
+-                let deletion = deletionRevision
+-                conflictingRevision = nil
+-                conflictingRevision = try await repository.replacementRevision(for: id, deletion: deletion)
+-                throw IMFailure.identityConflict
+-            }
+-        }
+-        tail = Task { _ = await task.result }
+-        return task
+-    }
+-
+-    func load(conversationID: String, into directory: URL) -> Task<ChatDraftLoadResult, Error> {
+-        enqueue(for: conversationID) { [self] repo in
+-            let loaded = try await repo.loadForEditing(conversationID, into: directory,
+-                                                       expectedDeletionRevision: expectedDeletionRevision)
+-            try acceptDeletionRevision(loaded.deletionRevision)
+-            revision = loaded.revision
+-            deletionRevision = loaded.deletionRevision
+-            files.removeAll()
+-            return loaded.result
+-        }
+-    }
+-
+-    func save(_ snapshot: ChatDraftSnapshot) -> Task<Void, Error> {
+-        enqueue(for: snapshot.conversationID) { [self] repo in
+-            let saved = try await repo.persist(snapshot, expected: revision, reusing: files)
+-            revision = saved.revision
+-            files = saved.files
+-        }
+-    }
+-
+-    func remove(conversationID: String) -> Task<Void, Error> {
+-        save(.init(conversationID: conversationID))
+-    }
+-
+-    /// 只接受弹窗明确确认的版本。提示出现后若另一窗口继续编辑，下一笔事务仍会拒绝过期写入。
+-    func confirmReplacement(of expected: Int64) -> Bool {
+-        guard conflictingRevision == expected else { return false }
+-        revision = expected
+-        conflictingRevision = nil
+-        return true
+-    }
+-
+-    /// 将发送放入与保存相同的顺序链，阻止旧定时任务在发送后复活草稿。
+-    func submit(in id: String, _ action: @escaping @MainActor (Int64) async throws -> Void) -> Task<Void, Error> {
+-        enqueue(for: id) { [self] _ in
+-            try await action(revision)
+-            revision += 1
+-            files.removeAll()
+-        }
+-    }
+-}
++extension ChatDraftEditor: ChatDraftStoring {}
+--- a/Demo/Demo/Features/Chat/Support/SampleChatHistory.swift
++++ b/Demo/Demo/Features/Chat/Support/SampleChatHistory.swift
+@@ -122,5 +122,5 @@
+     private static func pair(_ content: MessageContent) -> [MessageHistoryEntry] {
+         let outgoing: MessageContent
+-        if case .attachment(let attachment) = content { outgoing = .attachment(attachment.simulatedReply()) }
++        if case .attachment(let attachment) = content { outgoing = .attachment(LocalChatMock.reply(to: attachment)) }
+         else { outgoing = content }
+         return [.init(direction: .incoming, content: content), .init(direction: .outgoing, content: outgoing)]
+--- a/Demo/Demo/Features/Chat/Transport/MockVoiceReply.swift
++++ b/Demo/Demo/Features/Chat/Transport/MockVoiceReply.swift
+@@ -7,26 +7,14 @@
+ @available(iOS 26, *)
+ enum MockVoiceReply {
+-    @MainActor static func generate(in media: ChatMediaStorage,
+-                                    synthesizer: (any ReplyAudioSynthesizing)? = nil) async throws -> IMBody {
++    @MainActor static func generate(synthesizer: (any ReplyAudioSynthesizing)? = nil) async throws -> ChatVoiceClip {
+         let temporary = PageAttachmentStore()
+-        defer { temporary.removeAll() }
+-        let engine = synthesizer ?? AudioController(attachmentStore: temporary)
+-        let locale = SpeechConfiguration.speechLocale(for: ChatPresentation.locale)
+-        let audio = try await engine.synthesizeReplyAudio(text: ChatPresentation.strings.text("imessage.reply.1"), locale: locale)
+-        try Task.checkCancellation()
+-        return try await persist(audio, in: media)
+-    }
+-
+-    /// 音频文件离开临时目录前先转为账号内不可变资源。回退路径继续复用原录音。
+-    private static func persist(_ audio: AudioAttachment, in media: ChatMediaStorage) async throws -> IMBody {
+-        var batch = ChatMediaStorage.Batch(storage: media)
+         do {
+-            let stored = try audio.mappingDraftFiles { try batch.stage($0) }
+-            let body = try IMAttachmentCodec.encode(.audio(stored))
+-            _ = try IMAttachmentCodec.decode(body)
++            let engine = synthesizer ?? AudioController(attachmentStore: temporary)
++            let locale = SpeechConfiguration.speechLocale(for: ChatPresentation.locale)
++            let audio = try await engine.synthesizeReplyAudio(text: ChatPresentation.strings.text("imessage.reply.1"), locale: locale)
+             try Task.checkCancellation()
+-            return body
++            return ChatVoiceClip(audio: audio) { temporary.removeAll() }
+         } catch {
+-            batch.discard()
++            temporary.removeAll()
+             throw error
+         }
+--- a/Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift
++++ b/Demo/Demo/Features/Chat/ViewModels/ChatTimelineBinding.swift
+@@ -9,10 +9,10 @@
+ final class ChatTimelineBinding {
+     private weak var model: ChatViewModel?
+-    private let environment: ChatEnvironment
+-    let drafts: DatabaseDraftStore
++    private let environment: ChatSession
++    let drafts: ChatDraftEditor
+     private let conversation: String
+     private var task: Task<Void, Never>?
+     private var typingTask: Task<Void, Never>?
+-    private var previous: ChatTimeline?
++    private var previous: ChatHistoryPage?
+     private var limit = 38
+     // 自动保留锚点失败时，重试仍需按新快照允许扩展，不能退回旧窗口的手动翻页判断。
+@@ -31,8 +31,8 @@
+     #endif
+
+-    init(model: ChatViewModel, environment: ChatEnvironment, conversation: String, expectedDeletionRevision: Int64? = nil) {
++    init(model: ChatViewModel, environment: ChatSession, conversation: String, expectedDeletionRevision: Int64? = nil) {
+         self.model = model
+         self.environment = environment
+-        drafts = DatabaseDraftStore(environment: environment, expectedDeletionRevision: expectedDeletionRevision)
++        drafts = ChatDraftEditor(environment: environment, expectedDeletionRevision: expectedDeletionRevision)
+         self.conversation = conversation
+     }
+@@ -54,6 +54,7 @@
+         guard typingTask == nil else { return }
+         typingTask = Task { [weak model, environment, conversation] in
+-            guard let service = try? await environment.service.value, !Task.isCancelled else { return }
+-            for await active in await service.typingUpdates() {
++            guard let service = try? await environment.ready(), !Task.isCancelled else { return }
++            guard let updates = try? await service.typingUpdates() else { return }
++            for await active in updates {
+                 guard let model, !Task.isCancelled else { return }
+                 let typing = active.contains(conversation)
+@@ -88,5 +89,5 @@
+         if direction == .earlier && previous?.older == nil { return }
+         retry = direction
+-        let bound: ChatTimeline.Cursor?
++        let bound: ChatHistoryPage.Cursor?
+         switch direction {
+         // 保留锚点后可能尚未达到容量上限。向前翻页只扩容，不能因没有满窗游标而跳回尾页。
+@@ -95,5 +96,5 @@
+         case .initial, .latest: bound = nil
+         }
+-        let requestedLimit = expanding && !keepLimit ? min(limit + ChatTimeline.step, ChatTimeline.capacity) : limit
++        let requestedLimit = expanding && !keepLimit ? min(limit + ChatHistoryPage.step, ChatHistoryPage.capacity) : limit
+         // 未满窗时一批来信也可能超过一次扩容。重试时重新获取当前阅读位置，满窗沿用已有的翻页边界。
+         let anchor = direction == .preserveAnchor && bound == nil ? readingAnchor?() : nil
+@@ -105,5 +106,5 @@
+         task = Task { [weak self, environment, conversation] in
+             do {
+-                let service = try await environment.service.value
++                let service = try await environment.ready()
+                 try Task.checkCancellation()
+                 #if DEBUG
+@@ -113,5 +114,5 @@
+                 }
+                 #endif
+-                var restored: ChatTimeline?
++                var restored: ChatHistoryPage?
+                 if let anchor {
+                     restored = try await service.page(conversation, keeping: anchor, limit: requestedLimit,
+@@ -136,5 +137,5 @@
+                 var compareInitialValue = restored != nil
+                 while true {
+-                    let snapshot: ChatTimeline
++                    let snapshot: ChatHistoryPage
+                     let handingOff = !first && compareInitialValue
+                     if let page = restored {
+@@ -194,5 +195,5 @@
+                     model.publish(reason: reason)
+                 }
+-            } catch IMFailure.identityConflict where revision != nil || bindsInitialRevision {
++            } catch ChatClientError.identityConflict where revision != nil || bindsInitialRevision {
+                 if !Task.isCancelled { self?.conversationReplaced?() }
+             } catch {
+@@ -206,34 +207,26 @@
+     /// 用批次末条消息的客户端标识识别本窗口发送。成功表示已在本地入队，送达状态由后续观察更新。
+     func submit(_ contents: [MessageContent]) -> Task<Void, Error> {
+-        let clientID = UUID().uuidString
+-        return drafts.submit(in: conversation) { [weak self, environment, conversation] revision in
+-            let service = try await environment.service.value
+-            self?.pendingClientID = clientID
+-            do {
+-                try await service.submit(contents, to: conversation, draftRevision: revision, lastClientID: clientID)
+-            } catch {
+-                self?.pendingClientID = nil
+-                throw error
+-            }
++        drafts.submit(contents, to: conversation) { [weak self] id in
++            self?.pendingClientID = id
+         }
+     }
+
+     func transcribe(_ localID: Int, attachmentID: UUID, text: String) async throws {
+-        let service = try await environment.service.value
++        let service = try await environment.ready()
+         try await service.transcribe(localID, conversation: conversation, attachmentID: attachmentID, text: text)
+     }
+
+     func retry(_ localID: Int) async throws {
+-        let service = try await environment.service.value
++        let service = try await environment.ready()
+         try await service.retry(localID, in: conversation)
+     }
+
+     func delete(_ localID: Int?, expectedDeletionRevision: Int64? = nil) async throws {
+-        try await environment.service.value.delete(in: conversation, localID: localID,
++        try await environment.ready().delete(in: conversation, localID: localID,
+                                                    expectedDeletionRevision: expectedDeletionRevision)
+     }
+
+     func markRead(_ latest: Int) async throws {
+-        try await environment.service.value.markRead(conversation, through: latest)
++        try await environment.ready().markRead(conversation, through: latest)
+     }
+ }
+--- a/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift
++++ b/Demo/Demo/Features/Chat/ViewModels/ConversationDirectory.swift
+@@ -91,5 +91,5 @@
+ final class ConversationDirectory {
+     private(set) var entries: [ChatContact: ConversationEntry] = [:]
+-    private var environment: ChatEnvironment?
++    private var environment: ChatSession?
+     private var settingsTask: Task<Void, Never>?
+
+@@ -128,5 +128,5 @@
+
+     /// 同一账号的所有窗口订阅同一主库，选中位置和未提交的编辑仍归各自场景持有。
+-    func observe(_ environment: ChatEnvironment) {
++    func observe(_ environment: ChatSession) {
+         stopObserving()
+         self.environment = environment
+@@ -138,8 +138,8 @@
+     }
+
+-    private func subscribe(_ environment: ChatEnvironment) {
++    private func subscribe(_ environment: ChatSession) {
+         observation = Task { [weak self] in
+             do {
+-                let service = try await environment.service.value
++                let service = try await environment.ready()
+                 var invalidWallpapers = Set<ChatContact>()
+                 // 当前列表只能展示本地联系人，无需先解码其他会话的摘要和草稿。
+@@ -206,8 +206,8 @@
+
+     /// 只保留窗口的展示快照。已提交的会话、偏好和草稿来自同一个数据库观察。
+-    let preferencesStore: ChatWallpaperStore
+-
+-    init(photoDirectory: URL? = nil) {
+-        preferencesStore = ChatWallpaperStore(photoDirectory: photoDirectory)
++    let preferencesStore: ChatWallpapers
++
++    init(session: ChatSession? = nil) {
++        preferencesStore = ChatWallpapers(session: session)
+     }
+
+@@ -264,5 +264,5 @@
+                     guard self?.pendingSettings[contact]?.edits.first?.id == change.id else { return }
+                     // 其他窗口可能已提交新照片并回收原图。失败时优先读主库，读取也失败时使用最近的快照。
+-                    let row = failed ? try? await environment.service.value.inboxRow(change.conversation) : nil
++                    let row = failed ? try? await environment.ready().inboxRow(change.conversation) : nil
+                     self?.finish(change, for: contact, failed: failed, latest: row)
+                 }
+@@ -296,5 +296,5 @@
+
+     /// 删除等待同账号所有窗口已接收的该会话设置，删除失败时仍可从主库恢复这些编辑。
+-    func removeFromDatabase(_ contact: ChatContact, environment: ChatEnvironment) {
++    func removeFromDatabase(_ contact: ChatContact, environment: ChatSession) {
+         settingsTask = environment.enqueueDeletion(
+             in: contact.rawValue, after: settingsTask, deletionRevision: deletionRevisions[contact]
